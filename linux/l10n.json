@@ -2374,11 +2374,8 @@
 "Cesta musí byť absolútna a ukazovať na bežný súbor.": "Le chemin doit être absolu et désigner un fichier ordinaire.",
 "Preklad už beží.": "Une traduction est déjà en cours.",
 "Pre tento súbor a jazyk nie je uložený rozpracovaný preklad.": "Aucune traduction partielle n’est enregistrée pour ce fichier et cette langue.",
-"Rozpracovaný preklad je uložený (%d z %d); pokračujte cez --resume.": "La traduction partielle est enregistrée (%d sur %d) ; poursuivez avec --resume.",
-"Priečinok pre rozpracované preklady nie je bezpečný: %s": "Le dossier des traductions partielles n’est pas sûr : %s",
 "Zatiaľ nie je nič preložené.": "Rien n’a encore été traduit.",
 "Uložiť doterajší preklad…": "Enregistrer la traduction actuelle…",
-"Uložený doterajší preklad: %s": "Traduction actuelle enregistrée : %s",
 "Uložený doterajší preklad:": "Traduction actuelle enregistrée :",
 "Automaticky (najlepší nainštalovaný)": "Automatique (le meilleur installé)",
 "Jazyky: nie sú známe (preklad sa nezakazuje)": "Langues : inconnues (la traduction n’est pas bloquée)",
@@ -2406,7 +2403,10 @@
 "nenainštalovaný": "non installé",
 "podľa jazyka appky": "comme la langue de l’app",
 "žiadne": "aucun",
-"Jazyky:": "Langues :"
+"Jazyky:": "Langues :",
+"Rozpracovaný preklad je uložený (%@ z %@); pokračujte cez --resume.": "La traduction partielle est enregistrée (%@ sur %@) ; poursuivez avec --resume.",
+"Priečinok pre rozpracované preklady nie je bezpečný: %@": "Le dossier des traductions partielles n’est pas sûr : %@",
+"Uložený doterajší preklad: %@": "Traduction actuelle enregistrée : %@"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4783,11 +4783,8 @@
 "Cesta musí byť absolútna a ukazovať na bežný súbor.": "La ruta debe ser absoluta y apuntar a un archivo normal.",
 "Preklad už beží.": "Ya hay una traducción en curso.",
 "Pre tento súbor a jazyk nie je uložený rozpracovaný preklad.": "No hay ninguna traducción parcial guardada para este archivo e idioma.",
-"Rozpracovaný preklad je uložený (%d z %d); pokračujte cez --resume.": "La traducción parcial está guardada (%d de %d); continúe con --resume.",
-"Priečinok pre rozpracované preklady nie je bezpečný: %s": "La carpeta de las traducciones parciales no es segura: %s",
 "Zatiaľ nie je nič preložené.": "Todavía no se ha traducido nada.",
 "Uložiť doterajší preklad…": "Guardar la traducción actual…",
-"Uložený doterajší preklad: %s": "Traducción actual guardada: %s",
 "Uložený doterajší preklad:": "Traducción actual guardada:",
 "Automaticky (najlepší nainštalovaný)": "Automático (el mejor instalado)",
 "Jazyky: nie sú známe (preklad sa nezakazuje)": "Idiomas: no se conocen (la traducción no se bloquea)",
@@ -4815,7 +4812,10 @@
 "nenainštalovaný": "no instalado",
 "podľa jazyka appky": "igual que el idioma de la app",
 "žiadne": "ninguno",
-"Jazyky:": "Idiomas:"
+"Jazyky:": "Idiomas:",
+"Rozpracovaný preklad je uložený (%@ z %@); pokračujte cez --resume.": "La traducción parcial está guardada (%@ de %@); continúe con --resume.",
+"Priečinok pre rozpracované preklady nie je bezpečný: %@": "La carpeta de las traducciones parciales no es segura: %@",
+"Uložený doterajší preklad: %@": "Traducción actual guardada: %@"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -7192,11 +7192,8 @@
 "Cesta musí byť absolútna a ukazovať na bežný súbor.": "Cesta musí být absolutní a ukazovat na běžný soubor.",
 "Preklad už beží.": "Překlad už běží.",
 "Pre tento súbor a jazyk nie je uložený rozpracovaný preklad.": "Pro tento soubor a jazyk není uložený žádný rozpracovaný překlad.",
-"Rozpracovaný preklad je uložený (%d z %d); pokračujte cez --resume.": "Rozpracovaný překlad je uložený (%d z %d); pokračujte přes --resume.",
-"Priečinok pre rozpracované preklady nie je bezpečný: %s": "Složka rozpracovaných překladů není bezpečná: %s",
 "Zatiaľ nie je nič preložené.": "Zatím není nic přeloženo.",
 "Uložiť doterajší preklad…": "Uložit dosavadní překlad…",
-"Uložený doterajší preklad: %s": "Dosavadní překlad uložen: %s",
 "Uložený doterajší preklad:": "Dosavadní překlad uložen:",
 "Automaticky (najlepší nainštalovaný)": "Automaticky (nejlepší nainstalovaný)",
 "Jazyky: nie sú známe (preklad sa nezakazuje)": "Jazyky: nejsou známy (překlad se nezakazuje)",
@@ -7224,7 +7221,10 @@
 "nenainštalovaný": "nenainstalovaný",
 "podľa jazyka appky": "podle jazyka aplikace",
 "žiadne": "žádné",
-"Jazyky:": "Jazyky:"
+"Jazyky:": "Jazyky:",
+"Rozpracovaný preklad je uložený (%@ z %@); pokračujte cez --resume.": "Rozpracovaný překlad je uložený (%@ z %@); pokračujte přes --resume.",
+"Priečinok pre rozpracované preklady nie je bezpečný: %@": "Složka rozpracovaných překladů není bezpečná: %@",
+"Uložený doterajší preklad: %@": "Dosavadní překlad uložen: %@"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -9601,11 +9601,8 @@
 "Cesta musí byť absolútna a ukazovať na bežný súbor.": "Ścieżka musi być bezwzględna i wskazywać zwykły plik.",
 "Preklad už beží.": "Tłumaczenie już trwa.",
 "Pre tento súbor a jazyk nie je uložený rozpracovaný preklad.": "Dla tego pliku i języka nie zapisano żadnego rozpoczętego tłumaczenia.",
-"Rozpracovaný preklad je uložený (%d z %d); pokračujte cez --resume.": "Rozpoczęte tłumaczenie zapisano (%d z %d); kontynuuj przez --resume.",
-"Priečinok pre rozpracované preklady nie je bezpečný: %s": "Folder rozpoczętych tłumaczeń nie jest bezpieczny: %s",
 "Zatiaľ nie je nič preložené.": "Nic jeszcze nie przetłumaczono.",
 "Uložiť doterajší preklad…": "Zapisz dotychczasowe tłumaczenie…",
-"Uložený doterajší preklad: %s": "Zapisano dotychczasowe tłumaczenie: %s",
 "Uložený doterajší preklad:": "Zapisano dotychczasowe tłumaczenie:",
 "Automaticky (najlepší nainštalovaný)": "Automatycznie (najlepszy zainstalowany)",
 "Jazyky: nie sú známe (preklad sa nezakazuje)": "Języki: nieznane (tłumaczenie nie jest blokowane)",
@@ -9633,6 +9630,9 @@
 "nenainštalovaný": "niezainstalowany",
 "podľa jazyka appky": "zgodnie z językiem aplikacji",
 "žiadne": "brak",
-"Jazyky:": "Języki:"
+"Jazyky:": "Języki:",
+"Rozpracovaný preklad je uložený (%@ z %@); pokračujte cez --resume.": "Rozpoczęte tłumaczenie zapisano (%@ z %@); kontynuuj przez --resume.",
+"Priečinok pre rozpracované preklady nie je bezpečný: %@": "Folder rozpoczętych tłumaczeń nie jest bezpieczny: %@",
+"Uložený doterajší preklad: %@": "Zapisano dotychczasowe tłumaczenie: %@"
 }
 }

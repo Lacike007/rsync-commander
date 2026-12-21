@@ -6512,13 +6512,24 @@ window.warn = _real_warn
 window.transfers.clear_finished()
 # Vysunutie: ak zisťovanie súrodencov zlyhá výnimkou, disk sa uvoľní (inak by sa až do reštartu nedal vysunúť)
 _real_sibling, _real_single = window.left.sibling_volumes, window.left._eject_single
-_singles = []
-window.left.sibling_volumes = lambda root: (_ for _ in ()).throw(RuntimeError("lsblk zlyhal"))
+_real_wgroup, _real_wwarn = rc.Pane.windows_group, window.warn_plain
+_singles, _plain_warns = [], []
+def _probe_fails(*args):
+    raise RuntimeError("zisťovanie zlyhalo")
+window.left.sibling_volumes = _probe_fails                  # Linux/macOS: lsblk
+rc.Pane.windows_group = staticmethod(_probe_fails)          # Windows: WindowsEject.group
 window.left._eject_single = lambda title, root: _singles.append(root)
+window.warn_plain = lambda title, text="": _plain_warns.append((title, text))
 _eroot = str(base / "vysunutie-chyba")
 window.left.eject_volume("Disk", _eroot)
-check(wait(lambda: _eroot not in rc.Pane._ejecting and _singles == [_eroot]), "vysunutie: chyba zisťovania súrodencov disk neuzamkne (a vysunie sa sám zväzok)")
+if rc.ON_WINDOWS:
+    # Windows vysúva celé zariadenie naraz: pri chybe zisťovania sa sám zväzok nevysunie, používateľ dostane správu a disk sa uvoľní
+    check(wait(lambda: _eroot not in rc.Pane._ejecting and len(_plain_warns) == 1) and not _singles,
+          "vysunutie: chyba zisťovania skupiny disku neuzamkne (Windows ukáže správu a nič nevysunie)")
+else:
+    check(wait(lambda: _eroot not in rc.Pane._ejecting and _singles == [_eroot]), "vysunutie: chyba zisťovania súrodencov disk neuzamkne (a vysunie sa sám zväzok)")
 window.left.sibling_volumes, window.left._eject_single = _real_sibling, _real_single
+rc.Pane.windows_group, window.warn_plain = _real_wgroup, _real_wwarn
 
 # Rozdelenie a zmenšenie PDF sa dajú zrušiť (Zrušiť je zapnuté, nástroj dostane udalosť), ostatné rýchle akcie nie
 def _cancellable_work(cancel):
@@ -6703,8 +6714,9 @@ class _FakeJob:
     gate = threading.Event()
     created: list = []
 
-    def __init__(self, path, target, source_lang=None, tone=None, model=None, client=None, limits=None, state=None, glossary=None):
+    def __init__(self, path, target, source_lang=None, tone=None, model=None, client=None, limits=None, state=None, glossary=None, autosave=None):
         self.path = os.path.abspath(path)
+        self.autosave = autosave    # skutočné jadro tu priebežne ukladá stav; okno ho musí odovzdať
         self.warning = None
         self.resumed = state is not None
         if state is None:
