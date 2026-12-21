@@ -2351,7 +2351,13 @@
 "Windows tento disk teraz nedovolí vysunúť.": "Windows n’autorise pas l’éjection de ce disque pour le moment.",
 "Používa ho: %@": "Utilisé par : %@",
 "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Le disque ne peut pas être éjecté car il est en cours d’utilisation.",
-"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez."
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez.",
+"Ďalej": "Suivant",
+"Naspäť": "Retour",
+"Čo je nové…": "Nouveautés…",
+"Čo je nové vo verzii %@": "Nouveautés de la version %@",
+"Tipy na začiatok…": "Conseils de démarrage…",
+"Tipy na začiatok": "Conseils de démarrage"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4705,7 +4711,13 @@
 "Windows tento disk teraz nedovolí vysunúť.": "Windows no permite expulsar este disco en este momento.",
 "Používa ho: %@": "Lo usa: %@",
 "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "El disco no se puede expulsar porque se está usando.",
-"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo."
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo.",
+"Ďalej": "Siguiente",
+"Naspäť": "Atrás",
+"Čo je nové…": "Novedades…",
+"Čo je nové vo verzii %@": "Novedades de la versión %@",
+"Tipy na začiatok…": "Consejos para empezar…",
+"Tipy na začiatok": "Consejos para empezar"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -7059,7 +7071,13 @@
 "Windows tento disk teraz nedovolí vysunúť.": "Windows tento disk teď nedovolí vysunout.",
 "Používa ho: %@": "Používá ho: %@",
 "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Disk nelze vysunout, protože se s ním právě pracuje.",
-"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu."
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu.",
+"Ďalej": "Dále",
+"Naspäť": "Zpět",
+"Čo je nové…": "Co je nového…",
+"Čo je nové vo verzii %@": "Co je nového ve verzi %@",
+"Tipy na začiatok…": "Tipy pro začátek…",
+"Tipy na začiatok": "Tipy pro začátek"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -9413,6 +9431,12 @@
 "Windows tento disk teraz nedovolí vysunúť.": "Windows nie pozwala teraz wysunąć tego dysku.",
 "Používa ho: %@": "Używa go: %@",
 "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Nie można wysunąć dysku, bo właśnie jest używany.",
-"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zamknij to, co masz otwarte z dysku, lub zakończ tę aplikację i spróbuj ponownie."
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zamknij to, co masz otwarte z dysku, lub zakończ tę aplikację i spróbuj ponownie.",
+"Ďalej": "Dalej",
+"Naspäť": "Wstecz",
+"Čo je nové…": "Co nowego…",
+"Čo je nové vo verzii %@": "Co nowego w wersji %@",
+"Tipy na začiatok…": "Wskazówki na początek…",
+"Tipy na začiatok": "Wskazówki na początek"
 }
 }

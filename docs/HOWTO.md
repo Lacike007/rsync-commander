@@ -1335,6 +1335,10 @@ Windows downloads the signed installer and verifies it; Linux installs the new v
 (the system asks for the administrator password, only Rsync Commander is updated). Then the app
 restarts.
 
+## Getting started tips and What's new
+
+At the very first start the app shows a short tour (8 cards: space bar, right mouse button, F-keys, Tools and AI menus, Transfers, servers, favourites). Use **Skip** or close the window any time. After an update to a new version (3.5 → 3.6, not for patch releases) it shows **What's new** once. Both can be opened again from the Help menu: **Getting Started Tips…** and **What's New…**. They are not shown when the app is opened with files. The texts for all six languages live in one shared file, `linux/tips.json`; to add a note for a release, add an entry under `whatsNew` → version with `title` and `text` in sk, en, fr, es, cs and pl (`linux/tips_selftest.py` checks it).
+
 ## Terminal and scripts (rscc)
 
 **`rscc`** is Rsync Commander in the terminal: the same engine as the window, so copies, moves, mirroring and

@@ -133,8 +133,8 @@ windows_sync() {
     "$ROOT/scripts/tui-vendor.sh" > /dev/null || return 1
     win "New-Item -ItemType Directory -Force '$RSC_TEST_WINDOWS_DIR\\linux', '$RSC_TEST_WINDOWS_DIR\\tui\\linux', '$RSC_TEST_WINDOWS_DIR\\tui\\build', '$RSC_TEST_WINDOWS_DIR\\tui\\scripts\\testing' | Out-Null" \
         || return 1
-    scp -q "${SSH_OPTS[@]}" "$ROOT"/linux/*.py "$ROOT/linux/l10n.json" "$RSC_TEST_WINDOWS:$dir/linux/" || return 1
-    scp -q "${SSH_OPTS[@]}" "$ROOT"/linux/*.py "$ROOT/linux/l10n.json" "$RSC_TEST_WINDOWS:$dir/tui/linux/" || return 1
+    scp -q "${SSH_OPTS[@]}" "$ROOT"/linux/*.py "$ROOT/linux/l10n.json" "$ROOT/linux/tips.json" "$RSC_TEST_WINDOWS:$dir/linux/" || return 1
+    scp -q "${SSH_OPTS[@]}" "$ROOT"/linux/*.py "$ROOT/linux/l10n.json" "$ROOT/linux/tips.json" "$RSC_TEST_WINDOWS:$dir/tui/linux/" || return 1
     # Skúšobné servery pre testy panelov (TFTP).
     scp -q "${SSH_OPTS[@]}" "$ROOT"/scripts/testing/*.py "$RSC_TEST_WINDOWS:$dir/tui/scripts/testing/" || return 1
     (cd "$ROOT/build" && tar -czf - --exclude __pycache__ --exclude .stamp tui-vendor) \

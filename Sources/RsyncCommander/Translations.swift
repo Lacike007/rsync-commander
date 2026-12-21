@@ -3,6 +3,12 @@
 // Súbor generuje scripts/l10n/wrap.py z scripts/l10n/en.py – needitovať ručne.
 enum Translations {
     static let en: [String: String] = [
+        "Ďalej": "Next",
+        "Naspäť": "Back",
+        "Čo je nové…": "What’s New…",
+        "Čo je nové vo verzii %@": "What’s new in version %@",
+        "Tipy na začiatok…": "Getting Started Tips…",
+        "Tipy na začiatok": "Getting started tips",
         "mkvmerge nevrátil čitateľný zoznam stôp.":
             "mkvmerge did not return a readable list of tracks.",
         "Súbor nie je video ani zvuk vo formáte, ktorý mkvmerge pozná.":
@@ -3514,6 +3520,12 @@ enum Translations {
         "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Close what you have open from the disk, or quit that app, and try again.",
     ]
     static let fr: [String: String] = [
+        "Ďalej": "Suivant",
+        "Naspäť": "Retour",
+        "Čo je nové…": "Nouveautés…",
+        "Čo je nové vo verzii %@": "Nouveautés de la version %@",
+        "Tipy na začiatok…": "Conseils de démarrage…",
+        "Tipy na začiatok": "Conseils de démarrage",
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
         "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nIl n’y a pas de Corbeille sur le serveur – la suppression est irréversible.",
         "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nLes dossiers sont supprimés avec tout leur contenu.",
@@ -5531,6 +5543,12 @@ enum Translations {
         "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez.",
     ]
     static let es: [String: String] = [
+        "Ďalej": "Siguiente",
+        "Naspäť": "Atrás",
+        "Čo je nové…": "Novedades…",
+        "Čo je nové vo verzii %@": "Novedades de la versión %@",
+        "Tipy na začiatok…": "Consejos para empezar…",
+        "Tipy na začiatok": "Consejos para empezar",
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
         "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nEn el servidor no hay Papelera; la eliminación no se puede deshacer.",
         "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nLas carpetas se eliminan junto con todo su contenido.",
@@ -7548,6 +7566,12 @@ enum Translations {
         "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo.",
     ]
     static let cs: [String: String] = [
+        "Ďalej": "Dále",
+        "Naspäť": "Zpět",
+        "Čo je nové…": "Co je nového…",
+        "Čo je nové vo verzii %@": "Co je nového ve verzi %@",
+        "Tipy na začiatok…": "Tipy pro začátek…",
+        "Tipy na začiatok": "Tipy pro začátek",
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
         "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nNa serveru Koš není – smazání nelze vrátit.",
         "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nSložky se smažou i s celým obsahem.",
@@ -9565,6 +9589,12 @@ enum Translations {
         "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu.",
     ]
     static let pl: [String: String] = [
+        "Ďalej": "Dalej",
+        "Naspäť": "Wstecz",
+        "Čo je nové…": "Co nowego…",
+        "Čo je nové vo verzii %@": "Co nowego w wersji %@",
+        "Tipy na začiatok…": "Wskazówki na początek…",
+        "Tipy na začiatok": "Wskazówki na początek",
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
         "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nNa serwerze nie ma kosza – usunięcia nie można cofnąć.",
         "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nFoldery są usuwane razem z całą zawartością.",

@@ -62,6 +62,7 @@ import rsc_pdf  # PDF nástroje bez Qt (strany, otočenie, heslo, zmenšenie); s
 import rsc_translate  # „Preložiť…“: offline preklad súborov cez lokálnu Ollamu (rovnaké jadro ako `rscc translate`)
 import rsc_mkv  # „Zvukové stopy a titulky…“ pre MKV: výber stôp (mkvmerge), titulky zvlášť (mkvextract)
 import rsc_cast  # „Poslať do TV alebo projektora“ (DLNA, Chromecast), spoločné s rscc a rscc_tui
+import rsc_tips  # tipy na začiatok a „Čo je nové“ (tips.json, rozhodovanie, spoločné s appkou pre macOS)
 import rsc_paths  # prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, spoločné s rscc
 
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
@@ -554,6 +555,12 @@ EN = {
     "Raz denne skontrolovať, či vyšla nová verzia": "Check once a day whether a new version is out",
     "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov.":
         "At launch, at most once a day, the app asks GitHub for the number of the latest release. It sends nothing about you or your files (GitHub only sees your IP address, as with any page visit) and downloads nothing by itself. It is the app's only connection to anything but your servers.",
+    "Ďalej": "Next",
+    "Naspäť": "Back",
+    "Čo je nové…": "What’s New…",
+    "Čo je nové vo verzii %s": "What’s new in version %s",
+    "Tipy na začiatok…": "Getting Started Tips…",
+    "Tipy na začiatok": "Getting started tips",
     "Pomocné nástroje…": "Helper Tools…", "Pomocné nástroje": "Helper tools", "Skontrolovať znova": "Check Again",
     "Automaticky ($VISUAL, $EDITOR, Kate…)": "Automatic ($VISUAL, $EDITOR, Kate…)", "Iná aplikácia…": "Other Application…",
     "Vyberte aplikáciu, v ktorej sa majú súbory upravovať": "Choose the application to edit files in",
@@ -21889,6 +21896,109 @@ def translate_tools() -> list[dict]:
     ]
 
 
+class TipsDialog(QDialog):
+    """Krátky sprievodca (tipy na začiatok) alebo „Čo je nové“: karty zo spoločného tips.json, bodky strán,
+    Preskočiť / Naspäť / Ďalej (na poslednej Hotovo). Texty sú obyčajný text (bez značiek)."""
+
+    def __init__(self, parent: QWidget, cards: list, title: str, symbol_key: bool = True) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.cards = cards
+        self.index = 0
+        self.setMinimumWidth(460)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        self.icon = QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
+        self.icon.setTextFormat(Qt.TextFormat.PlainText)
+        font = self.icon.font()
+        font.setPointSize(font.pointSize() * 3)
+        self.icon.setFont(font)
+        self.heading = QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
+        self.heading.setTextFormat(Qt.TextFormat.PlainText)
+        heading_font = self.heading.font()
+        heading_font.setBold(True)
+        heading_font.setPointSize(heading_font.pointSize() + 3)
+        self.heading.setFont(heading_font)
+        self.heading.setWordWrap(True)
+        self.body = QLabel(alignment=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        self.body.setTextFormat(Qt.TextFormat.PlainText)
+        self.body.setWordWrap(True)
+        self.body.setMinimumHeight(self.body.fontMetrics().height() * 6)
+        self.dots = QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
+        self.dots.setTextFormat(Qt.TextFormat.PlainText)
+        for widget in (self.icon, self.heading, self.body, self.dots):
+            layout.addWidget(widget)
+        row = QHBoxLayout()
+        self.skip = QPushButton(T("Preskočiť"))
+        self.back = QPushButton(T("Naspäť"))
+        self.next = QPushButton(T("Ďalej"))
+        self.next.setDefault(True)
+        row.addWidget(self.skip)
+        row.addStretch(1)
+        row.addWidget(self.back)
+        row.addWidget(self.next)
+        layout.addLayout(row)
+        self.skip.clicked.connect(self.reject)
+        self.back.clicked.connect(lambda: self.go(-1))
+        self.next.clicked.connect(lambda: self.go(1))
+        self.show_card()
+
+    def go(self, step: int) -> None:
+        if self.index + step >= len(self.cards):
+            self.accept()
+            return
+        self.index = max(0, self.index + step)
+        self.show_card()
+
+    def show_card(self) -> None:
+        card = self.cards[self.index]
+        self.icon.setText(str(card.get("emoji") or ""))
+        self.icon.setVisible(bool(card.get("emoji")))
+        self.heading.setText(rsc_tips.text(card.get("title"), LANG_CODE))
+        self.body.setText(rsc_tips.text(card.get("text"), LANG_CODE))
+        count = len(self.cards)
+        self.dots.setText(" ".join("●" if i == self.index else "○" for i in range(count)) if count > 1 else "")
+        last = self.index == count - 1
+        self.back.setEnabled(self.index > 0)
+        self.next.setText(T("Hotovo") if last else T("Ďalej"))
+        self.skip.setVisible(not last)
+
+    @staticmethod
+    def seen_key() -> str:
+        return "tipsLastVersion"
+
+    @staticmethod
+    def show_tour(parent: QWidget) -> None:
+        cards = rsc_tips.load()["tour"]
+        if cards:
+            TipsDialog(parent, cards, T("Tipy na začiatok")).exec()
+
+    @staticmethod
+    def show_whats_new(parent: QWidget) -> None:
+        entries = rsc_tips.whats_new(rsc_tips.load(), VERSION)
+        if entries:
+            TipsDialog(parent, entries, T("Čo je nové vo verzii %s") % rsc_tips.major_minor(VERSION)).exec()
+
+    @staticmethod
+    def what_to_show(had_settings: bool) -> str:
+        """Čo ukázať pri štarte; hneď si zapíše verziu (aj keď okno nič neukáže), takže sa to nezopakuje."""
+        settings = app_settings()
+        last = settings.value(TipsDialog.seen_key())
+        last = str(last) if last else None
+        decision = rsc_tips.decide(last, VERSION, had_settings, rsc_tips.load())
+        if last != VERSION:
+            settings.setValue(TipsDialog.seen_key(), VERSION)
+        return decision
+
+    @staticmethod
+    def at_startup(parent: QWidget, had_settings: bool) -> None:
+        decision = TipsDialog.what_to_show(had_settings)
+        if decision == "tour":
+            TipsDialog.show_tour(parent)
+        elif decision == "whatsnew":
+            TipsDialog.show_whats_new(parent)
+
+
 class DependenciesDialog(QDialog):
     """Prehľad pomocných nástrojov, na ktorých stoja funkcie okna: čo je nainštalované, na čo to je a ako doplniť, čo chýba."""
 
@@ -22455,6 +22565,8 @@ class MainWindow(QMainWindow):
 
         help_menu = bar.addMenu(T("Pomocník"))
         add(help_menu, "Návod…", self.open_help, "F1")
+        add(help_menu, "Tipy na začiatok…", lambda: TipsDialog.show_tour(self))
+        add(help_menu, "Čo je nové…", lambda: TipsDialog.show_whats_new(self))
         help_menu.addSeparator()
         add(help_menu, "Skontrolovať aktualizácie…", lambda: self.check_updates(manual=True))
         add(help_menu, "Pomocné nástroje…", lambda: DependenciesDialog(self).exec())
@@ -25153,6 +25265,8 @@ def main() -> int:
         clean_stale_scripts()
     apply_language()
     apply_appearance()
+    # Existovali nastavenia ešte pred týmto spustením? (rozlišuje úplne prvý štart od aktualizácie zo starej verzie)
+    had_settings = bool(app_settings().allKeys())
     window = MainWindow()
     WINDOWS[:] = [window]
     window.show()
@@ -25184,6 +25298,9 @@ def main() -> int:
         # Pred ním raz otázka o behu na pozadí (dialógy idú po sebe, nie cez seba).
         def first_launch() -> None:
             if WINDOWS:
+                # Najprv tipy / „Čo je nové“ (nie pri spustení so súbormi v argumentoch), až po nich ostatné okná.
+                if not any(not a.startswith("-") for a in sys.argv[1:]):
+                    TipsDialog.at_startup(WINDOWS[0], had_settings)
                 WINDOWS[0].ask_about_background_once()
                 DependenciesDialog.check_at_first_launch(WINDOWS[0])
         QTimer.singleShot(1500, first_launch)
