@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import stat
 import re
 import sys
 from pathlib import Path
@@ -234,6 +235,18 @@ def _forget() -> None:
 APPIMAGE_VARIABLES = ("APPIMAGE", "APPDIR", "ARGV0", "OWD")
 
 
+def _is_appimage_file(path: str) -> bool:
+    """Skutočný AppImage typu 2: bežný súbor (nie odkaz na zariadenie ani priečinok), na začiatku ELF a na posunutí 8 „AI\\x02“."""
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return False
+        with open(path, "rb") as handle:
+            head = handle.read(11)
+    except OSError:
+        return False
+    return len(head) == 11 and head[:4] == b"\x7fELF" and head[8:11] == b"AI\x02"
+
+
 def package_kind(here: Path | None = None, environ=None, flatpak_info: str = "/.flatpak-info") -> str:
     """"flatpak", "appimage", "portable", "deb" (skripty v /usr/lib/rsync-commander) alebo "manual" (ostatné)."""
     environ = os.environ if environ is None else environ
@@ -241,9 +254,11 @@ def package_kind(here: Path | None = None, environ=None, flatpak_info: str = "/.
     if os.path.exists(flatpak_info):
         return "flatpak"
     appdir, image = environ.get("APPDIR", ""), environ.get("APPIMAGE", "")
-    if appdir and image and os.path.isabs(appdir) and os.path.isabs(image) and os.path.isfile(image):
+    if appdir and image and os.path.isabs(appdir) and os.path.isabs(image) and _is_appimage_file(image):
         root = Path(os.path.realpath(appdir))
-        if here == root or root in here.parents:
+        # APPDIR musí byť skutočne pripojený obraz: má AppRun (bežný súbor), inak ho nikto nepodvrhol cez prostredie.
+        apprun = root / "AppRun"
+        if (here == root or root in here.parents) and apprun.is_file() and not apprun.is_symlink():
             return "appimage"
     if portable():
         return "portable"

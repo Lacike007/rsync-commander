@@ -4569,7 +4569,7 @@ def transcribe_audio(paths: list[str]) -> list[str]:
                         raise RuntimeError(T("Na prepis formátu „%s“ cez whisper.cpp treba ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install Gyan.FFmpeg), alebo použite súbor WAV.")
                                            % os.path.splitext(path)[1][1:])
                     source = os.path.join(work, "audio.wav")
-                    whisper_run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", path_for_tools,
+                    whisper_run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-format_whitelist", rsc_info.FFPROBE_FORMATS, "-i", path_for_tools,
                                  "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", source], work)
                 prefix = os.path.join(work, "out")
                 whisper_run([cli, "-m", model, "-l", "auto", "-otxt", "-of", prefix, "-np", "-f", source], work)
@@ -23758,14 +23758,18 @@ class DependenciesDialog(QDialog):
     CORE_IDS = ("core", "rsync", "ssh")
 
     @staticmethod
-    def check_at_first_launch(parent: QWidget, skip: bool = False) -> None:
+    def core_problem(tools: list[dict]) -> bool:
+        """Jadro (core, rsync, ssh) chýba alebo je slabé (stará verzia, openrsync): toto sa pri prvom spustení nesmie prehliadnuť."""
+        return any((not t["found"] or t.get("warning")) and rsc_features.row_id(t) in DependenciesDialog.CORE_IDS for t in tools)
+
+    @staticmethod
+    def check_at_first_launch(parent: QWidget) -> None:
+        """Volá sa až po zavretí okna Funkcie (jeho exec() je modálny), takže dve okná naraz nie sú; jadro sa preto vždy skontroluje."""
         settings = Favorites.settings()
         if settings.value("dependenciesShown") is not None:
             return
         settings.setValue("dependenciesShown", True)
-        if skip:
-            return
-        if any((not t["found"] or t.get("warning")) and rsc_features.row_id(t) in DependenciesDialog.CORE_IDS for t in DependenciesDialog.tools()):
+        if DependenciesDialog.core_problem(DependenciesDialog.tools()):
             DependenciesDialog(parent).exec()
 
     @staticmethod
@@ -28327,7 +28331,7 @@ def main() -> int:
                 if chosen is not None and not TipsDialog.features_shown and rsc_features.choice_is_explicit(features_data(), chosen, "windows"):
                     TipsDialog.features_shown = True
                     FeaturesDialog(WINDOWS[0], preselect=chosen).exec()
-                DependenciesDialog.check_at_first_launch(WINDOWS[0], skip=TipsDialog.features_shown)
+                DependenciesDialog.check_at_first_launch(WINDOWS[0])   # vždy: jadro (rsync, ssh) sa nesmie prehliadnuť ani po okne Funkcie
         QTimer.singleShot(1500, first_launch)
     # Len na kontrolu vzhľadu bez obrazovky: --screenshot <súbor.png> (napr. s QT_QPA_PLATFORM=offscreen).
     if "--screenshot" in sys.argv:

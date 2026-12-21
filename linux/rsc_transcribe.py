@@ -38,6 +38,7 @@ import unicodedata
 from typing import Callable
 
 import rsc_pdf
+from rsc_info import FFPROBE_FORMATS
 
 T: Callable[[str], str] = lambda text: text  # noqa: E731
 
@@ -345,7 +346,7 @@ def probe_duration(ffprobe: str | None, path: str, cancel=None) -> int | None:
     if not ffprobe:
         return None
     try:
-        code, out, _err = run_process([ffprobe, "-v", "error", "-protocol_whitelist", "file", "-show_entries", "format=duration",
+        code, out, _err = run_process([ffprobe, "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", FFPROBE_FORMATS, "-show_entries", "format=duration",
                                        "-of", "csv=p=0", "-i", "file:" + os.path.abspath(path)], None, cancel, capture=True, timeout=30)
         seconds = float(out.strip().splitlines()[0]) if code == 0 and out.strip() else 0.0
     except (TranscribeError, ValueError, IndexError, OSError):
@@ -394,23 +395,19 @@ def _exited_unreaped(proc: subprocess.Popen, wait: bool) -> bool:
         return proc.poll() is not None
 
 
-def _parent_death_signal():
-    """Linux: potomok dostane SIGKILL, keď zanikne rodič (tvrdé zabitie appky či `rscc`); inde None."""
-    if not sys.platform.startswith("linux"):
-        return None
-    try:
-        import ctypes
-        libc = ctypes.CDLL(None, use_errno=True)
-        prctl = libc.prctl
-    except (OSError, AttributeError, ImportError):
-        return None
-    parent = os.getpid()
+SETPRIV = "/usr/bin/setpriv"
 
-    def apply() -> None:
-        prctl(1, signal.SIGKILL, 0, 0, 0)   # PR_SET_PDEATHSIG
-        if os.getppid() != parent:           # rodič zanikol medzi forkom a prctl
-            os._exit(1)
-    return apply
+
+def _parent_death_prefix() -> list[str]:
+    """Linux: predpona príkazu, po ktorej potomok dostane SIGKILL, keď zanikne rodič (tvrdé zabitie appky či `rscc`). Cez `setpriv`
+    (util-linux), nie cez `preexec_fn`: ten beží vo forknutom potomkovi viacvláknovej appky (hrozí uviaznutie na zámkoch) a nemal
+    kontrolu návratovej hodnoty. Bez `setpriv` (alebo mimo Linuxu) je prefix prázdny a spoliehame sa na vlastné zabíjanie skupiny
+    procesov (Stop, výnimka, časový limit, atexit)."""
+    if not sys.platform.startswith("linux"):
+        return []
+    if os.path.isfile(SETPRIV) and os.access(SETPRIV, os.X_OK):
+        return [SETPRIV, "--pdeathsig", "KILL", "--"]
+    return []
 
 
 class _Pending:
@@ -454,17 +451,16 @@ def run_process(argv: list[str], cwd: str | None, cancel, on_line: Callable[[byt
     stderr sa vráti. Stop (`cancel` je udalosť), výnimka (aj KeyboardInterrupt) aj časový limit zabijú celú skupinu.
     Vráti (kód, stdout pri capture, chvost stderr); pri Stop vyvolá Cancelled."""
     kwargs: dict = {}
+    name = os.path.basename(argv[0])
     if ON_WINDOWS:
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     else:
         kwargs["start_new_session"] = True
-        deathsig = _parent_death_signal()
-        if deathsig is not None:
-            kwargs["preexec_fn"] = deathsig
+        argv = _parent_death_prefix() + list(argv)
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, **kwargs)
     except OSError as error:
-        raise TranscribeError(f"{os.path.basename(argv[0])}: {error.strerror or error}") from None
+        raise TranscribeError(f"{name}: {error.strerror or error}") from None
     lines: queue.Queue = queue.Queue(maxsize=2000)
     errors: queue.Queue = queue.Queue(maxsize=200)
     pending = _Pending()
@@ -997,7 +993,7 @@ class Job:
             raise TranscribeError(T("Na prepis formátu „%s“ cez whisper.cpp treba ffmpeg, alebo použite súbor WAV.") % clean_text(ext[1:], 10))
         wav = os.path.join(work, "audio.wav")
         code, _out, err = run_process([self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
-                                       "-i", "file:" + self.path, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], work, cancel)
+                                       "-format_whitelist", FFPROBE_FORMATS, "-i", "file:" + self.path, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], work, cancel)
         if code != 0 or not os.path.isfile(wav):
             last = (err.strip().splitlines() or [""])[-1]
             raise TranscribeError(T("%s skončil s chybou %s") % ("ffmpeg", code) + (": " + clean_text(last, 200) if last else ""))

@@ -5501,7 +5501,12 @@ class TranslateServe(CastServe):
                 if item is None:
                     self.glossary_thread = None
                     return
-            self.check_glossary(item[0])
+            try:
+                self.check_glossary(item[0])
+            except BaseException:   # aj keď zlyhá odoslanie odpovede: vlákno sa musí uvoľniť, inak by sa overovanie už nikdy nespustilo
+                with self.glossary_lock:
+                    self.glossary_thread = None
+                raise
 
     def shutdown(self) -> None:
         self.cancel.set()

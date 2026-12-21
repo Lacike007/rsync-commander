@@ -270,14 +270,37 @@ enum Dependencies {
     /// rieši okno Funkcie a doplnky, ktoré ponúka posledná karta tipov – dve okná nikdy naraz.
     static let coreIDs: Set<String> = ["rsync", "ssh"]
 
-    /// Pri prvom spustení (raz): ukáže prehľad, ak chýba alebo je slabé jadro (rsync, ssh) – a len keď sa práve neukazuje okno Funkcie.
+    enum FirstLaunchAction: Equatable { case show, waitForFeatures, nothing }
+
+    /// Rozhodnutie pri prvom spustení: jadro (rsync, ssh) sa nesmie nikdy prehliadnuť. Ak je otvorené okno Funkcie, prehľad
+    /// počká, kým sa zavrie (nie „nikdy“); príznak „už ukázané“ sa nastaví až keď sa rozhodlo.
+    static func firstLaunchAction(featuresOpen: Bool, coreProblem: Bool) -> FirstLaunchAction {
+        if !coreProblem { return .nothing }
+        return featuresOpen ? .waitForFeatures : .show
+    }
+
+    /// Pri prvom spustení (raz): ukáže prehľad, ak chýba alebo je slabé jadro (rsync, ssh); ak je práve otvorené okno Funkcie,
+    /// počká na jeho zatvorenie (dve okná naraz nie).
     static func checkAtFirstLaunch() {
         let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: "dependenciesShown") else { return }
-        defaults.set(true, forKey: "dependenciesShown")
         toolsInBackground { list in
-            guard !Features.isOpen else { return }
-            if list.contains(where: { !$0.isFine && coreIDs.contains($0.id) }) { show() }
+            let problem = list.contains(where: { !$0.isFine && coreIDs.contains($0.id) })
+            switch firstLaunchAction(featuresOpen: Features.isOpen, coreProblem: problem) {
+            case .nothing:
+                defaults.set(true, forKey: "dependenciesShown")
+            case .show:
+                defaults.set(true, forKey: "dependenciesShown")
+                show()
+            case .waitForFeatures:
+                // Príznak ostáva nenastavený: ak sa appka skončí skôr, skontroluje sa pri ďalšom spustení.
+                var token: NSObjectProtocol?
+                token = NotificationCenter.default.addObserver(forName: Features.closed, object: nil, queue: .main) { _ in
+                    if let token { NotificationCenter.default.removeObserver(token) }
+                    defaults.set(true, forKey: "dependenciesShown")
+                    show()
+                }
+            }
         }
     }
 }

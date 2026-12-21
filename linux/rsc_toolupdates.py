@@ -250,7 +250,9 @@ class LookupCache:
 # --- správca balíkov -------------------------------------------------------------------------------------------------
 
 def valid_package(name: str) -> bool:
-    return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+.-]*", name or "") is not None
+    """Platný názov balíka apt; nie cesta (bez „/“) ani súbor `.deb` (to by `apt install` nainštaloval z disku)."""
+    name = name or ""
+    return "/" not in name and not name.lower().endswith(".deb") and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+.-]*", name) is not None
 
 
 def parse_dpkg_search(output: str) -> str | None:
