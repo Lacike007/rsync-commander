@@ -5423,7 +5423,7 @@ def cmd_translate_main(args: list[str]) -> int:
                     raise engine.TranslateError(T("Pre tento súbor a jazyk nie je uložený rozpracovaný preklad."))
                 job = engine.Job(path, code, state=engine.load_state(state_file, path))
                 results.append({"file": path, "ok": True, "created": [job.save_partial()]})
-            except (engine.TranslateError, OSError) as error:
+            except (engine.TranslateError, OSError, ValueError) as error:
                 results.append({"file": path, "ok": False, "error": str(error)})
         return result_lines("translate", results, as_json)
     info = engine.status(model=last("--model"))
@@ -5456,7 +5456,7 @@ def cmd_translate_main(args: list[str]) -> int:
                 results[-1].update(warning=job.warning, note=job.warning)
         except engine.ToolMissing:
             results.append({"file": path, "ok": False, "error": translate_tools_missing()})
-        except (engine.TranslateError, OSError) as error:
+        except (engine.TranslateError, OSError, ValueError) as error:   # ValueError: neplatný vstup (napr. nečitateľný text) – nikdy výpis chyby
             if job is not None:
                 job.save_now()   # rozpracované ostáva uložené: pokračovanie cez --resume
             note = (" " + T("Rozpracovaný preklad je uložený (%d z %d); pokračujte cez --resume.") % (job.done, job.total)) if job is not None and job.done else ""
@@ -5545,7 +5545,10 @@ class TranslateServe(CastServe):
 
     def pages_from_file(self, request: dict, base: Path) -> list[str] | None:
         """Texty strán od appky (PDF a obrázky, ktoré appka prečítala sama – PDFKit a Vision): súbor v priečinku stavov s presným
-        tvarom mena `extract-<hex>.txt`, bežný súbor tohto používateľa, strany oddelené znakom \f. Po prečítaní sa zmaže."""
+        tvarom mena `extract-<hex>.txt`, bežný súbor tohto používateľa, strany oddelené znakom \f. Priečinok sa najprv overí
+        (vlastník, práva 0700); súbor sa otvorí bez nasledovania odkazu a overí sa až otvorený deskriptor (bežný súbor, náš
+        používateľ, veľkosť). Po prečítaní sa zmaže, aj keď je obsah zlý; súbor, ktorý overením neprešiel (odkaz, cudzí vlastník,
+        zariadenie), sa NEMAŽE – nie je náš."""
         given = request.get("pages_file")
         if given is None:
             return None
@@ -5553,18 +5556,38 @@ class TranslateServe(CastServe):
         if (not isinstance(given, str) or not os.path.isabs(given) or "\0" in given or len(given) > 4096
                 or os.path.dirname(given) != folder or not re.fullmatch(r"extract-[0-9a-f]{8,64}\.txt", os.path.basename(given))):
             raise ValueError(T("Cesta musí byť absolútna a ukazovať na bežný súbor."))
+        self.engine.prepare_state_folder(folder)
+        limit = 2 * self.engine.media.MAX_TEXT_BYTES
+        descriptor = -1
+        foreign = False
         try:
-            info = os.lstat(given)
-            if not stat.S_ISREG(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()) or info.st_size > 2 * self.engine.media.MAX_TEXT_BYTES:
-                raise OSError("bad file")
-            with open(given, "rb") as handle:
-                data = handle.read(2 * self.engine.media.MAX_TEXT_BYTES + 1)
+            descriptor = os.open(given, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()):
+                foreign = True
+                raise OSError("not our regular file")
+            if info.st_size > limit:
+                raise OSError("too big")
+            data = b""
+            while len(data) <= limit:
+                chunk = os.read(descriptor, 1 << 20)
+                if not chunk:
+                    break
+                data += chunk
+            if len(data) > limit:
+                raise OSError("too big")
             text = data.decode("utf-8")
         except (OSError, UnicodeDecodeError):
+            if descriptor >= 0 and not foreign:   # súbor je náš, len zlý obsah alebo veľkosť: zmaže sa
+                with contextlib.suppress(OSError):
+                    os.remove(given)
             raise ValueError(T("Súbor sa nedá otvoriť: %s") % os.path.basename(given)[:60]) from None
         finally:
-            with contextlib.suppress(OSError):
-                os.remove(given)
+            if descriptor >= 0:
+                with contextlib.suppress(OSError):
+                    os.close(descriptor)
+        with contextlib.suppress(OSError):
+            os.remove(given)
         return self.engine.media.split_pages(text)
 
     def handle(self, cmd: str, request: dict) -> bool:
@@ -5694,9 +5717,13 @@ class TranslateServe(CastServe):
         self.emit({"event": "partial", "path": path, "output": output, "done": job.done, "total": job.total})
 
     def start(self, request: dict) -> None:
+        engine = self.engine
+        try:   # súbor s textom strán sa prevezme (a zmaže) ako PRVÝ krok: na žiadnej ďalšej chybovej ceste po ňom nič nezostane
+            pages = self.pages_from_file(request, self.base_dir(request))
+        except (ValueError, TypeError, engine.TranslateError) as problem:
+            return self.error(str(problem))
         if self.worker is not None and self.worker.is_alive():
             return self.error(T("Preklad už beží."))
-        engine = self.engine
         try:
             path, base = self.source_file(request.get("path")), self.base_dir(request)
             track = self.track_of(request)
@@ -5714,7 +5741,6 @@ class TranslateServe(CastServe):
             glossary = None
             if request.get("glossary") is not None:
                 glossary = engine.load_glossary(self.source_file(request["glossary"]))
-            pages = self.pages_from_file(request, base)
         except (ValueError, TypeError, engine.TranslateError) as problem:
             return self.error(str(problem))
         self.cancel = threading.Event()
@@ -6787,6 +6813,9 @@ def main(argv: list[str]) -> int:
             stream.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
+    if argv[:1] == ["--rsc-extract-pdf"] and len(argv) == 2:   # podproces čítania textu PDF cez pypdf v zabalenej appke (rsc_translate_media)
+        import rsc_translate_media
+        return rsc_translate_media.extract_pdf_main(argv[1])
     if argv[:1] == ["--askpass"]:
         LANG_CODE = choose_language()
         load_translations()

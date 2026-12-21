@@ -1276,7 +1276,8 @@ SAVE_EVERY = 5.0      # stav sa uloží najneskôr po takto dlhej pauze, aj keď
 STALE_AGE = 600.0    # zvyšky po zabitom jadre sa mažú, až keď sú takto staré (iný beh môže práve zapisovať)
 _LEFTOVER_PART = re.compile(r"^\.rsc-translate-[A-Za-z0-9_]{1,16}\.part$")
 _LEFTOVER_STATE = re.compile(r"^\.rsc-translate-state-[A-Za-z0-9_]{1,16}$")
-_LEFTOVER_WORK = re.compile(r"^\.rsc-translate-work-[A-Za-z0-9_]{1,16}$")
+_LEFTOVER_WORK = re.compile(r"^\.rsc-translate-work-(\d{1,10})-[A-Za-z0-9_]{1,16}$")   # pid vlastníka: živý ho ešte používa
+_LEFTOVER_EXTRACT = re.compile(r"^extract-[0-9a-f]{8,64}\.txt$")   # text strán od appky (pages_file), ktorý nikto neprevzal
 
 
 def state_path(base: str, source: str, code: str, track: int | None = None) -> str:
@@ -1310,7 +1311,7 @@ def clean_leftovers(source_folder: str, state_folder: str | None) -> None:
     """Zmaže zvyšky po násilne ukončenom jadre: skryté .rsc-translate-*.part vo priečinku prekladaného súboru a
     .rsc-translate-state-* v priečinku stavov. Len obyčajné súbory (nie odkazy) presného tvaru mena a starší než STALE_AGE."""
     now = time.time()
-    for folder, pattern in ((source_folder, _LEFTOVER_PART), (state_folder, _LEFTOVER_STATE)):
+    for folder, pattern in ((source_folder, _LEFTOVER_PART), (state_folder, _LEFTOVER_STATE), (state_folder, _LEFTOVER_EXTRACT)):
         if not folder:
             continue
         with contextlib.suppress(OSError):
@@ -1326,10 +1327,13 @@ def clean_leftovers(source_folder: str, state_folder: str | None) -> None:
         with contextlib.suppress(OSError):
             for name in os.listdir(state_folder):
                 path = os.path.join(state_folder, name)
-                if _LEFTOVER_WORK.match(name):
+                found = _LEFTOVER_WORK.match(name)
+                if found:
                     with contextlib.suppress(OSError):
                         info = os.lstat(path)
-                        if stat.S_ISDIR(info.st_mode) and now - info.st_mtime > STALE_AGE:
+                        ours = not hasattr(os, "getuid") or info.st_uid == os.getuid()
+                        if (stat.S_ISDIR(info.st_mode) and ours and now - info.st_mtime > STALE_AGE
+                                and not media.pid_alive(int(found.group(1)))):   # iná úloha (iný proces) môže práve rozbaľovať
                             media.remove_workdir(path)
 
 
@@ -1460,7 +1464,10 @@ class Job:
             if isinstance(error, TranslateError):
                 raise
             raise TranslateError(str(error)) from None
-        self.extracted = data.decode("utf-8")
+        try:
+            self.extracted = data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise TranslateError(T("Súbor nie je text v UTF-8.")) from None
         return data, digest
 
     def _extract_track(self, track: int, tools: dict | None, cancel, say) -> tuple[bytes, str, str | None]:
@@ -1479,7 +1486,8 @@ class Job:
         data, ext = media.extract_subtitle(extract, self.path, choice, folder, cancel)
         if ext in ("ass", "ssa"):
             return media.ass_to_srt(data).encode("utf-8"), "srt", ext
-        return data, ("vtt" if ext == "vtt" else "srt"), None
+        # text z cudzieho filmu ide do modelu: bez riadiacich a obojsmerných znakov (riadky ostávajú); iné než UTF-8 je chyba
+        return media.subtitle_text(data).encode("utf-8"), ("vtt" if ext == "vtt" else "srt"), None
 
     @property
     def done(self) -> int:

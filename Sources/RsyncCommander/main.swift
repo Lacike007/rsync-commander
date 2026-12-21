@@ -1540,6 +1540,30 @@ if (modeFlag("--translate-selftest") != nil) {
     try? fm.createDirectory(atPath: linkTarget, withIntermediateDirectories: true)
     try? fm.createSymbolicLink(atPath: linkBase + "/translate", withDestinationPath: linkTarget)
     check((try? Translate.writePagesFile(["x"], stateBase: linkBase)) == nil && ((try? fm.contentsOfDirectory(atPath: linkTarget)) ?? ["x"]).isEmpty, "súbor so stranami: odkaz namiesto priečinka so stavmi sa odmietne")
+    // Priečinok so stavmi zapisovateľný pre skupinu/ostatných sa sprísni na 0700 (je náš), až potom sa doň píše.
+    let openBase = base + "/pages-open"
+    try? fm.createDirectory(atPath: openBase + "/translate", withIntermediateDirectories: true, attributes: [.posixPermissions: 0o777])
+    chmod(openBase + "/translate", 0o777)
+    var openInfo = stat()
+    let openFile = try? Translate.writePagesFile(["x"], stateBase: openBase)
+    check(openFile != nil && lstat(openBase + "/translate", &openInfo) == 0 && (openInfo.st_mode & 0o077) == 0, "súbor so stranami: priečinok zapisovateľný pre ostatných sa sprísni na 0700")
+    // Jedna strana, ktorú nemožno prerušiť, nezdrží prácu: čas aj zrušenie skončia čakanie hneď.
+    let boundedStart = Date()
+    var boundedSlow: String? = "nezlyhalo"
+    do { boundedSlow = try QuickActions.bounded(seconds: 0.5, cancelled: { false }) { Thread.sleep(forTimeInterval: 5); return "x" } } catch { boundedSlow = nil }
+    check(boundedSlow == nil && Date().timeIntervalSince(boundedStart) < 3, "strana PDF/obrázka: časový limit ukončí čakanie")
+    let cancelStart = Date()
+    var cancelledSlow: String? = "nezlyhalo"
+    do { cancelledSlow = try QuickActions.bounded(seconds: 30, cancelled: { Date().timeIntervalSince(cancelStart) > 0.4 }) { Thread.sleep(forTimeInterval: 5); return "x" } } catch { cancelledSlow = nil }
+    check(cancelledSlow == nil && Date().timeIntervalSince(cancelStart) < 3, "strana PDF/obrázka: zrušenie ukončí čakanie")
+    check((try? QuickActions.bounded(seconds: 5, cancelled: { false }) { "hotovo" }) == "hotovo", "strana PDF/obrázka: rýchla práca vráti výsledok")
+    // Obrázok nad stropom bodov (z hlavičky, bez dekódovania): PNG 20000 × 20000 s IHDR a bez dát sa odmietne ešte pred čítaním.
+    var bigPNG = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x4E, 0x20, 0, 0, 0x4E, 0x20, 8, 0, 0, 0, 0])
+    bigPNG.append(contentsOf: [0, 0, 0, 0])
+    try? bigPNG.write(to: URL(fileURLWithPath: base + "/big.png"))
+    var bigError = ""
+    do { _ = try QuickActions.documentPages(base + "/big.png", limits: true) } catch { bigError = error.localizedDescription }
+    check(bigError.contains("100") || bigError.lowercased().contains("pixel") || bigError.contains("bodov"), "obrázok nad 100 Mpx sa odmietne z hlavičky (\(bigError))")
     check(Translate.cleanPage("a\u{0C}b\u{0}c\u{202E}d\ne\tf") == "abcd\ne\tf", "text strany: bez konca strany, nuly a smerových znakov")
 
     // Jazyky: úplný zoznam, názvy v jazykoch rozhrania, ľubovoľná dvojica jazykov, podpora jazykov modelom, slovník v požiadavke.

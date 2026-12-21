@@ -241,19 +241,28 @@ enum QuickActions {
                     if limits { pages.append("") }
                     continue
                 }
-                var text: String
                 // Strana, ktorá už text má (nie je to sken), sa nečíta znova.
-                if let existing = page.string, existing.trimmingCharacters(in: .whitespacesAndNewlines).count > 20 {
-                    text = existing
-                } else {
+                let readPage: () throws -> String? = {
+                    if let existing = page.string, existing.trimmingCharacters(in: .whitespacesAndNewlines).count > 20 { return existing }
                     let bounds = page.bounds(for: .mediaBox)
                     let scale = min(3, 2400 / max(bounds.width, bounds.height, 1))
                     let image = page.thumbnail(of: NSSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox)
-                    guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-                        if limits { pages.append("") }
-                        continue
-                    }
-                    text = try recognize(cgImage, orientation: .up)
+                    guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+                    return try recognize(cgImage, orientation: .up)
+                }
+                // Jedna strana (PDFKit, Vision) sa nedá prerušiť: pri prekladu beží bokom a čaká sa najviac pageSeconds (a do konca
+                // celkového času); zrušenie alebo čas skončí prácu hneď, výsledok neskoro dobehnutej strany sa zahodí.
+                let read: String?
+                if limits {
+                    let remaining = max(1, deadline.timeIntervalSinceNow)
+                    let unsafeRead = UncheckedBox(readPage)
+                    read = try bounded(seconds: min(Translate.ocrPageSeconds, remaining), cancelled: cancelled) { try unsafeRead.value() }
+                } else {
+                    read = try readPage()
+                }
+                guard let text = read else {
+                    if limits { pages.append("") }
+                    continue
                 }
                 total += text.utf8.count
                 if limits, total > Translate.maxTextBytes { throw OCRFailure(message: L("Text dokumentu je príliš dlhý.")) }
@@ -261,13 +270,49 @@ enum QuickActions {
             }
             return pages
         }
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
             throw OCRFailure(message: L("„\(name)“ sa nedá otvoriť ako obrázok."))
         }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        if limits {   // rozmery z hlavičky, ešte pred dekódovaním: kompresná bomba by inak zaplnila pamäť
+            let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
+            let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
+            if width <= 0 || height <= 0 || width * height > Double(Translate.maxImagePixels) {
+                throw OCRFailure(message: L("Obrázok má priveľa bodov (najviac \(Translate.maxImagePixels / 1_000_000) miliónov)."))
+            }
+        }
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw OCRFailure(message: L("„\(name)“ sa nedá otvoriť ako obrázok."))
+        }
         let raw = (properties?[kCGImagePropertyOrientation] as? UInt32) ?? 1
         return [try recognize(image, orientation: CGImagePropertyOrientation(rawValue: raw) ?? .up)]
+    }
+
+    /// Neprenosná hodnota (PDFKit/Vision objekty nie sú Sendable) odovzdaná do jednej úlohy na pozadí.
+    private struct UncheckedBox<Value>: @unchecked Sendable { let value: Value; init(_ value: Value) { self.value = value } }
+
+    private final class BoundedResult<Value>: @unchecked Sendable {
+        let lock = NSLock()
+        var result: Result<Value, Error>?
+    }
+
+    /// Spustí `work` bokom a čaká najviac `seconds`; `cancelled` sa pýta každých 0,2 s. Zrušenie alebo čas = chyba hneď (práca, ktorú
+    /// nemožno prerušiť, dobehne sama a jej výsledok sa zahodí). `cancelled` musí byť bezpečné z iného vlákna (ShredTask.isCancelled je pod zámkom).
+    static func bounded<Value>(seconds: TimeInterval, cancelled: () -> Bool, _ work: @escaping @Sendable () throws -> Value) throws -> Value {
+        let box = BoundedResult<Value>()
+        let finished = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let outcome = Result { try work() }
+            box.lock.lock(); box.result = outcome; box.lock.unlock()
+            finished.signal()
+        }
+        let end = Date().addingTimeInterval(seconds)
+        while finished.wait(timeout: .now() + 0.2) == .timedOut {
+            if cancelled() { throw OCRFailure(message: L("Zrušené.")) }
+            if Date() > end { throw OCRFailure(message: L("Rozpoznanie textu trvalo príliš dlho.")) }
+        }
+        box.lock.lock(); defer { box.lock.unlock() }
+        return try box.result!.get()
     }
 
     static func recognize(_ image: CGImage, orientation: CGImagePropertyOrientation) throws -> String {

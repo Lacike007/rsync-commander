@@ -1506,14 +1506,38 @@ if os.name == "posix":
     except rt.TranslateError:
         check(True, "odkaz namiesto súboru s titulkami sa odmietne")
     check(movie.read_bytes() == b"film" and not any(p.name.startswith(".rsc") for p in fake_dir.iterdir()), "falošný film ostal nedotknutý, nič nezostalo")
-    stale = fstate / "translate" / ".rsc-translate-work-abc123"
+    dead = subprocess.Popen(["true"])
+    dead.wait()    # pid skončeného procesu: nikto ho nepoužíva
+    tdir = fstate / "translate"
+    old_time = time.time() - 3600
+    stale = tdir / f".rsc-translate-work-{dead.pid}-abc123"
     stale.mkdir()
     (stale / "track.srt").write_text("x")
-    os.utime(stale, (time.time() - 3600, time.time() - 3600))
-    young = fstate / "translate" / ".rsc-translate-work-young1"
+    busy = tdir / f".rsc-translate-work-{os.getpid()}-busy01"   # starý, no vlastník (iná úloha v živom procese) ho ešte používa
+    busy.mkdir()
+    legacy = tdir / ".rsc-translate-work-abc123"               # bez pid: nevie sa, komu patrí → nechá sa
+    legacy.mkdir()
+    young = tdir / f".rsc-translate-work-{dead.pid}-young1"
     young.mkdir()
-    rt.clean_leftovers(str(fake_dir), str(fstate / "translate"))
-    check(not stale.exists() and young.exists(), "čistenie: starý pracovný priečinok sa zmaže, čerstvý ostane")
+    for old_dir in (stale, busy, legacy):
+        os.utime(old_dir, (old_time, old_time))
+    extract_old = tdir / ("extract-" + "ab" * 16 + ".txt")
+    extract_old.write_text("text dokumentu")
+    extract_new = tdir / ("extract-" + "cd" * 16 + ".txt")
+    extract_new.write_text("text dokumentu")
+    extract_link = tdir / ("extract-" + "ef" * 16 + ".txt")
+    os.symlink(str(fake_dir / "Fake.mkv"), str(extract_link))
+    for old_file in (extract_old,):
+        os.utime(old_file, (old_time, old_time))
+    os.utime(extract_link, (old_time, old_time), follow_symlinks=False)
+    rt.clean_leftovers(str(fake_dir), str(tdir))
+    check(not stale.exists() and young.exists() and busy.exists() and legacy.exists(),
+          "čistenie: starý pracovný priečinok s mŕtvym pid sa zmaže; čerstvý, s živým pid aj bez pid ostane")
+    check(not extract_old.exists() and extract_new.exists() and extract_link.is_symlink() and (fake_dir / "Fake.mkv").exists(),
+          "čistenie: starý extract-<hex>.txt sa zmaže, čerstvý a odkaz ostanú")
+    check(media.private_workdir(str(tdir)).split("work-")[1].startswith(f"{os.getpid()}-"), "pracovný priečinok nesie pid vlastníka")
+    for leftover in tdir.glob(".rsc-translate-work-*"):
+        shutil.rmtree(leftover, ignore_errors=True)
 
 # --- PDF a obrázky: text → text; bez Ollamy sa nič neprekladá
 docs = folder("docs")
@@ -1587,11 +1611,15 @@ if os.name == "posix":
           f"sken PDF: strany bez textu sa rozpoznajú, hlási sa priebeh {pages} {said}")
     check(media.ocr_languages(str(tess), "sk", "en") == "slk+eng" and media.ocr_languages(str(tess), None, None) == "slk+eng", "tesseract: len nainštalované jazyky, zdrojový prvý")
     # obrázok
+    def make_jpeg(path: Path, width: int, height: int) -> bytes:
+        data = b"\xff\xd8\xff\xe0\x00\x04ab" + b"\xff\xc0\x00\x0b\x08" + height.to_bytes(2, "big") + width.to_bytes(2, "big") + b"\x01\x01\x11\x00" + b"\xff\xd9"
+        path.write_bytes(data)
+        return data
     photo = docs / "foto.JPG"
-    photo.write_bytes(b"\xff\xd8\xff fake")
+    photo_bytes = make_jpeg(photo, 40, 30)
     job = rt.Job(str(photo), "en", model="translategemma:4b", client=server.client())
     out = job.run()
-    check(os.path.basename(out) == "foto (en).txt" and Path(out).read_text(encoding="utf-8").startswith("T:Rozpoznany text strany") and photo.read_bytes() == b"\xff\xd8\xff fake",
+    check(os.path.basename(out) == "foto (en).txt" and Path(out).read_text(encoding="utf-8").startswith("T:Rozpoznany text strany") and photo.read_bytes() == photo_bytes,
           f"obrázok: text cez tesseract do „foto (en).txt“ ({os.path.basename(out)})")
     heic = docs / "foto.heic"
     heic.write_bytes(b"heic")
@@ -1685,26 +1713,99 @@ if os.name == "posix":
     except media.MediaError as error:
         check("priveľa" in str(error) and not (poppler / "ran").exists(), "pdfinfo: počet strán sa overí pred čítaním textu")
     info.unlink()
-    # pypdf: priebežný súčet bajtov cez strany
-    class FakePage:
-        def extract_text(self):
-            return "x" * 400000
-
-    class FakeReader:
-        pages = [FakePage() for _ in range(50)]
-    fake_lib = object()
-    saved_reader = rsc_pdf._pypdf_reader
-    rsc_pdf.pdf_library = lambda: fake_lib
-    rsc_pdf._pypdf_reader = lambda path: FakeReader()
-    media.MAX_TEXT_BYTES = 1 << 20
+    # pypdf len v podprocese a až keď nie je pdftotext: bez pdftotext sa použije falošná knižnica pypdf v priečinku mimo cesty modulov
+    saved_poppler_pdftotext = poppler / "pdftotext"
+    saved_poppler_pdftotext.rename(poppler / "pdftotext.off")
+    fake_pypdf = folder("fake-pypdf-lib") / "pypdf"
+    fake_pypdf.mkdir()
+    (fake_pypdf / "__init__.py").write_text(
+        "import os, time\n__version__ = '99.0'\n"
+        "class _Page:\n    def __init__(self, text): self.text = text\n    def extract_text(self): return self.text\n"
+        "class _Pages:\n    def __init__(self, mode): self.mode = mode\n"
+        "    def __len__(self): return 2 if self.mode != 'lie' else 10**9\n"
+        "    def __iter__(self):\n        if self.mode == 'lie':\n            while True: yield _Page('x')   # /Count klame: strán je nekonečne\n"
+        "        if self.mode == 'slow': time.sleep(60)\n"
+        "        if self.mode == 'big': 1 / 0 if False else None\n"
+        "        if self.mode == 'huge':\n            while True: yield _Page('y' * 1000000)\n"
+        "        if self.mode == 'hog': bytearray(4 << 30)\n"
+        "        yield _Page('Prva strana ma dost textu.'); yield _Page('Druha strana ma tiez dost textu.')\n"
+        "class PdfReader:\n    def __init__(self, path):\n        self.is_encrypted = False\n"
+        "        self.mode = open(path, 'rb').read().split(b'MODE:')[-1][:6].decode().strip() if b'MODE:' in open(path, 'rb').read() else ''\n"
+        "        self.pages = _Pages(self.mode)\n")
+    libdir = str(fake_pypdf.parent)
+    mode_pdf = docs / "mode.pdf"
+    def mode_of(name: str) -> str:
+        mode_pdf.write_bytes(b"%PDF-1.4\n%MODE:" + name.encode() + b"\n")
+        return str(mode_pdf)
+    saved_command = media.pypdf_child_command
+    media.pypdf_child_command = lambda path: [sys.executable, "-I", media.__file__, "--extract-pdf", os.path.abspath(path), libdir]
+    rsc_pdf.pdf_library = lambda: fake_pypdf     # „knižnica je“: rodič ju nikdy nenačíta, číta ju len podproces
     try:
-        media.document_pages(str(pdf), "pdf")
-        check(False, "pypdf: priebežný súčet")
+        pages = media.document_pages(mode_of("ok"), "pdf")
+        check(pages == ["Prva strana ma dost textu.", "Druha strana ma tiez dost textu."], f"pypdf v podprocese: text strán {pages}")
+        began = time.time()
+        try:
+            media.document_pages(mode_of("lie"), "pdf")
+            check(False, "pypdf: klamlivý /Count")
+        except media.MediaError as error:
+            check("priveľa" in str(error) and time.time() - began < 30, f"pypdf: počet strán sa počíta slučkou, nie podľa /Count ({time.time() - began:.1f} s)")
+        try:
+            media.document_pages(mode_of("huge"), "pdf")
+            check(False, "pypdf: priebežný súčet")
+        except media.MediaError as error:
+            check("dlhý" in str(error), "pypdf: súčet textu cez strany prekročí strop a podproces skončí")
+        saved_tool_timeout = media.TOOL_TIMEOUT
+        media.TOOL_TIMEOUT = 1.0
+        began = time.time()
+        try:
+            media.document_pages(mode_of("slow"), "pdf")
+            check(False, "pypdf: časový limit")
+        except media.MediaError as error:
+            check("dlho" in str(error) and time.time() - began < 10, f"pypdf: visiaci podproces sa po časovom limite zabije ({time.time() - began:.1f} s)")
+        media.TOOL_TIMEOUT = saved_tool_timeout
+        cancel = threading.Event()
+        threading.Timer(0.8, cancel.set).start()
+        began = time.time()
+        try:
+            media.document_pages(mode_of("slow"), "pdf", cancel)
+            check(False, "pypdf: zrušenie")
+        except media.Cancelled:
+            check(time.time() - began < 8, "pypdf: zrušenie zabije podproces")
+        if sys.platform.startswith("linux"):   # RLIMIT_AS macOS nevynucuje
+            try:
+                media.document_pages(mode_of("hog"), "pdf")
+                check(False, "pypdf: pamäť")
+            except media.MediaError as error:
+                check(True, f"pypdf: strop pamäte podprocesu (RLIMIT_AS) zastaví obrovské alokácie ({str(error)[:40]!r})")
+        # in-process volanie hlavnej funkcie podprocesu: strany nad MAX_PAGES + 1 sa nikdy nečítajú
+        check(media.CHILD_TOO_MANY != 0 and media.CHILD_TOO_LONG != media.CHILD_TOO_MANY, "podproces pypdf: osobitné kódy pre priveľa strán a priveľa textu")
+    finally:
+        media.pypdf_child_command = saved_command
+        rsc_pdf.pdf_library = lambda: None
+        (poppler / "pdftotext.off").rename(poppler / "pdftotext")
+    # pdftotext má prednosť pred pypdf: pri oboch sa pypdf ani nespustí
+    ran_child = []
+    media.pypdf_child_command = lambda path: ran_child.append(path) or ["false"]
+    rsc_pdf.pdf_library = lambda: fake_pypdf
+    try:
+        (poppler / "pdftotext").write_text("#!/bin/sh\nprintf 'Text from poppler with enough chars.\\f'\n")
+        pages = media.document_pages(str(pdf), "pdf")
+        check(pages == ["Text from poppler with enough chars."] and not ran_child, "pdftotext má prednosť: pypdf sa nespustí")
+    finally:
+        media.pypdf_child_command = saved_command
+        rsc_pdf.pdf_library = lambda: None
+    # počet strán sa overí aj po čítaní: nikdy nejde do pdftoppm viac než MAX_PAGES strán
+    saved_pages = media.MAX_PAGES
+    media.MAX_PAGES = 2
+    (poppler / "pdftotext").write_text("#!/bin/sh\nprintf '\\f\\f\\f\\f'\n")
+    (poppler / "pdftoppm").write_text(f'#!/bin/sh\ntouch "{poppler / "ppm-ran"}"\n')
+    os.environ["RSYNCCOMMANDER_TESSERACT"] = str(poppler / "tesseract")
+    try:
+        media.document_pages(str(scan), "pdf")
+        check(False, "priveľa strán bez pdfinfo")
     except media.MediaError as error:
-        check("dlhý" in str(error), "pypdf: súčet textu cez strany prekročí strop a čítanie sa preruší")
-    media.MAX_TEXT_BYTES = saved_text_max
-    rsc_pdf._pypdf_reader = saved_reader
-    rsc_pdf.pdf_library = lambda: None
+        check("priveľa" in str(error) and not (poppler / "ppm-ran").exists(), "priveľa strán: pdftoppm sa nespustí")
+    media.MAX_PAGES = saved_pages
     # tesseract s nekonečným výstupom
     endless = poppler / "tesseract"
     endless.write_text('#!/bin/sh\nif [ "$1" = "--list-langs" ]; then echo eng; exit 0; fi\nwhile :; do printf "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n"; done\n')
@@ -1897,9 +1998,151 @@ os.symlink(str(outside), str(linked))
 mark = count()
 send({"cmd": "start", "path": str(scan), "target": "en", "state_dir": str(sdir), "pages_file": str(linked)})
 check(wait_for("error", after=mark) is not None and outside.exists() and outside.read_text() == "x" * 10, "translate-serve: pages_file ako odkaz sa odmietne, cieľ ostane")
+check(linked.is_symlink(), "translate-serve: pages_file, ktorý neprešiel overením (odkaz), sa nemaže")
 linked.unlink(missing_ok=True)
+# súbor s textom strán nezostane na žiadnej chybovej ceste: zlý cieľ, zlé UTF-8, príliš veľký súbor
+for what, content, extra in (("zlý jazyk", b"Text strany.\f", {"target": "xx-neexistuje"}), ("zlé UTF-8", b"Caf\xe9 text.\f", {}),
+                             ("cesta k filmu, čo nie je súbor", b"Text.\f", {"path": str(docs / "nie-je.pdf")})):
+    leftover = sdir / "translate" / ("extract-" + os.urandom(16).hex() + ".txt")
+    leftover.write_bytes(content)
+    mark = count()
+    send({"cmd": "start", **{"path": str(scan), "target": "en", "model": "translategemma:4b", "state_dir": str(sdir)}, **extra, "pages_file": str(leftover)})
+    check(wait_for("error", after=mark) is not None and not leftover.exists(), f"translate-serve: pages_file sa zmaže aj pri chybe ({what})")
+os.chmod(sdir / "translate", 0o777)
+group_file = sdir / "translate" / ("extract-" + "12" * 16 + ".txt")
+group_file.write_text("Prvá strana má dosť textu na preklad.\f", encoding="utf-8")
+mark = count()
+send({"cmd": "start", "path": str(scan), "target": "en", "model": "translategemma:4b", "state_dir": str(sdir), "pages_file": str(group_file)})
+check(wait_for("finished", after=mark) is not None and (os.stat(sdir / "translate").st_mode & 0o077) == 0 and not group_file.exists(),
+      "translate-serve: priečinok stavov zapisovateľný pre ostatných sa sprísni na 0700 ešte pred čítaním súboru")
+for old_result in docs.glob("sken-appka (en)*.txt"):
+    old_result.unlink()
 send({"cmd": "quit"})
 writer.close()
+
+# ---------------------------------------------------------------- opravy po kontrole: ASS, kódovanie, riadiace znaky, hranice nástrojov
+rt.T = lambda text: text
+huge_digits = "1" * 5000
+ass_text = ("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+            f"Dialogue: 0,{huge_digits}:00:01.00,0:00:02.00,Default,,0,0,0,,Hello broken\n"
+            f"Dialogue: 0,0:00:01.{huge_digits},0:00:02.00,Default,,0,0,0,,Hello broken fraction\n"
+            "Dialogue: 0,999:59:59.99,999:59:59.99,Default,,0,0,0,,Late cue\n"
+            "Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Good line\n")
+try:
+    converted = media.ass_to_srt(ass_text.encode())
+    check("Good line" in converted and "Late cue" in converted and "Hello broken" not in converted and all(rt.TIMING_RE.match(line) for line in converted.split("\n") if "-->" in line),
+          "ASS: 5000-miestne čísla v čase sa preskočia bez chyby, každý výsledný čas vidí TIMING_RE")
+except Exception as error:  # noqa: BLE001
+    check(False, f"ASS: 5000-miestne čísla v čase ({type(error).__name__})")
+if os.name == "posix":
+    def latin1_tool(name: str, body: bytes) -> str:
+        return fake_tool(name, "shift 3\nfor spec in \"$@\"; do printf '" + body.decode("latin-1") + "' > \"${spec#*:}\"; done\n")
+    latin = latin1_tool("ex-latin1", b"1\\n00:00:01,000 --> 00:00:02,000\\nCaf\\351 au lait\\n")
+    try:
+        rt.Job(str(movie), "sk", client=server.client(), track=1, tools=ftools(latin), autosave=str(fstate / "translate" / "s9.json"))
+        check(False, "film: titulky v inom kódovaní než UTF-8")
+    except rt.TranslateError as error:
+        check("UTF-8" in str(error), f"film: titulky v inom kódovaní než UTF-8 = TranslateError s dôvodom ({error})")
+    except Exception as error:  # noqa: BLE001
+        check(False, f"film: titulky v inom kódovaní než UTF-8 = {type(error).__name__}")
+    tools_dir = folder("cli-tools")
+    for name, source_path in (("mkvmerge", fmerge), ("mkvextract", latin)):
+        shutil.copy(source_path, tools_dir / name)
+        (tools_dir / name).chmod(0o755)
+    os.environ["RSC_MKVTOOLNIX"] = str(tools_dir)
+    try:
+        code, out, err = cli(str(movie), "--to", "sk", "--track", "1")
+        check(code == 1 and "UTF-8" in err + out and "Traceback" not in err + out, f"rscc translate: titulky mimo UTF-8 = kód 1 bez výpisu chyby ({(err + out).strip()[:80]!r})")
+        saved_job = rt.Job
+        def exploding_job(*args, **kwargs):
+            raise ValueError("neplatný vstup")
+        rt.Job = exploding_job
+        try:
+            code, out, err = cli(str(movie), "--to", "sk", "--track", "1")
+            check(code == 1 and "Traceback" not in err + out and "neplatný vstup" in err + out, "rscc translate: ValueError z jadra = kód 1 bez výpisu chyby")
+        finally:
+            rt.Job = saved_job
+    finally:
+        del os.environ["RSC_MKVTOOLNIX"]
+    # text z filmu: riadiace a obojsmerné znaky preč, riadky ostanú
+    dirty = latin1_tool("ex-dirty", b"1\\n00:00:01,000 --> 00:00:02,000\\nHello\\a \\xc2\\x85there\\nSecond line\\n")
+    dirty_srt = fake_dir / "dirty.srt"
+    dirty_data = ("1\n00:00:01,000 --> 00:00:02,000\nHello\x07 there\u202e evil\u200b\nSecond line\n").encode("utf-8")
+    dirty_tool = fake_tool("ex-dirty2", "shift 3\nfor spec in \"$@\"; do cp '" + str(dirty_srt) + "' \"${spec#*:}\"; done\n")
+    dirty_srt.write_bytes(dirty_data)
+    job = rt.Job(str(movie), "sk", client=server.client(), track=1, tools=ftools(dirty_tool), autosave=str(fstate / "translate" / "s10.json"))
+    check("\x07" not in job.extracted and "\u202e" not in job.extracted and "\u200b" not in job.extracted and "Hello there evil\nSecond line" in job.extracted
+          and "Hello there evil" in job.doc.segments[0],
+          f"film: riadiace a obojsmerné znaky sa z titulkov vyhodia, riadky ostanú ({job.extracted!r})")
+    # mkvextract píše donekonečna / visí: zabije sa celá skupina, zostane len čistá chyba
+    pidfile = fake_dir / "endless.pid"
+    endless = fake_tool("ex-endless", f'echo $$ > "{pidfile}"\nshift 3\nfor spec in "$@"; do yes aaaaaaaaaaaaaaaaaaaaaaaaaaaa > "${{spec#*:}}"; done\n')
+    began = time.time()
+    try:
+        rt.Job(str(movie), "sk", client=server.client(), track=1, tools=ftools(endless), autosave=str(fstate / "translate" / "s11.json"))
+        check(False, "nekonečný mkvextract")
+    except rt.TranslateError as error:
+        time.sleep(0.3)
+        alive = subprocess.run(["kill", "-0", pidfile.read_text().strip()], capture_output=True).returncode == 0
+        check(("veľké" in str(error) or "too large" in str(error)) and time.time() - began < 20 and not alive and not [x for x in (fstate / "translate").iterdir() if "work" in x.name],
+              f"nekonečný mkvextract: zabitý pri prekročení veľkosti za {time.time() - began:.1f} s, pracovný priečinok preč")
+    hang = fake_tool("ex-hang", f'echo $$ > "{pidfile}"\nsleep 60\n')
+    saved_extract_seconds = media.MAX_EXTRACT_SECONDS
+    media.MAX_EXTRACT_SECONDS = 1.0
+    began = time.time()
+    try:
+        rt.Job(str(movie), "sk", client=server.client(), track=1, tools=ftools(hang), autosave=str(fstate / "translate" / "s12.json"))
+        check(False, "visiaci mkvextract")
+    except rt.TranslateError as error:
+        time.sleep(0.3)
+        alive = subprocess.run(["kill", "-0", pidfile.read_text().strip()], capture_output=True).returncode == 0
+        check(("dlho" in str(error) or "too long" in str(error)) and time.time() - began < 10 and not alive, f"visiaci mkvextract: po časovom limite zabitý ({time.time() - began:.1f} s)")
+    media.MAX_EXTRACT_SECONDS = saved_extract_seconds
+    # podproces drží rúru po skončení vedúceho: skupina sa zabije hneď, nečaká sa na časový limit
+    child_pid = fake_dir / "grandchild.pid"
+    began = time.time()
+    done = media._run(["sh", "-c", f'sleep 60 & echo $! > "{child_pid}"; echo hotovo'], 30, None)
+    time.sleep(0.3)
+    alive = subprocess.run(["kill", "-0", child_pid.read_text().strip()], capture_output=True).returncode == 0
+    check(done.stdout.strip() == "hotovo" and done.returncode == 0 and time.time() - began < 5 and not alive,
+          f"_run: vnuk držiaci rúru sa po skončení vedúceho zabije hneď ({time.time() - began:.1f} s)")
+
+# hlavička obrázka: rozmery bez dekódovania, strop bodov
+def png_header(width: int, height: int) -> bytes:
+    import struct
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0) + b"\0\0\0\0"
+def tiff_header(width: int, height: int, big: bool = False) -> bytes:
+    import struct
+    end = ">" if big else "<"
+    entries = struct.pack(end + "HHII", 256, 4, 1, width) + struct.pack(end + "HHHH", 257, 3, 1, height) [:8] + struct.pack(end + "HH", height, 0)
+    return (b"MM\x00*" if big else b"II*\x00") + struct.pack(end + "I", 8) + struct.pack(end + "H", 2) + entries
+pics = folder("pics")
+(pics / "ok.png").write_bytes(png_header(1000, 800))
+(pics / "bomb.png").write_bytes(png_header(20000, 20000))
+(pics / "bomb.tif").write_bytes(tiff_header(60000, 60000))
+(pics / "ok-be.tif").write_bytes(tiff_header(100, 100, True))
+(pics / "weird.png").write_bytes(b"GIF89a" + b"\0" * 20)
+(pics / "trunc.jpg").write_bytes(b"\xff\xd8\xff\xe0\x00\x10")
+check(media.image_size(str(pics / "ok.png")) == (1000, 800) and media.image_size(str(pics / "ok-be.tif")) == (100, 100)
+      and media.image_size(str(pics / "bomb.tif")) == (60000, 60000) and media.image_size(str(pics / "weird.png")) is None and media.image_size(str(pics / "trunc.jpg")) is None,
+      "obrázok: rozmery PNG/TIFF z hlavičky, neznámy formát a odrezaný súbor sú None")
+for name, ok in (("ok.png", True), ("bomb.png", False), ("bomb.tif", False), ("weird.png", False), ("trunc.jpg", False)):
+    try:
+        media.check_image_size(str(pics / name))
+        got = True
+    except media.MediaError as error:
+        got = False
+    check(got == ok, f"obrázok {name}: {'prejde' if ok else 'sa odmietne'} ešte pred tesseractom")
+if os.name == "posix":
+    ran_marker = pics / "tesseract-ran"
+    spy = fake_tool("tess-spy", f'if [ "$1" = "--list-langs" ]; then echo eng; exit 0; fi\ntouch "{ran_marker}"\necho text\n')
+    os.environ["RSYNCCOMMANDER_TESSERACT"] = spy
+    try:
+        media.document_pages(str(pics / "bomb.png"), "image")
+        check(False, "obrázok nad 100 Mpx")
+    except media.MediaError as error:
+        check(("priveľa bodov" in str(error) or "too many pixels" in str(error)) and not ran_marker.exists(), "obrázok nad 100 Mpx: tesseract sa vôbec nespustí")
+    os.environ.pop("RSYNCCOMMANDER_TESSERACT", None)
 
 rt.T = saved_T
 # každý text T() v rsc_translate_media.py má anglický preklad

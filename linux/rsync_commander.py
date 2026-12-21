@@ -28449,6 +28449,8 @@ def main() -> int:
         # Povýšený beh z Nastavení (UAC): len zapíše zákaz/povolenie hesiel pre celý počítač a skončí.
         position = sys.argv.index("--set-machine-passwords")
         return write_machine_policy(sys.argv[position + 1] if position + 1 < len(sys.argv) else "")
+    if sys.argv[1:2] == ["--rsc-extract-pdf"] and len(sys.argv) == 3:   # podproces čítania textu PDF (zabalená appka sa volá sama)
+        return rsc_translate.media.extract_pdf_main(sys.argv[2])
     if "--askpass" in sys.argv:
         # ssh sa cez toto okno pýta na heslo (pozri askpass_script).
         position = sys.argv.index("--askpass")

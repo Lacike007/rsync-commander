@@ -37,8 +37,10 @@ import time
 import unicodedata
 from typing import Callable
 
-import rsc_mkv
-import rsc_pdf
+if __name__ == "__main__":   # podproces `python -I tento_súbor --extract-pdf …`: -I nepridáva priečinok skriptu
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rsc_mkv  # noqa: E402
+import rsc_pdf  # noqa: E402
 
 
 def T(text: str) -> str:
@@ -71,6 +73,8 @@ EN_TEXTS = {
     "PDF je príliš veľké.": "The PDF is too large.",
     "PDF má priveľa strán (najviac %d).": "The PDF has too many pages (at most %d).",
     "Obrázok je príliš veľký.": "The image is too large.",
+    "Obrázok má priveľa bodov (najviac %d miliónov).": "The image has too many pixels (at most %d million).",
+    "Titulky z filmu sa rozbaľovali príliš dlho.": "Extracting the subtitles from the film took too long.",
     "Formát „%s“ tu rozpoznávanie textu nečíta.": "Text recognition cannot read the format “%s” here.",
     "V dokumente sa nenašiel žiadny text.": "No text was found in the document.",
     "Dokument nemá textovú vrstvu a rozpoznanie textu tu nie je k dispozícii (treba tesseract, a pri PDF aj poppler-utils).": "The document has no text layer and text recognition is not available here (it needs tesseract, and for PDFs also poppler-utils).",
@@ -95,6 +99,9 @@ PICTURE_SUBTITLES = ("S_HDMV/PGS", "S_VOBSUB", "S_DVBSUB")
 MAX_SUBTITLE_BYTES = 8 << 20     # rozbalené titulky
 MAX_PDF_BYTES = 200 << 20
 MAX_IMAGE_BYTES = 100 << 20
+MAX_IMAGE_PIXELS = 100_000_000   # ~100 Mpx: väčší obrázok by tesseract rozbalil do gigabajtov pamäte
+MAX_EXTRACT_SECONDS = 1800.0     # mkvextract jednej stopy (čítanie celého filmu z pomalého disku môže trvať)
+PDF_CHILD_MEMORY = 3 << 29       # 1,5 GiB (RLIMIT_AS) pre podproces s pypdf
 MAX_PAGES = 500
 MAX_TEXT_BYTES = 8 << 20         # text všetkých strán
 MIN_PAGE_TEXT = 20               # strana s menším textom sa pokladá za sken (rovnako ako v rozpoznaní textu v okne)
@@ -192,11 +199,37 @@ def film_fingerprint(path: str, track: int) -> str:
     return hashlib.sha256(f"mkv:{info.st_size}:{info.st_mtime_ns}:{track}".encode()).hexdigest()
 
 
+WORK_PREFIX = ".rsc-translate-work-"   # + pid vlastníka + „-“ + náhodná časť: osirelé sa dajú rozpoznať (pid už nebeží)
+
+
+def pid_alive(pid: int) -> bool:
+    """Beží proces s týmto pid? (pri neistote True – nič sa potom nezmaže)"""
+    if pid <= 0:
+        return False
+    if ON_WINDOWS:
+        try:
+            import ctypes
+            handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+            if handle:
+                ctypes.windll.kernel32.CloseHandle(handle)
+                return True
+        except (OSError, AttributeError):
+            return True
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 def private_workdir(state_folder: str | None) -> str:
     """Súkromný pracovný priečinok (0700) v priečinku stavov; bez neho v systémovom dočasnom. Volajúci ho zmaže."""
     base = state_folder if state_folder and os.path.isdir(state_folder) and not os.path.islink(state_folder) else None
     try:
-        return tempfile.mkdtemp(prefix=".rsc-translate-work-", dir=base)
+        return tempfile.mkdtemp(prefix=f"{WORK_PREFIX}{os.getpid()}-", dir=base)
     except OSError as error:
         raise MediaError(T("Priečinok pre rozbalené titulky nie je bezpečný: %s") % (base or tempfile.gettempdir())) from error
 
@@ -206,6 +239,14 @@ def remove_workdir(path: str) -> None:
     with contextlib.suppress(OSError):
         if stat.S_ISDIR(os.lstat(path).st_mode):
             shutil.rmtree(path, ignore_errors=True)
+
+
+def subtitle_text(data: bytes) -> str:
+    """Bajty titulkov SRT/VTT z filmu → text v UTF-8 bez riadiacich a obojsmerných znakov (zostávajú riadky); iné kódovanie je chyba."""
+    try:
+        return strip_controls(data.decode("utf-8-sig"))
+    except UnicodeDecodeError:
+        raise MediaError(T("Súbor nie je text v UTF-8.")) from None
 
 
 def extract_subtitle(mkvextract: str, film: str, track: dict, state_folder: str | None, cancel: threading.Event | None = None,
@@ -220,7 +261,10 @@ def extract_subtitle(mkvextract: str, film: str, track: dict, state_folder: str 
         target = os.path.join(work, f"track.{ext}")
         try:
             code, _warnings, errors, cancelled = rsc_mkv.run_gui(
-                rsc_mkv.extract_args(mkvextract, film, [(int(track["id"]), target)]), progress, cancel)
+                rsc_mkv.extract_args(mkvextract, film, [(int(track["id"]), target)]), progress, cancel,
+                limits=(target, MAX_SUBTITLE_BYTES, MAX_EXTRACT_SECONDS))
+        except rsc_mkv.OutputLimit as error:
+            raise MediaError(T("Titulky z filmu sú príliš veľké.") if error.reason == "size" else T("Titulky z filmu sa rozbaľovali príliš dlho.")) from None
         except OSError as error:
             raise MediaError(T("Titulky sa z filmu nepodarilo vybrať: %s") % error) from None
         if cancelled:
@@ -240,7 +284,7 @@ def extract_subtitle(mkvextract: str, film: str, track: dict, state_folder: str 
 
 # ---------------------------------------------------------------- ASS/SSA → SRT
 
-_ASS_TIME = re.compile(r"^\s*(\d+):(\d{1,2}):(\d{1,2})[.:](\d{1,3})\s*$")
+_ASS_TIME = re.compile(r"^\s*(\d{1,3}):(\d{1,2}):(\d{1,2})[.:](\d{1,3})\s*$")
 _OVERRIDE = re.compile(r"\{[^{}]*\}")
 _DRAWING = re.compile(r"\{[^{}]*\\p[1-9][^{}]*\}")
 
@@ -412,6 +456,68 @@ def ocr_languages(tool: str, source: str | None = None, ui: str | None = None) -
     return "+".join(chosen[:4]) or "eng"
 
 
+def image_size(path: str) -> tuple[int, int] | None:
+    """Rozmery (šírka, výška) PNG, JPEG alebo TIFF z hlavičky, bez dekódovania obrázka; None, keď to nie je jeden z týchto formátov
+    alebo je hlavička poškodená."""
+    import struct
+    try:
+        with open(path, "rb") as stream:
+            head = stream.read(32)
+            if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
+                return struct.unpack(">II", head[16:24])
+            if head[:2] == b"\xff\xd8":
+                stream.seek(2)
+                for _ in range(2000):   # značky ide skúmať po jednej; hlavička bez rozmerov sa vzdá
+                    marker = stream.read(1)
+                    while marker == b"\xff":
+                        marker = stream.read(1)
+                    if not marker or marker[0] == 0:
+                        return None
+                    code = marker[0]
+                    if code in (0xD8, 0x01) or 0xD0 <= code <= 0xD7:
+                        continue
+                    size = stream.read(2)
+                    if len(size) < 2:
+                        return None
+                    length = struct.unpack(">H", size)[0]
+                    if code in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                        body = stream.read(5)
+                        if len(body) < 5:
+                            return None
+                        height, width = struct.unpack(">HH", body[1:5])
+                        return width, height
+                    if code == 0xDA:
+                        return None
+                    stream.seek(max(0, length - 2), 1)
+                return None
+            if head[:4] in (b"II*\x00", b"MM\x00*"):
+                end = "<" if head[:2] == b"II" else ">"
+                stream.seek(struct.unpack(end + "I", head[4:8])[0])
+                count = struct.unpack(end + "H", stream.read(2))[0]
+                found: dict[int, int] = {}
+                for _ in range(min(count, 512)):
+                    entry = stream.read(12)
+                    if len(entry) < 12:
+                        break
+                    tag, kind = struct.unpack(end + "HH", entry[:4])
+                    if tag in (256, 257):
+                        found[tag] = struct.unpack(end + "H", entry[8:10])[0] if kind == 3 else struct.unpack(end + "I", entry[8:12])[0]
+                if 256 in found and 257 in found:
+                    return found[256], found[257]
+    except (OSError, struct.error):
+        pass
+    return None
+
+
+def check_image_size(path: str) -> None:
+    """Obrázok s neznámou hlavičkou alebo nad MAX_IMAGE_PIXELS sa odmietne ešte pred spustením tesseractu (kompresná bomba)."""
+    size = image_size(path)
+    if size is None:
+        raise MediaError(T("Formát „%s“ tu rozpoznávanie textu nečíta.") % os.path.splitext(path)[1].lower())
+    if size[0] * size[1] > MAX_IMAGE_PIXELS:
+        raise MediaError(T("Obrázok má priveľa bodov (najviac %d miliónov).") % (MAX_IMAGE_PIXELS // 1_000_000))
+
+
 def ocr_available() -> bool:
     return tesseract_tool() is not None
 
@@ -422,6 +528,7 @@ def _check_cancel(cancel: threading.Event | None) -> None:
 
 
 MAX_STDERR = 64 << 10
+PIPE_GRACE = 1.0   # po skončení vedúceho procesu toľko sekúnd sa ešte čaká na koniec výstupu, potom sa zabije skupina
 
 
 def _run(command: list[str], timeout: float, cancel: threading.Event | None, max_out: int = MAX_TEXT_BYTES * 2):
@@ -453,10 +560,20 @@ def _run(command: list[str], timeout: float, cancel: threading.Event | None, max
     for thread in threads:
         thread.start()
     end = time.monotonic() + timeout
+    left_at: float | None = None
     try:
-        while any(t.is_alive() for t in threads) or process.poll() is None:
+        while True:
+            alive = any(t.is_alive() for t in threads)
+            gone = rsc_mkv._wait_exit(process, 0)   # skončil vedúci proces? (bez zberu: pid ostane obsadený, killpg je bezpečný)
+            if gone and not alive:
+                break
             if box["over"]:
                 break
+            if gone:   # vedúci skončil, no podproces drží rúru otvorenú: po krátkej výdrži sa zabije celá skupina, nečaká sa na časový limit
+                left_at = left_at if left_at is not None else time.monotonic()
+                if time.monotonic() - left_at > PIPE_GRACE:
+                    rsc_pdf._kill_group(process)
+                    break
             if cancel is not None and cancel.is_set():
                 raise Cancelled(T("Zrušené."))
             if time.monotonic() > end:
@@ -495,29 +612,11 @@ class Ocr:
 
 
 def _pdf_text_layer(path: str, cancel: threading.Event | None) -> list[str] | None:
-    """Text strán z textovej vrstvy: pypdf, inak pdftotext; None, keď nie je ani jedno."""
-    library = rsc_pdf.pdf_library()
-    if library is not None:
-        reader = rsc_pdf._pypdf_reader(path)   # zamknuté alebo poškodené PDF dá RuntimeError s radou
-        count = len(reader.pages)
-        if count > MAX_PAGES:
-            raise MediaError(T("PDF má priveľa strán (najviac %d).") % MAX_PAGES)
-        texts = []
-        total = 0
-        for page in reader.pages:
-            _check_cancel(cancel)
-            try:
-                text = page.extract_text() or ""
-            except Exception:  # noqa: BLE001 – poškodená strana: ostane prázdna (prípadne sa rozpozná)
-                text = ""
-            total += len(text.encode("utf-8", "replace"))
-            if total > MAX_TEXT_BYTES * 2:   # priebežný súčet: obrovský text sa nezbiera do konca
-                raise MediaError(T("Text dokumentu je príliš dlhý."))
-            texts.append(text)
-        return texts
+    """Text strán z textovej vrstvy: poppler `pdftotext` (zabiteľný podproces s ohraničeným výstupom), inak pypdf – ten ale v
+    SAMOSTATNOM podprocese s časovým limitom a (POSIX) stropom pamäte, nikdy v tomto procese. None, keď nie je ani jedno."""
     tool = rsc_pdf.which_safe("pdftotext")
     if tool is None:
-        return None
+        return _pypdf_text_layer(path, cancel)
     pages = _pdfinfo_pages(path, cancel)
     if pages is not None and pages > MAX_PAGES:
         raise MediaError(T("PDF má priveľa strán (najviac %d).") % MAX_PAGES)
@@ -529,6 +628,75 @@ def _pdf_text_layer(path: str, cancel: threading.Event | None) -> list[str] | No
     if len(texts) > MAX_PAGES:
         raise MediaError(T("PDF má priveľa strán (najviac %d).") % MAX_PAGES)
     return texts
+
+
+def pypdf_child_command(path: str) -> list[str]:
+    """Príkaz podprocesu, ktorý prečíta text PDF cez pypdf (`extract_pdf_main`). Zabalená appka (PyInstaller) sa spúšťa sama s
+    `--rsc-extract-pdf` (rscc aj okno to vybavia na začiatku main); inak `python -I tento_súbor`, s cestou k pypdf od rodiča."""
+    library = rsc_pdf.pdf_library()
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--rsc-extract-pdf", os.path.abspath(path)]
+    libdir = os.path.dirname(os.path.dirname(os.path.abspath(library.__file__))) if library is not None and getattr(library, "__file__", None) else ""
+    return [sys.executable, "-I", os.path.abspath(__file__), "--extract-pdf", os.path.abspath(path), libdir]
+
+
+def _pypdf_text_layer(path: str, cancel: threading.Event | None) -> list[str] | None:
+    if rsc_pdf.pdf_library() is None:
+        return None
+    done = _run(pypdf_child_command(path), TOOL_TIMEOUT, cancel, MAX_TEXT_BYTES * 2 + (MAX_PAGES + 2))
+    if done.returncode == CHILD_TOO_MANY:
+        raise MediaError(T("PDF má priveľa strán (najviac %d).") % MAX_PAGES)
+    if done.returncode == CHILD_TOO_LONG:
+        raise MediaError(T("Text dokumentu je príliš dlhý."))
+    if done.returncode != 0:
+        raise MediaError((done.stderr or "").strip()[-400:] or rsc_pdf._pdf_error_text(path))
+    texts = split_pages(done.stdout)
+    if len(texts) > MAX_PAGES:
+        raise MediaError(T("PDF má priveľa strán (najviac %d).") % MAX_PAGES)
+    return texts
+
+
+CHILD_TOO_MANY, CHILD_TOO_LONG = 3, 4
+
+
+def extract_pdf_main(path: str, libdir: str = "") -> int:
+    """Podproces: text strán PDF cez pypdf na stdout, strany oddelené \\f. Strany sa idú jednou slučkou s vlastným počítadlom
+    (nikdy sa neverí /Count): po MAX_PAGES + 1 stranách sa končí s kódom CHILD_TOO_MANY. Pamäť je ohraničená (RLIMIT_AS)."""
+    if libdir and libdir not in sys.path:
+        sys.path.append(libdir)
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (PDF_CHILD_MEMORY, PDF_CHILD_MEMORY))
+    except (ImportError, ValueError, OSError):
+        pass   # Windows (bez limitu pamäte, drží ho len časový limit rodiča) a systémy, ktoré RLIMIT_AS nepoznajú
+    try:
+        reader = rsc_pdf._pypdf_reader(path)
+        out = sys.stdout.buffer
+        total = 0
+        count = 0
+        for page in reader.pages:
+            count += 1
+            if count > MAX_PAGES:
+                return CHILD_TOO_MANY
+            try:
+                text = page.extract_text() or ""
+            except Exception:  # noqa: BLE001 – poškodená strana: ostane prázdna (prípadne sa rozpozná)
+                text = ""
+            text = text.replace("\f", " ")
+            chunk = text.encode("utf-8", "replace")
+            total += len(chunk)
+            if total > MAX_TEXT_BYTES * 2:
+                return CHILD_TOO_LONG
+            out.write(chunk + b"\f")
+        out.flush()
+        return 0
+    except Exception as error:  # noqa: BLE001 – zamknuté či poškodené PDF: správa na stderr
+        sys.stderr.write(str(error)[:400] + "\n")
+        return 1
+
+
+if __name__ == "__main__" and len(sys.argv) >= 3 and sys.argv[1] == "--extract-pdf":
+    sys.exit(extract_pdf_main(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""))
 
 
 def _pdfinfo_pages(path: str, cancel: threading.Event | None) -> int | None:
@@ -575,6 +743,7 @@ def document_pages(path: str, kind: str, cancel: threading.Event | None = None, 
         ocr = Ocr(source, ui, cancel)
         if not ocr.tool:
             raise MediaError(T("Dokument nemá textovú vrstvu a rozpoznanie textu tu nie je k dispozícii (treba tesseract, a pri PDF aj poppler-utils)."))
+        check_image_size(path)
         say(T("Rozpoznávam text, strana %d z %d…") % (1, 1))
         return [ocr.image(path)]
     if os.path.getsize(path) > MAX_PDF_BYTES:
@@ -586,6 +755,8 @@ def document_pages(path: str, kind: str, cancel: threading.Event | None = None, 
         if isinstance(error, MediaError):
             raise
         raise MediaError(str(error)) from None
+    if texts is not None and len(texts) > MAX_PAGES:   # poistka pre každý čítač: nikdy viac než MAX_PAGES strán do rozpoznávania
+        raise MediaError(T("PDF má priveľa strán (najviac %d).") % MAX_PAGES)
     missing = [i for i, text in enumerate(texts or []) if len(text.strip()) <= MIN_PAGE_TEXT] if texts is not None else None
     if texts is not None and not missing:
         return texts

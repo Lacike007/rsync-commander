@@ -71,6 +71,8 @@ enum Translate {
     static let maxPages = 500
     static let maxTextBytes = 8 << 20
     static let ocrTotalSeconds: TimeInterval = 1800
+    static let ocrPageSeconds: TimeInterval = 300
+    static let maxImagePixels = 100_000_000
     /// Najviac filmov v jednom okne (každý má vlastný výber stopy).
     static let maxFilms = 6
 
@@ -124,6 +126,10 @@ enum Translate {
             guard lstat(folder, &info) == 0 else { throw QuickActions.OCRFailure(message: L("Priečinok pre rozpracované preklady nie je bezpečný: \(folder)")) }
         }
         guard (info.st_mode & S_IFMT) == S_IFDIR, info.st_uid == getuid() else {
+            throw QuickActions.OCRFailure(message: L("Priečinok pre rozpracované preklady nie je bezpečný: \(folder)"))
+        }
+        // Text dokumentu patrí len nám: priečinok, do ktorého by mohol zapisovať niekto iný (skupina, ostatní), sa sprísni na 0700 (je náš).
+        if (info.st_mode & 0o077) != 0, chmod(folder, 0o700) != 0 {
             throw QuickActions.OCRFailure(message: L("Priečinok pre rozpracované preklady nie je bezpečný: \(folder)"))
         }
         let text = pages.map(cleanPage).joined(separator: "\u{0C}") + "\u{0C}"
@@ -695,7 +701,16 @@ final class TranslateController {
             }
         }
         func launchNow(pagesFile: String?) {
+            // Text dokumentu v súbore nesmie ostať, keď sa žiadosť nikdy neodošle (zrušené pred odoslaním, jadro sa nespustilo).
+            func discard() { if let pagesFile { unlink(pagesFile) } }
+            if task.isCancelled {
+                discard()
+                finished = true
+                task.state = .cancelled
+                return complete(connection, pending, outputs: [])
+            }
             do { try connection.launch() } catch {
+                discard()
                 current = nil
                 return fail(pending, message: L("Jadro prekladu sa nepodarilo spustiť: ") + error.localizedDescription)
             }

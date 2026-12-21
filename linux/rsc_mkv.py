@@ -71,6 +71,14 @@ class MkvError(Exception):
     """Čitateľná správa pre používateľa."""
 
 
+class OutputLimit(MkvError):
+    """Nástroj prekročil povolenú veľkosť výstupu (`reason` = "size") alebo čas (`reason` = "time"); nástroj je už zabitý."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 class Cancel(threading.Event):
     """Zrušenie práce: `set()` = pokojné (nástroj dostane SIGTERM, po KILL_AFTER SIGKILL); `kill()` = hneď SIGKILL celej skupiny
     (druhé Ctrl+C alebo SIGTERM počas upratovania). Pracovný priečinok sa zmaže v oboch prípadoch."""
@@ -459,10 +467,13 @@ def parse_gui_line(line: str) -> tuple[str, object] | None:
 # ------------------------------------------------------------------------------------------ beh
 
 def run_gui(args: list[str], progress: Callable[[int], None] | None = None,
-            cancel: threading.Event | None = None) -> tuple[int, list[str], list[str], bool]:
+            cancel: threading.Event | None = None,
+            limits: tuple[str, int, float] | None = None) -> tuple[int, list[str], list[str], bool]:
     """Spustí mkvmerge/mkvextract s `--gui-mode`; vráti (kód, varovania, chyby, zrušené). Čítanie výstupu beží vo vlastnom
     vlákne, takže sa dá zrušiť aj vtedy, keď program mlčí. Zrušenie: terminate celej skupiny, po KILL_AFTER s kill.
-    Riadok dlhší ako MAX_LINE sa zahodí (nikdy sa nečíta celý do pamäte)."""
+    Riadok dlhší ako MAX_LINE sa zahodí (nikdy sa nečíta celý do pamäte).
+    `limits` = (súbor, najviac bajtov, najviac sekúnd): keď súbor počas zápisu narastie nad strop alebo beh trvá dlhšie, celá skupina
+    sa zabije a vyhodí sa OutputLimit (pre nástroj, ktorý píše do súkromného priečinka a nesmie zaplniť disk)."""
     warnings: list[str] = []
     errors: list[str] = []
     process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -492,9 +503,20 @@ def run_gui(args: list[str], progress: Callable[[int], None] | None = None,
     reader = threading.Thread(target=read, daemon=True)
     reader.start()
     cancelled = False
+    limit_hit = ""
+    started = time.monotonic()
     while True:
         if _wait_exit(process, 0.1):
             break
+        if limits is not None:
+            try:
+                too_big = os.path.getsize(limits[0]) > limits[1]
+            except OSError:
+                too_big = False
+            if too_big or time.monotonic() - started > limits[2]:
+                limit_hit = "size" if too_big else "time"
+                _kill_group(process)
+                break
         if cancel is not None and cancel.is_set():
             if _wait_exit(process, 0):
                 break   # nástroj skončil sám v tom istom okamihu: nič sa nezabíja, výsledok sa posúdi podľa kódu (a prípadného zrušenia používateľom)
@@ -514,6 +536,8 @@ def run_gui(args: list[str], progress: Callable[[int], None] | None = None,
     process.wait()
     reader.join(5)
     process.stdout.close()
+    if limit_hit:
+        raise OutputLimit(limit_hit)
     # Zrušené tesne po skončení: výsledok sa zahodí (rovnako ako v Swifte), ale len keď to chcel používateľ. Poistka pri plnom disku
     # (`own`) zahadzuje len vtedy, keď nástroj naozaj dostal signál (vetva vyššie); sám dokončený výstup ostáva.
     late = getattr(cancel, "user_is_set", None) or (cancel.is_set if cancel is not None else None)
