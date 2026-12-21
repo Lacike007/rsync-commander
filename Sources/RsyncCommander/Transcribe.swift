@@ -1,6 +1,50 @@
 // Len macOS: tento súbor potrebuje AppKit (klient podprocesu je v CastClient.swift).
 #if canImport(AppKit)
 import AppKit
+import CryptoKit
+
+/// Hľadanie uložených prepisov v dialógu: každá cesta musí dostať odpoveď `saved` (aj s chybou), inak by tlačidlo zostalo vypnuté.
+/// Chyba jadra (`error`, `saved` s textom) alebo jeho zánik čakanie ukončí a ukáže sa používateľovi – dialóg sa nikdy nezasekne.
+struct SavedLookup {
+    var generation = 0   // číslo hľadania; odpovede z prechádzajúcej voľby modelu či jazyka sa zahodia
+    var pending: Set<String> = []
+    var saved: [String: (segments: Int, doneMs: Int)] = [:]
+    var error = ""
+
+    mutating func reset() { generation += 1; pending = []; saved = [:]; error = "" }
+
+    /// Začne hľadanie pre `paths`; vráti číslo hľadania (posiela sa ako `tag`).
+    mutating func begin(_ paths: [String]) -> Int {
+        reset()
+        pending = Set(paths)
+        return generation
+    }
+
+    /// Spracuje udalosť; vráti true, keď sa zmenil stav (treba prekresliť).
+    mutating func handle(_ event: TranscribeEvent) -> Bool {
+        switch event {
+        case .saved(let path, let segments, let doneMs, _, let tag, let message):
+            guard tag == generation, pending.contains(path) else { return false }
+            pending.remove(path)
+            if segments > 0 { saved[path] = (segments, doneMs) }
+            if !message.isEmpty { error = message }
+            return true
+        case .error(let message):
+            pending = []
+            error = message
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Jadro zaniklo bez odpovede.
+    mutating func connectionLost() {
+        guard !pending.isEmpty else { return }
+        pending = []
+        error = L("Jadro prepisu skončilo bez výsledku.")
+    }
+}
 
 /// Prepis reči na text: jadro je to isté ako `rscc transcribe` a okno Linux/Windows (linux/rsc_transcribe.py), appka ho spúšťa cez
 /// `rscc transcribe-serve` (JSON riadky na stdin a stdout, ako pri preklade). Jadro číta segmenty, ktoré whisper-cli vypisuje počas
@@ -22,6 +66,40 @@ enum Transcribe {
 
     /// Súbor so stavmi jadro píše do podpriečinka `transcribe` tohto priečinka (rovnako ako stavy prekladu).
     static var stateBase: String { Translate.stateBase }
+
+    /// Zámok zdrojového súboru: ten istý súbor (`<hash>.lock` v priečinku stavov, flock) ako v jadre (rsc_transcribe.SourceLock); naraz
+    /// teda prepisuje najviac jedna úloha – nová cez `rscc transcribe-serve`, `rscc transcribe`, druhá inštancia aj starý jednoduchý
+    /// prepis (OpenAI whisper). Zámok zaniká aj pri páde procesu. Vráti deskriptor, alebo nil, keď súbor práve prepisuje niekto iný.
+    static var lockBaseOverride: String?   // len pre test
+
+    static func lockSource(_ path: String) -> Int32? {
+        let folder = (lockBaseOverride ?? stateBase) + "/transcribe"
+        let fm = FileManager.default
+        if let info = try? fm.attributesOfItem(atPath: folder) {
+            guard info[.type] as? FileAttributeType == .typeDirectory else { return nil }
+        } else if (try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])) == nil {
+            return nil
+        }
+        let key = SHA256.hash(data: Data(("lock\0" + URL(fileURLWithPath: path).standardizedFileURL.path).utf8))
+            .map { String(format: "%02x", $0) }.joined().prefix(40)
+        let lock = folder + "/" + key + ".lock"
+        for _ in 0..<5 {
+            let fd = open(lock, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { return nil }
+            guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); return nil }
+            var mine = stat(), onDisk = stat()
+            if fstat(fd, &mine) == 0, stat(lock, &onDisk) == 0, mine.st_ino == onDisk.st_ino { return fd }
+            close(fd)   // súbor medzitým zmazala iná úloha: zámok treba na tom, čo v priečinku naozaj je
+        }
+        return nil
+    }
+
+    static func unlockSource(_ path: String, _ fd: Int32) {
+        let key = SHA256.hash(data: Data(("lock\0" + URL(fileURLWithPath: path).standardizedFileURL.path).utf8))
+            .map { String(format: "%02x", $0) }.joined().prefix(40)
+        unlink((lockBaseOverride ?? stateBase) + "/transcribe/" + key + ".lock")   // ešte pod zámkom
+        close(fd)
+    }
 
     /// Poznámka ku katalógovému modelu (rovnaká ako v Nastaveniach); vlastný model ju nemá.
     static func modelNote(_ path: String) -> String {
@@ -47,7 +125,7 @@ enum TranscribeEvent: Equatable {
     }
 
     case models([ModelInfo], whisper: Bool, ffmpeg: Bool)
-    case saved(path: String, segments: Int, doneMs: Int, durationMs: Int?, tag: Int)
+    case saved(path: String, segments: Int, doneMs: Int, durationMs: Int?, tag: Int, message: String)
     case segment(path: String, index: Int, start: Int, end: Int, text: String)
     case progress(path: String, percent: Int?, doneMs: Int, durationMs: Int?)
     case finished(path: String, outputs: [String])
@@ -80,7 +158,8 @@ enum TranscribeEvent: Equatable {
             return .models(list, whisper: (body["whisper_cli"] as? Bool) == true, ffmpeg: (body["ffmpeg"] as? Bool) == true)
         case "saved":
             return .saved(path: path, segments: int(body["segments"]) ?? 0, doneMs: int(body["done_ms"]) ?? 0,
-                          durationMs: int(body["duration_ms"]), tag: int(body["tag"]) ?? 0)
+                          durationMs: int(body["duration_ms"]), tag: int(body["tag"]) ?? 0,
+                          message: FileInfo.clean((body["message"] as? String) ?? "", limit: 300))
         case "segment":
             let start = int(body["start"], max: 1.44e9) ?? 0
             let end = max(start, int(body["end"], max: 1.44e9) ?? start)

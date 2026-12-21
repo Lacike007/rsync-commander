@@ -1472,6 +1472,22 @@ if (modeFlag("--translate-selftest") != nil) {
           "požiadavka start: pokračovanie len pre súbory s uloženým stavom, voliteľné polia")
     check(CastClient.encode(ra) != nil, "požiadavka sa dá zakódovať do JSON riadku")
 
+    // Hľadanie uložených prepisov v dialógu sa nikdy nezasekne: každá odpoveď, chyba aj zánik jadra ukončí čakanie.
+    var lookup = SavedLookup()
+    var tagA = lookup.begin(["/a", "/b"])
+    check(lookup.pending == ["/a", "/b"], "dialóg: po začatí hľadania sa čaká na obe cesty")
+    check(!lookup.handle(.saved(path: "/a", segments: 0, doneMs: 0, durationMs: nil, tag: tagA + 5, message: "")) && lookup.pending.count == 2, "dialóg: odpoveď z iného hľadania sa zahodí")
+    check(lookup.handle(.saved(path: "/a", segments: 3, doneMs: 5000, durationMs: nil, tag: tagA, message: "")) && lookup.saved["/a"]?.segments == 3 && lookup.pending == ["/b"], "dialóg: odpoveď s uloženým stavom")
+    check(lookup.handle(.saved(path: "/b", segments: 0, doneMs: 0, durationMs: nil, tag: tagA, message: "Model nie je model whisper.cpp (ggml): x")) && lookup.pending.isEmpty
+          && lookup.error.hasPrefix("Model nie je"), "dialóg: odpoveď s chybou ukončí čakanie a chybu ukáže")
+    tagA = lookup.begin(["/a"])
+    check(lookup.error.isEmpty && lookup.handle(.error("jadro: zlá voľba")) && lookup.pending.isEmpty && lookup.error == "jadro: zlá voľba", "dialóg: udalosť error ukončí čakanie (tlačidlo sa nezasekne)")
+    _ = lookup.begin(["/a", "/b"])
+    lookup.connectionLost()
+    check(lookup.pending.isEmpty && !lookup.error.isEmpty, "dialóg: zánik jadra ukončí čakanie")
+    lookup.reset()
+    check(!lookup.handle(.progress(path: "/a", percent: 5, doneMs: 0, durationMs: nil)) && lookup.error.isEmpty, "dialóg: cudzie udalosti stav nemenia")
+
     guard let python = TerminalCommand.python() else {
         print("preskočené: bez Pythonu 3 sa nedá skúsiť jadro ani falošný motor")
         exit(failed == 0 ? 0 : 1)
@@ -1651,7 +1667,8 @@ if (modeFlag("--transcribe-selftest") != nil) {
           "udalosť failed: prázdny uložený stav sa neráta")
     check(TranscribeEvent.from("finished", ["path": "/a", "outputs": ["/a.txt", "relative.txt", 5, "/b\u{0}c"]]) == .finished(path: "/a", outputs: ["/a.txt"]),
           "udalosť finished: len absolútne cesty bez nulového znaku")
-    check(TranscribeEvent.from("saved", ["path": "/a", "segments": 4, "done_ms": 8000, "duration_ms": 20000, "tag": 7]) == .saved(path: "/a", segments: 4, doneMs: 8000, durationMs: 20000, tag: 7)
+    check(TranscribeEvent.from("saved", ["path": "/a", "segments": 4, "done_ms": 8000, "duration_ms": 20000, "tag": 7]) == .saved(path: "/a", segments: 4, doneMs: 8000, durationMs: 20000, tag: 7, message: "")
+          && TranscribeEvent.from("saved", ["path": "/a", "tag": 2, "message": "bad\u{7} model"]) == .saved(path: "/a", segments: 0, doneMs: 0, durationMs: nil, tag: 2, message: "bad model")
           && TranscribeEvent.from("partial", ["path": "/a", "outputs": ["/a (čiastočný).txt"], "segments": 2]) == .partial(path: "/a", outputs: ["/a (čiastočný).txt"], segments: 2)
           && TranscribeEvent.from("mystery", [:]) == nil && TranscribeEvent.from("error", ["message": "m\u{7}"]) == .error("m"), "udalosti saved, partial, error a neznáma")
     check(TranscribeEvent.from("models", ["models": [["path": "/m/ggml-tiny.bin", "name": "ggml-tiny.bin", "english_only": false], ["path": "relative"], 7], "whisper_cli": true])
@@ -1736,7 +1753,7 @@ if (modeFlag("--transcribe-selftest") != nil) {
             events.removeAll()
             c.send(["cmd": "saved", "path": audio, "model": model, "state_dir": state, "tag": 7])
             spin(10) { !events.isEmpty }
-            check(events.first == .saved(path: audio, segments: 0, doneMs: 0, durationMs: nil, tag: 7), "rscc transcribe-serve: bez uloženého stavu saved = 0")
+            check(events.first == .saved(path: audio, segments: 0, doneMs: 0, durationMs: nil, tag: 7, message: ""), "rscc transcribe-serve: bez uloženého stavu saved = 0")
             events.removeAll()
             c.send(TranscribeOptions(model: model, language: "sk", formats: ["txt", "srt"]).request(path: audio).merging(["state_dir": state]) { $1 })
             spin(15) { events.filter { if case .segment = $0 { return true } else { return false } }.count >= 2 }
@@ -1776,9 +1793,38 @@ if (modeFlag("--transcribe-selftest") != nil) {
             try? fm.createSymbolicLink(atPath: evil + "/transcribe", withDestinationPath: target)
             events.removeAll()
             c.send(opts.request("saved", path: audio, tag: 1).merging(["state_dir": evil, "model": model]) { $1 })
-            spin(10) { events.count >= 2 }
-            check(events.contains { if case .error = $0 { return true } else { return false } } && events.contains { if case .saved(_, 0, _, _, 1) = $0 { return true } else { return false } }
+            spin(10) { !events.isEmpty }
+            check(events.contains { if case .saved(_, 0, _, _, 1, let message) = $0 { return !message.isEmpty } else { return false } }
                   && ((try? fm.contentsOfDirectory(atPath: target)) ?? ["x"]).isEmpty, "rscc transcribe-serve: odkaz namiesto priečinka so stavmi sa odmietne")
+            // Chybná voľba v `saved` vždy dostane odpoveď s textom chyby (inak by sa dialóg zasekol na „Kontrolujem…“).
+            let broken = base + "/ggml-broken.bin"
+            try? Data("<html>404</html>".utf8).write(to: URL(fileURLWithPath: broken))
+            events.removeAll()
+            c.send(["cmd": "saved", "path": audio, "model": broken, "state_dir": state, "tag": 11])
+            c.send(["cmd": "saved", "path": base + "/missing.wav", "model": model, "state_dir": state, "tag": 12])
+            c.send(["cmd": "saved", "path": audio, "model": model, "language": "klingon", "state_dir": state, "tag": 13])
+            spin(15) { events.count >= 3 }
+            var replies: [Int: String] = [:]
+            for case .saved(_, 0, _, _, let tag, let message) in events { replies[tag] = message }
+            check(Set(replies.keys) == [11, 12, 13] && replies.values.allSatisfy { !$0.isEmpty }, "rscc transcribe-serve: saved s chybnou voľbou (poškodený model, chýbajúci súbor, zlý jazyk) odpovie s chybou")
+            // Ten istý súbor naraz neprepisujú dve úlohy: zámok jadra (flock) drží aj Mac (starý jednoduchý prepis) a naopak.
+            let lockBase = base + "/lockbase"
+            let holder = Process()
+            holder.executableURL = URL(fileURLWithPath: python)
+            holder.arguments = ["-I", "-c", "import sys, time; sys.path.insert(0, sys.argv[1]); import rsc_transcribe as r; l = r.SourceLock(sys.argv[2], sys.argv[3]).acquire(); print('held', flush=True); time.sleep(60)", linux, lockBase, audio]
+            let heldPipe = Pipe()
+            holder.standardOutput = heldPipe
+            try? holder.run()
+            _ = heldPipe.fileHandleForReading.availableData
+            Transcribe.lockBaseOverride = lockBase
+            check(Transcribe.lockSource(audio) == nil, "zámok: súbor, ktorý prepisuje jadro v Pythone, Mac neprepíše naraz")
+            holder.terminate()
+            holder.waitUntilExit()
+            let mine = Transcribe.lockSource(audio)
+            check(mine != nil && Transcribe.lockSource(audio) == nil, "zámok: po zániku držiteľa ho Mac získa a druhý pokus je odmietnutý")
+            if let mine { Transcribe.unlockSource(audio, mine) }
+            check(((try? fm.contentsOfDirectory(atPath: lockBase + "/transcribe")) ?? ["x"]).isEmpty, "zámok: po uvoľnení nezostane súbor zámku")
+            Transcribe.lockBaseOverride = nil
             c.close()
             spin(3) { !c.isRunning }
             check(!c.isRunning, "rscc transcribe-serve skončí po quit")

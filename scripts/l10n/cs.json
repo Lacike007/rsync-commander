@@ -2750,5 +2750,6 @@
  "transcribe: neznámy formát „%@“ (txt, srt alebo vtt).": "transcribe: neznámý formát „%@“ (txt, srt nebo vtt).",
  "Nainštalované modely:": "Nainstalované modely:",
  "predvolený": "výchozí",
- "Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "Rozpracovaný přepis je uložen (%@ segmentů, do %@); pokračujte přes --resume."
+ "Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "Rozpracovaný přepis je uložen (%@ segmentů, do %@); pokračujte přes --resume.",
+ "Tento súbor sa práve prepisuje inde.": "Tento soubor se právě přepisuje jinde."
 }

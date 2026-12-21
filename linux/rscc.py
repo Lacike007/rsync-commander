@@ -5619,14 +5619,19 @@ class TranscribeServe(CastServe):
             threading.Thread(target=self.send_models, daemon=True).start()
             return False
         if cmd in ("saved", "partial", "start"):
+            tag = request.get("tag")
+            tag = tag if isinstance(tag, int) and not isinstance(tag, bool) and 0 <= tag < 1 << 31 else 0
             try:
                 opts = self.options(request)
             except (ValueError, TypeError) as problem:
-                self.error(str(problem))
+                if cmd == "saved":   # appka na „saved“ čaká na každú cestu: odpoveď vždy príde, s textom chyby (žiadne tiché zaseknutie okna)
+                    path = request.get("path")
+                    self.emit({"event": "saved", "path": path if isinstance(path, str) and len(path) <= 4096 else "", "segments": 0, "done_ms": 0,
+                               "duration_ms": None, "tag": tag, "message": str(problem)[:300]})
+                else:
+                    self.error(str(problem))
                 return False
             if cmd == "saved":
-                tag = request.get("tag")
-                tag = tag if isinstance(tag, int) and not isinstance(tag, bool) and 0 <= tag < 1 << 31 else 0
                 threading.Thread(target=self.find_saved, args=(opts, tag), daemon=True).start()
                 return False
             if self.worker is not None and self.worker.is_alive():
@@ -5654,13 +5659,17 @@ class TranscribeServe(CastServe):
     def find_saved(self, opts: dict, tag: int) -> None:
         engine = self.engine
         info = None
+        message = ""
         try:
             info = engine.find_saved(opts["base"], opts["path"], opts["model"], opts["language"], opts["translate"])
         except engine.TranscribeError as problem:   # nebezpečný priečinok so stavmi; odpoveď „saved“ aj tak príde (appka na ňu čaká)
-            self.error(str(problem))
+            message = str(problem)[:300]
         info = info or {"segments": 0, "done_ms": 0, "duration_ms": None}
-        self.emit({"event": "saved", "path": opts["path"], "segments": info["segments"], "done_ms": info["done_ms"],
-                   "duration_ms": info["duration_ms"], "tag": tag})
+        event = {"event": "saved", "path": opts["path"], "segments": info["segments"], "done_ms": info["done_ms"],
+                 "duration_ms": info["duration_ms"], "tag": tag}
+        if message:
+            event["message"] = message
+        self.emit(event)
 
     def save_partial(self, opts: dict) -> None:
         engine = self.engine

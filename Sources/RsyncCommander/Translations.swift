@@ -3683,6 +3683,7 @@ enum Translations {
         "Prepis: %@": "Transcript: %@",
         "Prepisujem…": "Transcribing…",
         "Segmentov: %@": "Segments: %@",
+        "Tento súbor sa práve prepisuje inde.": "This file is being transcribed elsewhere right now.",
     ]
     static let fr: [String: String] = [
         "Ďalej": "Suivant",
@@ -5857,6 +5858,7 @@ enum Translations {
         "Prepis: %@": "Transcription : %@",
         "Prepisujem…": "Transcription en cours…",
         "Segmentov: %@": "Segments : %@",
+        "Tento súbor sa práve prepisuje inde.": "Ce fichier est en cours de transcription ailleurs.",
     ]
     static let es: [String: String] = [
         "Ďalej": "Siguiente",
@@ -8031,6 +8033,7 @@ enum Translations {
         "Prepis: %@": "Transcripción: %@",
         "Prepisujem…": "Transcribiendo…",
         "Segmentov: %@": "Segmentos: %@",
+        "Tento súbor sa práve prepisuje inde.": "Este archivo se está transcribiendo en otro lugar.",
     ]
     static let cs: [String: String] = [
         "Ďalej": "Dále",
@@ -10205,6 +10208,7 @@ enum Translations {
         "Prepis: %@": "Přepis: %@",
         "Prepisujem…": "Přepisuji…",
         "Segmentov: %@": "Segmentů: %@",
+        "Tento súbor sa práve prepisuje inde.": "Tento soubor se právě přepisuje jinde.",
     ]
     static let pl: [String: String] = [
         "Ďalej": "Dalej",
@@ -12379,6 +12383,7 @@ enum Translations {
         "Prepis: %@": "Transkrypcja: %@",
         "Prepisujem…": "Transkrybuję…",
         "Segmentov: %@": "Segmentów: %@",
+        "Tento súbor sa práve prepisuje inde.": "Ten plik jest właśnie transkrybowany gdzie indziej.",
     ]
 
     static func table(_ language: String) -> [String: String] {

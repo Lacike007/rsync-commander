@@ -44,9 +44,9 @@ final class TranscribeDialog: NSObject {
     private let areaWidth: CGFloat = 470
     private let defaultModel = Whisper.model()
     private var connection: TranscribeConnection?
-    private var saved: [String: (segments: Int, doneMs: Int)] = [:]
-    private var pendingPaths: Set<String> = []
-    private var generation = 0   // číslo hľadania; odpovede z prechádzajúcej voľby modelu či jazyka sa zahodia
+    private var lookup = SavedLookup()
+    private var saved: [String: (segments: Int, doneMs: Int)] { lookup.saved }
+    private var pendingPaths: Set<String> { lookup.pending }
 
     init(paths: [String]) {
         self.paths = paths
@@ -199,9 +199,7 @@ final class TranscribeDialog: NSObject {
 
     /// Rozpracované prepisy zvoleného modelu a jazyka sa hľadajú v jadre (zmenený zdroj stav zneplatní).
     private func findSaved() {
-        generation += 1
-        saved = [:]
-        pendingPaths = []
+        lookup.reset()
         resumeBox.isHidden = true
         guard let chosen = modelPath else {
             checkLabel.isHidden = true
@@ -211,10 +209,13 @@ final class TranscribeDialog: NSObject {
         if connection == nil {
             connection = TranscribeConnection()
             connection?.onEvent = { [weak self] event in
-                guard let self, case .saved(let path, let segments, let doneMs, _, let tag) = event, tag == self.generation,
-                      self.pendingPaths.contains(path) else { return }
-                self.pendingPaths.remove(path)
-                if segments > 0 { self.saved[path] = (segments, doneMs) }
+                guard let self, self.lookup.handle(event) else { return }
+                self.showSaved()
+            }
+            connection?.onExit = { [weak self] in
+                guard let self else { return }
+                self.lookup.connectionLost()
+                self.connection = nil
                 self.showSaved()
             }
             do { try connection?.launch() } catch { connection = nil }
@@ -224,7 +225,7 @@ final class TranscribeDialog: NSObject {
             updateEnabled()
             return
         }
-        pendingPaths = Set(paths)
+        let generation = lookup.begin(paths)
         checkLabel.isHidden = false
         updateEnabled()
         let options = TranscribeOptions(model: chosen, language: languageCode, translate: translate.state == .on && translate.isEnabled)
@@ -246,9 +247,11 @@ final class TranscribeDialog: NSObject {
     private func updateEnabled() {
         let english = modelPath.map(Whisper.isEnglishOnly) ?? false
         let wrong = english && !["auto", "en"].contains(languageCode)
-        problem.isHidden = !wrong
+        problem.isHidden = !wrong && lookup.error.isEmpty
         if wrong, let path = modelPath {
             problem.stringValue = L("Model \((path as NSString).lastPathComponent) vie len angličtinu – slovenčinu, češtinu ani iné jazyky neprepíše. Stiahnite viacjazyčný model (bez .en v názve), napr. ggml-large-v3-turbo-q5_0.bin.")
+        } else if !lookup.error.isEmpty {
+            problem.stringValue = lookup.error   // chyba jadra (napr. model nie je ggml): ukáže sa, tlačidlo ostane použiteľné
         }
         alert.buttons.first?.isEnabled = modelPath != nil && !selectedFormats.isEmpty && !wrong && pendingPaths.isEmpty
     }

@@ -2750,5 +2750,6 @@
  "transcribe: neznámy formát „%@“ (txt, srt alebo vtt).": "transcribe : format « %@ » inconnu (txt, srt ou vtt).",
  "Nainštalované modely:": "Modèles installés :",
  "predvolený": "par défaut",
- "Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "La transcription inachevée est enregistrée (%@ segments, jusqu’à %@) ; reprenez avec --resume."
+ "Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "La transcription inachevée est enregistrée (%@ segments, jusqu’à %@) ; reprenez avec --resume.",
+ "Tento súbor sa práve prepisuje inde.": "Ce fichier est en cours de transcription ailleurs."
 }
