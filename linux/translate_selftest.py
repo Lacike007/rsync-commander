@@ -888,6 +888,52 @@ mark = count()
 send({"cmd": "check_glossary", "path": "relative.txt"})
 event = wait_for("glossary", after=mark)
 check(bool(event) and event["message"] != "", "translate-serve: check_glossary odmietne relatívnu cestu")
+# Overovanie slovníka: jedno vlákno, najnovšia požiadavka vyhráva, zahltenie nevyrobí viac vlákien (priamo na triede, s pomalým falošným jadrom).
+class SlowGlossaryEngine:
+    TranslateError = rt.TranslateError
+
+    def __init__(self) -> None:
+        self.gate, self.started = threading.Event(), threading.Event()
+        self.lock = threading.Lock()
+        self.seen: list = []
+        self.running = self.peak = 0
+
+    def load_glossary(self, path: str) -> dict:
+        with self.lock:
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+            self.seen.append(path)
+        self.started.set()
+        self.gate.wait(15)
+        with self.lock:
+            self.running -= 1
+        return {"a": "b"}
+
+
+slow = SlowGlossaryEngine()
+events_out = io.StringIO()
+glossaries = [d / f"slow{i}.txt" for i in range(40)]
+for path in glossaries:
+    path.write_text("a = b\n")
+serve = rscc.TranslateServe(io.BytesIO(), events_out, slow)
+threads_before = threading.active_count()
+serve.handle("check_glossary", {"path": str(glossaries[0])})
+check(slow.started.wait(10), "translate-serve: overenie slovníka sa spustilo")
+for path in glossaries[1:]:
+    serve.handle("check_glossary", {"path": str(path)})
+check(threading.active_count() <= threads_before + 1, f"translate-serve: 40 požiadaviek na slovník = jedno vlákno ({threading.active_count() - threads_before})")
+slow.gate.set()
+end = time.time() + 10
+while time.time() < end and serve.glossary_thread is not None:
+    time.sleep(0.02)
+replies = [json.loads(line) for line in events_out.getvalue().splitlines() if line]
+check(slow.seen == [str(glossaries[0]), str(glossaries[-1])] and slow.peak == 1, f"translate-serve: slovník – bežiaca a najnovšia požiadavka, staršie sa zahodili ({len(slow.seen)})")
+check([r["path"] for r in replies] == [str(glossaries[0]), str(glossaries[-1])] and all(r["entries"] == 1 for r in replies), "translate-serve: slovník – odpoveď na bežiacu a na najnovšiu")
+serve.handle("check_glossary", {"path": str(glossaries[1])})
+end = time.time() + 10
+while time.time() < end and serve.glossary_thread is not None:
+    time.sleep(0.02)
+check(slow.seen[-1] == str(glossaries[1]) and serve.glossary_thread is None, "translate-serve: slovník – po dobehnutí sa nová požiadavka spracuje")
 server.chats.clear()
 mark = count()
 send({"cmd": "start", "path": str(d / "i.txt"), "target": "de", "source": "en", "model": "translategemma:4b", "glossary": str(d / "g.txt"),

@@ -37,6 +37,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [AI: Claude, ChatGPT, Gemini, Copilot a AI agent](#ai-claude-chatgpt-gemini-copilot-a-ai-agent)
   - [Rsync Commander ako nástroj pre AI (MCP)](#rsync-commander-ako-nástroj-pre-ai-mcp)
 - [Otvoriť archív ako priečinok](#otvoriť-archív-ako-priečinok)
+- [Funkcie a doplnky](#funkcie-a-doplnky)
 - [Pomocné nástroje](#pomocné-nástroje)
 - [Premenovať viac položiek naraz](#premenovať-viac-položiek-naraz)
 - [Terminál v otvorenom priečinku](#terminál-v-otvorenom-priečinku)
@@ -1123,14 +1124,25 @@ klávesmi; riadok `..` navrchu z archívu vyjde.
   `brew install sevenzip`. Bez neho Enter na `.arj` otvorí súbor v jeho predvolenej aplikácii.
 - Do archívu vnútri archívu sa nevchádza; najprv ho skopírujte von.
 
+## Funkcie a doplnky
+
+Appka toho vie veľa a nemusíte používať všetko. **Pomocník → Funkcie a doplnky…** (na Macu aj v menu appky, v menu ikony v lište, ako tlačidlo v **Pomocných nástrojoch** a na poslednej karte tipov na začiatok) otvorí jedno okno s funkciami **zoradenými podľa toho, čo chcete robiť**: prepis reči na text, preklad súborov, nástroje PDF, filmy a titulky, dokumenty do PDF, archívy, posielanie do TV, rozpoznanie textu, fotky HEIC, USB kľúče a disky (Linux), sieťové disky a heslá (Linux) a asistent AI. Skupiny, ktoré na vašom systéme neexistujú (napr. fotky HEIC na Macu), sa nezobrazia.
+
+Každá skupina ukáže jednou vetou, čo vám dá, či je **pripravená**, alebo čo **chýba**, približnú veľkosť sťahovania tam, kde ju poznáme, a programy mimo appky, ktoré používa, s licenciou tam, kde ju projekt uvádza (žiadny nie je súčasťou appky). Potom:
+
+- **Nainštalovať** sa ukáže len tam, kde systém má bezpečný automatický spôsob, ktorý appka už používa: Homebrew v Termináli na Macu, winget v okne konzoly (a inštalátor whisper.cpp v Nastaveniach) na Windowse, okno systému na heslo s `apt` na Linuxe. Najprv ukáže **presný príkaz**; nič sa nenainštaluje bez vášho potvrdenia.
+- **Ako na to ručne** vypíše ten istý príkaz (alebo stránku samotného programu, len https) pre každú chýbajúcu časť. Modely (prepis reči, preklad) sa nikdy nesťahujú potichu: **Nastavenia modelu…** vedie na kartu Nastavení, kde si ich vyberiete a stiahnete.
+- **Zobrazovať v ponukách** (pri skupinách s položkami v ponukách) vypne položky ponúk a rýchle akcie tejto skupiny – sú skryté, nielen zašednuté – takže appka je jednoduchšia. Nastavenie sa ukladá pre tento počítač; v tomto okne ho kedykoľvek zapnete späť.
+
+Inštalátor pre Windows má stránku **Čo chcete používať?** s tými istými skupinami (predvolene všetko zaškrtnuté). Inštalátor nič navyše neinštaluje: len si zapamätá výber; pri prvom spustení appka skryje nezaškrtnuté skupiny z ponúk a ak ste niečo vynechali, otvorí toto okno s vyznačeným výberom. Tichá inštalácia, jednoklikové aktualizovanie a winget stránku nezobrazia a vaše nastavenia nikdy nezmenia.
+
 ## Pomocné nástroje
 
 **Pomocné nástroje…** v menu appky, v menu ikony v lište a v Nastaveniach vypíšu nástroje,
 na ktorých appka stojí – rsync, ssh, tar, 7-Zip, Homebrew – a voliteľné (LibreOffice, MKVToolNix pre zvukové stopy a titulky v MKV, Ghostscript na zmenšenie PDF, qpdf na Linuxe, whisper.cpp a ffmpeg pre
 prepis reči; na Linuxe aj udisks2, exfatprogs, dosfstools a ntfs-3g pre vymazanie alebo premenovanie kľúča, karty či externého disku) s tým, na čo ktorý je, či je
 nainštalovaný a akým príkazom sa doplní. Voliteľné nástroje appka nepribaľuje – použije ich, len keď sú nainštalované. Príkaz spustite v Termináli a stlačte
-**Skontrolovať znova**. Okno sa raz, pri prvom spustení, otvorí samo, ak niečo odporúčané
-chýba.
+**Skontrolovať znova**. Okno sa raz, pri prvom spustení, otvorí samo, len ak chýba rsync alebo ssh alebo je príliš slabý; všetko voliteľné sa vyberá vo [Funkciách a doplnkoch](#funkcie-a-doplnky).
 
 Pri každom nainštalovanom nástroji je aj jeho **verzia**. Nástroj pod najnižšou verziou, s ktorou appka vie pracovať
 (napr. Ghostscript pod 10.03.1, ktorý má známe diery v bezpečnom režime), sa označí ako príliš starý. Tlačidlo

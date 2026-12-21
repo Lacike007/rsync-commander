@@ -7123,6 +7123,129 @@ try:
 finally:
     rc.LANG_CODE, rc.SLOVAK = _old_lang, _old_sk
 check(not _doubled, f"preklady: žiadny dosadený text nemá zdvojené %% ({_doubled[:3]})")
+# ---- Funkcie a doplnky (rsc_features + FeaturesDialog) ----
+_data = rc.features_data()
+_platform = rc.rsc_features.platform_name(sys.platform)
+check(rc.rsc_features.validate(_data) == [], "funkcie: features.json je v poriadku")
+_rows = rc.DependenciesDialog.tools()
+_ids = [rc.rsc_features.row_id(r, _data["aliases"]) for r in _rows]
+_errors = rc.rsc_features.check_tables(_data, _platform, _ids)
+check(not _errors, f"funkcie: skupiny zodpovedajú tabuľke Pomocných nástrojov ({_errors[:2]})")
+check(all(isinstance(r.get("name"), str) for r in _rows) and "model:translate" in _ids and "core" in _ids, "funkcie: riadky majú stabilné id (model, jadro)")
+_fake = [{"name": "ffmpeg", "found": None, "hint": "x"}, {"name": "whisper.cpp", "found": "/x/whisper-cli", "warning": "chýba model", "hint": "y"},
+         {"id": "model:translate", "name": "Prekladový model", "found": rc.T("zisťujem…"), "hint": ""}, {"name": "Office", "found": "LibreOffice", "hint": "z"}]
+_states = rc.features_states(_fake)
+check(_states["ffmpeg"] == {"found": False, "warning": False} and _states["whisper.cpp"] == {"found": True, "warning": True}
+      and _states["model:translate"]["found"] is False and _states["LibreOffice"]["found"] is True, "funkcie: stavy z riadkov (alias Office, „zisťujem…“ nie je nájdené)")
+_by = {g["id"]: g for g in _data["groups"]}
+_st = rc.rsc_features.group_state(_by["transcribe"], _data, _platform, _states)
+check(_st["state"] == "missing" and "model:transcribe" in _st["missing"] and rc.features_status_text(_st).startswith(rc.T("chýba: %s") % ""[:0]), "funkcie: stav prepisu reči a veta o ňom")
+check(rc.features_status_text(None) == rc.T("zisťujem stav…"), "funkcie: stav sa ešte zisťuje")
+_steps = rc.rsc_features.guide(_by["video"], _data, _platform, {"missing": ["MKVToolNix"], "optional_missing": []})
+_lines = rc.features_guide_lines(_steps, {"missing": ["MKVToolNix"]})
+check(_lines[0][1] == "https://mkvtoolnix.download/downloads.html" and "MKVToolNix" in _lines[0][0] and _lines[-1][1] == "", "funkcie: návod ručne má adresu https")
+# skrývanie položiek ponúk
+_before = rc.features_hidden()
+rc.set_features_hidden({"tv"})
+check(rc.feature_hidden("tv") and not rc.feature_hidden("pdf") and not window.feature_actions["tv"][0].isVisible(), "funkcie: TV skryté v ponuke Nástroje")
+check(all(a.isVisible() for a in window.feature_actions["ai"]) and window.ai_menu.menuAction().isVisible(), "funkcie: AI ostáva")
+rc.set_features_hidden({"ai", "translate"})
+check(not window.ai_menu.menuAction().isVisible() and not any(a.isVisible() for a in window.feature_actions["translate"]), "funkcie: bez AI a prekladu zmizne celé menu AI")
+rc.set_features_hidden({"translate"})
+check(window.ai_menu.menuAction().isVisible() and not window.feature_actions["translate"][0].isVisible(), "funkcie: bez prekladu ostane menu AI bez Preložiť")
+_visible_kinds = [("sep" if a.isSeparator() else "item") for a in window.ai_menu.actions() if a.isVisible()]
+check(_visible_kinds and _visible_kinds[0] == "item" and _visible_kinds[-1] == "item" and "sepsep" not in "".join(_visible_kinds), "funkcie: v menu AI nezostanú úvodné, záverečné ani dvojité oddeľovače")
+rc.set_features_hidden(set())
+check(all(a.isVisible() for a in window.feature_actions["tv"] + window.feature_actions["ai"]) and window.ai_menu.menuAction().isVisible(), "funkcie: zapnutie vráti položky")
+rc.set_features_hidden(_before)
+# okno Funkcie a doplnky
+_real_tools = rc.DependenciesDialog.tools
+rc.DependenciesDialog.tools = staticmethod(lambda: [{"id": "core", "name": "core", "found": "x", "hint": ""}, {"name": "ffmpeg", "found": None, "hint": "h"},
+                                                    {"name": "7-Zip", "found": "/x/7z", "hint": ""}])
+_dialog = rc.FeaturesDialog(window)
+_titles = [rc.rsc_features.text(g["title"], "sk") for g in rc.rsc_features.groups_for(_data, _platform)]
+_cards = _dialog.findChildren(rc.QFrame)
+check(len(_dialog.findChildren(rc.QCheckBox)) == sum(1 for g in rc.rsc_features.groups_for(_data, _platform) if g["menu"]), "funkcie: vypínač „Zobrazovať v ponukách“ len pri skupinách s ponukami")
+_toggle = _dialog.findChildren(rc.QCheckBox)[0]
+_toggle.setChecked(False)
+check(rc.features_hidden() != set(), "funkcie: vypínač skupiny sa uloží")
+_toggle.setChecked(True)
+check(rc.features_hidden() == set(), "funkcie: zapnutie sa uloží")
+_dialog.preselect = ["tv", "transcribe"]
+_dialog.render()
+check(_dialog.body.count() >= len(_titles) + 2, "funkcie: okno s vybranými skupinami z inštalátora sa vykreslí")
+_dialog.close()
+if not WIN:
+    # Inštalácia: najprv presný príkaz, spustí sa až po potvrdení; bez potvrdenia nič.
+    rc.DependenciesDialog.tools = staticmethod(lambda: [{"name": "ffmpeg", "found": None, "hint": "h"}])
+    _dialog = rc.FeaturesDialog(window)
+    _real_installer = rc.apt_installer
+    rc.apt_installer = lambda: ["/bin/sh", "-c", 'echo "$@" > "$0"', str(base / "features-apt.txt")]
+    _group = {g["id"]: g for g in _data["groups"]}["tv"]
+    _state = rc.rsc_features.group_state(_group, _data, _platform, _dialog.states)
+    _plan = _dialog.plan_for(_group, _state)
+    check(_plan["run"] == [rc.apt_installer() + ["ffmpeg"]], f"funkcie: príkaz na inštaláciu TV = apt install ffmpeg ({_plan['run']})")
+    answers["box"], answers["shown"] = None, []
+    _dialog.install(_group, _plan)
+    check(not (base / "features-apt.txt").exists() and any("ffmpeg" in str(x) for x in [answers.get("info", "")]), "funkcie: bez potvrdenia sa nič nespustí a príkaz sa ukázal")
+    answers["box"] = "Nainštalovať"
+    _dialog.install(_group, _plan)
+    check(wait(lambda: (base / "features-apt.txt").exists(), 10) and (base / "features-apt.txt").read_text().split() == ["ffmpeg"], "funkcie: po potvrdení sa spustí presne ten príkaz")
+    wait(lambda: not _dialog.install_busy(), 10)
+    rc.apt_installer = _real_installer
+    _dialog.close()
+rc.DependenciesDialog.tools = _real_tools
+# tipy: posledná karta ponúka „Vybrať funkcie…“
+_cards = rc.rsc_tips.load()["tour"][-1:]
+_tips = rc.TipsDialog(window, _cards, "t")
+check(_tips.next.text() == rc.T("Vybrať funkcie…") and _tips.skip.text() == rc.T("Hotovo") and not _tips.skip.isHidden(), "tipy: posledná karta ponúka Vybrať funkcie… a Hotovo")
+_tips.go(1)
+check(_tips.open_features, "tipy: Vybrať funkcie… otvorí okno Funkcie (po zavretí tipov)")
+_tips2 = rc.TipsDialog(window, _cards, "t")
+_tips2.skip.click()
+check(not _tips2.open_features, "tipy: Hotovo okno Funkcie neotvorí")
+# prvé spustenie: Pomocné nástroje len pre jadro; Funkcie ich nahrádzajú
+_opened = []
+_real_exec = rc.DependenciesDialog.exec
+rc.DependenciesDialog.exec = lambda self: _opened.append(1) or 0
+rc.DependenciesDialog.tools = staticmethod(lambda: [{"id": "core", "name": "core", "found": "x", "hint": ""}, {"name": "ffmpeg", "found": None, "hint": "h"}])
+rc.app_settings().remove("dependenciesShown")
+rc.DependenciesDialog.check_at_first_launch(window)
+check(not _opened, "prvé spustenie: chýbajúci voliteľný program neotvorí Pomocné nástroje")
+rc.DependenciesDialog.tools = staticmethod(lambda: [{"name": "rsync", "found": None, "hint": "h"}])
+rc.app_settings().remove("dependenciesShown")
+rc.DependenciesDialog.check_at_first_launch(window, skip=True)
+check(not _opened, "prvé spustenie: keď sa ukazujú Funkcie, Pomocné nástroje sa neotvoria")
+rc.app_settings().remove("dependenciesShown")
+rc.DependenciesDialog.check_at_first_launch(window)
+check(_opened, "prvé spustenie: chýbajúci rsync Pomocné nástroje otvorí")
+rc.DependenciesDialog.exec = _real_exec
+rc.DependenciesDialog.tools = _real_tools
+# výber z inštalátora (Windows): použije sa raz, nemení nič pri tichej inštalácii (bez súboru)
+_app = base / "installed-app"
+_app.mkdir()
+_real_win, _real_exe = rc.ON_WINDOWS, sys.executable
+rc.ON_WINDOWS = True
+sys.frozen = True
+sys.executable = str(_app / "Rsync Commander.exe")
+try:
+    rc.set_features_hidden({"office"})
+    check(rc.apply_installer_choice() is None and rc.features_hidden() == {"office"}, "inštalátor: bez súboru (tichá inštalácia, aktualizácia) sa nič nezmení")
+    (_app / rc.rsc_features.INSTALLER_FILE).write_text("groups=transcribe,pdf\n", encoding="utf-8")
+    _chosen = rc.apply_installer_choice()
+    _hidden = rc.features_hidden()
+    check(_chosen == ["transcribe", "pdf"] and "tv" in _hidden and "translate" in _hidden and "transcribe" not in _hidden and "pdf" not in _hidden and "office" in _hidden,
+          f"inštalátor: nevybrané skupiny s ponukami sa skryjú ({sorted(_hidden)})")
+    check(rc.apply_installer_choice() is None and rc.features_hidden() == _hidden, "inštalátor: výber sa použije len raz")
+    (_app / rc.rsc_features.INSTALLER_FILE).write_text("zle\n", encoding="utf-8")
+    check(rc.apply_installer_choice() is None and rc.features_hidden() == _hidden, "inštalátor: poškodený súbor nič nemení")
+finally:
+    rc.ON_WINDOWS = _real_win
+    sys.executable = _real_exe
+    del sys.frozen
+    rc.set_features_hidden(set())
+check(not rc.app_settings().contains("featuresHidden") or rc.features_hidden() == set(), "funkcie: nastavenie sa vrátilo")
+
 window.close()
 check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie hlavného okna zastaví TV")
 check(_stop_kwargs and all(k == (True, 5) for k in _stop_kwargs), f"TV: Stop relácie počká na zariadenie ({_stop_kwargs})")

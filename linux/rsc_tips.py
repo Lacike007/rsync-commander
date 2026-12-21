@@ -31,6 +31,7 @@ def clean_card(card: dict) -> dict:
     return {"id": card["id"] if isinstance(card.get("id"), str) else "",
             "symbol": card["symbol"] if isinstance(card.get("symbol"), str) else "",
             "emoji": card["emoji"] if isinstance(card.get("emoji"), str) else "",
+            "action": card["action"] if isinstance(card.get("action"), str) else "",
             "title": table(card.get("title")), "text": table(card.get("text"))}
 
 

@@ -118,6 +118,8 @@ modules:
       - install -Dm644 linux/l10n.json /app/lib/rsync-commander/l10n.json
       - install -Dm644 linux/tips.json /app/lib/rsync-commander/tips.json
       - install -Dm644 linux/rsc_tips.py /app/lib/rsync-commander/rsc_tips.py
+      - install -Dm644 linux/features.json /app/lib/rsync-commander/features.json
+      - install -Dm644 linux/rsc_features.py /app/lib/rsync-commander/rsc_features.py
       - install -d /app/lib/rsync-commander/emoji
       - install -m644 Resources/Emoji/*.png Resources/Emoji/LICENSE /app/lib/rsync-commander/emoji/
       - install -Dm644 docs/icon.png /app/share/icons/hicolor/512x512/apps/io.github.lacike007.rsync_commander.png

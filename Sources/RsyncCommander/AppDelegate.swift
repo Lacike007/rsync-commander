@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var scheduleEditor: ScheduleEditor?
     private var transfers: TransfersWindowController?
     private var settings: SettingsWindowController?
+    private var aiMenuRef: NSMenu?
+    private var aiSettingsItemRef: NSMenuItem?
     private let menu = NSMenu()
     private var jobs: [RsyncJob] = []
     private var jobItems: [UUID: NSMenuItem] = [:]
@@ -49,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         _ = RsyncTool.current // zistíme rsync hneď, skôr než sa začne čokoľvek asynchrónne
         buildMainMenu()
         NotificationCenter.default.addObserver(self, selector: #selector(showAISettings), name: AI.showSettings, object: nil)
+        NotificationCenter.default.addObserver(forName: Features.changed, object: nil, queue: .main) { [weak self] _ in self?.applyFeatureVisibility() }
 
         menu.delegate = self
         applyMenuBarIcon()
@@ -75,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             self?.askAboutBackgroundOnce()
             Dependencies.checkAtFirstLaunch()
             UpdateCheck.checkAtLaunch()
+            Tips.openDeferredFeatures()   // „Vybrať funkcie…“ z poslednej karty tipov: až po ostatných úvodných oknách
         }
         // Naplánované prenosy: appka ich spúšťa sama, kým beží.
         let scheduler = TransferScheduler.shared
@@ -193,6 +197,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc private func showAISettings(_ sender: Any? = nil) {
         prepareSettings()
         settings?.showAI(api: ((sender as? Notification)?.object as? String) == "api")
+    }
+
+    /// Z okna Funkcie a doplnky: Nastavenia → AI na podkarte prepisu reči („whisper“), prekladu („translate“) alebo základu („ai“).
+    func openAISettings(tab: String) {
+        prepareSettings()
+        settings?.showAI(translate: tab == "translate", whisper: tab == "whisper")
     }
 
     private func prepareSettings() {
@@ -805,6 +815,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         menu.addItem(item(L("Terminálová verzia…"), #selector(showTerminalCommand)))
         menu.addItem(item(L("Skontrolovať aktualizácie…"), #selector(checkForUpdates)))
         menu.addItem(item(L("Pomocné nástroje…"), #selector(showDependencies)))
+        menu.addItem(item(L("Funkcie a doplnky…"), #selector(showFeatures)))
         menu.addItem(item(L("O aplikácii Rsync Commander"), #selector(showAbout)))
         menu.addItem(.separator())
         let version = NSMenuItem(title: "Rsync Commander \(UpdateCheck.currentVersion)", action: nil, keyEquivalent: "")
@@ -1035,6 +1046,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         Dependencies.show()
     }
 
+    @objc private func showFeatures() { Features.show() }
+
+    /// Skryje (nie len zašedne) položky ponúk skupín, ktoré človek vypol v okne Funkcie a doplnky. Pravé tlačidlo a rýchle akcie
+    /// kontrolujú to isté pri každom otvorení.
+    func applyFeatureVisibility() {
+        let content = Features.content, hidden = Features.hidden
+        func off(_ key: String) -> Bool { Features.menuHidden(content, hidden: hidden, key: key) }
+        let byCommand: [Int: String] = [WindowCommand.askAI.rawValue: "ai", WindowCommand.aiAgent.rawValue: "ai", WindowCommand.tidy.rawValue: "ai",
+                                        WindowCommand.aiPlan.rawValue: "ai", WindowCommand.translate.rawValue: "translate",
+                                        WindowCommand.translateHelp.rawValue: "translate", WindowCommand.sendToTV.rawValue: "tv"]
+        guard let main = NSApp.mainMenu else { return }
+        for top in main.items {
+            guard let menu = top.submenu else { continue }
+            for item in menu.items where item.action == #selector(windowCommand(_:)) {
+                if let key = byCommand[item.tag] { item.isHidden = off(key) || (item.tag == WindowCommand.translateHelp.rawValue && TranslateUI.menuState().ready) }
+            }
+            if menu === aiMenuRef {
+                aiSettingsItemRef?.isHidden = off("ai")
+                top.isHidden = off("ai") && off("translate")
+            }
+            let kinds = menu.items.map { $0.isSeparatorItem ? "sep" : ($0.isHidden ? "hidden" : "item") }
+            if kinds.contains("hidden") || menu === aiMenuRef {
+                let keep = Features.tidySeparators(kinds)
+                for (index, item) in menu.items.enumerated() where item.isSeparatorItem { item.isHidden = !keep[index] }
+            }
+        }
+    }
+
     @objc private func installRsync() {
         RsyncInstaller.prompt()
     }
@@ -1221,7 +1260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             guard state.ready else { return false }
         }
         if menuItem.tag == WindowCommand.translateHelp.rawValue {
-            menuItem.isHidden = TranslateUI.menuState().ready
+            menuItem.isHidden = TranslateUI.menuState().ready || Features.isMenuHidden("translate")
         }
         if menuItem.tag == WindowCommand.toggleHidden.rawValue {
             menuItem.state = commander?.showsHidden == true ? .on : .off
@@ -1246,6 +1285,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let helpersItem = NSMenuItem(title: L("Pomocné nástroje…"), action: #selector(showDependencies), keyEquivalent: "")
         helpersItem.target = self
         appMenu.addItem(helpersItem)
+        let featuresItem = NSMenuItem(title: L("Funkcie a doplnky…"), action: #selector(showFeatures), keyEquivalent: "")
+        featuresItem.target = self
+        appMenu.addItem(featuresItem)
         appMenu.addItem(settingsItem)
         appMenu.addItem(languageMenuItem())
         appMenu.addItem(.separator())
@@ -1327,6 +1369,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         aiSettings.target = self
         aiMenu.addItem(aiSettings)
         aiItem.submenu = aiMenu
+        aiMenuRef = aiMenu
+        aiSettingsItemRef = aiSettings
         main.addItem(paneItem)
         main.addItem(toolsItem)
         main.addItem(aiItem)
@@ -1357,6 +1401,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let tipsItem = NSMenuItem(title: L("Tipy na začiatok…"), action: #selector(showTips), keyEquivalent: "")
         tipsItem.target = self
         helpMenu.addItem(tipsItem)
+        let featuresHelp = NSMenuItem(title: L("Funkcie a doplnky…"), action: #selector(showFeatures), keyEquivalent: "")
+        featuresHelp.target = self
+        helpMenu.addItem(featuresHelp)
         let whatsNewItem = NSMenuItem(title: L("Čo je nové…"), action: #selector(showWhatsNew), keyEquivalent: "")
         whatsNewItem.target = self
         helpMenu.addItem(whatsNewItem)
@@ -1372,6 +1419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
         NSApp.mainMenu = main
         NSApp.helpMenu = helpMenu
+        applyFeatureVisibility()
     }
 }
 

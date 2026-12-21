@@ -62,6 +62,7 @@ import rsc_pdf  # PDF nástroje bez Qt (strany, otočenie, heslo, zmenšenie); s
 import rsc_transcribe  # „Prepísať reč na text“: priebežne ukladaný prepis cez whisper.cpp (rovnaké jadro ako `rscc transcribe`)
 import rsc_translate  # „Preložiť…“: offline preklad súborov cez lokálnu Ollamu (rovnaké jadro ako `rscc translate`)
 import rsc_toolupdates  # verzie pomocných nástrojov, minimá a aktualizácia cez apt / winget (bez Qt)
+import rsc_features  # Funkcie a doplnky: skupiny funkcií, stav, príkazy a skrývanie položiek ponúk zo spoločného features.json (bez Qt)
 import rsc_mkv  # „Zvukové stopy a titulky…“ pre MKV: výber stôp (mkvmerge), titulky zvlášť (mkvextract)
 import rsc_cast  # „Poslať do TV alebo projektora“ (DLNA, Chromecast), spoločné s rscc a rscc_tui
 import rsc_tips  # tipy na začiatok a „Čo je nové“ (tips.json, rozhodovanie, spoločné s appkou pre macOS)
@@ -2315,6 +2316,34 @@ EN = {
     "Jazyky: nie sú známe (preklad sa nezakazuje)": "Languages: not known (translation is not blocked)",
     "Presný názov si overte v knižnici Ollamy (ollama.com/library); appka ho nevymýšľa.": "Check the exact name in the Ollama library (ollama.com/library); the app does not guess it.",
     "Jazyky:": "Languages:",
+    "Funkcie a doplnky": "Features and add-ons",
+    "Funkcie a doplnky…": "Features and Add-ons…",
+    "Vybrať funkcie…": "Choose features…",
+    "Tu si vyberiete, čo v appke chcete používať. Skupiny sú podľa toho, čo chcete robiť. Nič sa neinštaluje, kým sami nekliknete, a pred každou inštaláciou uvidíte presný príkaz.": "Here you choose what you want to use in the app. The groups follow what you want to do. Nothing is installed until you click, and before every installation you see the exact command.",
+    "model na prepis reči": "speech-to-text model",
+    "prekladový model": "translation model",
+    "zisťujem stav…": "checking status…",
+    "súčasť systému – nič netreba inštalovať": "part of the system – nothing to install",
+    "pripravené": "ready",
+    "nepovinné, chýba: %s": "optional, missing: %s",
+    "pozor: %s": "attention: %s",
+    "Programy mimo appky (nie sú jej súčasťou): %s": "Programs outside the app (not part of it): %s",
+    "licencia": "licence",
+    "Veľkosť sťahovania: %s": "Download size: %s",
+    "Ako na to ručne": "How to do it by hand",
+    "Skryť návod": "Hide guide",
+    "Nastavenia modelu…": "Model Settings…",
+    "Zobrazovať v ponukách": "Show in menus",
+    "v Termináli spustite": "run in Terminal",
+    "alebo stiahnite zo stránky": "or download from the page",
+    "stiahnite zo stránky": "download from the page",
+    "Model sa nesťahuje sám: otvorte Nastavenia modelu… a stiahnite ho tam.": "The model is never downloaded by itself: open Model Settings… and download it there.",
+    "Potom v tomto okne kliknite na Obnoviť.": "Then click Refresh in this window.",
+    "Nainštalovať: %s?": "Install: %s?",
+    "Spustia sa tieto príkazy:": "These commands will run:",
+    "Pri inštalácii ste vybrali: %s. Pri každej z týchto skupín kliknite na Nainštalovať.": "You chose during installation: %s. For each of these groups click Install.",
+    "Pri inštalácii ste nevybrali žiadnu skupinu: ponuky ostali skryté. Zapnete ich tu.": "You chose no group during installation: the menus stay hidden. Turn them on here.",
+    "vybrané pri inštalácii": "chosen during installation",
 }
 
 
@@ -3952,6 +3981,58 @@ def app_settings() -> QSettings:
     if portable:
         return QSettings(str(portable / "rsync-commander.ini"), QSettings.Format.IniFormat)
     return QSettings("rsync-commander", "rsync-commander")
+
+
+_FEATURES: dict = {}
+
+
+def features_data() -> dict:
+    """features.json (spoločný s macOS); načíta sa raz."""
+    if not _FEATURES:
+        _FEATURES.update(rsc_features.load())
+    return _FEATURES
+
+
+def features_hidden() -> set[str]:
+    return rsc_features.parse_hidden(app_settings().value(rsc_features.HIDDEN_SETTING, ""))
+
+
+def set_features_hidden(hidden: set[str]) -> None:
+    settings = app_settings()
+    settings.setValue(rsc_features.HIDDEN_SETTING, rsc_features.serialize_hidden(hidden))
+    settings.sync()
+    for window in list(WINDOWS):
+        window.apply_feature_menus()
+
+
+def feature_hidden(key: str) -> bool:
+    """Je položka ponuky s týmto kľúčom skrytá v okne Funkcie a doplnky? (Ponuky, pravé tlačidlo a rýchle akcie.)"""
+    return rsc_features.menu_hidden(features_data(), features_hidden(), key)
+
+
+def apply_installer_choice() -> list[str] | None:
+    """Windows: výber skupín z inštalátora (installer-features.txt v priečinku appky) sa použije raz: nevybrané skupiny s ponukami sa skryjú.
+    Vráti vybrané skupiny alebo None (nie je súbor, už použitý, poškodený – nič sa nemení). Tichá inštalácia a aktualizácia súbor nezapíše."""
+    if not ON_WINDOWS or not getattr(sys, "frozen", False):
+        return None
+    path = rsc_features.installer_file(os.path.dirname(sys.executable))
+    try:
+        info = os.stat(path)
+        with open(path, encoding="utf-8") as handle:
+            content = handle.read(4000)
+    except (OSError, UnicodeError, TypeError):
+        return None
+    token = rsc_features.installer_token(info.st_size, info.st_mtime_ns)
+    settings = app_settings()
+    if str(settings.value(rsc_features.INSTALLER_DONE, "")) == token:
+        return None
+    settings.setValue(rsc_features.INSTALLER_DONE, token)
+    chosen = rsc_features.parse_installer_choice(content, features_data(), "windows")
+    if chosen is None:
+        settings.sync()
+        return None
+    set_features_hidden((features_hidden() - set(chosen)) | rsc_features.hidden_after_choice(features_data(), chosen, "windows"))
+    return chosen
 
 
 def whisper_default_model() -> str | None:
@@ -8392,7 +8473,8 @@ class Pane(QWidget):
         entry(T("Náhľad"), lambda: self.command.emit("preview"), enabled=not self.remote)
         entry(T("Informácie"), lambda: self.command.emit("info"))
         entry(T("Ukázať v správcovi súborov"), lambda: reveal_in_file_manager([e.path for e in rows]), enabled=not self.remote)
-        entry(T("Poslať do TV alebo projektora…"), lambda: self.command.emit("cast"))
+        if not feature_hidden("tv"):
+            entry(T("Poslať do TV alebo projektora…"), lambda: self.command.emit("cast"))
         entry(T("Spočítať veľkosť priečinka"), self.compute_sizes, enabled=any(e.is_dir for e in rows))
         entry(T("Čo zaberá miesto…"), lambda: self.command.emit("space_usage"))
         files = [e.path for e in rows if not e.is_dir]
@@ -8417,7 +8499,7 @@ class Pane(QWidget):
             action.setEnabled(not note and not (len(pdf_sources) == 1 and is_pdf(pdf_sources[0])))
             action.triggered.connect(lambda _=False: self.quick_pdf(pdf_sources))
             pdfs = [p for p in files if is_pdf(p)]
-            if pdfs:
+            if pdfs and not feature_hidden("pdf"):
                 sub = quick.addMenu("PDF")
                 suffix = f" ({len(pdfs)})" if len(pdfs) > 1 else ""
                 sub.addAction(T("Rozdeliť na strany") + suffix).triggered.connect(lambda _=False: self.quick_pdf_split(pdfs))
@@ -8431,7 +8513,7 @@ class Pane(QWidget):
                 sub.addAction(T("Zamknúť heslom…") + suffix).triggered.connect(lambda _=False: self.quick_pdf_dialog("lock", pdfs))
                 sub.addAction(T("Odomknúť…") + suffix).triggered.connect(lambda _=False: self.quick_pdf_dialog("unlock", pdfs))
             ocr_sources = [p for p in files if is_image(p) or is_pdf(p)]
-            if ocr_sources:
+            if ocr_sources and not feature_hidden("ocr"):
                 missing = not ocr_tool()
                 action = quick.addAction((T("Rozpoznať text (%d)") % len(ocr_sources) if len(ocr_sources) > 1 else T("Rozpoznať text"))
                                          + (" " + T("(treba tesseract)") if missing else ""))
@@ -8442,13 +8524,13 @@ class Pane(QWidget):
                 quick.addAction(T("Otočiť doľava")).triggered.connect(lambda _=False: self.quick_rotate(images, -90))
                 quick.addAction(T("Otočiť doprava")).triggered.connect(lambda _=False: self.quick_rotate(images, 90))
         audio = [p for p in files if is_audio(p)]
-        if self.plain and rows and audio:
+        if self.plain and rows and audio and not feature_hidden("transcribe"):
             if not pdf_sources:
                 quick.addSeparator()
             action = quick.addAction(T("Prepísať reč na text (%s)") % len(audio) if len(audio) > 1 else T("Prepísať reč na text"))
             action.triggered.connect(lambda _=False: self.quick_transcribe(audio))
         mkv_files = [p for p in files if rsc_mkv.is_mkv(p)]
-        if self.plain and mkv_files and len(mkv_files) == len(rows):
+        if self.plain and mkv_files and len(mkv_files) == len(rows) and not feature_hidden("mkv"):
             if not pdf_sources and not audio:
                 quick.addSeparator()
             if len(mkv_files) == 1:
@@ -8456,7 +8538,7 @@ class Pane(QWidget):
             else:
                 quick.addAction(T("Zvukové stopy a titulky (%d)…") % len(mkv_files)).triggered.connect(lambda _=False: self.quick_mkv_batch(mkv_files))
         translate_files = [p for p in files if is_translatable(p)]
-        if self.plain and translate_files and len(translate_files) == len(rows):
+        if self.plain and translate_files and len(translate_files) == len(rows) and not feature_hidden("translate"):
             self.add_translate_actions(quick, translate_files)
         if self.plain and 1 <= len(files) <= 2 and len(files) == len(rows):
             entry(T("Porovnať tieto dva súbory") if len(files) == 2 else T("Porovnať s druhým panelom"),
@@ -8464,7 +8546,7 @@ class Pane(QWidget):
         list_file = len(rows) == 1 and not rows[0].is_dir and Checksum.is_list_file(rows[0].name)
         entry(T("Overiť kontrolné súčty…") if list_file else T("Kontrolné súčty…"), lambda: self.command.emit("checksums"),
               enabled=bool(rows) and (not self.remote or any(not e.is_dir for e in rows)))
-        if AI.show_in_menu():
+        if AI.show_in_menu() and not feature_hidden("ai"):
             ai = menu.addMenu("AI")
             file_count = len(files)
             for title, name, enabled in ((T("Spýtať sa AI na označené súbory (%d)…") % file_count if file_count > 1 else T("Spýtať sa AI…"),
@@ -21499,6 +21581,9 @@ class SettingsDialog(QDialog):
         elif tab == "translate":
             self.tabs.setCurrentWidget(self.ai_tabs)
             self.ai_tabs.setCurrentWidget(self.translate_tab)
+        elif tab == "whisper":
+            self.tabs.setCurrentWidget(self.ai_tabs)
+            self.ai_tabs.setCurrentWidget(self.whisper_tab)
         elif tab == "ai":
             self.tabs.setCurrentWidget(self.ai_tabs)
         close = QPushButton(T("Zavrieť"))
@@ -22853,7 +22938,7 @@ def translate_tools() -> list[dict]:
         wait = T("zisťujem…")
         return [{"name": "Ollama", "purpose": T("program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)"),
                  "found": wait, "hint": "", "bulk": False},
-                {"name": T("Prekladový model"), "purpose": T("preklad súborov bez internetu; %s") % wait, "found": wait, "hint": "", "bulk": False}]
+                {"id": "model:translate", "name": T("Prekladový model"), "purpose": T("preklad súborov bez internetu; %s") % wait, "found": wait, "hint": "", "bulk": False}]
     running = status.get("state") != "not_running"
     found = None
     if program:
@@ -22866,7 +22951,7 @@ def translate_tools() -> list[dict]:
     return [
         {"name": "Ollama", "purpose": T("program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)"),
          "found": found, "hint": hint, "bulk": False},
-        {"name": T("Prekladový model"),
+        {"id": "model:translate", "name": T("Prekladový model"),
          "purpose": T("preklad súborov bez internetu; %s") % translate_hardware_line(status),
          "found": ", ".join(str(m["installed_as"]) for m in models) or (", ".join(str(n) for n in status["installed"][:3]) if status.get("installed") else None),
          "warning": T(best["note"]) if best and best.get("tier") == "lowest" and len(models) == 1 else None,
@@ -22906,6 +22991,7 @@ class TipsDialog(QDialog):
         self.dots.setTextFormat(Qt.TextFormat.PlainText)
         for widget in (self.icon, self.heading, self.body, self.dots):
             layout.addWidget(widget)
+        self.open_features = False   # posledná karta s akciou „features“: človek klikol na „Vybrať funkcie…“
         row = QHBoxLayout()
         self.skip = QPushButton(T("Preskočiť"))
         self.back = QPushButton(T("Naspäť"))
@@ -22923,6 +23009,8 @@ class TipsDialog(QDialog):
 
     def go(self, step: int) -> None:
         if self.index + step >= len(self.cards):
+            if self.cards[self.index].get("action") == "features":
+                self.open_features = True
             self.accept()
             return
         self.index = max(0, self.index + step)
@@ -22938,8 +23026,13 @@ class TipsDialog(QDialog):
         self.dots.setText(" ".join("●" if i == self.index else "○" for i in range(count)) if count > 1 else "")
         last = self.index == count - 1
         self.back.setEnabled(self.index > 0)
-        self.next.setText(T("Hotovo") if last else T("Ďalej"))
-        self.skip.setVisible(not last)
+        offers_features = last and card.get("action") == "features"
+        # Posledná karta s ponukou funkcií: „Vybrať funkcie…“ (hlavné tlačidlo) a „Hotovo“ namiesto Preskočiť.
+        self.next.setText(T("Vybrať funkcie…") if offers_features else (T("Hotovo") if last else T("Ďalej")))
+        self.skip.setText(T("Hotovo") if offers_features else T("Preskočiť"))
+        self.skip.setVisible(not last or offers_features)
+
+    features_shown = False   # na tomto štarte sa už otvorilo okno Funkcie a doplnky (z poslednej karty tipov)
 
     @staticmethod
     def seen_key() -> str:
@@ -22949,7 +23042,12 @@ class TipsDialog(QDialog):
     def show_tour(parent: QWidget) -> None:
         cards = rsc_tips.load()["tour"]
         if cards:
-            TipsDialog(parent, cards, T("Tipy na začiatok")).exec()
+            dialog = TipsDialog(parent, cards, T("Tipy na začiatok"))
+            dialog.exec()
+            if dialog.open_features:
+                # Až po zavretí tipov, nikdy cez ne.
+                TipsDialog.features_shown = True
+                FeaturesDialog(parent).exec()
 
     @staticmethod
     def show_whats_new(parent: QWidget) -> None:
@@ -23019,7 +23117,7 @@ class DependenciesDialog(QDialog):
                     warning = T("funguje s obmedzeniami, odporúča sa 3.1 alebo novší")
                 rsync = f"{match.group(0).split()[-1]} – {rsync}"
         return [
-            {"name": T("Jadro rsynccommander"), "purpose": T("výpis priečinkov, archívy a prenosy – bez neho okno nič neprenesie"),
+            {"id": "core", "name": T("Jadro rsynccommander"), "purpose": T("výpis priečinkov, archívy a prenosy – bez neho okno nič neprenesie"),
              "found": ENGINE, "hint": "./scripts/linux/build.sh && ./scripts/linux/install.sh"},
             {"name": "rsync", "purpose": T("kopírovanie, presun, zrkadlenie a overenie – jadro appky"), "found": rsync,
              "warning": warning, "hint": "sudo apt install rsync", "path": rsync_path},
@@ -23072,7 +23170,7 @@ class DependenciesDialog(QDialog):
                       if os.path.isfile(p)), None)
         reinstall = T("preinštalujte Rsync Commander")
         return [
-            {"name": T("Jadro rsynccommander"), "purpose": T("výpis priečinkov, archívy a prenosy – bez neho okno nič neprenesie"),
+            {"id": "core", "name": T("Jadro rsynccommander"), "purpose": T("výpis priečinkov, archívy a prenosy – bez neho okno nič neprenesie"),
              "found": ENGINE, "hint": reinstall},
             {"name": "rsync", "purpose": T("kopírovanie, presun, zrkadlenie a overenie – jadro appky"), "found": found("rsync"),
              "hint": reinstall},
@@ -23084,7 +23182,7 @@ class DependenciesDialog(QDialog):
             {"name": "HEIC", "purpose": T("fotky HEIC v rýchlych akciách (konverzia do JPEG, PNG a PDF; na Windowse len čítanie)"),
              "found": T("rozšírenia Windowsu") if windows_heic() else None,
              "hint": "Microsoft Store: HEIF Image Extensions, HEVC Video Extensions"},
-            {"name": "PDF", "purpose": T("spájanie súborov PDF v rýchlej akcii Vytvoriť PDF"), "found": pdf_merge_tool(),
+            {"id": "pdfmerge", "name": "PDF", "purpose": T("spájanie súborov PDF v rýchlej akcii Vytvoriť PDF"), "found": pdf_merge_tool(),
              "hint": reinstall},
             {"name": "Ghostscript", "purpose": T("zmenšenie PDF v rýchlej akcii PDF (licencia AGPL; appka ho len volá, nepribaľuje)"),
              "found": ghostscript_tool(), "hint": "winget install ArtifexSoftware.GhostScript"},
@@ -23124,6 +23222,9 @@ class DependenciesDialog(QDialog):
         self.install = buttons.addButton(T("Nainštalovať chýbajúce"), QDialogButtonBox.ButtonRole.ActionRole)
         self.install.setAutoDefault(False)
         self.install.clicked.connect(self.install_missing)
+        features = buttons.addButton(T("Funkcie a doplnky…"), QDialogButtonBox.ButtonRole.ActionRole)
+        features.setAutoDefault(False)
+        features.clicked.connect(self.open_features)
         self.ffmpeg_button = buttons.addButton(T("Nainštalovať ffmpeg"), QDialogButtonBox.ButtonRole.ActionRole)
         self.ffmpeg_button.setAutoDefault(False)
         self.ffmpeg_button.clicked.connect(self.install_ffmpeg)
@@ -23154,13 +23255,26 @@ class DependenciesDialog(QDialog):
         self.resize(560, 10)
         self.fill()
 
+    def open_features(self) -> None:
+        """Z Pomocných nástrojov do okna Funkcie a doplnky (jedno okno naraz: tieto sa najprv zavrú)."""
+        parent = self.parent()
+        self.done(0)
+        if parent is not None:
+            QTimer.singleShot(0, lambda: FeaturesDialog(parent).exec())
+
+    # Jadro appky: len tieto riadky môžu pri prvom spustení samy otvoriť prehľad. Všetko ostatné (voliteľné programy a modely)
+    # rieši okno Funkcie a doplnky, ktoré ponúka posledná karta tipov – dve okná nikdy naraz.
+    CORE_IDS = ("core", "rsync", "ssh")
+
     @staticmethod
-    def check_at_first_launch(parent: QWidget) -> None:
+    def check_at_first_launch(parent: QWidget, skip: bool = False) -> None:
         settings = Favorites.settings()
         if settings.value("dependenciesShown") is not None:
             return
         settings.setValue("dependenciesShown", True)
-        if any(not t["found"] or t.get("warning") for t in DependenciesDialog.tools()):
+        if skip:
+            return
+        if any((not t["found"] or t.get("warning")) and rsc_features.row_id(t) in DependenciesDialog.CORE_IDS for t in DependenciesDialog.tools()):
             DependenciesDialog(parent).exec()
 
     @staticmethod
@@ -23420,6 +23534,301 @@ class DependenciesDialog(QDialog):
         more.linkActivated.connect(lambda url: open_external("https://offlinetranslator.app") if url == "https://offlinetranslator.app" else None)
         self.more_label = more
         self.body.addWidget(more)
+
+
+def features_states(rows: list[dict]) -> dict[str, dict]:
+    """Stavy nástrojov z riadkov tabuľky Pomocných nástrojov (id riadka, alias Office → LibreOffice); „zisťujem…“ sa nepočíta ako nájdené."""
+    wait = T("zisťujem…")
+    aliases = features_data().get("aliases", {})
+    return {rsc_features.row_id(row, aliases): {"found": bool(row.get("found")) and row.get("found") != wait, "warning": bool(row.get("warning"))}
+            for row in rows}
+
+
+def features_part_title(item_id: str) -> str:
+    return {"model:transcribe": T("model na prepis reči"), "model:translate": T("prekladový model")}.get(item_id, item_id)
+
+
+def features_status_text(state: dict | None) -> str:
+    """Jedna veta o stave skupiny (obyčajný text)."""
+    if state is None:
+        return T("zisťujem stav…")
+    names = lambda ids: ", ".join(features_part_title(i) for i in ids)  # noqa: E731
+    optional = "; " + T("nepovinné, chýba: %s") % names(state["optional_missing"]) if state["optional_missing"] else ""
+    if state["state"] == "builtin":
+        return T("súčasť systému – nič netreba inštalovať")
+    if state["state"] == "ready":
+        return T("pripravené") + optional
+    if state["state"] == "attention":
+        return T("pozor: %s") % names(state["warnings"]) + optional
+    return T("chýba: %s") % names(state["missing"]) + optional
+
+
+def features_guide_lines(steps: list[dict], state: dict, brew_missing: bool = False) -> list[tuple[str, str]]:
+    """Návod „Ako na to ručne“: riadky (text, adresa https alebo ""); text je preložený, adresa sa v okne ukáže ako odkaz."""
+    lines: list[tuple[str, str]] = []
+    for step in steps:
+        head = "• " + step["tool"] + (" (" + T("nepovinné") + ")" if step["optional"] else "") + ": "
+        if step["command"]:
+            line = head + T("v Termináli spustite") + " " + step["command"]
+            lines.append((line + (" " + T("alebo stiahnite zo stránky") if step["url"] else ""), step["url"]))
+        else:
+            lines.append((head + (T("stiahnite zo stránky") if step["url"] else "") , step["url"]))
+    if any(item.startswith("model:") for item in state["missing"]):
+        lines.append(("• " + T("Model sa nesťahuje sám: otvorte Nastavenia modelu… a stiahnite ho tam."), ""))
+    lines.append((T("Potom v tomto okne kliknite na Obnoviť."), ""))
+    return lines
+
+
+class FeaturesDialog(QDialog):
+    """Funkcie a doplnky: karty skupín funkcií (podľa toho, čo chce človek robiť): stav, licencie programov mimo appky, tlačidlo
+    Nainštalovať (len tam, kde existuje bezpečný spôsob; vždy najprv presný príkaz a až po potvrdení), návod ručne a vypínač
+    „Zobrazovať v ponukách“. Modely sa nikdy nesťahujú potichu: tlačidlo vedie do Nastavení. `preselect`: skupiny vybrané v inštalátore."""
+
+    def __init__(self, parent: QWidget | None, preselect: list[str] | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(T("Funkcie a doplnky"))
+        self.preselect = list(preselect or [])
+        self.expanded: set[str] = set()
+        self.rows: list[dict] = []
+        self.states: dict | None = None
+        self.queue: list[list[str]] = []
+        self.install_process: subprocess.Popen | None = None
+        self.install_qprocess: QProcess | None = None
+        self.body = QVBoxLayout()
+        self.body.setSpacing(10)
+        holder = QWidget()
+        holder.setLayout(self.body)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(holder)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        refresh = buttons.addButton(T("Obnoviť"), QDialogButtonBox.ButtonRole.ActionRole)
+        refresh.setAutoDefault(False)
+        refresh.clicked.connect(self.fill)
+        helpers = buttons.addButton(T("Pomocné nástroje…"), QDialogButtonBox.ButtonRole.ActionRole)
+        helpers.setAutoDefault(False)
+        helpers.clicked.connect(lambda: DependenciesDialog(self).exec())
+        buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.addWidget(scroll, 1)
+        layout.addWidget(buttons)
+        self.resize(660, 640)
+        self.poll = QTimer(self)
+        self.poll.setInterval(2000)
+        self.poll.timeout.connect(self._poll)
+        self.recheck = QTimer(self)
+        self.recheck.setInterval(300)
+        self.recheck.timeout.connect(self._recheck)
+        self.fill()
+
+    def done(self, result: int) -> None:
+        self.poll.stop()
+        self.recheck.stop()
+        super().done(result)
+
+    def platform(self) -> str:
+        return rsc_features.platform_name(sys.platform)
+
+    def fill(self) -> None:
+        """Stav nástrojov z tých istých riadkov ako Pomocné nástroje (aby sa okná nikdy nerozchádzali)."""
+        self.rows = DependenciesDialog.tools()
+        self.states = features_states(self.rows)
+        if translate_checking() and not self.recheck.isActive():
+            self.recheck.start()   # stav Ollamy sa zisťuje na pozadí: karta sa doplní, hneď ako je známy
+        self.render()
+
+    def _recheck(self) -> None:
+        if not translate_checking():
+            self.recheck.stop()
+            self.fill()
+
+    def plan_for(self, group: dict, state: dict) -> dict:
+        platform = self.platform()
+        return rsc_features.install_plan(group, features_data(), platform, state,
+                                         apt_installer=apt_installer() if platform == "linux" else None,
+                                         winget=ffmpeg_install_command if platform == "windows" else None)
+
+    def render(self) -> None:
+        while self.body.count():
+            item = self.body.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        data, platform, hidden = features_data(), self.platform(), features_hidden()
+        intro = QLabel(T("Tu si vyberiete, čo v appke chcete používať. Skupiny sú podľa toho, čo chcete robiť. Nič sa neinštaluje, kým sami nekliknete, a pred každou inštaláciou uvidíte presný príkaz."))
+        intro.setWordWrap(True)
+        intro.setTextFormat(Qt.TextFormat.PlainText)
+        self.body.addWidget(intro)
+        groups = rsc_features.groups_for(data, platform)
+        titles = {g["id"]: rsc_features.text(g["title"], LANG_CODE) for g in groups}
+        if self.preselect:
+            chosen = [titles[i] for i in self.preselect if i in titles]
+            note = QLabel(T("Pri inštalácii ste vybrali: %s. Pri každej z týchto skupín kliknite na Nainštalovať.") % ", ".join(chosen) if chosen
+                          else T("Pri inštalácii ste nevybrali žiadnu skupinu: ponuky ostali skryté. Zapnete ich tu."))
+            note.setWordWrap(True)
+            note.setTextFormat(Qt.TextFormat.PlainText)
+            self.body.addWidget(note)
+            groups = sorted(groups, key=lambda g: g["id"] not in self.preselect)   # vybrané hore (poradie inak ostáva)
+        for group in groups:
+            self.body.addWidget(self.card(group, data, platform, hidden))
+        self.body.addStretch(1)
+
+    def card(self, group: dict, data: dict, platform: str, hidden: set[str]) -> QFrame:
+        state = rsc_features.group_state(group, data, platform, self.states) if self.states is not None else None
+        frame = QFrame()
+        frame.setFrameShape(QFrame.Shape.StyledPanel)
+        column = QVBoxLayout(frame)
+        column.setSpacing(4)
+        mark, color = {"ready": ("✓", "#2e9e4f"), "builtin": ("✓", "#2e9e4f"), "attention": ("!", "#e0a030"), "missing": ("✗", "#e5484d")}.get(
+            state["state"] if state else "", ("…", "gray"))
+        title = QLabel(f"<span style='color:{color}; font-size:14pt'>{mark}</span> <b>{html.escape(rsc_features.text(group['title'], LANG_CODE))}</b>"
+                       + (f" <span style='color:gray'>({html.escape(T('vybrané pri inštalácii'))})</span>" if group["id"] in self.preselect else ""))
+        title.setTextFormat(Qt.TextFormat.RichText)
+        column.addWidget(title)
+
+        def line(text: str, gray: bool = False) -> QLabel:
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            if gray:
+                label.setStyleSheet("color: gray")
+            return label
+        column.addWidget(line(rsc_features.text(group["summary"], LANG_CODE), gray=True))
+        column.addWidget(line(features_status_text(state)))
+        outside = [item for item in rsc_features.licence_line(group, data, platform)]
+        if outside:
+            named = ", ".join(f"{o['tool']} – {T('licencia')} {o['license']}" if o["license"] else o["tool"] for o in outside)
+            column.addWidget(line(T("Programy mimo appky (nie sú jej súčasťou): %s") % named, gray=True))
+        download = rsc_features.text(group["download"], LANG_CODE)
+        if download:
+            column.addWidget(line(T("Veľkosť sťahovania: %s") % download, gray=True))
+        row = QHBoxLayout()
+        if state is not None:
+            plan = self.plan_for(group, state)
+            if plan["run"]:
+                button = QPushButton(T("Nainštalovať"))
+                button.setAutoDefault(False)
+                button.setEnabled(not self.install_busy())
+                button.clicked.connect(lambda _=False, g=group, p=plan: self.install(g, p))
+                row.addWidget(button)
+            if state["state"] in ("missing", "attention") or state["optional_missing"]:
+                opened = group["id"] in self.expanded
+                guide = QPushButton(T("Skryť návod") if opened else T("Ako na to ručne"))
+                guide.setAutoDefault(False)
+                guide.clicked.connect(lambda _=False, gid=group["id"]: self.toggle_guide(gid))
+                row.addWidget(guide)
+            if group["settings"]:
+                settings = QPushButton(T("Nastavenia AI…") if group["settings"] == "ai" else T("Nastavenia modelu…"))
+                settings.setAutoDefault(False)
+                settings.clicked.connect(lambda _=False, tab=group["settings"]: self.open_settings(tab))
+                row.addWidget(settings)
+        row.addStretch(1)
+        if state is not None and group["id"] in self.expanded:
+            column.addWidget(self.guide_widget(group, data, platform, state))
+        column.addLayout(row)
+        if group["menu"]:
+            toggle = QCheckBox(T("Zobrazovať v ponukách"))
+            toggle.setChecked(group["id"] not in hidden)
+            toggle.toggled.connect(lambda on, gid=group["id"]: set_features_hidden(rsc_features.set_group_hidden(features_hidden(), gid, not on)))
+            column.addWidget(toggle)
+        return frame
+
+    def guide_widget(self, group: dict, data: dict, platform: str, state: dict) -> QLabel:
+        steps = rsc_features.guide(group, data, platform, state)
+        parts = []
+        for text, url in features_guide_lines(steps, state):
+            safe = html.escape(text)
+            parts.append(safe + (f" <a href=\"{html.escape(url)}\">{html.escape(url)}</a>" if rsc_toolupdates.https_only(url) else ""))
+        label = QLabel("<br>".join(parts))
+        label.setTextFormat(Qt.TextFormat.RichText)
+        label.setWordWrap(True)
+        label.setOpenExternalLinks(False)
+        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        label.setStyleSheet("color: gray")
+        label.linkActivated.connect(lambda url: open_external(url) if rsc_toolupdates.https_only(url) else None)
+        return label
+
+    def toggle_guide(self, group_id: str) -> None:
+        self.expanded ^= {group_id}
+        self.render()
+
+    def open_settings(self, tab: str) -> None:
+        parent = self.parent()
+        if parent is not None and hasattr(parent, "open_settings"):
+            parent.open_settings(tab)
+            self.fill()
+
+    def install_busy(self) -> bool:
+        return self.install_process is not None or self.install_qprocess is not None
+
+    def install(self, group: dict, plan: dict) -> None:
+        """Presný príkaz najprv; spustí sa až po potvrdení. Linux: pkexec apt-get (okno na heslo robí systém); Windows: winget vo viditeľnej konzole."""
+        if self.install_busy() or not plan["run"]:
+            return
+        title = rsc_features.text(group["title"], LANG_CODE)
+        box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Nainštalovať: %s?") % title, parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        shown = "\n".join(rsc_toolupdates.command_text(command) for command in plan["run"])
+        box.setInformativeText((T("Spustia sa tieto príkazy:") if len(plan["run"]) > 1 else T("Spustí sa tento príkaz:")) + "\n\n" + shown + "\n\n"
+                               + T("Nič sa nezmení, kým to nepotvrdíte."))
+        go = box.addButton(T("Nainštalovať"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(go)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        if ON_WINDOWS:
+            self.queue = [list(c) for c in plan["run"]]
+            self._next_install()
+            return
+        command = plan["run"][0]
+        process = QProcess(self)
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.install_qprocess = process
+
+        def finished(code, _status) -> None:
+            output = bytes(process.readAll()).decode("utf-8", "replace").strip()
+            process.deleteLater()
+            self.install_qprocess = None
+            if code == 0:
+                self.fill()
+                return
+            self.render()
+            if code not in (126, 127):  # 126/127: okno na heslo zavreté
+                failed = QMessageBox(QMessageBox.Icon.Warning, T("Inštalácia sa nepodarila"), "", parent=self)
+                failed.setTextFormat(Qt.TextFormat.PlainText)   # výstup apt je cudzí text: nikdy sa nevykladá ako HTML
+                failed.setText(T("Skúste to v Termináli:\n\n%s") % rsc_toolupdates.command_text(command) + "\n\n" + output[-600:])
+                failed.exec()
+        process.finished.connect(finished)
+        process.start(command[0], command[1:])
+        self.render()
+
+    def _next_install(self) -> None:
+        """Windows: príkazy winget po jednom vo viditeľnej konzole; po poslednom sa zoznam obnoví sám."""
+        if not self.queue:
+            self.poll.stop()
+            self.install_process = None
+            self.fill()
+            return
+        command = self.queue.pop(0)
+        try:
+            self.install_process = subprocess.Popen(command, creationflags=0x00000010, cwd=os.path.dirname(command[0]) or None)  # noqa: S603 – CREATE_NEW_CONSOLE
+        except OSError:
+            self.install_process = None
+            self.queue = []
+            self.fill()
+            return
+        self.poll.start()
+        self.render()
+
+    def _poll(self) -> None:
+        if self.install_process is not None and self.install_process.poll() is None:
+            return
+        self.install_process = None
+        self._next_install()
+
 
 
 # Otvorené hlavné okno (po zmene jazyka sa stavia nanovo).
@@ -23703,7 +24112,7 @@ class MainWindow(QMainWindow):
         add(tools, "Kontrolné súčty…", self.checksums, "Ctrl+Alt+K")
         add(tools, "Spočítať veľkosť priečinkov", lambda: self.active.compute_sizes(), "Ctrl+Alt+I")
         add(tools, "Čo zaberá miesto…", self.space_usage, "Ctrl+Alt+U")
-        add(tools, "Poslať do TV alebo projektora…", self.send_to_tv)
+        send_tv_action = add(tools, "Poslať do TV alebo projektora…", self.send_to_tv)
         tools.addSeparator()
         add(tools, "Otvoriť Terminál v tomto priečinku", self.open_terminal, "Ctrl+Alt+T")
         add(tools, "TFTP – zariadenie v sieti…", self.tftp)
@@ -23714,18 +24123,19 @@ class MainWindow(QMainWindow):
 
         # AI má vlastné menu hneď za Nástrojmi (pred Úlohami) – rovnako ako na macOS.
         ai = bar.addMenu("AI")
-        add(ai, "Spýtať sa AI…", self.ask_ai, "Ctrl+Alt+J")
-        add(ai, "Otvoriť AI agenta v tomto priečinku", self.open_ai_agent, "Ctrl+Alt+Shift+J")
+        ai_actions = [add(ai, "Spýtať sa AI…", self.ask_ai, "Ctrl+Alt+J"),
+                      add(ai, "Otvoriť AI agenta v tomto priečinku", self.open_ai_agent, "Ctrl+Alt+Shift+J")]
         ai.addSeparator()
-        add(ai, "Roztriediť priečinok (AI)…", self.tidy_folder)
-        add(ai, "Čo s označenými? (AI)…", self.ai_plan)
+        ai_actions += [add(ai, "Roztriediť priečinok (AI)…", self.tidy_folder), add(ai, "Čo s označenými? (AI)…", self.ai_plan)]
         ai.addSeparator()
         # Preložiť…: súbory označené v aktívnom paneli; bez Ollamy a modelu je vypnuté a pod ním je „Ako nainštalovať prekladač…“.
         self.ai_translate_action = add(ai, "Preložiť…", self.translate_selection)
         self.ai_translate_help = add(ai, "Ako nainštalovať prekladač…", self.translate_install_help)
         ai.addSeparator()
-        add(ai, "Nastavenia AI…", lambda: self.open_settings("ai"))
+        ai_actions.append(add(ai, "Nastavenia AI…", lambda: self.open_settings("ai")))
         self.ai_menu = ai
+        # Položky skupín, ktoré sa dajú skryť v okne Funkcie a doplnky (kľúč ponuky → akcie).
+        self.feature_actions = {"tv": [send_tv_action], "ai": ai_actions, "translate": [self.ai_translate_action, self.ai_translate_help]}
         ai.aboutToShow.connect(self.update_ai_menu)
 
         self.jobs_menu = bar.addMenu(T("Úlohy"))
@@ -23744,6 +24154,7 @@ class MainWindow(QMainWindow):
         help_menu = bar.addMenu(T("Pomocník"))
         add(help_menu, "Návod…", self.open_help, "F1")
         add(help_menu, "Tipy na začiatok…", lambda: TipsDialog.show_tour(self))
+        add(help_menu, "Funkcie a doplnky…", lambda: FeaturesDialog(self).exec())
         add(help_menu, "Čo je nové…", lambda: TipsDialog.show_whats_new(self))
         help_menu.addSeparator()
         add(help_menu, "Skontrolovať aktualizácie…", lambda: self.check_updates(manual=True))
@@ -23751,6 +24162,24 @@ class MainWindow(QMainWindow):
         help_menu.addSeparator()
         add(help_menu, "O aplikácii Rsync Commander", self.show_about)
         self.help_menu = help_menu
+        self.apply_feature_menus()
+
+    def apply_feature_menus(self) -> None:
+        """Skryje (nie len zašedne) položky ponúk skupín, ktoré človek vypol v okne Funkcie a doplnky; po skrytí upraví oddeľovače."""
+        data, hidden = features_data(), features_hidden()
+        for key, actions in self.feature_actions.items():
+            off = rsc_features.menu_hidden(data, hidden, key)
+            for action in actions:
+                action.setVisible(not off)
+                if key != "translate":   # Preložiť… si zapína a vypína stav Ollamy; ostatné sa vypnú aj so skratkou
+                    action.setEnabled(not off)
+        self.ai_menu.menuAction().setVisible(not (rsc_features.menu_hidden(data, hidden, "ai") and rsc_features.menu_hidden(data, hidden, "translate")))
+        for menu in (self.tools_menu, self.ai_menu):
+            actions = menu.actions()
+            kinds = ["sep" if a.isSeparator() else ("item" if a.isVisible() else "hidden") for a in actions]
+            for action, keep in zip(actions, rsc_features.tidy_separators(kinds)):
+                if action.isSeparator():
+                    action.setVisible(keep)
 
     def show_about(self) -> None:
         """Verzia appky a rsyncu, licencia a odkaz na zdrojové kódy."""
@@ -24241,7 +24670,7 @@ class MainWindow(QMainWindow):
         title = T("Preložiť (%d)…") % count if count > 1 else T("Preložiť…")
         self.ai_translate_action.setText(title + ("" if ready else " " + T("(treba Ollamu a model)")))
         self.ai_translate_action.setEnabled(ready and not pane.remote and not pane.archive)
-        self.ai_translate_help.setVisible(not ready)
+        self.ai_translate_help.setVisible(not ready and not feature_hidden("translate"))
 
     def tidy_folder(self) -> None:
         """Roztriedenie súborov aktívneho priečinka do podpriečinkov podľa návrhu AI (len názvy, s náhľadom)."""
@@ -26525,7 +26954,12 @@ def main() -> int:
                 else:
                     TipsDialog.note_skipped(had_settings)
                 WINDOWS[0].ask_about_background_once()
-                DependenciesDialog.check_at_first_launch(WINDOWS[0])
+                # Výber z inštalátora (Windows): skryje nevybrané skupiny a otvorí Funkcie s vybranými; nie ak ich už otvorila posledná karta tipov.
+                chosen = apply_installer_choice()
+                if chosen is not None and not TipsDialog.features_shown and rsc_features.choice_is_explicit(features_data(), chosen, "windows"):
+                    TipsDialog.features_shown = True
+                    FeaturesDialog(WINDOWS[0], preselect=chosen).exec()
+                DependenciesDialog.check_at_first_launch(WINDOWS[0], skip=TipsDialog.features_shown)
         QTimer.singleShot(1500, first_launch)
     # Len na kontrolu vzhľadu bez obrazovky: --screenshot <súbor.png> (napr. s QT_QPA_PLATFORM=offscreen).
     if "--screenshot" in sys.argv:

@@ -148,21 +148,30 @@ enum ToolUpdates {
     }
 
     private static func runInTerminal(_ command: [String], title: String) {
-        let quoted = command.map { RsyncCommand.shellQuote($0) }.joined(separator: " ")
+        runInTerminal([command], title: title, install: false)
+    }
+
+    /// Viditeľne v Termináli: každý príkaz sa vypíše a spustí po druhom; zlyhanie prvého zastaví ostatné. `install`: iné hlásenia.
+    static func runInTerminal(_ commands: [[String]], title: String, install: Bool) {
+        let quoted = commands.map { $0.map { RsyncCommand.shellQuote($0) }.joined(separator: " ") }
+        let head = install ? L("Rsync Commander – inštalácia") : L("Rsync Commander – aktualizácia")
+        let done = install ? L("Hotovo. Vráťte sa do Rsync Commandera a dajte Obnoviť.") : L("Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.")
+        let failed = install ? L("Inštalácia zlyhala.") : L("Aktualizácia zlyhala.")
+        let shown = quoted.map { "echo " + RsyncCommand.shellQuote($0) }.joined(separator: "\n")
         let script = """
         #!/bin/zsh
         rm -f -- "$0"
         clear
-        echo \(RsyncCommand.shellQuote(L("Rsync Commander – aktualizácia") + ": " + title))
+        echo \(RsyncCommand.shellQuote(head + ": " + title))
         echo
-        echo \(RsyncCommand.shellQuote(quoted))
+        \(shown)
         echo
-        if \(quoted); then
+        if \(quoted.joined(separator: " && ")); then
           echo
-          echo \(RsyncCommand.shellQuote(L("Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.")))
+          echo \(RsyncCommand.shellQuote(done))
         else
           echo
-          echo \(RsyncCommand.shellQuote(L("Aktualizácia zlyhala.")))
+          echo \(RsyncCommand.shellQuote(failed))
         fi
         """
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsync-commander-update-\(UUID().uuidString).command")

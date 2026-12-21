@@ -1333,14 +1333,15 @@ if (modeFlag("--tips-selftest") != nil) {
         print(ok ? "ok  " : "FAIL", what)
     }
     let content = Tips.load()
-    check((6...8).contains(content.tour.count), "6 až 8 kariet (\(content.tour.count))")
+    check((6...9).contains(content.tour.count), "6 až 9 kariet (\(content.tour.count))")
+    check(content.tour.last?.action == "features" && content.tour.last?.id == "features", "posledná karta vedie do okna Funkcie")
     check(Tips.validate(content).isEmpty, "všetky jazyky vyplnené \(Tips.validate(content).prefix(3))")
     check(Set(content.tour.map { $0.id }).count == content.tour.count, "id kariet sú jedinečné")
     check(content.tour.allSatisfy { !$0.symbol.isEmpty }, "každá karta má symbol")
     check(Tips.whatsNew(content, version: "3.5.0").count >= 3 && Tips.whatsNew(content, version: "3.5.9").count == Tips.whatsNew(content, version: "3.5.0").count, "Čo je nové pre 3.5.x")
     check(Tips.whatsNew(content, version: "3.6.0").isEmpty, "pre 3.6 zatiaľ nič")
     var broken = Tips.Content()
-    broken.tour = [Tips.Card(id: "x", symbol: "", emoji: "", title: ["sk": "a"], text: [:])]
+    broken.tour = [Tips.Card(id: "x", symbol: "", emoji: "", action: "", title: ["sk": "a"], text: [:])]
     check(Tips.validate(broken).count > 6, "chýbajúci jazyk sa zachytí")
     check(Tips.load(from: URL(fileURLWithPath: "/nonexistent/tips.json")).tour.isEmpty, "chýbajúci súbor nepadne")
     check(Tips.text(["sk": "x", "en": ""], "fr") == "x", "záloha na slovenčinu")
@@ -1363,6 +1364,100 @@ if (modeFlag("--tips-selftest") != nil) {
         if let out = ProcessInfo.processInfo.environment["RSC_TIPS_PNG"] { try? png.write(to: URL(fileURLWithPath: out)) }
     } else {
         check(false, "okno s kartou sa vykreslí")
+    }
+    exit(failed == 0 ? 0 : 1)
+}
+
+// Funkcie a doplnky: features.json (všetky jazyky), zhoda skupín s tabuľkou Pomocných nástrojov, stav z falošných stavov,
+// príkazy (nič sa nespúšťa), skrývanie položiek ponúk: --features-selftest
+if (modeFlag("--features-selftest") != nil) {
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    typealias S = Features.ToolState
+    let content = Features.load()
+    check(content.groups.count >= 10, "skupiny sa načítali (\(content.groups.count))")
+    check(Features.validate(content).isEmpty, "obsah je v poriadku \(Features.validate(content).prefix(3))")
+    check(Features.load(from: URL(fileURLWithPath: "/nonexistent/features.json")).groups.isEmpty, "chýbajúci súbor nepadne")
+    // Skupiny ↔ tabuľka Pomocných nástrojov na macOS (rovnaké id riadkov ako v okne).
+    let rows = Dependencies.rowIDs()
+    let tableErrors = Features.checkTables(content, rowIDs: rows)
+    check(tableErrors.isEmpty, "skupiny zodpovedajú tabuľke nástrojov \(tableErrors.prefix(2))")
+    check(!Features.checkTables(content, rowIDs: rows + ["novy-nastroj"]).isEmpty, "nový riadok tabuľky bez skupiny sa zachytí")
+    check(!Features.checkTables(content, rowIDs: rows.filter { $0 != "MKVToolNix" }).isEmpty, "nástroj skupiny chýbajúci v tabuľke sa zachytí")
+    let ids = Set(Features.groups(content).map { $0.id })
+    check(ids.isSuperset(of: ["transcribe", "translate", "pdf", "video", "office", "tv", "ocr", "ai", "archives"]) && !ids.contains("devices") && !ids.contains("photos"), "skupiny na macOS")
+    var extra = content
+    extra.groups.append(Features.Group(id: "cloud", title: Dictionary(uniqueKeysWithValues: Features.languages.map { ($0, "x") }),
+                                       summary: Dictionary(uniqueKeysWithValues: Features.languages.map { ($0, "y") }), download: [:],
+                                       tools: [Features.Entry(id: "qpdf", optional: false)], model: nil, menu: [], settings: nil))
+    check(Features.validate(extra).isEmpty, "pridanie skupiny je jeden záznam")
+    // Stav z falošných stavov.
+    func group(_ id: String) -> Features.Group { content.groups.first { $0.id == id }! }
+    var s = Features.groupState(group("transcribe"), content, states: ["whisper.cpp": S(found: false), "ffmpeg": S(found: false)])
+    check(s.kind == .missing && s.missing == ["whisper.cpp", "ffmpeg", "model:transcribe"], "prepis: nič nie je")
+    s = Features.groupState(group("transcribe"), content, states: ["whisper.cpp": S(found: true, warning: true), "ffmpeg": S(found: true)])
+    check(s.kind == .missing && s.missing == ["model:transcribe"] && s.warnings.isEmpty, "prepis: whisper je, model chýba")
+    s = Features.groupState(group("transcribe"), content, states: ["whisper.cpp": S(found: true), "ffmpeg": S(found: true)])
+    check(s.kind == .ready && s.missing.isEmpty, "prepis hotový")
+    s = Features.groupState(group("translate"), content, states: ["Ollama": S(found: true, warning: true), "model:translate": S(found: true)])
+    check(s.kind == .attention && s.warnings == ["Ollama"], "Ollama nebeží = upozornenie")
+    s = Features.groupState(group("translate"), content, states: ["Ollama": S(found: true), "model:translate": S(found: false)])
+    check(s.kind == .missing && s.missing == ["model:translate"], "preklad: chýba model")
+    s = Features.groupState(group("pdf"), content, states: ["Ghostscript": S(found: true), "qpdf": S(found: false)])
+    check(s.kind == .ready && s.optionalMissing == ["qpdf"], "PDF: nepovinné nie je dôvod na „chýba“")
+    s = Features.groupState(group("pdf"), content, states: ["Ghostscript": S(found: true, warning: true), "qpdf": S(found: true)])
+    check(s.kind == .attention && s.warnings == ["Ghostscript"], "príliš stará Ghostscript = upozornenie")
+    s = Features.groupState(group("archives"), content, states: ["tar": S(found: false), "7-Zip": S(found: false)])
+    check(s.kind == .ready && s.optionalMissing == ["7-Zip"] && s.missing.isEmpty, "tar je súčasť systému: nikdy nechýba")
+    check(Features.groupState(group("ocr"), content, states: [:]).kind == .builtin && Features.groupState(group("ai"), content, states: [:]).kind == .builtin, "skupina bez nástrojov = súčasť systému")
+    check(Features.installableMissing(Features.State(kind: .missing, missing: ["whisper.cpp", "model:transcribe"], optionalMissing: ["ffmpeg"], warnings: [])) == ["whisper.cpp", "ffmpeg"],
+          "modely sa nikdy nesťahujú tlačidlom Nainštalovať")
+    // Príkazy: presne tie, ktoré sa ukážu a po potvrdení spustia.
+    let brew = "/opt/homebrew/bin/brew"
+    s = Features.groupState(group("transcribe"), content, states: ["whisper.cpp": S(found: false), "ffmpeg": S(found: false)])
+    var plan = Features.installPlan(group("transcribe"), content, state: s, brew: brew)
+    check(plan.run == [[brew, "install", "whisper-cpp", "ffmpeg"]] && plan.settings && plan.manual.isEmpty, "plán: brew install whisper-cpp ffmpeg + model vedie do Nastavení")
+    plan = Features.installPlan(group("transcribe"), content, state: s, brew: nil)
+    check(plan.run.isEmpty && plan.manual == ["whisper.cpp", "ffmpeg"], "bez brew sa nič nespustí")
+    check(Features.installPlan(group("transcribe"), content, state: s, brew: "brew").run.isEmpty, "brew bez plnej cesty sa nepoužije")
+    s = Features.groupState(group("office"), content, states: ["LibreOffice": S(found: false)])
+    check(Features.installPlan(group("office"), content, state: s, brew: brew).run == [[brew, "install", "--cask", "libreoffice"]], "cask")
+    s = Features.groupState(group("translate"), content, states: ["Ollama": S(found: false)])
+    check(Features.installPlan(group("translate"), content, state: s, brew: brew).run == [[brew, "install", "ollama"]], "Ollama cez brew, model nikdy automaticky")
+    let evil = Features.Tool(license: nil, url: "https://x", brew: ["-evil", "ok name", "fine"], brewCask: [], winget: nil, apt: [], platforms: ["mac"], system: false, installVia: [:])
+    check(Features.brewCommands([evil], brew: brew) == [[brew, "install", "fine"]], "zlé názvy balíkov sa do príkazu nedostanú")
+    s = Features.groupState(group("video"), content, states: [:])
+    check(Features.guide(content, state: s) == [Features.GuideStep(tool: "MKVToolNix", command: "brew install mkvtoolnix", url: "https://mkvtoolnix.download/downloads.html", license: "GPL", optional: false)], "návod")
+    check(content.tools.values.allSatisfy { $0.url.isEmpty || $0.url.hasPrefix("https://") }, "adresy len https")
+    // Skrývanie.
+    check(Features.parseHidden("tv, ai,,x y,../z") == ["tv", "ai"] && Features.parseHidden(nil).isEmpty, "čítanie uložených skrytých skupín")
+    check(Features.parseHidden(Features.serializeHidden(["tv", "ai"])) == ["tv", "ai"], "uloženie je okružné")
+    check(Features.menuHidden(content, hidden: ["tv"], key: "tv") && !Features.menuHidden(content, hidden: [], key: "tv") && !Features.menuHidden(content, hidden: ["tv"], key: "pdf"), "položky TV sa skryjú len so skupinou TV")
+    check(!Features.menuHidden(content, hidden: ["zzz"], key: "tv") && !Features.menuHidden(content, hidden: ["tv"], key: "neznamy"), "neznáma skupina ani kľúč nič neskryje")
+    check(content.groups.allSatisfy { g in g.menu.allSatisfy { Features.menuHidden(content, hidden: [g.id], key: $0) } }, "každý kľúč ponuky sa dá skryť svojou skupinou")
+    check(Features.setGroupHidden([], id: "tv", isHidden: true) == ["tv"] && Features.setGroupHidden(["tv"], id: "tv", isHidden: false).isEmpty, "prepínač skupiny")
+    check(Features.tidySeparators(["sep", "item", "sep", "sep", "item", "sep"]) == [false, true, true, false, true, false], "oddeľovače: úvodný, dvojitý a záverečný zmiznú")
+    check(Features.tidySeparators(["item", "sep", "hidden", "sep", "item"]) == [true, true, false, false, true], "oddeľovače medzi skrytými položkami")
+    check(Features.tidySeparators(["hidden", "sep", "hidden"]) == [false, false, false], "samé skryté = ani oddeľovač")
+    // Uložené nastavenie: do skutočného UserDefaults sa nezapisuje (len čistá logika vyššie); prepínač na reálnom kľúči sa vráti späť.
+    let before = UserDefaults.standard.string(forKey: Features.hiddenKey)
+    Features.hidden = ["tv"]
+    check(Features.isMenuHidden("tv") && !Features.isMenuHidden("pdf"), "uložený prepínač platí pre ponuky")
+    if let before { UserDefaults.standard.set(before, forKey: Features.hiddenKey) } else { UserDefaults.standard.removeObject(forKey: Features.hiddenKey) }
+    // Okno sa dá postaviť (bez zobrazenia).
+    _ = NSApplication.shared
+    let controller = FeaturesWindowController()
+    check(controller.window.title == L("Funkcie a doplnky"), "okno Funkcie a doplnky sa postaví")
+    let fake: [String: Features.ToolState] = ["whisper.cpp": S(found: true, warning: true), "ffmpeg": S(found: false), "Ollama": S(found: true), "model:translate": S(found: true),
+                                              "Ghostscript": S(found: true, warning: true), "qpdf": S(found: false), "MKVToolNix": S(found: false), "tar": S(found: true)]
+    if let rep = controller.snapshot(states: fake, expanded: ["video", "transcribe"]), let png = rep.representation(using: .png, properties: [:]) {
+        check(rep.pixelsWide >= 600 && rep.pixelsHigh >= 300, "okno s kartami sa vykreslí (\(rep.pixelsWide)×\(rep.pixelsHigh))")
+        if let out = ProcessInfo.processInfo.environment["RSC_FEATURES_PNG"] { try? png.write(to: URL(fileURLWithPath: out)) }
+    } else {
+        check(false, "okno s kartami sa vykreslí")
     }
     exit(failed == 0 ? 0 : 1)
 }
