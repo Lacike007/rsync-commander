@@ -1,0 +1,216 @@
+#if os(macOS)
+import Foundation
+
+/// Time Machine na pripojenom disku (len macOS): zistenie, či je zväzok cieľ zálohovania, stav zálohy, spustenie a zastavenie.
+/// Všetko ide výhradne cez `tmutil` (bez shellu, bez súkromných rozhraní); výstup `-X` sa číta cez PropertyListSerialization.
+/// Do záloh sa nikdy nezapisuje: appka ich môže len prezerať.
+enum TimeMachine {
+    struct Destination: Equatable {
+        var id: String
+        var name: String
+        var mount: String
+    }
+
+    struct Status: Equatable {
+        var running: Bool
+        var percent: Double?      // 0…1, nil keď nie je známe
+        var phase: String?
+        var stopping: Bool
+        var destinationID: String?
+    }
+
+    static func fullAccessMessage() -> String { L("Na toto potrebuje Rsync Commander úplný prístup k disku. Otvorte Nastavenia systému → Súkromie a bezpečnosť → Úplný prístup k disku, zapnite Rsync Commander a aplikáciu znova spustite.") }
+
+    // MARK: - Čítanie výstupu tmutil (čisté funkcie, testované)
+
+    private static func plistObject(_ text: String) -> [String: Any]? {
+        guard let data = text.data(using: .utf8),
+              let object = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return nil }
+        return object
+    }
+
+    /// Ciele zálohovania z `tmutil destinationinfo -X`. Bez ID sa cieľ vynechá (nedá sa naň nič spustiť).
+    static func parseDestinations(_ text: String) -> [Destination] {
+        guard let object = plistObject(text) else { return [] }
+        return (object["Destinations"] as? [[String: Any]] ?? []).compactMap { d in
+            guard let id = d["ID"] as? String, !id.isEmpty else { return nil }
+            return Destination(id: id, name: d["Name"] as? String ?? "", mount: d["MountPoint"] as? String ?? "")
+        }
+    }
+
+    /// Cieľ, ktorého prípojný bod je presne tento zväzok (porovnáva sa cesta, nie meno).
+    static func destination(forMount mount: String, in list: [Destination]) -> Destination? {
+        let wanted = normalized(mount)
+        guard !wanted.isEmpty else { return nil }
+        return list.first { !$0.mount.isEmpty && normalized($0.mount) == wanted }
+    }
+
+    private static func normalized(_ path: String) -> String {
+        var p = (path as NSString).standardizingPath
+        while p.count > 1 && p.hasSuffix("/") { p.removeLast() }
+        return p
+    }
+
+    /// Stav z `tmutil status -X`. Percent −1 (alebo chýbajúci) = neznáme; hodnoty nad 1 sa orežú.
+    static func parseStatus(_ text: String) -> Status? {
+        guard let o = plistObject(text) else { return nil }
+        let running = (o["Running"] as? NSNumber)?.boolValue ?? false
+        let raw = (o["Percent"] as? NSNumber)?.doubleValue ?? ((o["Progress"] as? [String: Any])?["Percent"] as? NSNumber)?.doubleValue
+        let percent: Double? = (raw ?? -1) >= 0 ? min(1, raw ?? 0) : nil
+        let stopping = (o["Stopping"] as? NSNumber)?.boolValue ?? false
+        let dest = (o["DestinationID"] as? String) ?? ((o["Destination"] as? [String: Any])?["ID"] as? String)
+        return Status(running: running, percent: percent, phase: o["BackupPhase"] as? String, stopping: stopping, destinationID: dest)
+    }
+
+    /// Čas poslednej zálohy z cesty od `tmutil latestbackup` (…/2026-12-20-115526.backup[/…]).
+    static func backupDate(fromPath path: String) -> Date? {
+        for part in path.split(separator: "/").reversed() where part.hasSuffix(".backup") {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy-MM-dd-HHmmss"
+            if let date = f.date(from: String(part.dropLast(".backup".count))) { return date }
+        }
+        return nil
+    }
+
+    /// Kam otvoriť zálohy v paneli: priečinok nad poslednou zálohou, inak Backups.backupdb, inak kôreň disku.
+    static func browsePath(latest: String?, mount: String, exists: (String) -> Bool) -> String {
+        if let latest {
+            let parts = latest.split(separator: "/").map(String.init)
+            if let i = parts.firstIndex(where: { $0.hasSuffix(".backup") }), i >= 1 {
+                let folder = "/" + parts[..<i].joined(separator: "/")
+                if exists(folder) { return folder }
+            }
+        }
+        let db = mount + "/Backups.backupdb"
+        return exists(db) ? db : mount
+    }
+
+    // MARK: - Správy
+
+    /// Zrozumiteľná správa z chyby `tmutil`; chýbajúce oprávnenie sa pozná podľa textu výstupu.
+    static func failureMessage(status: Int32?, output: String) -> String {
+        guard let status else { return L("Time Machine neodpovedal včas. Skúste to znova.") }
+        let text = output.lowercased()
+        if text.contains("full disk access") || text.contains("not permitted") {
+            return fullAccessMessage()
+        }
+        if text.contains("administrator") || text.contains("as root") || text.contains("not authorized") {
+            return L("Táto akcia vyžaduje správcu. Spustite zálohu v Nastaveniach systému → Time Machine.")
+        }
+        let clean = output.unicodeScalars.map { $0.properties.generalCategory == .control ? " " : String($0) }.joined()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = String(clean.prefix(300))
+        return shown.isEmpty ? L("Time Machine zlyhal (kód \(Int(status))).") : L("Time Machine zlyhal: \(shown)")
+    }
+
+    /// Riadok stavu pre menu.
+    static func statusLine(_ status: Status?, latest: Date?, destinationMatches: Bool = true) -> String {
+        if let status, status.running {
+            if !destinationMatches { return L("Zálohuje sa na iný disk") }
+            if status.stopping { return L("Zálohovanie sa zastavuje…") }
+            if let p = status.percent { return L("Zálohuje sa: \(Int((p * 100).rounded())) %") }
+            return L("Zálohuje sa…")
+        }
+        guard let latest else { return L("Posledná záloha: žiadna nie je dostupná") }
+        let f = DateFormatter()
+        f.dateStyle = .medium
+        f.timeStyle = .short
+        return L("Posledná záloha: \(f.string(from: latest))")
+    }
+
+    // MARK: - tmutil
+
+    private static func tmutil(_ args: [String], timeout: TimeInterval = 8) -> DeviceWipe.Output? {
+        DeviceWipe.run("/usr/bin/tmutil", args, timeout: timeout)
+    }
+
+    static func destination(forVolume mount: String) -> Destination? {
+        guard let r = tmutil(["destinationinfo", "-X"]), r.status == 0 else { return nil }
+        return destination(forMount: mount, in: parseDestinations(r.out))
+    }
+
+    /// Pripojené ciele zálohovania (s prípojným bodom).
+    static func connectedDestinations() -> [Destination] {
+        guard let r = tmutil(["destinationinfo", "-X"]), r.status == 0 else { return [] }
+        return parseDestinations(r.out).filter { !$0.mount.isEmpty }
+    }
+
+    static func currentStatus() -> Status? {
+        guard let r = tmutil(["status", "-X"]), r.status == 0 else { return nil }
+        return parseStatus(r.out)
+    }
+
+    /// Cesta poslednej zálohy na tomto zväzku, nil keď nie je (alebo chýba oprávnenie).
+    static func latestBackupPath(mount: String) -> String? {
+        guard let r = tmutil(["latestbackup", "-d", mount]), r.status == 0 else { return nil }
+        let line = r.out.split(separator: "\n").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        return line.hasPrefix("/") ? line : nil
+    }
+
+    /// Spustí obyčajnú zálohu Time Machine na tento cieľ; vráti chybovú správu alebo nil.
+    static func startBackup(_ destination: Destination) -> String? {
+        let r = tmutil(["startbackup", "--destination", destination.id], timeout: 20)
+        if let r, r.status == 0 { return nil }
+        return failureMessage(status: r?.status, output: (r?.err ?? "") + (r?.out ?? ""))
+    }
+
+    static func stopBackup() -> String? {
+        let r = tmutil(["stopbackup"], timeout: 20)
+        if let r, r.status == 0 { return nil }
+        return failureMessage(status: r?.status, output: (r?.err ?? "") + (r?.out ?? ""))
+    }
+
+    // MARK: - Test
+
+    static func selfTest() -> [String] {
+        var failures: [String] = []
+        func expect(_ ok: Bool, _ what: String) { if !ok { failures.append(what) } }
+        let dest = """
+        <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Destinations</key><array>
+        <dict><key>Kind</key><string>Local</string><key>ID</key><string>AAAA-1</string><key>Name</key><string>TimeMachine</string><key>MountPoint</key><string>/Volumes/TimeMachine</string></dict>
+        <dict><key>Kind</key><string>Network</string><key>ID</key><string>BBBB-2</string><key>Name</key><string>NAS</string></dict>
+        <dict><key>Name</key><string>bez id</string><key>MountPoint</key><string>/Volumes/X</string></dict>
+        </array></dict></plist>
+        """
+        let list = parseDestinations(dest)
+        expect(list.count == 2 && list[0] == Destination(id: "AAAA-1", name: "TimeMachine", mount: "/Volumes/TimeMachine"), "ciele sa prečítajú, bez ID sa vynechá")
+        expect(destination(forMount: "/Volumes/TimeMachine/", in: list)?.id == "AAAA-1", "zhoda podľa prípojného bodu aj s lomkou")
+        expect(destination(forMount: "/Volumes/TimeMachine 1", in: list) == nil, "podobné meno nie je zhoda")
+        expect(destination(forMount: "/Volumes/NAS", in: list) == nil, "cieľ bez prípojného bodu nezodpovedá zväzku")
+        expect(destination(forMount: "", in: list) == nil, "prázdna cesta nezodpovedá ničomu")
+        expect(parseDestinations("nie plist").isEmpty && parseDestinations("<plist version=\"1.0\"><dict/></plist>").isEmpty, "zlý alebo prázdny výstup = žiadne ciele")
+
+        func status(_ body: String) -> Status? { parseStatus("<?xml version=\"1.0\"?><plist version=\"1.0\"><dict>\(body)</dict></plist>") }
+        let idle = status("<key>Running</key><false/><key>Percent</key><real>-1</real>")
+        expect(idle == Status(running: false, percent: nil, phase: nil, stopping: false, destinationID: nil), "nečinný stav")
+        let busy = status("<key>Running</key><true/><key>BackupPhase</key><string>Copying</string><key>Percent</key><real>0.4237</real><key>DestinationID</key><string>AAAA-1</string>")
+        expect(busy?.running == true && busy?.percent == 0.4237 && busy?.phase == "Copying" && busy?.destinationID == "AAAA-1", "beží záloha s percentami")
+        expect(status("<key>Running</key><true/><key>Progress</key><dict><key>Percent</key><real>1.7</real></dict>")?.percent == 1, "percentá z vnoreného Progress sa orežú")
+        expect(parseStatus("zle") == nil, "zlý výstup stavu = nil")
+
+        let latest = "/Volumes/.timemachine/ID/2026-12-20-115526.backup/2026-12-20-115526.backup"
+        let c = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: backupDate(fromPath: latest) ?? Date(timeIntervalSince1970: 0))
+        expect(c.year == 2026 && c.month == 12 && c.day == 20 && c.hour == 11 && c.minute == 55 && c.second == 26, "dátum a čas poslednej zálohy z cesty")
+        expect(backupDate(fromPath: "/x/Latest") == nil && backupDate(fromPath: "") == nil, "cesta bez dátumu = nil")
+
+        expect(browsePath(latest: latest, mount: "/Volumes/TM", exists: { _ in true }) == "/Volumes/.timemachine/ID", "zálohy sa otvoria v priečinku nad poslednou zálohou")
+        expect(browsePath(latest: latest, mount: "/Volumes/TM", exists: { $0 == "/Volumes/TM/Backups.backupdb" }) == "/Volumes/TM/Backups.backupdb", "inak Backups.backupdb")
+        expect(browsePath(latest: nil, mount: "/Volumes/TM", exists: { _ in false }) == "/Volumes/TM", "inak kôreň disku")
+
+        let fda = failureMessage(status: 1, output: "tmutil: requires Full Disk Access privileges")
+        expect(fda == fullAccessMessage(), "chýbajúci úplný prístup má vlastnú správu")
+        expect(failureMessage(status: 1, output: "Operation not permitted") == fda, "„Operation not permitted“ = správa o úplnom prístupe")
+        expect(failureMessage(status: 1, output: "must be run as root") != fda, "správca je iná správa")
+        let weird = failureMessage(status: 2, output: "chyba\u{1B}[31m\nzla\u{7}")
+        expect(!weird.contains("\u{1B}") && !weird.contains("\u{7}") && !weird.contains("\n"), "riadiace znaky sa z chyby odstránia")
+        expect(failureMessage(status: nil, output: "") != failureMessage(status: 1, output: ""), "časový limit má vlastnú správu")
+
+        expect(statusLine(busy, latest: nil).contains("42"), "stav ukáže percentá")
+        expect(statusLine(busy, latest: nil, destinationMatches: false) == L("Zálohuje sa na iný disk"), "záloha na iný cieľ sa pomenuje")
+        expect(statusLine(idle, latest: nil) == L("Posledná záloha: žiadna nie je dostupná"), "bez zálohy sa to povie")
+        expect(statusLine(idle, latest: Date()).hasPrefix(L("Posledná záloha: ")), "čas poslednej zálohy sa ukáže")
+        return failures
+    }
+}
+#endif

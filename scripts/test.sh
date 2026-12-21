@@ -75,6 +75,7 @@ fi
 # Vymazanie celého kľúča (macOS): pravidlá výberu a skutočné vymazanie RAM disku (obraz disku len v testovacom režime).
 if [[ $MAC == 1 ]]; then
     check "vymazanie celého kľúča: výber zariadení (--wipe-selftest)" "$BIN" --wipe-selftest
+    check "Time Machine: čítanie tmutil, zhoda cieľa, stav (--timemachine-selftest)" "$BIN" --timemachine-selftest
     check "premenovanie kľúča: pravidlá mena a overenie (--label-selftest)" "$BIN" --label-selftest
     check "AI návrh krokov: overenie odpovede (--aiplan-selftest)" "$BIN" --aiplan-selftest
     # Prepis reči: falošný whisper-cli (skutočný model sa v teste nesťahuje); MP3 ide cez ffmpeg na WAV 16 kHz.

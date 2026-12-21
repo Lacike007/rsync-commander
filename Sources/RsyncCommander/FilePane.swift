@@ -2024,6 +2024,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         if !volumes.isEmpty {
             menu.addItem(.separator())
             header(L("Disky"))
+            // Ciele Time Machine (tmutil, rýchle); stav zálohy sa pýta len keď je nejaký pripojený.
+            let backupTargets = TimeMachine.connectedDestinations()
+            let backupStatus = backupTargets.isEmpty ? nil : TimeMachine.currentStatus()
             for volume in volumes {
                 let values = try? volume.resourceValues(forKeys: Set(volumeKeys))
                 let name = values?.volumeName ?? volume.lastPathComponent
@@ -2036,7 +2039,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 }
                 // Riadok s ikonkou ⏏ vpravo, ako v bočnom paneli Findera.
                 let volumePath = volume.path
-                let icon = NSWorkspace.shared.icon(forFile: volumePath)
+                let backupTarget = TimeMachine.destination(forMount: volumePath, in: backupTargets)
+                var icon = NSWorkspace.shared.icon(forFile: volumePath)
+                // Cieľ Time Machine má hodiny, ako vo Finderi.
+                if backupTarget != nil, let clock = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: L("Time Machine")) { icon = clock }
                 icon.size = NSSize(width: 16, height: 16)
                 let row = VolumeMenuRow(title: name, icon: icon)
                 row.toolTip = volumePath
@@ -2048,6 +2054,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 let item = NSMenuItem()
                 item.view = row
                 menu.addItem(item)
+                if let backupTarget { menu.addItem(timeMachineItem(backupTarget, status: backupStatus)) }
             }
             // Sieťové disky, ktoré appka pripojila a sú odpojené: znova ich pripojí až klik.
             for record in NetworkMountTracker.shared.reconnectList {
@@ -2123,6 +2130,76 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         let editor = FavoritesEditor()
         favoritesEditor = editor
         editor.begin(on: window)
+    }
+
+    // MARK: - Time Machine
+
+    /// Položka „Time Machine“ s podponukou pod diskom, ktorý je cieľom zálohovania.
+    private func timeMachineItem(_ target: TimeMachine.Destination, status: TimeMachine.Status?) -> NSMenuItem {
+        let latest = TimeMachine.latestBackupPath(mount: target.mount)
+        let thisRuns = status?.running == true && (status?.destinationID == nil || status?.destinationID == target.id)
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        let info = NSMenuItem(title: TimeMachine.statusLine(status, latest: latest.flatMap { TimeMachine.backupDate(fromPath: $0) }, destinationMatches: thisRuns),
+                              action: nil, keyEquivalent: "")
+        info.isEnabled = false
+        sub.addItem(info)
+        sub.addItem(.separator())
+        let toggle = NSMenuItem(title: thisRuns ? L("Zastaviť zálohovanie") : L("Zálohovať teraz"),
+                                action: thisRuns ? #selector(timeMachineStop(_:)) : #selector(timeMachineStart(_:)), keyEquivalent: "")
+        toggle.target = self
+        toggle.representedObject = target.id
+        toggle.isEnabled = !(status?.running == true && !thisRuns)
+        sub.addItem(toggle)
+        let open = NSMenuItem(title: L("Otvoriť zálohy"), action: #selector(timeMachineOpen(_:)), keyEquivalent: "")
+        open.target = self
+        open.representedObject = [target.mount, latest ?? ""]
+        sub.addItem(open)
+        let item = NSMenuItem(title: L("Time Machine: \(target.name)"), action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
+        item.submenu = sub
+        return item
+    }
+
+    @objc private func timeMachineStart(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        flashFooter(L("Spúšťa sa záloha Time Machine…"))
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            // Cieľ sa znova zistí podľa ID, aby sa nespustilo nič na zastaranom údaji.
+            let target = TimeMachine.connectedDestinations().first { $0.id == id }
+            let error = target.flatMap { TimeMachine.startBackup($0) } ?? (target == nil ? L("Disk Time Machine už nie je pripojený.") : nil)
+            DispatchQueue.main.async { self?.timeMachineDone(error, started: L("Záloha Time Machine sa spustila")) }
+        }
+    }
+
+    @objc private func timeMachineStop(_ sender: NSMenuItem) {
+        flashFooter(L("Zastavuje sa záloha Time Machine…"))
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let error = TimeMachine.stopBackup()
+            DispatchQueue.main.async { self?.timeMachineDone(error, started: L("Záloha Time Machine sa zastavuje")) }
+        }
+    }
+
+    private func timeMachineDone(_ error: String?, started: String) {
+        guard let error else { flashFooter(started); return }
+        flashFooter(L("Time Machine zlyhal"))
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L("Time Machine zlyhal")
+        alert.informativeText = error
+        alert.addButton(withTitle: "OK")
+        alert.beginKeyedSheet(for: window)
+    }
+
+    /// Zálohy sa len prezerajú; kopírovať z nich von sa dá, zapisovať do nich nie (systém ich chráni).
+    @objc private func timeMachineOpen(_ sender: NSMenuItem) {
+        guard let parts = sender.representedObject as? [String], parts.count == 2 else { return }
+        let target = TimeMachine.browsePath(latest: parts[1].isEmpty ? nil : parts[1], mount: parts[0]) {
+            FileManager.default.fileExists(atPath: $0)
+        }
+        navigate(to: target)
+        focus()
     }
 
     /// Vysunie disk ako vo Finderi. Panely, ktoré sú na ňom, sa najprv vrátia domov, inak by bol „používaný“.

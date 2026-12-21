@@ -371,6 +371,14 @@ Comparing folders on two servers is not possible yet, and AI over MCP cannot sta
 3. Click **Connect**. Finder mounts the volume (it asks for the password); once connected
    you find it in the menu under the folder button → **Volumes**.
 
+**Time Machine disks (macOS only):** a connected disk that is a Time Machine destination shows a clock icon in the
+folder-button menu → **Disks**, with a **Time Machine: name** submenu below it. It shows the time of the latest
+backup (or the progress while one runs) and offers **Back Up Now** (a normal Time Machine backup to that disk),
+**Stop Backing Up** and **Open Backups** (browse the backups in the pane; you can copy files out of them, but never
+into them - macOS protects them). Everything goes through the system `tmutil` tool. If macOS refuses, the app says so;
+reading the latest backup or the backups folder may need **Full Disk Access** for Rsync Commander (System Settings →
+Privacy & Security → Full Disk Access, then restart the app). Wiping such a disk stays refused.
+
 **Eject a volume:** the folder button → click the ⏏ icon to the right of the volume's name. It works
 for external and network volumes and disk images, as in Finder. A pane that is open on that
 volume first goes back to the home folder. If the same physical disk holds other mounted volumes

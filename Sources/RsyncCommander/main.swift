@@ -3481,6 +3481,7 @@ if modeFlag("--pair-selftest") != nil {
 var wipeSignalSources: [DispatchSourceSignal] = []
 #endif
 // Vymazanie celého USB kľúča / karty / externého disku (macOS; Linux a Windows to robí linux/rsc_wipe.py):
+//   --timemachine-selftest                       Time Machine: čítanie tmutil, zhoda cieľa, stav, správy
 //   --wipe-selftest                              pravidlá výberu zariadení bez skutočných zariadení
 //   --wipe-list                                  JSON: zariadenia, ktoré sa dajú vymazať (+ odmietnuté s dôvodom)
 //   --wipe-device <diskN> <exfat|fat32> <meno> <odtlačok> [--method format|overwrite]
@@ -3497,6 +3498,12 @@ if let flag = modeFlag("--transcribe") {
 }
 if modeFlag("--aiplan-selftest") != nil {
     let failures = AIPlan.selfTest() + FileList.selfTest() + WhisperSettingsPane.selfTest()
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
+if modeFlag("--timemachine-selftest") != nil {
+    let failures = TimeMachine.selfTest()
     for failure in failures { print("FAIL \(failure)") }
     print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
     exit(failures.isEmpty ? 0 : 1)

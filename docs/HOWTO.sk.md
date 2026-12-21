@@ -358,6 +358,14 @@ Porovnať priečinky na dvoch serveroch zatiaľ nejde a AI cez MCP prenos medzi 
 3. Kliknite **Pripojiť**. Disk pripojí Finder (vypýta si heslo) a po pripojení ho nájdete
    v ponuke pod tlačidlom s priečinkom → **Disky**.
 
+**Disky Time Machine (len macOS):** pripojený disk, ktorý je cieľom Time Machine, má v ponuke tlačidla s priečinkom →
+**Disky** ikonku hodín a pod ním podponuku **Time Machine: názov**. Ukáže čas poslednej zálohy (alebo priebeh, keď
+práve beží) a ponúka **Zálohovať teraz** (obyčajná záloha Time Machine na ten disk), **Zastaviť zálohovanie** a
+**Otvoriť zálohy** (prezeranie záloh v paneli; súbory sa dajú z nich kopírovať von, nie do nich - macOS ich chráni).
+Všetko ide cez systémový nástroj `tmutil`. Keď to macOS odmietne, appka to povie; čítanie poslednej zálohy alebo
+priečinka so zálohami môže potrebovať **Úplný prístup k disku** pre Rsync Commander (Nastavenia systému → Súkromie
+a bezpečnosť → Úplný prístup k disku, potom appku znova spustiť). Vymazanie takého disku zostáva odmietnuté.
+
 **Vysunúť disk:** tlačidlo s priečinkom → kliknite na ikonku ⏏ vpravo pri názve disku. Funguje pre
 externé aj sieťové disky a obrazy diskov, rovnako ako vo Finderi. Panel, ktorý je na tom disku
 otvorený, sa najprv vráti do domovského priečinka. Ak sú na tom istom fyzickom disku ďalšie pripojené
