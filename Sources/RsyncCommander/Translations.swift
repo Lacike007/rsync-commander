@@ -3,6 +3,28 @@
 // Súbor generuje scripts/l10n/wrap.py z scripts/l10n/en.py – needitovať ručne.
 enum Translations {
     static let en: [String: String] = [
+        "Aktualizovať":
+            "Update",
+        "Otvoriť stránku":
+            "Open Page",
+        "Verzia":
+            "Version",
+        "príliš stará verzia %@ (treba %@ alebo novšiu)":
+            "version %@ is too old (%@ or newer is required)",
+        "staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)":
+            "old versions have known holes in -dSAFER (the app does not work with them)",
+        "Aktualizovať %@?":
+            "Update %@?",
+        "Spustí sa tento príkaz v Termináli (Homebrew, ktorým bol nástroj nainštalovaný):":
+            "This command will run in Terminal (Homebrew, which the tool was installed with):",
+        "Nič sa nezmení, kým to nepotvrdíte.":
+            "Nothing changes until you confirm.",
+        "Rsync Commander – aktualizácia":
+            "Rsync Commander – update",
+        "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.":
+            "Done. Go back to Rsync Commander and choose Check Again.",
+        "Aktualizácia zlyhala.":
+            "The update failed.",
         "mkvmerge nevrátil čitateľný zoznam stôp.":
             "mkvmerge did not return a readable list of tracks.",
         "Súbor nie je video ani zvuk vo formáte, ktorý mkvmerge pozná.":
@@ -3514,6 +3536,17 @@ enum Translations {
         "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Close what you have open from the disk, or quit that app, and try again.",
     ]
     static let fr: [String: String] = [
+        "Aktualizovať": "Mettre à jour",
+        "Otvoriť stránku": "Ouvrir la page",
+        "Verzia": "Version",
+        "príliš stará verzia %@ (treba %@ alebo novšiu)": "version %@ trop ancienne (%@ ou plus récente requise)",
+        "staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "les anciennes versions ont des failles connues dans -dSAFER (l’app ne les utilise pas)",
+        "Aktualizovať %@?": "Mettre à jour %@ ?",
+        "Spustí sa tento príkaz v Termináli (Homebrew, ktorým bol nástroj nainštalovaný):": "Cette commande sera lancée dans le Terminal (Homebrew, avec lequel l’outil a été installé) :",
+        "Nič sa nezmení, kým to nepotvrdíte.": "Rien ne change tant que vous n’avez pas confirmé.",
+        "Rsync Commander – aktualizácia": "Rsync Commander – mise à jour",
+        "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Terminé. Revenez dans Rsync Commander et choisissez Vérifier à nouveau.",
+        "Aktualizácia zlyhala.": "La mise à jour a échoué.",
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
         "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nIl n’y a pas de Corbeille sur le serveur – la suppression est irréversible.",
         "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nLes dossiers sont supprimés avec tout leur contenu.",
@@ -5531,6 +5564,17 @@ enum Translations {
         "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez.",
     ]
     static let es: [String: String] = [
+        "Aktualizovať": "Actualizar",
+        "Otvoriť stránku": "Abrir la página",
+        "Verzia": "Versión",
+        "príliš stará verzia %@ (treba %@ alebo novšiu)": "la versión %@ es demasiado antigua (se requiere %@ o posterior)",
+        "staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "las versiones antiguas tienen fallos conocidos en -dSAFER (la app no trabaja con ellas)",
+        "Aktualizovať %@?": "¿Actualizar %@?",
+        "Spustí sa tento príkaz v Termináli (Homebrew, ktorým bol nástroj nainštalovaný):": "Este comando se ejecutará en el Terminal (Homebrew, con el que se instaló la herramienta):",
+        "Nič sa nezmení, kým to nepotvrdíte.": "No cambia nada hasta que lo confirme.",
+        "Rsync Commander – aktualizácia": "Rsync Commander – actualización",
+        "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Hecho. Vuelva a Rsync Commander y elija Comprobar de nuevo.",
+        "Aktualizácia zlyhala.": "La actualización falló.",
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
         "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nEn el servidor no hay Papelera; la eliminación no se puede deshacer.",
         "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nLas carpetas se eliminan junto con todo su contenido.",
@@ -7548,6 +7592,17 @@ enum Translations {
         "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo.",
     ]
     static let cs: [String: String] = [
+        "Aktualizovať": "Aktualizovat",
+        "Otvoriť stránku": "Otevřít stránku",
+        "Verzia": "Verze",
+        "príliš stará verzia %@ (treba %@ alebo novšiu)": "verze %@ je příliš stará (potřeba %@ nebo novější)",
+        "staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "staré verze mají známé díry v -dSAFER (aplikace s nimi nepracuje)",
+        "Aktualizovať %@?": "Aktualizovat %@?",
+        "Spustí sa tento príkaz v Termináli (Homebrew, ktorým bol nástroj nainštalovaný):": "Tento příkaz se spustí v Terminálu (Homebrew, kterým byl nástroj nainstalován):",
+        "Nič sa nezmení, kým to nepotvrdíte.": "Nic se nezmění, dokud to nepotvrdíte.",
+        "Rsync Commander – aktualizácia": "Rsync Commander – aktualizace",
+        "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Hotovo. Vraťte se do Rsync Commanderu a dejte Zkontrolovat znovu.",
+        "Aktualizácia zlyhala.": "Aktualizace selhala.",
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
         "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nNa serveru Koš není – smazání nelze vrátit.",
         "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nSložky se smažou i s celým obsahem.",
@@ -9565,6 +9620,17 @@ enum Translations {
         "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu.",
     ]
     static let pl: [String: String] = [
+        "Aktualizovať": "Zaktualizuj",
+        "Otvoriť stránku": "Otwórz stronę",
+        "Verzia": "Wersja",
+        "príliš stará verzia %@ (treba %@ alebo novšiu)": "wersja %@ jest za stara (wymagana %@ lub nowsza)",
+        "staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "stare wersje mają znane luki w -dSAFER (aplikacja z nimi nie pracuje)",
+        "Aktualizovať %@?": "Zaktualizować %@?",
+        "Spustí sa tento príkaz v Termináli (Homebrew, ktorým bol nástroj nainštalovaný):": "To polecenie zostanie uruchomione w Terminalu (Homebrew, którym zainstalowano narzędzie):",
+        "Nič sa nezmení, kým to nepotvrdíte.": "Nic się nie zmieni, dopóki tego nie potwierdzisz.",
+        "Rsync Commander – aktualizácia": "Rsync Commander – aktualizacja",
+        "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Gotowe. Wróć do Rsync Commandera i wybierz Sprawdź ponownie.",
+        "Aktualizácia zlyhala.": "Aktualizacja nie powiodła się.",
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
         "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nNa serwerze nie ma kosza – usunięcia nie można cofnąć.",
         "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nFoldery są usuwane razem z całą zawartością.",

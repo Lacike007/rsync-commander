@@ -65,6 +65,7 @@ providing it. It contains no HEVC codec: HEIC photos are read by Windows' own ex
 OpenSSH from MSYS2, and a weekly check on GitHub looks up new CVEs for the versions in the latest
 release and opens an issue when one applies; a fix reaches Windows users with the next release
 through the one-click update.
+The same weekly check also looks up the pinned Python wheels (`packaging/*/requirements.txt`, via OSV.dev) and the pinned whisper.cpp build (GitHub security advisories); `python3 scripts/security/check_bundled.py --selftest` tests it without network.
 
 Tools the app only starts when they are installed (Homebrew rsync, 7-Zip, LibreOffice, MKVToolNix – GPL, only called, never bundled – Ghostscript (AGPL; only called for reducing PDFs, never bundled), qpdf, heif-convert,
 pdfunite, tesseract, diff tools such as VS Code, Meld, KDiff3 or WinMerge, the AI agents Claude Code, Gemini CLI and

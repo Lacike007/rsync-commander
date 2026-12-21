@@ -1,7 +1,7 @@
 name: Security check of bundled Windows tools
 
 # Raz týždenne (a ručne): pozrie CVE pre rsync, ssh, bsdtar a ich knižnice z MSYS2, ktoré sú pribalené
-# vo Windows inštalátore posledného vydania, a porovná ich verzie s aktuálnymi v MSYS2.
+# vo Windows inštalátore posledného vydania (a pripnuté Python balíky a whisper.cpp podľa OSV.dev / GitHub), a porovná ich verzie s aktuálnymi v MSYS2.
 # Pri nových CVE založí issue (alebo doplní komentár k otvorenému).
 on:
   schedule:

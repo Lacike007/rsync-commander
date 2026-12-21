@@ -2633,5 +2633,19 @@
  "Windows tento disk teraz nedovolí vysunúť.": "Windows tento disk teď nedovolí vysunout.",
  "Používa ho: %@": "Používá ho: %@",
  "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Disk nelze vysunout, protože se s ním právě pracuje.",
- "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu."
+ "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu.",
+ "Spustí sa tento príkaz:": "Spustí se tento příkaz:",
+ "Spustite ho v Termináli:": "Spusťte ho v terminálu:",
+ "Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "Nástroj není nainstalován správcem balíčků, proto se odsud neaktualizuje. Otevře se stránka ke stažení.",
+ "Aktualizovať": "Aktualizovat",
+ "Otvoriť stránku": "Otevřít stránku",
+ "Verzia": "Verze",
+ "príliš stará verzia %@ (treba %@ alebo novšiu)": "verze %@ je příliš stará (potřeba %@ nebo novější)",
+ "staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "staré verze mají známé díry v -dSAFER (aplikace s nimi nepracuje)",
+ "Aktualizovať %@?": "Aktualizovat %@?",
+ "Spustí sa tento príkaz v Termináli (Homebrew, ktorým bol nástroj nainštalovaný):": "Tento příkaz se spustí v Terminálu (Homebrew, kterým byl nástroj nainstalován):",
+ "Nič sa nezmení, kým to nepotvrdíte.": "Nic se nezmění, dokud to nepotvrdíte.",
+ "Rsync Commander – aktualizácia": "Rsync Commander – aktualizace",
+ "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Hotovo. Vraťte se do Rsync Commanderu a dejte Zkontrolovat znovu.",
+ "Aktualizácia zlyhala.": "Aktualizace selhala."
 }

@@ -60,6 +60,7 @@ import rsc_label  # „Premenovať USB kľúč, kartu alebo externý disk“ (le
 import rsc_info  # „Informácie“ o súbore (Alt+Enter): údaje, počítanie priečinka, ffprobe, EXIF, spoločné s rscc_tui
 import rsc_pdf  # PDF nástroje bez Qt (strany, otočenie, heslo, zmenšenie); spoločné s `rscc pdf`
 import rsc_translate  # „Preložiť…“: offline preklad súborov cez lokálnu Ollamu (rovnaké jadro ako `rscc translate`)
+import rsc_toolupdates  # verzie pomocných nástrojov, minimá a aktualizácia cez apt / winget (bez Qt)
 import rsc_mkv  # „Zvukové stopy a titulky…“ pre MKV: výber stôp (mkvmerge), titulky zvlášť (mkvextract)
 import rsc_cast  # „Poslať do TV alebo projektora“ (DLNA, Chromecast), spoločné s rscc a rscc_tui
 import rsc_paths  # prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, spoločné s rscc
@@ -2241,6 +2242,16 @@ EN = {
     "Používa ho: %s": "In use by: %s",
     "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "The disk cannot be ejected because it is in use.",
     "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Close whatever you have open from the disk, or quit that application, and try again.",
+    "Aktualizovať": "Update",
+    "Otvoriť stránku": "Open Page",
+    "Verzia": "Version",
+    "príliš stará verzia %s (treba %s alebo novšiu)": "version %s is too old (%s or newer is required)",
+    "staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "old versions have known holes in -dSAFER (the app does not work with them)",
+    "Aktualizovať %s?": "Update %s?",
+    "Spustí sa tento príkaz:": "This command will run:",
+    "Nič sa nezmení, kým to nepotvrdíte.": "Nothing changes until you confirm.",
+    "Spustite ho v Termináli:": "Run it in a terminal:",
+    "Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "This tool was not installed by a package manager, so it is not updated from here. The download page will open.",
 }
 
 
@@ -21906,6 +21917,7 @@ class DependenciesDialog(QDialog):
         if ON_WINDOWS:
             return DependenciesDialog.windows_tools(found)
         rsync, warning = found("rsync"), None
+        rsync_path = rsync
         if rsync:
             try:
                 line = subprocess.run([rsync, "--version"], capture_output=True, text=True, timeout=10, **NO_WINDOW).stdout.splitlines()[0]
@@ -21920,7 +21932,7 @@ class DependenciesDialog(QDialog):
             {"name": T("Jadro rsynccommander"), "purpose": T("výpis priečinkov, archívy a prenosy – bez neho okno nič neprenesie"),
              "found": ENGINE, "hint": "./scripts/linux/build.sh && ./scripts/linux/install.sh"},
             {"name": "rsync", "purpose": T("kopírovanie, presun, zrkadlenie a overenie – jadro appky"), "found": rsync,
-             "warning": warning, "hint": "sudo apt install rsync"},
+             "warning": warning, "hint": "sudo apt install rsync", "path": rsync_path},
             {"name": "ssh", "purpose": T("pripojenie na servery (SSH / SFTP)"), "found": found("ssh"),
              "hint": "sudo apt install openssh-client"},
             {"name": "bsdtar", "purpose": T("archívy ako priečinky: zip, tar, tar.gz / bz2 / xz / zst, 7z, rar, cab, lha, cpio, xar, deb, rpm"),
@@ -22030,6 +22042,7 @@ class DependenciesDialog(QDialog):
         self.mkv_button.setAutoDefault(False)
         self.mkv_button.clicked.connect(self.install_mkv)
         self.mkv_process: subprocess.Popen | None = None
+        self.update_process: subprocess.Popen | None = None
         self.recheck = QTimer(self)
         self.recheck.setInterval(300)
         self.recheck.timeout.connect(self._recheck)
@@ -22062,6 +22075,88 @@ class DependenciesDialog(QDialog):
                 packages += [p for p in tool["hint"].split()[3:] if p not in packages]
         return packages
 
+    @staticmethod
+    def tool_path(tool: dict) -> str | None:
+        """Skutočná cesta k programu nástroja (kvôli verzii a správcovi balíkov); None, keď nie je jasná (balík, viac programov)."""
+        path = tool.get("path") or tool.get("found")
+        return path if isinstance(path, str) and os.path.isabs(path) and os.path.isfile(path) else None
+
+    def enrich(self, tools: list[dict]) -> None:
+        """Doplní verzie (súbežne, každá s časovým limitom), upozornenie „príliš stará“ a tlačidlo Aktualizovať / Otvoriť stránku."""
+        items = [(t, rsc_toolupdates.SPECS[t["name"]], self.tool_path(t)) for t in tools if t.get("name") in rsc_toolupdates.SPECS]
+        items = [item for item in items if item[2]]
+        versions = rsc_toolupdates.versions_for([(spec, path) for _, spec, path in items])
+        for (tool, spec, path), version in zip(items, versions):
+            tool["spec"], tool["real_path"] = spec, path
+            if version:
+                tool["version_text"] = rsc_toolupdates.format_version(version)
+            minimum = spec.minimum
+            if spec.name == "Ghostscript":
+                minimum = rsc_pdf.ghostscript_minimum(path)   # jedno pravidlo s Linux/distribúciou, ako pri zmenšení PDF
+            if rsc_toolupdates.is_too_old(version, minimum) and not tool.get("warning"):
+                tool["warning"] = (T("príliš stará verzia %s (treba %s alebo novšiu)") % (tool["version_text"], rsc_toolupdates.format_version(minimum))
+                                   + (" – " + T(spec.reason) if spec.reason else ""))
+            if ON_WINDOWS:
+                if spec.name != "rsync":   # rsync a ssh sú pribalené k appke: aktualizujú sa s ňou
+                    tool["update_label"] = T("Aktualizovať") if spec.winget else T("Otvoriť stránku")
+            else:
+                package = rsc_toolupdates.apt_package_of(path)
+                tool["apt_package"] = package
+                tool["update_label"] = T("Aktualizovať") if package else T("Otvoriť stránku")
+
+    def update_tool(self, tool: dict) -> None:
+        """Ukáže presný príkaz a až po potvrdení ho spustí. Ručne nainštalovaný nástroj: otvorí stránku na stiahnutie."""
+        spec = tool["spec"]
+        name = str(tool["name"])
+        command: list[str] | None = None
+        run: list[str] | None = None
+        if ON_WINDOWS:
+            winget_cmd = ffmpeg_install_command()
+            if spec.winget and winget_cmd and rsc_toolupdates.winget_listed(spec.winget, winget_cmd[0]):
+                command = run = rsc_toolupdates.winget_update_command(spec.winget, winget_cmd[0])
+        elif tool.get("apt_package"):
+            command = rsc_toolupdates.apt_update_command(tool["apt_package"])
+            installer = apt_installer()
+            run = rsc_toolupdates.apt_run_command(tool["apt_package"], installer[0]) if installer else None
+        if command is None:
+            QMessageBox.information(self, name, T("Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie."))
+            if rsc_toolupdates.https_only(spec.url):
+                open_external(spec.url)
+            return
+        box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Aktualizovať %s?") % name, parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setInformativeText(T("Spustí sa tento príkaz:") + "\n\n" + rsc_toolupdates.command_text(command) + "\n\n"
+                               + T("Nič sa nezmení, kým to nepotvrdíte."))
+        go = box.addButton(T("Aktualizovať"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(go)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        if run is None:
+            QMessageBox.information(self, name, T("Spustite ho v Termináli:") + "\n\n" + rsc_toolupdates.command_text(command))
+            return
+        if ON_WINDOWS:
+            try:
+                self.update_process = subprocess.Popen(run, creationflags=0x00000010, cwd=os.path.dirname(run[0]) or None)  # noqa: S603 – CREATE_NEW_CONSOLE
+            except OSError:
+                self.update_process = None
+            else:
+                self.ffmpeg_timer.start()
+            return
+        process = QProcess(self)
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+
+        def finished(code, _status) -> None:
+            output = bytes(process.readAll()).decode("utf-8", "replace").strip()
+            process.deleteLater()
+            if code == 0:
+                self.fill()
+            elif code not in (126, 127):  # 126/127: okno na heslo zavreté
+                QMessageBox.warning(self, T("Aktualizácia sa nepodarila"), T("Skúste to v Termináli:\n\n%s") % rsc_toolupdates.command_text(command) + "\n\n" + output[-600:])
+        process.finished.connect(finished)
+        process.start(run[0], run[1:])
+
     def install_missing(self) -> None:
         offer_packages(self, self.missing, T("všetky funkcie appky"), self.fill)
 
@@ -22086,10 +22181,10 @@ class DependenciesDialog(QDialog):
             self.ffmpeg_timer.start()
 
     def _ffmpeg_poll(self) -> None:
-        if any(p is not None and p.poll() is None for p in (self.ffmpeg_process, self.mkv_process)):
+        if any(p is not None and p.poll() is None for p in (self.ffmpeg_process, self.mkv_process, self.update_process)):
             return
         self.ffmpeg_timer.stop()
-        self.ffmpeg_process = self.mkv_process = None
+        self.ffmpeg_process = self.mkv_process = self.update_process = None
         self.fill()
 
     def _recheck(self) -> None:
@@ -22103,6 +22198,7 @@ class DependenciesDialog(QDialog):
             if item.widget():
                 item.widget().deleteLater()
         tools = self.tools()
+        self.enrich(tools)
         if translate_checking() and not self.recheck.isActive():
             self.recheck.start()   # stav Ollamy sa zisťuje na pozadí: riadky sa doplnia, hneď ako je známy
         self.missing = self.missing_packages(tools)
@@ -22121,6 +22217,7 @@ class DependenciesDialog(QDialog):
             mark, color = ("✓", "#2e9e4f") if ok else (("✗", "#e5484d") if not tool["found"] else ("!", "#e0a030"))
             if tool["found"]:
                 state = html.escape(str(tool["found"])) + (
+                    f"<br>{html.escape(T('Verzia'))} {html.escape(tool['version_text'])}" if tool.get("version_text") else "") + (
                     f"<br>{html.escape(str(tool['warning']))}<br><code>{html.escape(str(tool['hint']))}</code>" if tool.get("warning") else "")
             else:
                 state = f"{T('chýba')} – <code>{html.escape(str(tool['hint']))}</code>"
@@ -22129,7 +22226,22 @@ class DependenciesDialog(QDialog):
             label.setTextFormat(Qt.TextFormat.RichText)
             label.setWordWrap(True)
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            self.body.addWidget(label)
+            if tool.get("update_label"):
+                holder = QWidget()
+                column = QVBoxLayout(holder)
+                column.setContentsMargins(0, 0, 0, 0)
+                column.addWidget(label)
+                row = QHBoxLayout()
+                row.setContentsMargins(30, 0, 0, 0)
+                button = QPushButton(tool["update_label"])
+                button.setAutoDefault(False)
+                button.clicked.connect(lambda _=False, t=tool: self.update_tool(t))
+                row.addWidget(button)
+                row.addStretch(1)
+                column.addLayout(row)
+                self.body.addWidget(holder)
+            else:
+                self.body.addWidget(label)
         more = QLabel(T("Chcete viac? Samostatný program %s prekladá bez internetu.") % '<a href="https://offlinetranslator.app">Perfect Offline Translator</a>')
         more.setTextFormat(Qt.TextFormat.RichText)
         more.setWordWrap(True)

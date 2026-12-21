@@ -65,7 +65,7 @@ if (( SMOKE )); then
     check "Python sa dá preložiť (py_compile)" python3 -m py_compile linux/*.py scripts/testing/*.py
     check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check
     check "poistky proti strate dát (--guard-selftest)" "$BIN" --guard-selftest
-    for t in shred wipe label eject mkv pdf; do
+    for t in shred wipe label eject mkv pdf toolupdates; do
         check "linux/${t}_selftest.py" python3 "$ROOT/linux/${t}_selftest.py"
     done
     print
@@ -157,6 +157,8 @@ check "odhad zostávajúceho času (--eta-selftest)" "$BIN" --eta-selftest
 check "panel po zmiznutí disku, východzie priečinky (--panehome-selftest)" "$BIN" --panehome-selftest
 check "poistky proti strate dát: cieľ je zdroj, prázdny zdroj, presun cez ssh, zoznam z porovnania (--guard-selftest)" "$BIN" --guard-selftest
 check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest
+[[ $MAC == 1 ]] && check "pomocné nástroje: verzie, minimá, správca balíkov (--toolupdates-selftest)" "$BIN" --toolupdates-selftest
+check "týždenná kontrola pribalených súčastí (check_bundled.py --selftest)" python3 -I "$ROOT/scripts/security/check_bundled.py" --selftest
 check "výpis servera bez rsyncu (--shell-list-selftest)" "$BIN" --shell-list-selftest
 if (( MAC )); then
     python3 "$ROOT/scripts/testing/fake_ai_server.py" "$WORK/ai-port" &
@@ -689,6 +691,11 @@ if command -v python3 > /dev/null; then
         pass "zvukové stopy a titulky v MKV (linux/mkv_selftest.py)"
     else
         fail "zvukové stopy a titulky v MKV (linux/mkv_selftest.py)"; grep -v "^ok" "$WORK/mkv.txt" | sed 's/^/        /'
+    fi
+    if python3 "$ROOT/linux/toolupdates_selftest.py" > "$WORK/toolupdates.txt" 2>&1; then
+        pass "verzie a aktualizácia pomocných nástrojov (linux/toolupdates_selftest.py)"
+    else
+        fail "verzie a aktualizácia pomocných nástrojov (linux/toolupdates_selftest.py)"; grep -v "^ok" "$WORK/toolupdates.txt" | sed 's/^/        /'
     fi
     if python3 "$ROOT/linux/pdf_selftest.py" > "$WORK/pdf.txt" 2>&1; then
         pass "nástroje PDF bez Qt (linux/pdf_selftest.py)"

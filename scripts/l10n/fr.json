@@ -2633,5 +2633,19 @@
  "Windows tento disk teraz nedovolí vysunúť.": "Windows n’autorise pas l’éjection de ce disque pour le moment.",
  "Používa ho: %@": "Utilisé par : %@",
  "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Le disque ne peut pas être éjecté car il est en cours d’utilisation.",
- "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez."
+ "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez.",
+ "Spustí sa tento príkaz:": "Cette commande sera lancée :",
+ "Spustite ho v Termináli:": "Lancez-la dans un terminal :",
+ "Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "Cet outil n’a pas été installé par un gestionnaire de paquets ; il n’est donc pas mis à jour d’ici. La page de téléchargement va s’ouvrir.",
+ "Aktualizovať": "Mettre à jour",
+ "Otvoriť stránku": "Ouvrir la page",
+ "Verzia": "Version",
+ "príliš stará verzia %@ (treba %@ alebo novšiu)": "version %@ trop ancienne (%@ ou plus récente requise)",
+ "staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "les anciennes versions ont des failles connues dans -dSAFER (l’app ne les utilise pas)",
+ "Aktualizovať %@?": "Mettre à jour %@ ?",
+ "Spustí sa tento príkaz v Termináli (Homebrew, ktorým bol nástroj nainštalovaný):": "Cette commande sera lancée dans le Terminal (Homebrew, avec lequel l’outil a été installé) :",
+ "Nič sa nezmení, kým to nepotvrdíte.": "Rien ne change tant que vous n’avez pas confirmé.",
+ "Rsync Commander – aktualizácia": "Rsync Commander – mise à jour",
+ "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Terminé. Revenez dans Rsync Commander et choisissez Vérifier à nouveau.",
+ "Aktualizácia zlyhala.": "La mise à jour a échoué."
 }

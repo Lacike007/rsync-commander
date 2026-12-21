@@ -15,6 +15,11 @@ enum Dependencies {
         let warning: String?
         /// Príkaz alebo adresa, ako nástroj doplniť.
         let hint: String
+        /// Skutočná cesta k programu (kvôli verzii a správcovi balíkov); nil, ak sa nezisťuje.
+        var path: String? = nil
+        /// Nainštalovaná verzia, ak sa dala zistiť.
+        var version: [Int] = []
+        var manager: ToolUpdates.Manager = .manual
         var isFine: Bool { found != nil && warning == nil }
     }
 
@@ -26,26 +31,52 @@ enum Dependencies {
     }
 
     static func tools() -> [Tool] {
+        enrich(baseTools())
+    }
+
+    /// Doplní verzie (súbežne, každá s časovým limitom), správcu balíkov a upozornenie „príliš stará“.
+    private static func enrich(_ base: [Tool]) -> [Tool] {
+        var result = base
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: base.count) { index in
+            let tool = base[index]
+            guard let spec = ToolUpdates.spec(named: tool.name), let path = tool.path else { return }
+            let version = ToolUpdates.installedVersion(spec, path: path)
+            var updated = tool
+            updated.version = version
+            updated.manager = ToolUpdates.detectManager(path: path, spec: spec)
+            if updated.warning == nil, ToolUpdates.isTooOld(version, minimum: spec.minimum) {
+                let need = ToolUpdates.format(spec.minimum ?? [])
+                updated = Tool(name: tool.name, purpose: tool.purpose, found: tool.found,
+                               warning: L("príliš stará verzia \(ToolUpdates.format(version)) (treba \(need) alebo novšiu)") + (spec.reason != nil ? " – " + L("staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)") : ""),
+                               hint: tool.hint, path: path, version: version, manager: updated.manager)
+            }
+            lock.lock(); result[index] = updated; lock.unlock()
+        }
+        return result
+    }
+
+    private static func baseTools() -> [Tool] {
         let rsync = RsyncTool.current
         let brew = firstExecutable(["brew"])
         return [
             Tool(name: "rsync", purpose: L("kopírovanie, presun, zrkadlenie a overenie – jadro appky"),
                  found: "\(rsync.version) – \(rsync.path)",
                  warning: rsync.isModern ? nil : L("vstavaný v macOS: funguje s obmedzeniami, odporúča sa 3.1 alebo novší"),
-                 hint: "brew install rsync"),
+                 hint: "brew install rsync", path: rsync.path),
             Tool(name: "ssh", purpose: L("pripojenie na servery (SSH / SFTP)"),
                  found: firstExecutable(["ssh"]), warning: nil, hint: L("súčasť macOS")),
             Tool(name: "tar", purpose: L("archívy ako priečinky: zip, tar, tar.gz / bz2 / xz / zst, 7z, rar, cab, lha, cpio, xar, deb, rpm"),
                  found: Archives.tarPath,
                  warning: nil, hint: L("súčasť macOS")),
             Tool(name: "7-Zip", purpose: L("archívy arj a tie 7z a rar, ktoré tar neprečíta"),
-                 found: Archives.sevenZipPath, warning: nil, hint: "brew install sevenzip"),
+                 found: Archives.sevenZipPath, warning: nil, hint: "brew install sevenzip", path: Archives.sevenZipPath),
             Tool(name: "LibreOffice", purpose: L("dokumenty (docx, xlsx, pptx, odt…) v rýchlej akcii Vytvoriť PDF"),
-                 found: QuickActions.officeTool(), warning: nil, hint: "brew install --cask libreoffice"),
+                 found: QuickActions.officeTool(), warning: nil, hint: "brew install --cask libreoffice", path: QuickActions.officeTool()),
             Tool(name: "Ghostscript", purpose: L("zmenšenie PDF v rýchlej akcii PDF (licencia AGPL; appka ho len volá, nepribaľuje)"),
-                 found: PDFTools.ghostscript(), warning: nil, hint: "brew install ghostscript"),
+                 found: PDFTools.ghostscript(), warning: nil, hint: "brew install ghostscript", path: PDFTools.ghostscript()),
             Tool(name: "qpdf", purpose: L("zamknutie PDF silným šifrovaním AES-256 (bez neho sa použije slabšie RC4 128-bit)"),
-                 found: PDFTools.qpdf(), warning: nil, hint: "brew install qpdf"),
+                 found: PDFTools.qpdf(), warning: nil, hint: "brew install qpdf", path: PDFTools.qpdf()),
             // Len či je whisper nainštalovaný; modely sa spravujú v Nastavenia → AI → Prepis reči.
             Tool(name: "whisper.cpp", purpose: L("rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)"),
                  found: Whisper.tool("whisper-cli") ?? Whisper.tool("whisper-cpp") ?? Whisper.tool("whisper"),
@@ -53,9 +84,10 @@ enum Dependencies {
                     ? L("chýba model – stiahnite ho v Nastavenia → AI → Prepis reči") : nil),
                  hint: L("brew install whisper-cpp – modely sa spravujú v Nastavenia → AI → Prepis reči")),
             Tool(name: "ffmpeg", purpose: L("prevod zvuku a videa pre Prepísať reč na text"),
-                 found: Whisper.tool("ffmpeg"), warning: nil, hint: "brew install ffmpeg"),
+                 found: Whisper.tool("ffmpeg"), warning: nil, hint: "brew install ffmpeg", path: Whisper.tool("ffmpeg")),
             Tool(name: "MKVToolNix", purpose: L("rýchla akcia Zvukové stopy a titulky… (GPL, appka ho nepribaľuje, iba volá)"),
-                 found: MKV.tool("mkvmerge").flatMap { _ in MKV.tool("mkvextract") }, warning: nil, hint: "brew install mkvtoolnix"),
+                 found: MKV.tool("mkvmerge").flatMap { _ in MKV.tool("mkvextract") }, warning: nil, hint: "brew install mkvtoolnix",
+                 path: MKV.tool("mkvmerge")),
             Tool(name: "Homebrew", purpose: L("inštalácia chýbajúcich nástrojov príkazom brew"),
                  found: brew, warning: nil, hint: "https://brew.sh"),
         ]
@@ -81,6 +113,7 @@ enum Dependencies {
             return field
         }
         var rows: [[NSView]] = []
+        var handlers: [UpdateButtonHandler] = []
         for tool in list {
             let mark = NSImageView()
             let symbol = tool.isFine ? "checkmark.circle.fill" : (tool.found == nil ? "xmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -92,8 +125,24 @@ enum Dependencies {
             } else {
                 state = L("chýba") + " – " + tool.hint
             }
-            let text = NSStackView(views: [label(tool.name, bold: true), label(tool.purpose, small: true),
-                                           label(state, small: tool.isFine, selectable: true)])
+            var views: [NSView] = [label(tool.name, bold: true), label(tool.purpose, small: true),
+                         label(state, small: tool.isFine, selectable: true)]
+            if !tool.version.isEmpty { views.insert(label(L("Verzia") + " " + ToolUpdates.format(tool.version), small: true), at: 2) }
+            if tool.found != nil, let spec = ToolUpdates.spec(named: tool.name) {
+                let handler = UpdateButtonHandler(tool: tool, spec: spec)
+                handlers.append(handler)
+                let button: NSButton
+                switch tool.manager {
+                case .manual:
+                    button = NSButton(title: L("Otvoriť stránku"), target: handler, action: #selector(UpdateButtonHandler.openPage))
+                default:
+                    button = NSButton(title: L("Aktualizovať"), target: handler, action: #selector(UpdateButtonHandler.update))
+                }
+                button.bezelStyle = .rounded
+                button.controlSize = .small
+                views.append(button)
+            }
+            let text = NSStackView(views: views)
             text.orientation = .vertical
             text.alignment = .leading
             text.spacing = 2
@@ -111,9 +160,20 @@ enum Dependencies {
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: L("Skontrolovať znova"))
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runKeyed() == .alertSecondButtonReturn {
+        let answer = alert.runKeyed()
+        withExtendedLifetime(handlers) {}
+        if answer == .alertSecondButtonReturn {
             DispatchQueue.main.async { show() }
         }
+    }
+
+    /// Cieľ tlačidiel „Aktualizovať“ / „Otvoriť stránku“ v riadku nástroja.
+    private final class UpdateButtonHandler: NSObject {
+        let tool: Tool
+        let spec: ToolUpdates.Spec
+        init(tool: Tool, spec: ToolUpdates.Spec) { self.tool = tool; self.spec = spec }
+        @objc func update() { ToolUpdates.confirmAndUpdate(tool: tool.name, manager: tool.manager) }
+        @objc func openPage() { ToolUpdates.openDownloadPage(spec) }
     }
 
     /// Pri prvom spustení (raz): ukáže prehľad, ak niečo odporúčané chýba.

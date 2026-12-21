@@ -2633,5 +2633,19 @@
  "Windows tento disk teraz nedovolí vysunúť.": "Windows no permite expulsar este disco en este momento.",
  "Používa ho: %@": "Lo usa: %@",
  "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "El disco no se puede expulsar porque se está usando.",
- "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo."
+ "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo.",
+ "Spustí sa tento príkaz:": "Se ejecutará este comando:",
+ "Spustite ho v Termináli:": "Ejecútelo en un terminal:",
+ "Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "Esta herramienta no se instaló con un gestor de paquetes, por lo que no se actualiza desde aquí. Se abrirá la página de descarga.",
+ "Aktualizovať": "Actualizar",
+ "Otvoriť stránku": "Abrir la página",
+ "Verzia": "Versión",
+ "príliš stará verzia %@ (treba %@ alebo novšiu)": "la versión %@ es demasiado antigua (se requiere %@ o posterior)",
+ "staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "las versiones antiguas tienen fallos conocidos en -dSAFER (la app no trabaja con ellas)",
+ "Aktualizovať %@?": "¿Actualizar %@?",
+ "Spustí sa tento príkaz v Termináli (Homebrew, ktorým bol nástroj nainštalovaný):": "Este comando se ejecutará en el Terminal (Homebrew, con el que se instaló la herramienta):",
+ "Nič sa nezmení, kým to nepotvrdíte.": "No cambia nada hasta que lo confirme.",
+ "Rsync Commander – aktualizácia": "Rsync Commander – actualización",
+ "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Hecho. Vuelva a Rsync Commander y elija Comprobar de nuevo.",
+ "Aktualizácia zlyhala.": "La actualización falló."
 }

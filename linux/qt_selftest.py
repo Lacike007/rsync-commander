@@ -809,6 +809,17 @@ rc.Prefs.set("editor", "")
 tools = {t["name"]: t for t in rc.DependenciesDialog.tools()}
 check(bool(tools["rsync"]["found"]) and bool(tools["ssh"]["found"]), f"pomocné nástroje: rsync {tools['rsync']['found']}")
 check(rc.DependenciesDialog(window).body.count() == len(tools) + 2, "pomocné nástroje: okno má riadok pre každý nástroj")
+# Verzie a aktualizácia pomocných nástrojov: falošný starý Ghostscript dostane upozornenie, nič sa nespustí
+if not rc.ON_WINDOWS:
+    _gs_old = work / "gs-old"
+    _gs_old.write_text("#!/bin/sh\necho 9.0.1\n")
+    _gs_old.chmod(0o755)
+    _fake = [{"name": "Ghostscript", "purpose": "x", "found": str(_gs_old), "hint": "sudo apt install ghostscript"}]
+    rc.DependenciesDialog(window).enrich(_fake)
+    check(_fake[0].get("version_text") == "9.0.1" and "príliš stará" in str(_fake[0].get("warning")),
+          "pomocné nástroje: príliš stará verzia Ghostscriptu sa ohlási")
+    check(_fake[0].get("update_label") == "Otvoriť stránku" and not _fake[0].get("apt_package"),
+          "pomocné nástroje: ručne nainštalovaný nástroj dostane Otvoriť stránku")
 
 # Rýchly náhľad
 select(window.left, ["text.txt"])
