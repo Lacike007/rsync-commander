@@ -700,6 +700,8 @@ def _decode_point(data: bytes) -> tuple[int, int] | None:
     x = _xrecover(y)
     if x is None:
         return None
+    if x == 0 and data[31] >> 7:
+        return None   # RFC 8032: x = 0 so znamienkovým bitom 1 nie je platné kódovanie
     if x & 1 != data[31] >> 7:
         x = _P - x
     point = (x, y)
@@ -719,6 +721,9 @@ def _ed25519_verify(public_key: bytes, signature: bytes, message: bytes) -> bool
     s = int.from_bytes(signature[32:], "little")
     if r_point is None or a_point is None or s >= _Q:
         return False
+    for point in (r_point, a_point):   # bod malého rádu (8 × bod = identita) sa odmieta
+        if _scalar_mult(point, 8) == (0, 1):
+            return False
     h = int.from_bytes(hashlib.sha512(signature[:32] + public_key + message).digest(), "little") % _Q
     return _scalar_mult(_BASE, s) == _edwards_add(r_point, _scalar_mult(a_point, h))
 

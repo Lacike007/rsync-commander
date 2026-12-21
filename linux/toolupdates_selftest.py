@@ -297,6 +297,15 @@ for key_hex, message, sig_hex in RFC:
     check(tu._ed25519_verify(bytes.fromhex(key_hex), sig, bytes.fromhex(message) + b"x") is False
           and tu._ed25519_verify(bytes.fromhex(key_hex), sig[:-1] + bytes([sig[-1] ^ 1]), bytes.fromhex(message)) is False, "ed25519 (RFC 8032): zmenený text či podpis")
     check(tu.verify_signature(bytes.fromhex(message), _b64.b64encode(sig), key_hex), "verify_signature (RFC 8032)")
+IDENT = bytes([1]) + bytes(31)
+NEG_ZERO = bytes([1]) + bytes(30) + bytes([0x80])
+check(tu._decode_point(NEG_ZERO) is None and tu._decode_point(IDENT) == (0, 1), "ed25519: x = 0 so znamienkovým bitom 1 sa odmietne")
+check(tu._ed25519_verify(IDENT, IDENT + bytes(32), b"x") is False and tu._ed25519_verify(IDENT, IDENT + bytes(32), b"") is False,
+      "ed25519: A = R = identita, S = 0 sa odmietne")
+check(tu._ed25519_verify(NEG_ZERO, IDENT + bytes(32), b"x") is False, "ed25519: kľúč s x = 0 a znamienkom 1 sa odmietne")
+ORDER2 = (tu._P - 1).to_bytes(32, "little")   # (0, -1): bod rádu 2
+check(tu._decode_point(ORDER2) == (0, tu._P - 1) and tu._ed25519_verify(ORDER2, ORDER2 + bytes(32), b"x") is False
+      and tu._ed25519_verify(bytes.fromhex(RFC[0][0]), ORDER2 + bytes(32), b"") is False, "ed25519: bod malého rádu sa odmietne")
 check(not tu.verify_signature(b"", b"!!!", RFC[0][0]) and not tu.verify_signature(b"", _b64.b64encode(b"x" * 63), RFC[0][0])
       and not tu.verify_signature(b"", _b64.b64encode(bytes(64)), "zz"), "verify_signature: nezmyselný podpis a kľúč")
 

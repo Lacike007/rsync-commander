@@ -40,7 +40,7 @@ enum ToolMinimums {
     }
 
     static func parseVersion(_ text: String) -> [Int]? {
-        guard text.range(of: #"^[0-9]{1,4}(\.[0-9]{1,4}){0,3}$"#, options: .regularExpression) != nil else { return nil }
+        guard text.range(of: #"\A[0-9]{1,4}(\.[0-9]{1,4}){0,3}\z"#, options: .regularExpression) != nil else { return nil }
         return text.split(separator: ".").compactMap { Int($0) }
     }
 
@@ -92,7 +92,7 @@ enum ToolMinimums {
         guard manifest.count <= manifestLimit, verify(manifest: manifest, signature: signature, keyHex: keyHex),
               let object = (try? JSONSerialization.jsonObject(with: manifest)) as? [String: Any],
               object["app"] as? String == "rsync-commander", let version = object["version"] as? String,
-              version.range(of: #"^[0-9]{1,4}(\.[0-9]{1,4}){1,3}$"#, options: .regularExpression) != nil else { return nil }
+              version.range(of: #"\A[0-9]{1,4}(\.[0-9]{1,4}){1,3}\z"#, options: .regularExpression) != nil else { return nil }
         return (version, parse(object["tool_minimums"]))
     }
 
@@ -124,7 +124,7 @@ enum ToolMinimums {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var current: [String: Entry] = [:]
     nonisolated(unsafe) private static var warned: Set<String> = []
-    private static let storedKey = "toolMinimumsManifest", checkedKey = "lastMinimumsCheck"
+    private static let storedKey = "toolMinimumsManifest", checkedKey = "lastMinimumsCheck", attemptKey = "lastMinimumsAttempt"
 
     static var active: [String: Entry] { lock.lock(); defer { lock.unlock() }; return current }
     static func setActive(_ minimums: [String: Entry]) { lock.lock(); current = minimums; lock.unlock() }
@@ -199,7 +199,11 @@ enum ToolMinimums {
     static func refreshIfNeeded(force: Bool, allowed: Bool, completion: @escaping (Bool) -> Void) {
         let defaults = UserDefaults.standard
         guard allowed || force else { return }
-        if !force, !ToolLatest.weeklyDue(last: defaults.object(forKey: checkedKey) as? Date, now: Date(), interval: 24 * 3600) { return }
+        if !force {
+            guard ToolLatest.weeklyDue(last: defaults.object(forKey: checkedKey) as? Date, now: Date(), interval: 24 * 3600),
+                  ToolLatest.weeklyDue(last: defaults.object(forKey: attemptKey) as? Date, now: Date(), interval: 6 * 3600) else { return }   // po neúspechu aspoň 6 h pokoj
+        }
+        defaults.set(Date(), forKey: attemptKey)
         let stored = defaults.string(forKey: storedKey)
         DispatchQueue.global(qos: .utility).async {
             let base = manifestBase + "/latest/download/" + manifestName

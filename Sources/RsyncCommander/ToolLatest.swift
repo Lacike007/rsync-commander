@@ -31,7 +31,7 @@ enum ToolLatest {
 
     /// Verzia z cudzieho výstupu na zobrazenie: len bežné znaky a rozumná dĺžka, inak prázdny text.
     static func cleanShown(_ text: String) -> String {
-        text.range(of: #"^[0-9][A-Za-z0-9.+~_-]{0,39}$"#, options: .regularExpression) != nil ? text : ""
+        text.range(of: #"\A[0-9][A-Za-z0-9.+~_-]{0,39}\z"#, options: .regularExpression) != nil ? text : ""
     }
 
     /// Z výstupu `brew outdated --json=v2` názov → najnovšia verzia, len pre `names` (čokoľvek iné sa zahodí). nil = výstup nie je

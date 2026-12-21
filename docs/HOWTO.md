@@ -1408,6 +1408,8 @@ downloads or installs anything by itself. To check right away use **Check for Up
 the app menu or the menu bar icon's menu. The daily check can be turned off in
 **Settings → General → Check once a day whether a new version is out**.
 
+Besides the release number, the same daily check also downloads the small signed update manifest (`rsync-commander-update.json` and its `.sig`, a few kilobytes) from the same GitHub release. It is a list, not a program: the app verifies its signature and takes the lowest safe versions of the helper tools from it (see [Helper tools](#helper-tools)). Nothing else is downloaded.
+
 On Windows and on Linux installed from the apt repository the window also has **Update Now**.
 Windows downloads the signed installer and verifies it; Linux installs the new version through apt
 (the system asks for the administrator password, only Rsync Commander is updated). Then the app

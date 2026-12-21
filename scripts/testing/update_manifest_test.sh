@@ -30,10 +30,15 @@ verify() {  # verify <manifest> <podpis base64>
 }
 
 # 1. bez minimov: pole v manifeste nie je (vydanie ako doteraz)
-sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" > /dev/null
+if sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" > /dev/null 2>&1; then bad "bez tretieho argumentu vydanie prešlo"; else ok "bez zoznamu minim a bez --no-minimums sa vydanie zastaví"; fi
+[ ! -e "$WORK/rel/rsync-commander-update.json.sig" ] && ok "zastavené vydanie nevytvorilo podpis" || bad "podpis vznikol"
+sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" --no-minimums > /dev/null
 if ! grep -q tool_minimums "$WORK/rel/rsync-commander-update.json" && verify "$WORK/rel/rsync-commander-update.json" "$WORK/rel/rsync-commander-update.json.sig"; then
     ok "bez minim: manifest bez poľa, podpis sedí"
 else bad "bez minim"; fi
+
+RSC_TOOL_MINIMUMS=none sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" > /dev/null && ! grep -q tool_minimums "$WORK/rel/rsync-commander-update.json" \
+    && ok "RSC_TOOL_MINIMUMS=none = vydanie bez minim" || bad "RSC_TOOL_MINIMUMS=none"
 
 # 2. s minimami
 cat > "$WORK/min.json" <<'JSON'

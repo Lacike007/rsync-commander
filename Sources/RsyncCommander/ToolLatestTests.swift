@@ -41,7 +41,7 @@ extension ToolUpdates {
         many += "{\"name\":\"qpdf\",\"current_version\":\"11.9.1\"}]}"
         check("brew json: only the first 2000 items are read", ToolLatest.parseBrewOutdated(Data(many.utf8), names: names) == [:])
         check("shown version: plain characters only", ToolLatest.cleanShown("10.4.0_1") == "10.4.0_1" && ToolLatest.cleanShown("") == "" && ToolLatest.cleanShown("a1") == ""
-              && ToolLatest.cleanShown("1 2") == "" && ToolLatest.cleanShown("1\n2") == "" && ToolLatest.cleanShown("1.0<") == "")
+              && ToolLatest.cleanShown("1 2") == "" && ToolLatest.cleanShown("1\n2") == "" && ToolLatest.cleanShown("1.0<") == "" && ToolLatest.cleanShown("10.4.0\n") == "")
 
         // Príkazy a prostredie
         let commands = ToolLatest.brewCommands(brew: "/opt/homebrew/bin/brew", formulae: ["ghostscript", "qpdf"], casks: ["libreoffice"])
@@ -109,7 +109,7 @@ extension ToolUpdates {
               && parsedMin["ffmpeg"] == ToolMinimums.Entry(version: [7, 1]))
         check("minimums: block only for tools that open untrusted files", parsedMin["rclone"]?.block == false)
         check("minimums: unknown tool ids dropped", ToolMinimums.parse(["evil": ["min": "1"], "../x": ["min": "1"]]).isEmpty)
-        for bad in ["10.4.0.0.1", "10..4", "v10.4", "10.4-beta", "", "١٠.٤", "99999.1", " 10.4", "10.4\n"] {
+        for bad in ["10.4.0.0.1", "10..4", "v10.4", "10.4-beta", "", "١٠.٤", "99999.1", " 10.4", "10.4\n", "10.4.0\n"] {
             check("minimums: bad version \(bad.debugDescription)", ToolMinimums.parse(["ghostscript": ["min": bad]]).isEmpty)
         }
         check("minimums: min must be a string", ToolMinimums.parse(["ghostscript": ["min": 10.4]]).isEmpty && ToolMinimums.parse(["ghostscript": "10.4"]).isEmpty
@@ -158,6 +158,8 @@ extension ToolUpdates {
         let foreign = manifest(app: "other")
         check("manifest: another app is refused", ToolMinimums.fromManifest(foreign, signature: sign(foreign), keyHex: keyHex) == nil)
         let oddVersion = manifest("not-a-version")
+        let newlineVersion = manifest("3.6.0\n")
+        check("manifest: release version with a trailing newline refused", ToolMinimums.fromManifest(newlineVersion, signature: sign(newlineVersion), keyHex: keyHex) == nil)
         check("manifest: bad release version refused", ToolMinimums.fromManifest(oddVersion, signature: sign(oddVersion), keyHex: keyHex) == nil)
         let plain = manifest()
         check("manifest: without tool_minimums = none (older releases)", ToolMinimums.fromManifest(plain, signature: sign(plain), keyHex: keyHex)?.minimums.isEmpty == true)

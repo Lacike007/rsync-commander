@@ -163,7 +163,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
         updateToggle.target = self
         updateToggle.action = #selector(updateToggled)
         updateToggle.state = Preferences.checkForUpdates ? .on : .off
-        updateToggle.toolTip = L("Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov.")
+        updateToggle.toolTip = L("Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov. Jediná výnimka: raz za deň si z toho istého vydania na GitHube stiahne aj malý podpísaný manifest aktualizácie (súbory .json a .sig) s najnižšími bezpečnými verziami nástrojov; je to zoznam, nie program.")
 
         toolCheckToggle.target = self
         toolCheckToggle.action = #selector(toolCheckToggled)

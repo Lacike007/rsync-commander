@@ -1,7 +1,7 @@
 #!/bin/sh
 # Podpísaný manifest pre aktualizáciu jedným klikom (zatiaľ Windows). Spúšťa sa pri vydaní nad priečinkom
 # so súbormi na nahratie; výsledok sa nahrá do vydania spolu s nimi:
-#   ./scripts/release/update-manifest.sh <priečinok vydania> <verzia> [tool-minimums.json]
+#   ./scripts/release/update-manifest.sh <priečinok vydania> <verzia> <tool-minimums.json | --no-minimums>
 #   → rsync-commander-update.json a rsync-commander-update.json.sig (Ed25519, base64)
 # Appka manifest stiahne z posledného vydania, overí podpis verejným kľúčom, ktorý nesie v sebe, a inštalátor
 # nainštaluje len vtedy, keď jeho SHA-256 sedí s manifestom. Súkromný kľúč je len u vydavateľa:
@@ -9,15 +9,26 @@
 # aktualizáciu jedným klikom neponúkne – len stránku vydania. Kľúč je zaheslovaný (protect-key.sh):
 # openssl sa na heslo spýta pri podpise, preto sa skript spúšťa v Termináli.
 #
-# Voliteľný tretí argument: súbor JSON s najnižšími bezpečnými verziami pomocných nástrojov. Dostane sa do podpísaného
+# Tretí argument (povinný): súbor JSON s najnižšími bezpečnými verziami pomocných nástrojov. Dostane sa do podpísaného
 # manifestu ako pole "tool_minimums" (appka ho číta len z manifestu s platným podpisom a minimá len ZVYŠUJE; staré appky
 # pole ignorujú). Tvar: {"ghostscript": {"min": "10.4.0", "reason_sk": "…", "reason_en": "…", "block": true}}
 # Povolené nástroje: ghostscript qpdf ffmpeg 7zip mkvtoolnix libreoffice tesseract rsync rclone; "block" smie byť pravda
 # len pri tých, čo otvárajú cudzie súbory (všetky okrem rsync a rclone). Zlý súbor = skript skončí chybou, nič sa nepodpíše.
+# Minimá NIE SÚ kumulatívne: appka číta zoznam z posledného vydania, takže ho treba pri každom vydaní znova priložiť (alebo
+# výslovne dať --no-minimums / RSC_TOOL_MINIMUMS=none).
 set -eu
 DIR="$1"
 VERSION="$2"
 MINIMUMS="${3:-${RSC_TOOL_MINIMUMS:-}}"
+# Minimá nie sú kumulatívne (každé vydanie nesie vlastný zoznam; appka berie zoznam z POSLEDNÉHO vydania), preto sa nesmú
+# potichu vynechať: bez súboru treba výslovne --no-minimums (alebo RSC_TOOL_MINIMUMS=none).
+if [ -z "$MINIMUMS" ]; then
+    echo "Chýba súbor s najnižšími verziami nástrojov (tretí argument alebo RSC_TOOL_MINIMUMS)." >&2
+    echo "Minimá nie sú kumulatívne: nové vydanie bez zoznamu zruší minimá z predchádzajúceho. Preneste zoznam z minulého vydania," >&2
+    echo "alebo dajte výslovne --no-minimums (RSC_TOOL_MINIMUMS=none), ak ich vydanie naozaj nemá niesť." >&2
+    exit 1
+fi
+case "$MINIMUMS" in --no-minimums|none) MINIMUMS="" ;; esac
 [ -z "$MINIMUMS" ] || [ -f "$MINIMUMS" ] || { echo "Chýba súbor s minimami $MINIMUMS" >&2; exit 1; }
 KEY="${RSC_UPDATE_KEY:-$HOME/.config/rsync-commander-release/update-signing/private.pem}"
 OPENSSL="$(command -v /opt/homebrew/bin/openssl || command -v openssl)"

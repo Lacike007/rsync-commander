@@ -565,8 +565,8 @@ EN = {
     "Nový prenos počká, kým dobehne ten, čo práve beží. Čakajúci sa dá spustiť hneď z okna Prenosy.":
         "A new transfer waits until the running one finishes. A waiting transfer can be started right away from the Transfers window.",
     "Raz denne skontrolovať, či vyšla nová verzia": "Check once a day whether a new version is out",
-    "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov.":
-        "At launch, at most once a day, the app asks GitHub for the number of the latest release. It sends nothing about you or your files (GitHub only sees your IP address, as with any page visit) and downloads nothing by itself. It is the app's only connection to anything but your servers.",
+    "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov. Jediná výnimka: raz za deň si z toho istého vydania na GitHube stiahne aj malý podpísaný manifest aktualizácie (súbory .json a .sig) s najnižšími bezpečnými verziami nástrojov; je to zoznam, nie program.":
+        "At launch, at most once a day, the app asks GitHub for the number of the latest release. It sends nothing about you or your files (GitHub only sees your IP address, as with any page visit) and downloads nothing by itself. It is the app's only connection to anything but your servers. One exception: once a day it also downloads the small signed update manifest (.json and .sig files) from the same GitHub release, with the lowest safe tool versions; it is a list, not a program.",
     "Ďalej": "Next",
     "Naspäť": "Back",
     "Čo je nové…": "What’s New…",
@@ -21736,7 +21736,7 @@ class SettingsDialog(QDialog):
         self.offer_eject = toggle("Pri odchode panela zo sieťového disku ponúknuť jeho vysunutie", OFFER_EJECT_KEY,
                                   "Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.")
         self.updates = toggle("Raz denne skontrolovať, či vyšla nová verzia", "checkForUpdates",
-                              "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov.")
+                              "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov. Jediná výnimka: raz za deň si z toho istého vydania na GitHube stiahne aj malý podpísaný manifest aktualizácie (súbory .json a .sig) s najnižšími bezpečnými verziami nástrojov; je to zoznam, nie program.")
         self.tool_check = toggle("Raz týždenne skontrolovať novšie verzie nástrojov", "weeklyToolCheck",
                                  "Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len správcu balíkov (apt, winget), či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.")
         self.recent_limit = QComboBox()
@@ -26052,9 +26052,12 @@ class MainWindow(QMainWindow):
         za 7 dní a len keď to používateľ v Nastaveniach zapol (predvolene vypnuté). Výsledok sa len uloží, nič sa neukazuje."""
         weekly = Prefs.flag("weeklyToolCheck") and rsc_toolupdates.weekly_due(self._setting_float("lastToolCheck"), time.time())
         daily = (Prefs.flag("checkForUpdates") or Prefs.flag("weeklyToolCheck")) \
-            and rsc_toolupdates.weekly_due(self._setting_float("lastMinimumsCheck"), time.time(), 24 * 3600)
+            and rsc_toolupdates.weekly_due(self._setting_float("lastMinimumsCheck"), time.time(), 24 * 3600) \
+            and rsc_toolupdates.weekly_due(self._setting_float("lastMinimumsAttempt"), time.time(), 6 * 3600)   # po neúspechu aspoň 6 h pokoj
         if not weekly and not daily:
             return
+        if daily or weekly:
+            self.settings.setValue("lastMinimumsAttempt", time.time())
         winget = (ffmpeg_install_command() or [None])[0] if ON_WINDOWS and weekly else None
         stored = Prefs.text("toolMinimumsManifest")
 

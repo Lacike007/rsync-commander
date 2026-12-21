@@ -1377,6 +1377,8 @@ nikdy nič nesťahuje ani neinštaluje. Hneď to skontrolujete cez **Skontrolova
 aktualizácie…** v menu appky alebo v menu ikony v lište. Dennú kontrolu vypnete v
 **Nastavenia → Všeobecné → Raz denne skontrolovať, či vyšla nová verzia**.
 
+Okrem čísla vydania táto denná kontrola stiahne z toho istého vydania na GitHube aj malý podpísaný manifest aktualizácie (`rsync-commander-update.json` a jeho `.sig`, pár kilobajtov). Je to zoznam, nie program: appka overí jeho podpis a berie z neho najnižšie bezpečné verzie pomocných nástrojov (pozri [Pomocné nástroje](#pomocné-nástroje)). Nič iné sa nesťahuje.
+
 Na Windowse a na Linuxe nainštalovanom z apt repozitára je v okne aj **Aktualizovať teraz**.
 Windows stiahne podpísaný inštalátor a overí ho; Linux nainštaluje novú verziu cez apt (systém
 si vypýta heslo správcu, aktualizuje sa len Rsync Commander). Potom sa appka znova spustí.
