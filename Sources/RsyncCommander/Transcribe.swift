@@ -52,7 +52,7 @@ struct SavedLookup {
 /// Tento súbor: overenie a čistenie udalostí, požiadavky, relácia prepisu, fronta úloh v Prenosoch.
 enum Transcribe {
     /// Jazyky reči (kód → anglický názov), rovnaké ako v jadre; zhodu s linux/rsc_transcribe.py kontroluje --transcribe-selftest.
-    static let languages = Translate.languages
+    static let languages = Translate.languages.filter { !["fil", "zu"].contains($0.code) }   // whisper nemá filipínčinu ani zulučinu
     static let formats = ["txt", "srt", "vtt"]
 
     static func languageName(_ code: String) -> String? { languages.first { $0.code == code }?.name }

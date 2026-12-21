@@ -1635,7 +1635,9 @@ if (modeFlag("--translate-selftest") != nil) {
             let glossaryFile = base + "/gloss.txt"
             try? "printer = Drucker\n".write(toFile: glossaryFile, atomically: true, encoding: .utf8)
             try? "zlý riadok\n".write(toFile: base + "/gloss-bad.txt", atomically: true, encoding: .utf8)
+            // Jadro overuje vždy len najnovší slovník (staršia čakajúca požiadavka sa zahodí) – preto jeden po druhom.
             c.send(["cmd": "check_glossary", "path": glossaryFile])
+            spin(10) { events.count >= 1 }
             c.send(["cmd": "check_glossary", "path": base + "/gloss-bad.txt"])
             spin(10) { events.count >= 2 }
             var glossaryResults: [String: (Int, String)] = [:]

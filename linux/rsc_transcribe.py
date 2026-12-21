@@ -75,7 +75,7 @@ EN_TEXTS = {
 AUDIO_EXT = {"mp3", "m4a", "wav", "ogg", "oga", "opus", "flac", "aac", "wma", "aiff", "aif", "mp4", "m4v", "mov", "mkv", "webm", "avi"}
 FORMATS = ("txt", "srt", "vtt")
 MODEL_ORDER = ("large-v3-turbo", "large-v3", "large", "medium", "small", "base", "tiny")
-# Jazyky whisperu (kód → anglický názov); "auto" = rozpoznať. Zhodu so zoznamom v appke na macOS kontroluje --transcribe-selftest.
+# Jazyky whisperu (kód → anglický názov; zoznam prekladu bez fil a zu, ktoré whisper nemá); "auto" = rozpoznať. Zhodu so zoznamom v appke na macOS kontroluje --transcribe-selftest.
 LANGUAGES = {
     "sk": "Slovak", "cs": "Czech", "en": "English", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian",
     "pt": "Portuguese", "pl": "Polish", "nl": "Dutch", "hu": "Hungarian", "ro": "Romanian", "bg": "Bulgarian",
@@ -83,6 +83,7 @@ LANGUAGES = {
     "da": "Danish", "no": "Norwegian", "fi": "Finnish", "el": "Greek", "tr": "Turkish", "ar": "Arabic", "he": "Hebrew",
     "hi": "Hindi", "ja": "Japanese", "ko": "Korean", "zh": "Chinese", "vi": "Vietnamese", "th": "Thai",
     "id": "Indonesian", "lt": "Lithuanian", "lv": "Latvian", "et": "Estonian", "ca": "Catalan", "is": "Icelandic",
+    "bn": "Bengali", "fa": "Persian", "gu": "Gujarati", "kn": "Kannada", "ml": "Malayalam", "mr": "Marathi", "pa": "Punjabi", "sw": "Swahili", "ta": "Tamil", "te": "Telugu", "ur": "Urdu",
 }
 PARTIAL_WORD = "čiastočný"
 
@@ -1016,7 +1017,7 @@ class Job:
         """Doterajší prepis ako „meno (čiastočný).txt“ (a srt/vtt); stav ostáva, dá sa pokračovať."""
         self.check_source()
         if self.base:
-            with SourceLock(self.base, self.path):   
+            with SourceLock(self.base, self.path):
                 return self.partial_locked(formats)
         return self.partial_locked(formats)
 
