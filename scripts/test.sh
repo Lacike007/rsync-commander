@@ -54,10 +54,16 @@ packaged_modules() {
         grep -q "\"${m%.py}\"" packaging/windows/rsync-commander.spec || { print "${m%.py} chýba v hiddenimports"; bad=1 }
     done
     # Dátový súbor tipov (linux/tips.json) musí byť v každom balíku: appka macOS, deb, tar.gz, Flatpak, Windows (inštalátor aj prenosná).
-    for f in scripts/build.sh scripts/linux/install.sh packaging/flatpak/io.github.lacike007.rsync_commander.yml packaging/windows/rsync-commander.spec; do
-        grep -q "tips.json" "$f" || { print "tips.json chýba v $f"; bad=1 }
+    # Rovnako dátový súbor funkcií a doplnkov (linux/features.json): skupiny pre okno Funkcie a doplnky na macOS aj v okne Qt.
+    for data in tips.json features.json; do
+        for f in scripts/build.sh scripts/linux/install.sh packaging/flatpak/io.github.lacike007.rsync_commander.yml packaging/windows/rsync-commander.spec; do
+            grep -q "$data" "$f" || { print "$data chýba v $f"; bad=1 }
+        done
+        [[ $(grep -c "$data" scripts/linux/package.sh) -ge 2 ]] || { print "$data chýba v scripts/linux/package.sh"; bad=1 }
     done
-    [[ $(grep -c "tips.json" scripts/linux/package.sh) -ge 2 ]] || { print "tips.json chýba v scripts/linux/package.sh"; bad=1 }
+    # Inštalátor pre Windows zapisuje výber skupín do súboru, ktorý číta appka (jedno meno na oboch stranách).
+    grep -q "installer-features.txt" packaging/windows/installer.iss || { print "installer-features.txt chýba v installer.iss"; bad=1 }
+    grep -q "installer-features.txt" linux/rsc_features.py || { print "installer-features.txt chýba v rsc_features.py"; bad=1 }
     return $bad
 }
 check "moduly vo všetkých balíkoch" packaged_modules
@@ -70,7 +76,7 @@ if (( SMOKE )); then
     check "Python sa dá preložiť (py_compile)" python3 -m py_compile linux/*.py scripts/testing/*.py
     check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check
     check "poistky proti strate dát (--guard-selftest)" "$BIN" --guard-selftest
-    for t in shred wipe label eject mkv pdf tips toolupdates transcribe; do
+    for t in shred wipe label eject mkv pdf tips toolupdates transcribe features; do
         check "linux/${t}_selftest.py" python3 "$ROOT/linux/${t}_selftest.py"
     done
     print
@@ -162,6 +168,8 @@ check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
 check "odhad zostávajúceho času (--eta-selftest)" "$BIN" --eta-selftest
 check "tipy na začiatok a Čo je nové: tips.json, rozhodovanie (linux/tips_selftest.py)" python3 "$ROOT/linux/tips_selftest.py"
 [[ $MAC == 1 ]] && check "tipy na začiatok a Čo je nové v appke macOS (--tips-selftest)" "$BIN" --tips-selftest
+check "funkcie a doplnky: skupiny, stav, príkazy, skrývanie ponúk (linux/features_selftest.py)" python3 "$ROOT/linux/features_selftest.py"
+[[ $MAC == 1 ]] && check "funkcie a doplnky v appke macOS: zhoda s tabuľkou nástrojov, stav, príkazy (--features-selftest)" "$BIN" --features-selftest
 check "panel po zmiznutí disku, východzie priečinky (--panehome-selftest)" "$BIN" --panehome-selftest
 check "poistky proti strate dát: cieľ je zdroj, prázdny zdroj, presun cez ssh, zoznam z porovnania (--guard-selftest)" "$BIN" --guard-selftest
 check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest

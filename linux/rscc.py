@@ -5221,6 +5221,29 @@ class TranslateServe(CastServe):
         self.worker: threading.Thread | None = None
         port = os.environ.get("RSCC_TRANSLATE_PORT")   # len pre testy: falošná Ollama na inom porte
         self.client = engine.Ollama(port=int(port)) if port and port.isdigit() and 0 < int(port) < 65536 else None
+        # Overovanie slovníka: najviac jeden pracovník naraz a najviac jedna čakajúca požiadavka (najnovšia vyhráva).
+        self.glossary_lock = threading.Lock()
+        self.glossary_pending: list | None = None
+        self.glossary_thread: threading.Thread | None = None
+
+    def request_glossary(self, path) -> None:
+        """Zaradí overenie slovníka: beží jedno vlákno; kým overuje, nové požiadavky len prepisujú čakajúcu (staršie sa zahodia),
+        takže zahltenie požiadavkami nevyrobí viac vlákien ani frontu."""
+        with self.glossary_lock:
+            self.glossary_pending = [path]
+            if self.glossary_thread is not None:
+                return
+            self.glossary_thread = threading.Thread(target=self.glossary_worker, daemon=True)
+            self.glossary_thread.start()
+
+    def glossary_worker(self) -> None:
+        while True:
+            with self.glossary_lock:
+                item, self.glossary_pending = self.glossary_pending, None
+                if item is None:
+                    self.glossary_thread = None
+                    return
+            self.check_glossary(item[0])
 
     def shutdown(self) -> None:
         self.cancel.set()
@@ -5276,8 +5299,7 @@ class TranslateServe(CastServe):
             return False
         if cmd == "check_glossary":
             # Slovník vybraný v okne sa overí tým istým čítačom ako pri preklade; odpoveď „glossary“ nesie počet položiek alebo chybu.
-            path = request.get("path")
-            threading.Thread(target=self.check_glossary, args=(path,), daemon=True).start()
+            self.request_glossary(request.get("path"))
             return False
         if cmd == "partial":
             try:

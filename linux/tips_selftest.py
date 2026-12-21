@@ -19,7 +19,8 @@ def check(ok: bool, what: str) -> None:
 
 
 data = t.load()
-check(6 <= len(data["tour"]) <= 8, "6 až 8 kariet")
+check(6 <= len(data["tour"]) <= 9, "6 až 9 kariet")
+check(data["tour"][-1]["action"] == "features" and data["tour"][-1]["id"] == "features", "posledná karta vedie do okna Funkcie")
 check(t.validate(data) == [], f"všetky jazyky vyplnené {t.validate(data)[:3]}")
 check(len({c["id"] for c in data["tour"]}) == len(data["tour"]), "id kariet sú jedinečné")
 check(all(c.get("symbol") and c.get("emoji") for c in data["tour"]), "každá karta má symbol aj emoji")

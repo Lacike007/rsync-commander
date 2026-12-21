@@ -37,6 +37,7 @@ Step-by-step recipes for common tasks.
 - [AI: Claude, ChatGPT, Gemini, Copilot and an AI agent](#ai-claude-chatgpt-gemini-copilot-and-an-ai-agent)
   - [Rsync Commander as a tool for AI (MCP)](#rsync-commander-as-a-tool-for-ai-mcp)
 - [Open an archive like a folder](#open-an-archive-like-a-folder)
+- [Features and add-ons](#features-and-add-ons)
 - [Helper tools](#helper-tools)
 - [Rename several items at once](#rename-several-items-at-once)
 - [Terminal in the open folder](#terminal-in-the-open-folder)
@@ -1146,6 +1147,18 @@ the usual keys; the `..` row at the top leaves the archive.
   `brew install sevenzip`. Without it, Enter on an `.arj` opens it in its default app.
 - An archive inside an archive is not entered; copy it out first.
 
+## Features and add-ons
+
+The app can do a lot, and you do not have to use everything. **Help → Features and Add-ons…** (also in the app menu on the Mac, in the menu bar icon's menu, as a button in **Helper Tools**, and on the last card of the getting-started tips) opens one window with the features **grouped by what you want to do**: speech to text, file translation, PDF tools, films and subtitles, documents to PDF, archives, sending to a TV, text recognition, HEIC photos, USB sticks and disks (Linux), network disks and passwords (Linux) and the AI assistant. Groups that do not exist on your system (for example HEIC photos on the Mac) are not listed.
+
+Each group shows what it gives you in one sentence, whether it is **ready** or what is **missing**, the approximate download size where it is known, and the programs outside the app it uses with their licence where the project states it (none of them is part of the app). Then:
+
+- **Install** appears only where the system has a safe automatic way the app already uses: Homebrew in Terminal on the Mac, winget in a console window (and the whisper.cpp installer in Settings) on Windows, the system's password window with `apt` on Linux. It first shows you **the exact command**; nothing is installed until you confirm.
+- **How to do it by hand** lists the same command (or the program's own website, https only) for every missing part. Models (speech to text, translation) are never downloaded silently: **Model Settings…** leads to the Settings tab where you choose and download them.
+- **Show in menus** (groups that have menu items) turns the group's menu items and quick actions off – they are hidden, not just greyed out – so you get a simpler app. The setting is stored per computer; come back to this window to turn them on again.
+
+On Windows the installer has a page **What do you want to use?** with the same groups (all ticked by default). The installer installs nothing extra: it only remembers the choice; at the first start the app hides the groups you did not tick from its menus and, if you left some out, opens this window with your choices marked. Silent installs, the one-click update and winget do not show the page and never change your settings.
+
 ## Helper tools
 
 **Helper Tools…** in the app menu, in the menu bar icon's menu and in Settings lists the
@@ -1153,8 +1166,7 @@ tools the app relies on – rsync, ssh, tar, 7-Zip, Homebrew – and the optiona
 ffmpeg for speech to text and for video details in the info window; on Linux also udisks2, exfatprogs, dosfstools and ntfs-3g for erasing or renaming a stick, card or external disk) with what each
 is for, whether it is installed, and the command that installs it. Optional tools are not bundled – the app uses them
 only when they are installed. Run the command in Terminal and press
-**Check Again**. The window opens by itself once, on first launch, if something recommended
-is missing.
+**Check Again**. The window opens by itself once, on first launch, only if rsync or ssh is missing or too weak; everything optional is chosen in [Features and add-ons](#features-and-add-ons) instead.
 
 Each installed tool also shows its **version**. A tool below the minimum the app can work with (for example
 Ghostscript before 10.03.1, which has known holes in its safe mode) is flagged as too old. **Update** uses

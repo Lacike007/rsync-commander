@@ -76,6 +76,10 @@ Source: "rsync-commander-cli.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{code:PathWithApp|{olddata}}"; Check: NeedsAddPath(False)
 Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{code:PathWithApp|{olddata}}"; Check: NeedsAddPath(True)
 
+[UninstallDelete]
+; Výber funkcií z inštalátora (číta ho appka pri prvom spustení; pozri „Čo chcete používať?“ nižšie).
+Type: files; Name: "{app}\installer-features.txt"
+
 [Icons]
 Name: "{autoprograms}\Rsync Commander"; Filename: "{app}\Rsync Commander.exe"
 Name: "{autodesktop}\Rsync Commander"; Filename: "{app}\Rsync Commander.exe"; Tasks: desktopicon
@@ -116,6 +120,89 @@ cs.AppStillRunning=Rsync Commander stále běží. Zavřete ho a zkuste to znovu
 fr.AppStillRunning=Rsync Commander est toujours en cours d’exécution. Fermez-le et réessayez.
 es.AppStillRunning=Rsync Commander sigue en ejecución. Ciérralo y vuelve a intentarlo.
 pl.AppStillRunning=Rsync Commander nadal działa. Zamknij go i spróbuj ponownie.
+
+; Stránka „Čo chcete používať?“: skupiny funkcií rovnaké ako v okne Funkcie a doplnky (linux/features.json). Inštalátor nič ďalšie
+; neinštaluje: výber zapíše do installer-features.txt a appka pri prvom spustení skryje nevybrané skupiny z ponúk a otvorí Funkcie.
+en.FeaturesCaption=What do you want to use?
+sk.FeaturesCaption=Čo chcete používať?
+cs.FeaturesCaption=Co chcete používat?
+fr.FeaturesCaption=Que voulez-vous utiliser ?
+es.FeaturesCaption=¿Qué quiere usar?
+pl.FeaturesCaption=Z czego chcesz korzystać?
+en.FeaturesSub=Choose the features you are interested in.
+sk.FeaturesSub=Vyberte funkcie, ktoré vás zaujímajú.
+cs.FeaturesSub=Vyberte funkce, které vás zajímají.
+fr.FeaturesSub=Choisissez les fonctions qui vous intéressent.
+es.FeaturesSub=Elija las funciones que le interesan.
+pl.FeaturesSub=Wybierz funkcje, które Cię interesują.
+en.FeaturesDesc=Setup installs nothing else. The app hides the unchecked features from its menus and, at the first start, shows how to add the programs the chosen ones need. You can turn them on any time in Help → Features and add-ons.
+sk.FeaturesDesc=Inštalátor nič ďalšie neinštaluje. Appka skryje nevybrané funkcie z ponúk a pri prvom spustení ukáže, ako doplniť programy, ktoré vybrané funkcie potrebujú. Kedykoľvek ich zapnete v Pomocník → Funkcie a doplnky.
+cs.FeaturesDesc=Instalátor nic dalšího neinstaluje. Aplikace skryje nevybrané funkce z nabídek a při prvním spuštění ukáže, jak doplnit programy, které vybrané funkce potřebují. Kdykoli je zapnete v Nápověda → Funkce a doplňky.
+fr.FeaturesDesc=L’installation n’ajoute rien d’autre. L’application masque dans ses menus les fonctions non cochées et, au premier démarrage, montre comment ajouter les programmes dont les fonctions choisies ont besoin. Vous pouvez les réactiver à tout moment dans Aide → Fonctions et modules.
+es.FeaturesDesc=La instalación no añade nada más. La aplicación oculta en sus menús las funciones sin marcar y, en el primer inicio, muestra cómo añadir los programas que necesitan las elegidas. Puede activarlas en cualquier momento en Ayuda → Funciones y complementos.
+pl.FeaturesDesc=Instalator niczego więcej nie instaluje. Aplikacja ukryje niezaznaczone funkcje w menu, a przy pierwszym uruchomieniu pokaże, jak dodać programy potrzebne wybranym. Możesz je włączyć w każdej chwili w Pomoc → Funkcje i dodatki.
+; BEGIN GENERATED (linux/features.json, skupiny pre Windows; kontroluje linux/features_selftest.py)
+sk.FeatGroupTranscribe=Prepis reči na text
+en.FeatGroupTranscribe=Speech to text
+fr.FeatGroupTranscribe=Transcription de la parole en texte
+es.FeatGroupTranscribe=Transcripción de voz a texto
+cs.FeatGroupTranscribe=Přepis řeči na text
+pl.FeatGroupTranscribe=Zamiana mowy na tekst
+sk.FeatGroupTranslate=Preklad súborov
+en.FeatGroupTranslate=File translation
+fr.FeatGroupTranslate=Traduction de fichiers
+es.FeatGroupTranslate=Traducción de archivos
+cs.FeatGroupTranslate=Překlad souborů
+pl.FeatGroupTranslate=Tłumaczenie plików
+sk.FeatGroupPdf=Nástroje PDF
+en.FeatGroupPdf=PDF tools
+fr.FeatGroupPdf=Outils PDF
+es.FeatGroupPdf=Herramientas PDF
+cs.FeatGroupPdf=Nástroje PDF
+pl.FeatGroupPdf=Narzędzia PDF
+sk.FeatGroupVideo=Filmy a titulky
+en.FeatGroupVideo=Films and subtitles
+fr.FeatGroupVideo=Films et sous-titres
+es.FeatGroupVideo=Películas y subtítulos
+cs.FeatGroupVideo=Filmy a titulky
+pl.FeatGroupVideo=Filmy i napisy
+sk.FeatGroupOffice=Dokumenty do PDF
+en.FeatGroupOffice=Documents to PDF
+fr.FeatGroupOffice=Documents en PDF
+es.FeatGroupOffice=Documentos a PDF
+cs.FeatGroupOffice=Dokumenty do PDF
+pl.FeatGroupOffice=Dokumenty do PDF
+sk.FeatGroupArchives=Archívy
+en.FeatGroupArchives=Archives
+fr.FeatGroupArchives=Archives
+es.FeatGroupArchives=Archivos comprimidos
+cs.FeatGroupArchives=Archivy
+pl.FeatGroupArchives=Archiwa
+sk.FeatGroupTv=Posielanie do TV
+en.FeatGroupTv=Sending to a TV
+fr.FeatGroupTv=Envoi vers une TV
+es.FeatGroupTv=Envío a la TV
+cs.FeatGroupTv=Posílání do TV
+pl.FeatGroupTv=Wysyłanie na telewizor
+sk.FeatGroupOcr=Rozpoznanie textu
+en.FeatGroupOcr=Text recognition
+fr.FeatGroupOcr=Reconnaissance de texte
+es.FeatGroupOcr=Reconocimiento de texto
+cs.FeatGroupOcr=Rozpoznání textu
+pl.FeatGroupOcr=Rozpoznawanie tekstu
+sk.FeatGroupPhotos=Fotky HEIC
+en.FeatGroupPhotos=HEIC photos
+fr.FeatGroupPhotos=Photos HEIC
+es.FeatGroupPhotos=Fotos HEIC
+cs.FeatGroupPhotos=Fotky HEIC
+pl.FeatGroupPhotos=Zdjęcia HEIC
+sk.FeatGroupAi=Asistent AI
+en.FeatGroupAi=AI assistant
+fr.FeatGroupAi=Assistant IA
+es.FeatGroupAi=Asistente de IA
+cs.FeatGroupAi=Asistent AI
+pl.FeatGroupAi=Asystent AI
+; END GENERATED
 
 [Code]
 const
@@ -263,6 +350,88 @@ begin
           '-NoProfile -NonInteractive -Command "if (Get-AppxPackage -Name ''' + Name + '*'') { exit 0 } else { exit 1 }"',
           '', SW_HIDE, ewWaitUntilTerminated, Code) then
     Result := Code = 1;
+end;
+
+{ BEGIN GENERATED (linux/features.json) }
+const
+  FeatureCount = 10;
+
+function FeatureId(I: Integer): String;
+begin
+  case I of
+    0: Result := 'transcribe';
+    1: Result := 'translate';
+    2: Result := 'pdf';
+    3: Result := 'video';
+    4: Result := 'office';
+    5: Result := 'archives';
+    6: Result := 'tv';
+    7: Result := 'ocr';
+    8: Result := 'photos';
+    9: Result := 'ai';
+  else
+    Result := '';
+  end;
+end;
+
+procedure AddFeatureChoices(Page: TInputOptionWizardPage);
+begin
+  Page.Add(CustomMessage('FeatGroupTranscribe'));
+  Page.Add(CustomMessage('FeatGroupTranslate'));
+  Page.Add(CustomMessage('FeatGroupPdf'));
+  Page.Add(CustomMessage('FeatGroupVideo'));
+  Page.Add(CustomMessage('FeatGroupOffice'));
+  Page.Add(CustomMessage('FeatGroupArchives'));
+  Page.Add(CustomMessage('FeatGroupTv'));
+  Page.Add(CustomMessage('FeatGroupOcr'));
+  Page.Add(CustomMessage('FeatGroupPhotos'));
+  Page.Add(CustomMessage('FeatGroupAi'));
+end;
+{ END GENERATED }
+
+var
+  FeaturesPage: TInputOptionWizardPage;
+  WasUpgrade: Boolean;
+
+{ Stránka s výberom funkcií (po výbere úloh). Predvolene je všetko vybraté: kto len klikne na Ďalej, nič nestratí ani neskryje. }
+procedure InitializeWizard;
+var
+  I: Integer;
+begin
+  FeaturesPage := CreateInputOptionPage(wpSelectTasks, CustomMessage('FeaturesCaption'), CustomMessage('FeaturesSub'),
+    CustomMessage('FeaturesDesc'), False, False);
+  AddFeatureChoices(FeaturesPage);
+  for I := 0 to FeatureCount - 1 do
+    FeaturesPage.Values[I] := True;
+end;
+
+{ Pri aktualizácii sa stránka nezobrazí a nastavenia existujúceho používateľa sa nemenia. }
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = FeaturesPage.ID) and IsUpgrade;
+end;
+
+{ Výber ide do súboru v priečinku appky (riadok groups=a,b,c), len pri prvej inštalácii cez sprievodcu; tichá inštalácia
+  (/SILENT, /VERYSILENT: jednoklikovú aktualizáciu aj winget) nič nezapíše. }
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  I: Integer;
+  Line: String;
+begin
+  if CurStep = ssInstall then
+    WasUpgrade := IsUpgrade;
+  if (CurStep = ssPostInstall) and (not WizardSilent) and (not WasUpgrade) then
+  begin
+    Line := 'groups=';
+    for I := 0 to FeatureCount - 1 do
+      if FeaturesPage.Values[I] then
+      begin
+        if Copy(Line, Length(Line), 1) <> '=' then
+          Line := Line + ',';
+        Line := Line + FeatureId(I);
+      end;
+    SaveStringToFile(ExpandConstant('{app}\installer-features.txt'), Line + #13#10, False);
+  end;
 end;
 
 function Relaunch: Boolean;
