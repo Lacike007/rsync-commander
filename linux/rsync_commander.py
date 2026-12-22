@@ -1065,6 +1065,7 @@ EN = {
     "Nájde počítače v miestnej sieti, ktoré ohlasujú SSH alebo zdieľanie súborov (Bonjour / mDNS)": "Finds computers on the local network that announce SSH or file sharing (Bonjour / mDNS)",
     "V sieti sa nič nenašlo (SSH, SMB)": "Nothing found on the network (SSH, SMB)",
     "Aj všetko v označených priečinkoch": "Also everything inside the selected folders",
+    "Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.": "Stopping… If the disk does not answer, you can close the window.",
     "Atribúty sa menia na tomto počítači": "Attributes Are Changed on This Computer",
     "Dátum zmeny:": "Date modified:",
     "Len na čítanie:": "Read-only:",
@@ -19965,12 +19966,19 @@ class Attributes:
             return None
 
     @staticmethod
-    def expand(paths: list[str], recursive: bool) -> list[str]:
+    def expand(paths: list[str], recursive: bool, stop: "threading.Event | None" = None, found=None) -> list[str]:
+        """`stop` preruší prechádzanie (volajúci vtedy nič nemení), `found(počet)` hlási priebeh."""
         result = []
         for path in paths:
+            if stop is not None and stop.is_set():
+                break
             result.append(path)
             if recursive and os.path.isdir(path) and not os.path.islink(path):
                 for where, dirs, files in os.walk(path):
+                    if stop is not None and stop.is_set():
+                        return result
+                    if found is not None:
+                        found(len(result))
                     for name in dirs + files:
                         result.append(os.path.join(where, name))
                         if len(result) >= Attributes.LIMIT:
@@ -19993,10 +20001,19 @@ class Attributes:
 
     @staticmethod
     def apply(paths: list[str], date: str = "keep", when: float = 0.0, read_only: str = "keep", hidden: str = "keep",
-              executable: str = "keep", recursive: bool = False) -> dict:
-        """date: keep | now | exif | fixed (s `when`); ostatné: keep | on | off. Vráti počty a zlyhané cesty."""
-        outcome = {"changed": 0, "without_exif": 0, "failed": []}
-        for path in Attributes.expand(paths, recursive):
+              executable: str = "keep", recursive: bool = False, stop: "threading.Event | None" = None,
+              progress=None) -> dict:
+        """date: keep | now | exif | fixed (s `when`); ostatné: keep | on | off. Vráti počty a zlyhané cesty.
+        `stop` sa pozrie pred každou položkou (`stopped` vo výsledku), `progress(hotovo, spolu, zmenené)` hlási priebeh
+        (pri zostavovaní zoznamu spolu = 0 a hotovo = počet nájdených)."""
+        outcome = {"changed": 0, "without_exif": 0, "failed": [], "stopped": False}
+        # Zoznam sa zostaví celý pred prvou zmenou: čo pribudne počas behu, sa už nemení.
+        items = Attributes.expand(paths, recursive, stop, None if progress is None else lambda count: progress(count, 0, 0))
+        for index, path in enumerate(items):
+            if stop is not None and stop.is_set():
+                break
+            if progress is not None:
+                progress(index, len(items), outcome["changed"])
             try:
                 info = os.lstat(path)
             except OSError:
@@ -20052,14 +20069,22 @@ class Attributes:
                 continue
             if new_time is not None or mode != original or (hidden != "keep" and (ON_WINDOWS or sys.platform == "darwin")):
                 outcome["changed"] += 1
+        outcome["stopped"] = stop is not None and stop.is_set()
         return outcome
 
 
 class AttributesDialog(QDialog):
     def __init__(self, parent: QWidget, paths: list[str]) -> None:
         super().__init__(parent)
-        self.paths = paths
+        self.paths = list(paths)
         self.changed_any = False
+        # Bežiaca zmena (None = nebeží). Pracovné vlákno píše len do tohto slovníka, okno ho číta časovačom –
+        # zatvorené okno tak nemá kto osloviť.
+        self.running: dict | None = None
+        self.locked: list = []
+        self.poll = QTimer(self)
+        self.poll.setInterval(100)
+        self.poll.timeout.connect(self.show_progress)
         self.setWindowTitle(T("Zmeniť dátum a atribúty"))
         title = QLabel(T("Zmeniť dátum a atribúty"))
         font = title.font()
@@ -20102,6 +20127,7 @@ class AttributesDialog(QDialog):
         close = QPushButton(T("Zavrieť"))
         close.setAutoDefault(False)
         close.clicked.connect(self.reject)
+        self.close_button = close
         self.apply_button = QPushButton(T("Použiť"))
         self.apply_button.setDefault(True)
         self.apply_button.clicked.connect(self.apply)
@@ -20126,16 +20152,76 @@ class AttributesDialog(QDialog):
         self.apply_button.setEnabled(self.date.currentIndex() != 0 or any(c.currentIndex() for c in self.switches.values()))
 
     def apply(self) -> None:
-        outcome = Attributes.apply(self.paths, ("keep", "now", "exif", "fixed")[self.date.currentIndex()],
-                                   self.when.dateTime().toSecsSinceEpoch(), self.choice("read_only"), self.choice("hidden"),
-                                   self.choice("executable"), self.recursive.isChecked() and self.recursive.isEnabled())
+        """Zmena beží vo vlákne (pomalý alebo mŕtvy disk okno nezastaví); počas nej sa dá len zastaviť."""
+        if self.running is not None:
+            return
+        paths = list(self.paths)
+        options = (("keep", "now", "exif", "fixed")[self.date.currentIndex()], self.when.dateTime().toSecsSinceEpoch(),
+                   self.choice("read_only"), self.choice("hidden"), self.choice("executable"),
+                   self.recursive.isChecked() and self.recursive.isEnabled())
+        run = {"stop": threading.Event(), "done": 0, "total": 0, "changed": 0, "outcome": None, "error": "", "finished": False}
+        self.running = run
+        controls = [self.date, self.when, self.recursive, self.apply_button, *self.switches.values()]
+        self.locked = [widget for widget in controls if widget.isEnabled()]
+        for widget in self.locked:
+            widget.setEnabled(False)
+        self.close_button.setText(T("Zastaviť"))
+        self.status.setText(T("položiek: %d") % len(paths))
+
+        def work() -> None:
+            try:
+                run["outcome"] = Attributes.apply(paths, *options, stop=run["stop"], progress=lambda done, total, changed:
+                                                  run.update(done=done, total=total, changed=changed))
+            except Exception as error:  # noqa: BLE001 – okno nesmie ostať navždy „v behu“
+                run["error"] = str(error) or type(error).__name__
+            run["finished"] = True
+
+        threading.Thread(target=work, daemon=True).start()
+        self.poll.start()
+
+    def show_progress(self) -> None:
+        run = self.running
+        if run is None:
+            return
+        if not run["finished"]:
+            if not run["stop"].is_set():
+                self.status.setText(T("%d z %d") % (run["done"], run["total"]) if run["total"]
+                                    else T("položiek: %d") % max(run["done"], len(self.paths)))
+            return
+        self.poll.stop()
+        self.running = None
+        for widget in self.locked:
+            widget.setEnabled(True)
+        self.close_button.setText(T("Zavrieť"))
+        self.update_state()
+        outcome = run["outcome"]
+        if outcome is None:
+            self.changed_any = True
+            self.status.setText(T("Chyba: %s") % run["error"])
+            return
         self.changed_any = self.changed_any or outcome["changed"] > 0
         text = T("Zmenené: %d") % outcome["changed"]
+        if outcome["stopped"]:
+            text = T("Zastavené.") + " " + text
         if outcome["without_exif"]:
             text += " · " + T("bez dátumu v EXIF: %d") % outcome["without_exif"]
         if outcome["failed"]:
             text += " · " + T("nepodarilo sa: %d (napr. %s)") % (len(outcome["failed"]), os.path.basename(outcome["failed"][0]))
         self.status.setText(text)
+
+    def reject(self) -> None:
+        """Zavretie počas zmeny ju najprv zastaví a výsledok ostane v okne. Druhé zavretie (disk neodpovedá) okno
+        zavrie: vlákno po rozrobenej položke už nič nemení."""
+        run = self.running
+        if run is not None and not run["finished"]:
+            if not run["stop"].is_set():
+                run["stop"].set()
+                self.status.setText(T("Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť."))
+                return
+            self.changed_any = True
+        elif run is not None:
+            self.show_progress()
+        super().reject()
 
 
 class NearbySearch(QObject):

@@ -968,6 +968,7 @@ EN = {
 "Odpoveď AI": "AI Answer",
 "(bez otázky)": "(no question)",
 "Zastaviť": "Stop",
+"Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.": "Stopping… If the disk does not answer, you can close the window.",
 "Čakám na odpoveď…": "Waiting for the answer…",
 "Zastavené.": "Stopped.",
 "Nepodarilo sa.": "Failed.",

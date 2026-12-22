@@ -4335,7 +4335,7 @@ dialog = rc.AttributesDialog(window, [str(script_file)])
 check(not dialog.apply_button.isEnabled(), "atribúty: bez zmeny sa nedá použiť")
 dialog.date.setCurrentIndex(1)
 dialog.apply()
-check(dialog.changed_any and abs(os.path.getmtime(script_file) - rc.time.time()) < 5, "atribúty: okno nastaví čas na teraz")
+check(wait(lambda: dialog.running is None, 10) and dialog.changed_any and abs(os.path.getmtime(script_file) - rc.time.time()) < 5, "atribúty: okno nastaví čas na teraz")
 dialog.done(0)
 
 # Hľadanie v sieti (mDNS): odpoveď so skrátenými menami, PTR + SRV + A
@@ -9367,6 +9367,62 @@ finally:
     del sys.frozen
     rc.set_features_hidden(set())
 check(not rc.app_settings().contains("featuresHidden") or rc.features_hidden() == set(), "funkcie: nastavenie sa vrátilo")
+
+# === Okno sa nezasekne na pomalom alebo mŕtvom disku (napodobnené pomalými funkciami) ===
+
+
+def _frz_loop_runs() -> bool:
+    """Beží slučka udalostí hneď? (časovač 0 ms sa vykoná do pol sekundy)"""
+    ran: list = []
+    QTimer.singleShot(0, lambda: ran.append(1))
+    return wait(lambda: bool(ran), 0.5)
+
+
+# Zmena dátumu a atribútov
+_frz_dir = base / "frz-atributy"
+_frz_dir.mkdir()
+_frz_files = [_frz_dir / f"{n}.txt" for n in range(4)]
+for _file in _frz_files:
+    _file.write_text("x")
+    os.utime(_file, (1_600_000_000, 1_600_000_000))
+_frz_gate = threading.Semaphore(0)
+_frz_exif = rc.Attributes.exif_date
+rc.Attributes.exif_date = staticmethod(lambda path: _frz_gate.acquire() and 1_500_000_000)
+
+
+def _frz_changed() -> int:
+    return sum(os.path.getmtime(f) != 1_600_000_000 for f in _frz_files)
+
+
+_frz = rc.AttributesDialog(window, [str(f) for f in _frz_files])
+_frz.show()
+_frz.date.setCurrentIndex(2)
+_started = time.monotonic()
+_frz.apply()
+_first_run = _frz.running
+_frz.apply()
+check(time.monotonic() - _started < 1 and _frz.running is _first_run and not _frz.apply_button.isEnabled()
+      and not _frz.date.isEnabled() and _frz.close_button.text() == rc.T("Zastaviť") and _frz_loop_runs(),
+      "atribúty: zmena beží mimo okna, druhé spustenie nejde a ovládanie je vypnuté")
+_frz.reject()
+check(_frz.isVisible() and _first_run["stop"].is_set(), "atribúty: prvé zavretie počas behu len zastaví")
+_frz_gate.release()
+check(wait(lambda: _frz.running is None, 10) and _frz_changed() == 1 and _frz.status.text().startswith(rc.T("Zastavené."))
+      and _frz.apply_button.isEnabled() and _frz.changed_any, f"atribúty: po zastavení sa ďalšie súbory nemenia ({_frz.status.text()})")
+_frz.apply()
+_frz.reject()
+_frz.reject()
+check(not _frz.isVisible() and _frz.changed_any, "atribúty: keď disk neodpovedá, druhé zavretie okno zavrie")
+for _ in range(8):
+    _frz_gate.release()
+check(wait(lambda: _frz.running is None, 10) and _frz_changed() <= 2, "atribúty: po zavretí sa dokončí najviac rozrobená položka")
+rc.Attributes.exif_date = _frz_exif
+(_frz_dir / "pod").mkdir()
+(_frz_dir / "pod" / "a").write_text("x")
+_frz_stop = threading.Event()
+_frz_outcome = rc.Attributes.apply([str(_frz_dir)], "fixed", 1_400_000_000, recursive=True, stop=_frz_stop,
+                                   progress=lambda done, total, changed: _frz_stop.set() if not total else None)
+check(_frz_outcome["stopped"] and _frz_outcome["changed"] == 0, "atribúty: zastavenie pri zostavovaní zoznamu nič nezmení")
 
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“

@@ -4240,6 +4240,47 @@ if (modeFlag("--tools-selftest") != nil) {
           ["3", "true", "755", "555", "true"], "dátum a atribúty")
     try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: attrFile.path)
     try? FileManager.default.removeItem(at: attrDir)
+    // Zmena dátumu na pomalom disku: beží mimo hlavného vlákna, dá sa zastaviť a okno zavrieť.
+    do {
+        _ = NSApplication.shared
+        let slowDir = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-selftest-\(Platform.pid)-attrslow").path
+        try? FileManager.default.createDirectory(atPath: slowDir, withIntermediateDirectories: true)
+        let slowFiles = (0..<4).map { "\(slowDir)/\($0).txt" }
+        for file in slowFiles {
+            FileManager.default.createFile(atPath: file, contents: Data())
+            try? FileManager.default.setAttributes([.modificationDate: fixed], ofItemAtPath: file)
+        }
+        func untouched() -> Int {
+            slowFiles.filter { (try? FileManager.default.attributesOfItem(atPath: $0))?[.modificationDate] as? Date == fixed }.count
+        }
+        func spin(_ seconds: Double, until: () -> Bool) {
+            let end = Date().addingTimeInterval(seconds)
+            while !until() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        }
+        let gate = DispatchSemaphore(value: 0)
+        Attributes.beforeItem = { _ in gate.wait() }
+        let slow = AttributesController(paths: slowFiles)
+        var started = Date()
+        slow.selftestApplyNow()
+        slow.selftestApplyNow()   // druhé spustenie počas behu sa ignoruje
+        check([slow.selftestState.running ? "beží" : "nie", Date().timeIntervalSince(started) < 1 ? "hneď" : "čaká"],
+              ["beží", "hneď"], "atribúty: zmena neblokuje okno")
+        spin(0.3) { false }
+        slow.selftestClose()   // prvé zavretie = zastaviť
+        gate.signal()
+        spin(5) { !slow.selftestState.running }
+        check(["\(slow.selftestState.running)", "\(untouched())"], ["false", "3"], "atribúty: zastavenie po rozrobenej položke")
+        slow.selftestApplyNow()
+        spin(0.3) { false }
+        started = Date()
+        slow.selftestClose()
+        slow.selftestClose()   // disk neodpovedá: okno sa zavrie
+        check([Date().timeIntervalSince(started) < 1 ? "hneď" : "čaká"], ["hneď"], "atribúty: okno sa dá zavrieť, keď disk neodpovedá")
+        for _ in 0..<4 { gate.signal() }
+        spin(0.5) { false }
+        Attributes.beforeItem = nil
+        try? FileManager.default.removeItem(atPath: slowDir)
+    }
     // Sériová konzola: výber portov, rýchlosť podľa čitateľnosti odpovede, skript pre terminál, skutočný port cez pty.
     check([SerialConsole.describe(path: "/dev/cu.usbserial-1420", product: nil, vendorID: 0x0403)?.title ?? "nil",
            SerialConsole.describe(path: "/dev/cu.usbmodem14101", product: "Cisco USB Console", vendorID: 0x05A6)?.title ?? "nil",

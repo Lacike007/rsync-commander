@@ -2188,6 +2188,7 @@ enum Translations {
             "(no question)",
         "Zastaviť":
             "Stop",
+        "Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.": "Stopping… If the disk does not answer, you can close the window.",
         "Čakám na odpoveď…":
             "Waiting for the answer…",
         "Zastavené.":
@@ -4802,6 +4803,7 @@ enum Translations {
         "Zariadenie:": "Appareil :",
         "Zastavené.": "Arrêté.",
         "Zastaviť": "Arrêter",
+        "Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.": "Arrêt en cours… Si le disque ne répond pas, vous pouvez fermer la fenêtre.",
         "Zavrieť": "Fermer",
         "Zavrieť kartu": "Fermer l’onglet",
         "Zavrieť kartu (⌘W)": "Fermer l’onglet (⌘W)",
@@ -7264,6 +7266,7 @@ enum Translations {
         "Zariadenie:": "Dispositivo:",
         "Zastavené.": "Detenido.",
         "Zastaviť": "Detener",
+        "Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.": "Deteniendo… Si el disco no responde, puede cerrar la ventana.",
         "Zavrieť": "Cerrar",
         "Zavrieť kartu": "Cerrar pestaña",
         "Zavrieť kartu (⌘W)": "Cerrar pestaña (⌘W)",
@@ -9726,6 +9729,7 @@ enum Translations {
         "Zariadenie:": "Zařízení:",
         "Zastavené.": "Zastaveno.",
         "Zastaviť": "Zastavit",
+        "Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.": "Zastavuje se… Pokud disk neodpovídá, můžete okno zavřít.",
         "Zavrieť": "Zavřít",
         "Zavrieť kartu": "Zavřít kartu",
         "Zavrieť kartu (⌘W)": "Zavřít kartu (⌘W)",
@@ -12188,6 +12192,7 @@ enum Translations {
         "Zariadenie:": "Urządzenie:",
         "Zastavené.": "Zatrzymano.",
         "Zastaviť": "Zatrzymaj",
+        "Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.": "Zatrzymywanie… Jeśli dysk nie odpowiada, możesz zamknąć okno.",
         "Zavrieť": "Zamknij",
         "Zavrieť kartu": "Zamknij kartę",
         "Zavrieť kartu (⌘W)": "Zamknij kartę (⌘W)",
