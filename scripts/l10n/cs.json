@@ -3050,5 +3050,22 @@
  "Oficiálny inštalátor Ollamy je skript, ktorý sa spúšťa v Termináli. Vypýta si heslo správcu a nainštaluje systémovú službu, ktorá potom beží stále. Appka ho preto sama nespúšťa: skopírujte si príkaz a spustite ho vy. Potom dajte Skontrolovať znova.": "Oficiální instalátor Ollamy je skript, který se spouští v terminálu. Vyžádá si heslo správce a nainstaluje systémovou službu, která pak běží stále. Appka ho proto sama nespouští: zkopírujte si příkaz a spusťte ho sami. Potom dejte Zkontrolovat znovu.",
  "preklad súborov": "překlad souborů",
  "2. Stiahnite prekladový model v Nastaveniach → AI → Preklad, alebo príkazom:": "2. Stáhněte překladový model v Nastavení → AI → Překlad, nebo příkazem:",
- "Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "Nejmenší model. V oficiální knihovně Ollamy není, appka ho proto nestahuje; pokud ho máte, použije ho."
+ "Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "Nejmenší model. V oficiální knihovně Ollamy není, appka ho proto nestahuje; pokud ho máte, použije ho.",
+ "Presúvam do Koša…": "Přesouvám do Koše…",
+ "Mažem natrvalo…": "Mažu natrvalo…",
+ "Vysypávam kôš…": "Vysypávám koš…",
+ "Vysypávanie koša sa zastavilo – časť položiek v ňom ostala.": "Vysypávání koše se zastavilo – část položek v něm zůstala.",
+ "Zastavené. Presunuté do Koša: %@ z %@": "Zastaveno. Přesunuto do Koše: %@ z %@",
+ "Zastavené. Zmazané natrvalo: %@ z %@": "Zastaveno. Smazáno natrvalo: %@ z %@",
+ "Mazanie": "Mazání",
+ "Skryť": "Skrýt",
+ "Zastavujem po tejto položke…": "Zastavuji po této položce…",
+ "Kôš sa práve vysypáva. Počkajte, kým to skončí.": "Koš se právě vysypává. Počkejte, až to skončí.",
+ "Tieto položky sa už mažú.": "Tyto položky se už mažou.",
+ "Položky, ktoré sa už mažú, sa vynechali: %@": "Vynechány položky, které se už mažou: %@",
+ "Ešte beží iné mazanie do Koša. Počkajte, kým skončí.": "Ještě probíhá mazání do Koše. Počkejte, až skončí.",
+ "Mazanie ešte beží": "Mazání ještě běží",
+ "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Pokud appku ukončíte teď, dokončí se už jen právě zpracovávaná položka a ostatní zůstanou na místě.",
+ "Zastaviť a ukončiť": "Zastavit a ukončit",
+ "Počkajte, kým skončí mazanie.": "Počkejte, až skončí mazání."
 }

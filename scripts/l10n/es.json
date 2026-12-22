@@ -3050,5 +3050,22 @@
  "Oficiálny inštalátor Ollamy je skript, ktorý sa spúšťa v Termináli. Vypýta si heslo správcu a nainštaluje systémovú službu, ktorá potom beží stále. Appka ho preto sama nespúšťa: skopírujte si príkaz a spustite ho vy. Potom dajte Skontrolovať znova.": "El instalador oficial de Ollama es un script que se ejecuta en un terminal. Pide la contraseña de administrador e instala un servicio del sistema que queda siempre en marcha. Por eso la aplicación no lo ejecuta: copie la orden y ejecútela usted. Después elija Comprobar de nuevo.",
  "preklad súborov": "la traducción de archivos",
  "2. Stiahnite prekladový model v Nastaveniach → AI → Preklad, alebo príkazom:": "2. Descargue un modelo de traducción en Ajustes → AI → Traducción, o con la orden:",
- "Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "El modelo más pequeño. No está en la biblioteca oficial de Ollama, por eso la aplicación no lo descarga; si lo tiene, lo usará."
+ "Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "El modelo más pequeño. No está en la biblioteca oficial de Ollama, por eso la aplicación no lo descarga; si lo tiene, lo usará.",
+ "Presúvam do Koša…": "Moviendo a la papelera…",
+ "Mažem natrvalo…": "Eliminando definitivamente…",
+ "Vysypávam kôš…": "Vaciando la papelera…",
+ "Vysypávanie koša sa zastavilo – časť položiek v ňom ostala.": "Se detuvo el vaciado de la papelera: algunos elementos siguen en ella.",
+ "Zastavené. Presunuté do Koša: %@ z %@": "Detenido. Movidos a la papelera: %@ de %@",
+ "Zastavené. Zmazané natrvalo: %@ z %@": "Detenido. Eliminados definitivamente: %@ de %@",
+ "Mazanie": "Eliminación",
+ "Skryť": "Ocultar",
+ "Zastavujem po tejto položke…": "Se detendrá tras este elemento…",
+ "Kôš sa práve vysypáva. Počkajte, kým to skončí.": "Se está vaciando la papelera. Espere a que termine.",
+ "Tieto položky sa už mažú.": "Estos elementos ya se están eliminando.",
+ "Položky, ktoré sa už mažú, sa vynechali: %@": "Se omitieron los elementos que ya se están eliminando: %@",
+ "Ešte beží iné mazanie do Koša. Počkajte, kým skončí.": "Todavía se están moviendo elementos a la papelera. Espere a que termine.",
+ "Mazanie ešte beží": "La eliminación sigue en curso",
+ "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Si sale ahora, solo se terminará el elemento en curso y los demás se quedarán donde están.",
+ "Zastaviť a ukončiť": "Detener y salir",
+ "Počkajte, kým skončí mazanie.": "Espere a que termine la eliminación."
 }

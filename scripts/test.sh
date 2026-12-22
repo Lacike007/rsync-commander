@@ -207,6 +207,7 @@ refuses() { local name="$1"; shift; if "$@" > "$WORK/out.txt" 2>&1; then fail "$
 [[ $MAC == 1 ]] && refuses "--trash odmietne relatívnu cestu" "$BIN" --trash relative/path
 [[ $MAC == 1 ]] && refuses "--trash odmietne domovský priečinok" "$BIN" --trash "$HOME"
 check "panel sa obnoví sám pri zmene v priečinku (--watch-selftest)" "$BIN" --watch-selftest
+[[ $MAC == 1 ]] && check "mazanie na pozadí: okno priebehu, Zastaviť, otázka po neúspechu, duplicity (--delete-selftest)" "$BIN" --delete-selftest
 check "informácie o súbore: práva, Quick Look, ffprobe, počítanie priečinka (--info-selftest)" "$BIN" --info-selftest
 check "posielanie do TV: klient JSON riadkov proti falošnému motoru, nepriateľské riadky, zabitie podprocesu, výber a snímky (--cast-selftest)" "$BIN" --cast-selftest
 check "preklad súborov v appke: udalosti, mená, zhoda s jadrom, fronta, Stop, skutočný rscc translate-serve (--translate-selftest)" "$BIN" --translate-selftest

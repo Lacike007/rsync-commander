@@ -15,6 +15,10 @@ final class ShredFlow: NSObject, NSTextFieldDelegate {
 
     /// Spustí potvrdenie; `finished` dostane text do stavového riadka (aj pri chybách – tie ukáže zvlášť).
     static func start(paths: [String], window: NSWindow, showTransfers: @escaping () -> Void = {}, finished: @escaping (String) -> Void) {
+        if paths.contains(where: Deletions.busyFilter()) {   // tá istá cesta sa nesmie spracúvať dvakrát naraz
+            Deletions.warn(L("Tieto položky sa už mažú."), "", window)
+            return
+        }
         let flow = ShredFlow(paths: paths, window: window, showTransfers: showTransfers, finished: finished)
         running.append(flow)
         flow.prepare()

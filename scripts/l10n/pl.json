@@ -3050,5 +3050,22 @@
  "Oficiálny inštalátor Ollamy je skript, ktorý sa spúšťa v Termináli. Vypýta si heslo správcu a nainštaluje systémovú službu, ktorá potom beží stále. Appka ho preto sama nespúšťa: skopírujte si príkaz a spustite ho vy. Potom dajte Skontrolovať znova.": "Oficjalny instalator Ollamy to skrypt uruchamiany w terminalu. Pyta o hasło administratora i instaluje usługę systemową, która potem działa stale. Dlatego aplikacja go nie uruchamia: skopiuj polecenie i uruchom je samodzielnie. Potem wybierz Sprawdź ponownie.",
  "preklad súborov": "tłumaczenie plików",
  "2. Stiahnite prekladový model v Nastaveniach → AI → Preklad, alebo príkazom:": "2. Pobierz model tłumaczący w Ustawieniach → AI → Tłumaczenie albo poleceniem:",
- "Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "Najmniejszy model. Nie ma go w oficjalnej bibliotece Ollamy, dlatego aplikacja go nie pobiera; jeśli go masz, użyje go."
+ "Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "Najmniejszy model. Nie ma go w oficjalnej bibliotece Ollamy, dlatego aplikacja go nie pobiera; jeśli go masz, użyje go.",
+ "Presúvam do Koša…": "Przenoszę do kosza…",
+ "Mažem natrvalo…": "Usuwam trwale…",
+ "Vysypávam kôš…": "Opróżniam kosz…",
+ "Vysypávanie koša sa zastavilo – časť položiek v ňom ostala.": "Opróżnianie kosza zatrzymano – część elementów w nim została.",
+ "Zastavené. Presunuté do Koša: %@ z %@": "Zatrzymano. Przeniesione do kosza: %@ z %@",
+ "Zastavené. Zmazané natrvalo: %@ z %@": "Zatrzymano. Usunięte trwale: %@ z %@",
+ "Mazanie": "Usuwanie",
+ "Skryť": "Ukryj",
+ "Zastavujem po tejto položke…": "Zatrzymuję po tym elemencie…",
+ "Kôš sa práve vysypáva. Počkajte, kým to skončí.": "Trwa opróżnianie kosza. Poczekaj, aż się skończy.",
+ "Tieto položky sa už mažú.": "Te elementy są już usuwane.",
+ "Položky, ktoré sa už mažú, sa vynechali: %@": "Pominięto elementy, które są już usuwane: %@",
+ "Ešte beží iné mazanie do Koša. Počkajte, kým skončí.": "Trwa jeszcze przenoszenie do kosza. Poczekaj, aż się skończy.",
+ "Mazanie ešte beží": "Usuwanie jeszcze trwa",
+ "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Jeśli zakończysz teraz, dokończony zostanie tylko bieżący element, a pozostałe zostaną na miejscu.",
+ "Zastaviť a ukončiť": "Zatrzymaj i zakończ",
+ "Počkajte, kým skončí mazanie.": "Poczekaj na zakończenie usuwania."
 }

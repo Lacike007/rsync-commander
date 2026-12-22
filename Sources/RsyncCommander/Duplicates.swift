@@ -105,9 +105,11 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
     private let showButton = NSButton()
     private let panelButton = NSButton()
     private weak var parent: NSWindow?
-    private var groups: [[Duplicates.File]] = []
+    private(set) var groups: [[Duplicates.File]] = []
     private var rows: [Row] = []
-    private var marked: Set<String> = []
+    private(set) var marked: Set<String> = []
+    /// Beží presun do Koša: označovanie ani mazanie sa nedá.
+    private(set) var deleting = false
     private var run = SizeRun()
     private static let sizeFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -270,10 +272,13 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
         status.stringValue = text
     }
 
+    var canMark: Bool { markButton.isEnabled }
+    var canTrash: Bool { trashButton.isEnabled }
+
     private func updateButtons() {
-        markButton.isEnabled = !groups.isEmpty
+        markButton.isEnabled = !groups.isEmpty && !deleting
         panelButton.isEnabled = !groups.isEmpty
-        trashButton.isEnabled = !marked.isEmpty
+        trashButton.isEnabled = !marked.isEmpty && !deleting
         showButton.isEnabled = selectedFile() != nil
     }
 
@@ -288,7 +293,8 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
         return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
     }
 
-    @objc private func markTapped() {
+    @objc func markTapped() {
+        guard !deleting else { return }
         marked = Set(groups.flatMap { $0.dropFirst().map(\.path) })
         table.reloadData()
         updateStatus()
@@ -297,16 +303,45 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
 
     @objc private func toggleMark(_ sender: NSButton) {
         let row = sender.tag
-        guard row < rows.count, case .file(let g, let f) = rows[row] else { return }
+        guard !deleting, row < rows.count, case .file(let g, let f) = rows[row] else { return }
         let path = groups[g][f].path
         if sender.state == .on { marked.insert(path) } else { marked.remove(path) }
         updateStatus()
         updateButtons()
     }
 
+    /// Zmizla by celá skupina? Súbor, ktorý práve maže iné mazanie (napr. z predošlého okna duplicít), sa za
+    /// ostávajúci nepočíta.
+    static func wouldLoseGroup(_ groups: [[String]], marked: Set<String>, busy: (String) -> Bool) -> Bool {
+        groups.contains { group in
+            group.contains { marked.contains($0) } && group.allSatisfy { marked.contains($0) || busy($0) }
+        }
+    }
+
+    func trashMarked() {
+        guard !deleting else { return }
+        let paths = groups.flatMap { $0.map(\.path) }.filter { marked.contains($0) }
+        let started = Deletions.trash(paths, host: panel, offerPermanent: false) { [weak self] removed, failed in
+            guard let self else { return }
+            self.deleting = false
+            let gone = Set(removed)
+            self.groups = self.groups.map { $0.filter { !gone.contains($0.path) } }.filter { $0.count > 1 }
+            self.marked.subtract(gone)
+            self.rebuild()
+            self.onChange?()
+            if !failed.isEmpty { self.status.stringValue = L("Do koša sa nepodarilo presunúť: \(failed.count)") }
+        }
+        if started {
+            deleting = true
+            table.reloadData()
+            updateButtons()
+        }
+    }
+
     @objc private func trashTapped() {
+        guard !deleting else { return }
         // Nikdy nezmizne celá skupina: aspoň jeden súbor z každej musí ostať.
-        if groups.contains(where: { group in group.allSatisfy { marked.contains($0.path) } }) {
+        if Self.wouldLoseGroup(groups.map { $0.map(\.path) }, marked: marked, busy: Deletions.busyFilter()) {
             let alert = NSAlert()
             alert.messageText = L("V niektorej skupine sú označené všetky súbory")
             alert.informativeText = L("Aspoň jeden súbor z každej skupiny musí ostať. Odznačte ho a skúste znova.")
@@ -367,18 +402,7 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
                 return
             }
             guard response == .alertFirstButtonReturn else { return }
-            var failed: [String] = []
-            for path in self.marked {
-                do { try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil) } catch { failed.append(path) }
-            }
-            let gone = self.marked.subtracting(failed)
-            self.groups = self.groups.map { $0.filter { !gone.contains($0.path) } }.filter { $0.count > 1 }
-            self.marked = Set(failed)
-            self.rebuild()
-            self.onChange?()
-            if !failed.isEmpty {
-                self.status.stringValue = L("Do koša sa nepodarilo presunúť: \(failed.count)")
-            }
+            self.trashMarked()
         }
     }
 
@@ -431,6 +455,7 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
                 let box = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleMark(_:)))
                 box.tag = row
                 box.state = marked.contains(file.path) ? .on : .off
+                box.isEnabled = !deleting
                 return box
             case "date":
                 let label = NSTextField(labelWithString: Self.dateFormatter.string(from: file.modified))

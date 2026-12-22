@@ -250,7 +250,30 @@ final class SpaceUsageController: NSObject, NSTableViewDataSource, NSTableViewDe
     private func updateButtons() {
         upButton.isEnabled = parentFolder != nil
         showButton.isEnabled = selectedItems.count == 1
-        trashButton.isEnabled = !selectedItems.isEmpty
+        trashButton.isEnabled = !selectedItems.isEmpty && !deleting
+    }
+
+    /// Kým beží presun do Koša z tohto okna, mazať sa odtiaľ znova nedá.
+    private(set) var deleting = false
+
+    func trash(_ names: [String]) {
+        let folder = self.folder
+        let started = Deletions.trash(names.map { child($0) }, host: panel, offerPermanent: false) { [weak self] _, failed in
+            guard let self else { return }
+            self.deleting = false
+            self.onChange?()
+            if self.folder == folder, self.panel.isVisible {
+                // Správa o neúspechu sa ukáže po načítaní, inak by ju hneď prepísal súčet.
+                self.notice = failed.isEmpty ? nil
+                    : L("Do koša sa nepodarilo presunúť: \(failed.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))")
+                self.load()
+            }
+            self.updateButtons()
+        }
+        if started {
+            deleting = true
+            updateButtons()
+        }
     }
 
     @objc private func openTapped() {
@@ -314,15 +337,7 @@ final class SpaceUsageController: NSObject, NSTableViewDataSource, NSTableViewDe
                 return
             }
             guard response == .alertFirstButtonReturn else { return }
-            var failed: [String] = []
-            for item in chosen {
-                do { try FileManager.default.trashItem(at: URL(fileURLWithPath: self.child(item.name)), resultingItemURL: nil) }
-                catch { failed.append(item.name) }
-            }
-            self.onChange?()
-            // Správa o neúspechu sa ukáže po načítaní, inak by ju hneď prepísal súčet.
-            self.notice = failed.isEmpty ? nil : L("Do koša sa nepodarilo presunúť: \(failed.joined(separator: ", "))")
-            self.load()
+            self.trash(chosen.map(\.name))
         }
     }
 
