@@ -9516,6 +9516,46 @@ rc.volume_roots, rc.query_volume, rc.disk_present, rc.cloud_places = _frz_real
 rc.DISKS.known.clear()
 rc.DISKS.result = None
 
+# „Otvoriť pomocou“: jeden dotaz na typ, na sieti len podľa mena, ohraničený čas
+_frz_real = (rc.subprocess.run, rc.shutil.which, rc.touch_unsafe, rc.ON_WINDOWS, rc.OPEN_WITH_LIMIT)
+_frz_runs: list = []
+
+
+def _frz_run(args, **kwargs):
+    _frz_runs.append(list(args))
+    if _frz_slow:
+        time.sleep(kwargs["timeout"])
+        raise rc.subprocess.TimeoutExpired(args, kwargs["timeout"])
+    return rc.subprocess.CompletedProcess(args, 0, "Registered applications:\n\ta.desktop\n" if args[0] == "gio" else "a.desktop\n", "")
+
+
+rc.subprocess.run = _frz_run
+rc.shutil.which = lambda name, *a, **k: "/usr/bin/" + name if name in ("gio", "xdg-mime") else _frz_real[1](name, *a, **k)
+rc.ON_WINDOWS = False
+_frz_types_dir = base / "frz-typy"
+_frz_types_dir.mkdir()
+for _n in range(8):
+    (_frz_types_dir / f"{_n}.txt").write_text("x")
+(_frz_types_dir / "obrazok.png").write_text("toto je text")
+(_frz_types_dir / "bez-pripony").write_text("#!/bin/sh\necho\n")
+_frz_paths = sorted(str(f) for f in _frz_types_dir.iterdir())
+_frz_slow = False
+rc.open_with_apps(_frz_paths)
+_frz_gio = [a[2] for a in _frz_runs if a[0] == "gio"]
+check(len(_frz_gio) == len(set(_frz_gio)) == 3 and sum(a[0] == "xdg-mime" for a in _frz_runs) == 1,
+      f"otvoriť pomocou: jeden dotaz na každý typ ({_frz_gio})")
+rc.touch_unsafe = lambda path, mounts=None: True
+_frz_types = rc.file_types([str(_frz_types_dir / "bez-pripony")], time.monotonic() + 5)
+rc.touch_unsafe = _frz_real[2]
+check(_frz_types == ["application/octet-stream"], f"otvoriť pomocou: na sieťovom disku len podľa mena ({_frz_types})")
+_frz_slow, rc.OPEN_WITH_LIMIT = True, 0.4
+_frz_runs.clear()
+_started = time.monotonic()
+_frz_result = rc.open_with_apps(_frz_paths)
+check(_frz_result == ([], "") and time.monotonic() - _started < 1.5 and len(_frz_runs) == 1,
+      "otvoriť pomocou: pomalý systém nezdrží ponuku dlhšie než limit")
+rc.subprocess.run, rc.shutil.which, rc.touch_unsafe, rc.ON_WINDOWS, rc.OPEN_WITH_LIMIT = _frz_real
+
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“
 window.quitting = window.signalled = True

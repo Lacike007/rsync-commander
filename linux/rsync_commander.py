@@ -9986,16 +9986,43 @@ def desktop_entry(name: str) -> dict | None:
     return None
 
 
+OPEN_WITH_LIMIT = 3.0   # najviac toľko sekúnd spolu smie ponuka čakať na typy a aplikácie
+
+
+def file_types(paths: list[str], deadline: float) -> list[str] | None:
+    """Rôzne typy MIME daných súborov. Na sieťovom disku sa určí len podľa mena (obsah sa nečíta); None = nestihlo sa."""
+    mounts = system_mounts()
+    database = QMimeDatabase()
+    types: list[str] = []
+    for path in paths:
+        if time.monotonic() > deadline:
+            return None
+        if touch_unsafe(path, mounts):
+            mime = database.mimeTypeForFile(path, QMimeDatabase.MatchMode.MatchExtension).name()
+        else:
+            mime = database.mimeTypeForFile(path).name()
+        if mime not in types:
+            types.append(mime)
+    return types
+
+
 def open_with_apps(paths: list[str]) -> tuple[list[dict], str]:
-    """Aplikácie, ktoré vedia otvoriť všetky dané súbory (podľa typu MIME), a meno predvolenej (.desktop)."""
+    """Aplikácie, ktoré vedia otvoriť všetky dané súbory (podľa typu MIME), a meno predvolenej (.desktop).
+    Na každý typ jeden dotaz; keď sa všetko nestihne do OPEN_WITH_LIMIT, zoznam je prázdny (ostane „Iná aplikácia…“)."""
     if ON_WINDOWS or not shutil.which("gio"):
+        return [], ""
+    deadline = time.monotonic() + OPEN_WITH_LIMIT
+    types = file_types(paths, deadline)
+    if types is None:
         return [], ""
     common: list[str] | None = None
     default = ""
-    for path in paths:
-        mime = QMimeDatabase().mimeTypeForFile(path).name()
+    for mime in types:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return [], ""
         try:
-            text = subprocess.run(["gio", "mime", mime], capture_output=True, text=True, timeout=5).stdout  # console-ok: not on Windows (gio)
+            text = subprocess.run(["gio", "mime", mime], capture_output=True, text=True, timeout=left).stdout  # console-ok: not on Windows (gio)
         except (OSError, subprocess.TimeoutExpired):
             return [], ""
         names, collecting = [], False
@@ -10007,9 +10034,10 @@ def open_with_apps(paths: list[str]) -> tuple[list[dict], str]:
             elif collecting:
                 names.append(line.strip())
         if not default:
+            left = deadline - time.monotonic()
             try:
                 default = subprocess.run(["xdg-mime", "query", "default", mime], capture_output=True, text=True,  # console-ok: not on Windows (xdg-mime)
-                                         timeout=5).stdout.strip() if shutil.which("xdg-mime") else ""
+                                         timeout=left).stdout.strip() if left > 0 and shutil.which("xdg-mime") else ""
             except (OSError, subprocess.TimeoutExpired):
                 default = ""
             if not default:
