@@ -12754,13 +12754,26 @@ class Transfers(QWidget):
         return result
 
     def start_next(self) -> None:
-        """Spustí prvý prenos z fronty, keď skončilo všetko, na čo čaká, a nebeží iný prenos z fronty."""
-        if not self.queue or any(j.asking for j in self.queue):
+        """Spustí prvý prenos z fronty, keď skončilo všetko, na čo čaká, a nebeží iný prenos z fronty.
+        Prenos odmietnutý hneď pri štarte si pýta ďalší odtiaľto: ide sa slučkou, nie vnorene (stovky odmietnutých
+        naraz, napr. po odpojení disku, by inak prekročili hĺbku volaní)."""
+        self._next_again = True
+        if self._next_running:
             return
-        job = self.queue[0]
-        if any(j.from_queue or j in job.waits_for for j in self.active):
-            return
-        self._begin(job, True)
+        self._next_running = True
+        try:
+            while self._next_again:
+                self._next_again = False
+                if not self.queue or any(j.asking for j in self.queue):
+                    return
+                job = self.queue[0]
+                if any(j.from_queue or j in job.waits_for for j in self.active):
+                    return
+                self._begin(job, True)
+        finally:
+            self._next_running = False
+
+    _next_running = _next_again = False
 
     def start_now(self, job: Job) -> None:
         """„Spustiť hneď“ z fronty: predbehne ostatné, ale otázku o tom, čo sa medzitým v cieli zmenilo, neobíde."""

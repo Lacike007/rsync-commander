@@ -2226,7 +2226,11 @@ def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]], str | None
         for folder in dict.fromkeys(settings):   # najprv nastavenia: veľký priečinok v PATH im nesmie zjesť čas
             for place in _existing(folder) if _has_glob(folder.replace("\\", "/")) else (folder,):
                 if place != folder and os.path.islink(place) and place not in seen_raw:   # .cargo/config* ako odkaz
-                    seen_raw[place] = os.path.normpath(os.path.join(os.path.dirname(place), os.readlink(place)))
+                    try:
+                        raw = os.readlink(place)
+                    except FileNotFoundError:   # medzitým zmizol
+                        continue
+                    seen_raw[place] = os.path.normpath(os.path.join(os.path.dirname(place), raw))
                     found.append((place, False))
                 listing(place, INNER_DEPTH, False, found, set())
         for folder in programs:

@@ -2097,6 +2097,24 @@ check(wait(lambda: fast.state == "succeeded", 30) and slow in window.transfers.a
       "fronta: „Spustiť hneď“ pustí čakajúci prenos popri bežiacom")
 window.transfers.cancel(slow)
 check(wait(lambda: not window.transfers.busy, 30) and slow.state in ("cancelled", "failed"), f"zrušenie bežiaceho prenosu ({slow.state})")
+# Stovky čakajúcich, ktoré sa všetky odmietnu hneď pri štarte: fronta prejde celá (slučkou, nie vnorene) a pustí aj posledný
+_bad_jobs = [rc.Job("copy", "-zle", [str(look / "text.txt")], [], f"odmietnutý {i}") for i in range(400)]
+_last_job = rc.Job("copy", str(fast_dst), [str(look / "text.txt")], ["--no-verify"], "posledný")
+_real_finished = window.transfers.blockSignals(True)
+try:
+    window.transfers.jobs.extend([*_bad_jobs, _last_job])
+    window.transfers.queue.extend([*_bad_jobs, _last_job])
+    window.transfers.start_next()
+    check(all(j.state == "failed" for j in _bad_jobs) and _last_job not in window.transfers.queue,
+          f"fronta: 400 odmietnutých prenosov nezastaví ďalší v poradí ({sum(j.state == 'failed' for j in _bad_jobs)}, {len(window.transfers.queue)})")
+    QApplication.processEvents()
+finally:
+    window.transfers.blockSignals(_real_finished)
+    for _j in _bad_jobs:
+        window.transfers.jobs.remove(_j)
+        if _j in window.transfers.queue:
+            window.transfers.queue.remove(_j)
+check(wait(lambda: _last_job.state == "succeeded", 30), f"fronta: posledný po odmietnutých prebehne ({_last_job.state})")
 rc.Prefs.set("whenBusy", "now")
 a = rc.Job("copy", str(slow_dst), [str(big)], ["--bw", "0.1", "--no-verify"], "prvý")
 b = rc.Job("copy", str(fast_dst), [str(big)], ["--bw", "0.1", "--no-verify"], "druhý")
