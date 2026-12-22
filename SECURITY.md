@@ -123,13 +123,25 @@ The report stays private until a fix is released.
   not shown in the list; it stops at the first name that is already taken.
 - **A file name with a line break on a server** is shown with `\#012` in place of the break; it
   can never turn into a second, made-up entry in the list.
-- **The only connection to anything but your servers is the update check.** At launch, at
-  most once a day, the app asks the public GitHub API for the number of the latest release
-  (`api.github.com`, no account, no identifiers; GitHub sees your IP address as with any
-  page visit). On macOS and Linux it downloads and installs nothing – it only offers to open the
-  release page (Windows can install the update on request, see [Windows](docs/INSTALL.md#windows)).
-  Turn it off in Settings ("Check once a day whether a new version is out"); **Check for
-  Updates…** in the menu then still works on request.
+- **Without a request from you the app connects only for the update check.** At launch, at most once a day, it asks
+  the public GitHub API for the latest release (`api.github.com`, no account, no identifiers; GitHub sees your IP
+  address as with any page visit) and downloads the small signed update manifest of that release. On macOS and Linux
+  it downloads and installs no update by itself – it only offers to open the release page (on Linux installed from
+  the apt repository, and on Windows, it can install the update on request, see [Installation](docs/INSTALL.md)).
+  Turn it off in Settings ("Check once a day whether a new version is out"); **Check for Updates…** in the menu then
+  still works on request. A weekly check for newer helper programs is off by default.
+- **Other connections happen only when you use a feature:** your servers, AI services (when you click Send), cloud
+  storage, a TV or projector on your network, and downloads you confirm (speech and translation models, helper
+  programs).
+- **Offline translation:** text goes only to Ollama on this computer (`127.0.0.1`); models marked as cloud models are
+  refused. The app installs Ollama or downloads a model only after you confirm. On a computer shared with other users,
+  another user's program could occupy the Ollama port and receive the text – there, start your own Ollama first.
+- **Cloud storage (rclone):** you sign in yourself in the browser; the app keeps its own encrypted rclone
+  configuration with the password in the system keychain, checks that the rclone program could not have been
+  swapped by another user, and gives AI applications (`rscc mcp`) no access to the cloud.
+- **Helper programs** are installed or updated only after you confirm the shown command. An own path to a program is
+  accepted only if nobody but you or an administrator can change it (see
+  [How-to](docs/HOWTO.md#own-path-to-a-helper-program)).
 - **Compress to ZIP / 7z / tar.gz** does not store your account or group name in the archive,
   nor macOS extended attributes (such as the address a file was downloaded from). The archive
   is written into a hidden folder first and then gets a free name without overwriting
@@ -137,5 +149,4 @@ The report stays private until a fix is released.
 - **The app is not signed** with an Apple certificate. If you would rather not run a
   downloaded binary, build it from source.
 
-Please report security problems through
-[Issues](https://github.com/Lacike007/rsync-commander/issues/new/choose).
+Please report security problems privately, as described in [Reporting a vulnerability](#reporting-a-vulnerability).
