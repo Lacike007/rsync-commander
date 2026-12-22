@@ -134,6 +134,14 @@ if sys.platform == "win32":   # skutočný zámok: zapísať ani zmazať sa ned�
                     check(True, f"zámok inštalátora: {what} sa odmietne")
             done = subprocess.run([str(program), "/c", "exit", "7"], timeout=60)  # console-ok: test
             check(done.returncode == 7, "zámok inštalátora: program sa dá spustiť")
+        # Práve skončený program Windows (alebo antivírus) ešte chvíľu drží; po zámku musí ísť zmazať.
+        for _ in range(100):
+            try:
+                program.unlink()
+                break
+            except OSError:
+                time.sleep(0.1)
+        check(not program.exists(), "zámok inštalátora: po uvoľnení zámku sa súbor dá zmazať")
 
 print("Všetko prešlo." if not failed else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

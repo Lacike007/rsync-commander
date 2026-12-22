@@ -156,11 +156,12 @@ windows_wipe_shred() {   # skutočné Windows API (GetSystemWindowsDirectoryW, S
     windows_python wipe_selftest.py && windows_python label_selftest.py && windows_python info_selftest.py && windows_python cast_selftest.py && windows_python shred_selftest.py
 }
 windows_features() {   # funkcie 3.5 a ich čisté testy: falošné programy a servery, nič nejde do siete ani na skutočné disky
-    local t
+    local t bad=0
     for t in selfupdate transcribe cloud translate toolupdates mkv pdf eject features tips packagekind; do
         print -- "== linux/${t}_selftest.py"
-        windows_python ${t}_selftest.py || return 1
+        windows_python ${t}_selftest.py || { print -- "FAIL  linux/${t}_selftest.py"; bad=1 }
     done
+    return $bad
 }
 windows_qt() {
     local dir="$RSC_TEST_WINDOWS_DIR"
