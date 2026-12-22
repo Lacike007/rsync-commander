@@ -232,7 +232,9 @@ final class CloudAddDialog: NSObject {
     private let ownApp = NSButton(checkboxWithTitle: L("Vlastná aplikácia (voliteľné)"), target: nil, action: nil)
     private let oauthID = NSTextField(string: "")
     private let oauthSecret = NSSecureTextField(string: "")
-    // Google Drive
+    // Google Drive: predvolená je jednoduchá cesta (spoločný kľúč rclone), vlastný kľúč až po zaškrtnutí
+    private let googleOwn = NSButton(checkboxWithTitle: L("Vlastná aplikácia (voliteľné)"), target: nil, action: nil)
+    private var googleOwnBox = NSStackView()
     private let googleID = NSTextField(string: "")
     private let googleSecret = NSSecureTextField(string: "")
     // Proton Drive
@@ -309,10 +311,17 @@ final class CloudAddDialog: NSObject {
         oauth.orientation = .vertical
         oauth.alignment = .leading
         oauth.spacing = 8
-        let guide = label(L("Google zruší spoločný kľúč rclone, preto treba vlastný klient: v Google Cloud Console založte projekt, zapnite „Google Drive API“, nastavte obrazovku súhlasu OAuth a vytvorte klienta typu „Desktop app“. Jeho client_id a client_secret vložte sem. Postup krok za krokom je v návode (docs/HOWTO.sk.md)."))
+        let guide = label(L("Vlastný kľúč vydrží aj po zrušení spoločného: v Google Cloud Console založte projekt, zapnite „Google Drive API“, nastavte obrazovku súhlasu OAuth a vytvorte klienta typu „Desktop app“. Jeho client_id a client_secret vložte sem. Postup krok za krokom je v návode (docs/HOWTO.sk.md)."))
         let console = NSButton(title: L("Otvoriť Google Cloud Console"), target: self, action: #selector(openConsole))
         console.bezelStyle = .rounded
-        let google = NSStackView(views: [guide, console, form([("client_id:", googleID), ("client_secret:", googleSecret)])])
+        googleOwnBox = NSStackView(views: [guide, console, form([("client_id:", googleID), ("client_secret:", googleSecret)])])
+        googleOwnBox.orientation = .vertical
+        googleOwnBox.alignment = .leading
+        googleOwnBox.spacing = 8
+        googleOwn.target = self
+        googleOwn.action = #selector(googleOwnChanged)
+        let google = NSStackView(views: [label(L("Otvorí sa prehliadač, v ktorom sa prihlásite. Heslo nevidíme a nikde sa neukladá; appka dostane len prístupový token, ktorý je v zašifrovanom nastavení.")),
+                                         label(L("Toto používa spoločný kľúč rclone. Google ho počas roka 2026 ruší, takže môže kedykoľvek prestať fungovať. Potom pridajte úložisko znova s vlastným kľúčom.")), googleOwn, googleOwnBox])
         google.orientation = .vertical
         google.alignment = .leading
         google.spacing = 8
@@ -375,6 +384,8 @@ final class CloudAddDialog: NSObject {
         progressBox.isHidden = true
         questionBox.isHidden = true
         stopButton.isHidden = true
+        ownAppChanged()
+        googleOwnChanged()
         serviceChanged()
     }
 
@@ -421,6 +432,11 @@ final class CloudAddDialog: NSObject {
         for field in [oauthID, oauthSecret] { field.isEnabled = ownApp.state == .on }
     }
 
+    @objc private func googleOwnChanged() {
+        googleOwnBox.isHidden = googleOwn.state != .on
+        resize()
+    }
+
     @objc private func openConsole() {
         if let url = URL(string: Cloud.googleConsole), url.scheme == "https" { NSWorkspace.shared.open(url) }
     }
@@ -461,11 +477,13 @@ final class CloudAddDialog: NSObject {
             }
             oauthSecret.stringValue = ""
         case "drive":
-            body["client_id"] = trimmed(googleID)
-            body["client_secret"] = trimmed(googleSecret)
-            if trimmed(googleID).isEmpty || trimmed(googleSecret).isEmpty {
-                problem(L("Google Drive potrebuje vlastný client_id a client_secret (pozri postup vyššie)."))
-                return nil
+            if googleOwn.state == .on {
+                body["client_id"] = trimmed(googleID)
+                body["client_secret"] = trimmed(googleSecret)
+                if trimmed(googleID).isEmpty || trimmed(googleSecret).isEmpty {
+                    problem(L("Vyplňte client_id aj client_secret, alebo vypnite „Vlastná aplikácia“."))
+                    return nil
+                }
             }
             googleSecret.stringValue = ""
         default:
@@ -541,6 +559,17 @@ final class CloudAddDialog: NSObject {
         (running, timedOut, [s3Secret, oauthSecret, googleSecret, protonPassword, questionSecret].allSatisfy { $0.stringValue.isEmpty },
          !questionSecret.isHidden)
     }
+    /// Len pre --cloud-selftest a --dialog-snapshots: stránka Google Drive v oboch stavoch voľby vlastného kľúča.
+    func testGoogle(own: Bool) {
+        if let index = servicePopup.itemArray.firstIndex(where: { $0.representedObject as? String == "drive" }) { servicePopup.selectItem(at: index) }
+        serviceChanged()
+        googleOwn.state = own ? .on : .off
+        googleOwnChanged()
+    }
+    var testGoogleFields: (box: NSView, id: NSTextField, secret: NSSecureTextField) { (googleOwnBox, googleID, googleSecret) }
+    func testRead() -> [String: Any]? { read() }
+    var testPanel: NSPanel { panel }
+    var testHint: String { hint.stringValue }
     var testFields: (s3Secret: NSSecureTextField, questionSecret: NSSecureTextField, questionText: NSTextField) { (s3Secret, questionSecret, questionText) }
     func testStart(body: [String: Any]) {
         running = true

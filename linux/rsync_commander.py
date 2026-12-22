@@ -2334,8 +2334,9 @@ EN = {
     "Cloudové úložisko – otázka": "Cloud storage – question",
     "Cloudové úložiská (S3, OneDrive, Dropbox, Google Drive, Proton Drive) fungujú cez program rclone (licencia MIT).": "Cloud storages (S3, OneDrive, Dropbox, Google Drive, Proton Drive) work through the rclone program (MIT licence).",
     "Experimentálne: rclone má podporu Proton Drive ešte v beta verzii a môže prestať fungovať. Mimo skúšobného používania ju nepoužívajte na jediné kópie dôležitých súborov.": "Experimental: rclone's Proton Drive support is still in beta and may stop working. Beyond trying it out, do not use it for the only copies of important files.",
-    "Google Drive potrebuje vlastný client_id a client_secret (pozri postup vyššie).": "Google Drive needs your own client_id and client_secret (see the steps above).",
-    "Google zruší spoločný kľúč rclone, preto treba vlastný klient: v Google Cloud Console založte projekt, zapnite „Google Drive API“, nastavte obrazovku súhlasu OAuth a vytvorte klienta typu „Desktop app“. Jeho client_id a client_secret vložte sem. Postup krok za krokom je v návode (docs/HOWTO.sk.md).": "Google limits the shared rclone key, so you need your own client: in Google Cloud Console create a project, enable the “Google Drive API”, set up the OAuth consent screen and create a client of type “Desktop app”. Paste its client_id and client_secret here. The steps are in the guide (docs/HOWTO.md).",
+    "Toto používa spoločný kľúč rclone. Google ho počas roka 2026 ruší, takže môže kedykoľvek prestať fungovať. Potom pridajte úložisko znova s vlastným kľúčom.": "This uses rclone's shared key. Google is retiring it during 2026, so it may stop working at any time. Then add the storage again with your own key.",
+    "Vlastný kľúč vydrží aj po zrušení spoločného: v Google Cloud Console založte projekt, zapnite „Google Drive API“, nastavte obrazovku súhlasu OAuth a vytvorte klienta typu „Desktop app“. Jeho client_id a client_secret vložte sem. Postup krok za krokom je v návode (docs/HOWTO.sk.md).": "Your own key keeps working after the shared one is retired: in Google Cloud Console create a project, enable the “Google Drive API”, set up the OAuth consent screen and create a client of type “Desktop app”. Paste its client_id and client_secret here. The steps are in the guide (docs/HOWTO.md).",
+    "Vyplňte client_id aj client_secret, alebo vypnite „Vlastná aplikácia“.": "Fill in both client_id and client_secret, or turn off “Own application”.",
     "Inštalácia:": "Installation:",
     "Kopírovanie do cloudu a z cloudu": "Copying to and from the cloud",
     "Kopírovanie do cloudu alebo z cloudu ešte beží": "Copying to or from the cloud is still running",
@@ -24861,22 +24862,36 @@ class CloudAddDialog(QDialog):
         own_form.addRow("client_secret:", self.oauth_secret)
         column.addWidget(own)
         self.oauth_own = own
-        # Google Drive
+        # Google Drive: jednoduchá cesta (spoločný kľúč rclone) je predvolená; vlastný kľúč a jeho postup až po zaškrtnutí
         self.google_id = QLineEdit()
         self.google_secret = secret_field()
         google = QWidget()
-        google_form = QFormLayout(google)
-        google_form.setContentsMargins(0, 0, 0, 0)
-        guide = QLabel(T("Google zruší spoločný kľúč rclone, preto treba vlastný klient: v Google Cloud Console založte projekt, zapnite "
-                         "„Google Drive API“, nastavte obrazovku súhlasu OAuth a vytvorte klienta typu „Desktop app“. Jeho client_id a "
-                         "client_secret vložte sem. Postup krok za krokom je v návode (docs/HOWTO.sk.md)."))
+        google_column = QVBoxLayout(google)
+        google_column.setContentsMargins(0, 0, 0, 0)
+        for text in (T("Otvorí sa prehliadač, v ktorom sa prihlásite. Heslo nevidíme a nikde sa neukladá; appka dostane len prístupový token, "
+                       "ktorý je v zašifrovanom nastavení."),
+                     T("Toto používa spoločný kľúč rclone. Google ho počas roka 2026 ruší, takže môže kedykoľvek prestať fungovať. Potom pridajte úložisko znova s vlastným kľúčom.")):
+            line_label = QLabel(text)
+            line_label.setWordWrap(True)
+            google_column.addWidget(line_label)
+        self.google_own = QCheckBox(T("Vlastná aplikácia (voliteľné)"))
+        google_column.addWidget(self.google_own)
+        self.google_own_box = QWidget()
+        own_column = QVBoxLayout(self.google_own_box)   # veta nie je v QFormLayout: ten jej zalomenú výšku neráta a odrezal by ju
+        own_column.setContentsMargins(0, 0, 0, 0)
+        guide = QLabel(T("Vlastný kľúč vydrží aj po zrušení spoločného: v Google Cloud Console založte projekt, zapnite „Google Drive API“, nastavte obrazovku súhlasu OAuth a vytvorte klienta typu „Desktop app“. Jeho client_id a client_secret vložte sem. Postup krok za krokom je v návode (docs/HOWTO.sk.md)."))
         guide.setWordWrap(True)
-        google_form.addRow(guide)
-        open_console = QPushButton(T("Otvoriť Google Cloud Console"))
-        open_console.clicked.connect(lambda: open_https_link(CLOUD_GOOGLE_CONSOLE))
-        google_form.addRow(open_console)
+        own_column.addWidget(guide)
+        self.google_console = QPushButton(T("Otvoriť Google Cloud Console"))
+        self.google_console.clicked.connect(lambda: open_https_link(CLOUD_GOOGLE_CONSOLE))
+        own_column.addWidget(self.google_console)
+        google_form = QFormLayout()
+        own_column.addLayout(google_form)
         google_form.addRow("client_id:", self.google_id)
         google_form.addRow("client_secret:", self.google_secret)
+        google_column.addWidget(self.google_own_box)
+        self.google_own_box.hide()
+        self.google_own.toggled.connect(self._google_own_changed)
         # Proton Drive
         self.proton_user = QLineEdit()
         self.proton_password = secret_field()
@@ -24942,6 +24957,13 @@ class CloudAddDialog(QDialog):
         self.resize(520, 10)
         self._service_changed()
 
+    def _fit(self) -> None:
+        """Výška podľa zalomených viet pri skutočnej šírke (adjustSize s nimi neráta a text by ostal odrezaný)."""
+        self.adjustSize()
+        height = self.layout().totalHeightForWidth(self.width())
+        if height > self.height():
+            self.resize(self.width(), height)
+
     def key(self) -> str:
         return self.service.currentData()
 
@@ -24953,7 +24975,11 @@ class CloudAddDialog(QDialog):
         if not self.name.isModified():
             self.name.setText(rsc_cloud.suggest_name(key, self.existing))
             self.name.setModified(False)
-        QTimer.singleShot(0, self.adjustSize)
+        QTimer.singleShot(0, self._fit)
+
+    def _google_own_changed(self, on: bool) -> None:
+        self.google_own_box.setVisible(on)
+        QTimer.singleShot(0, self._fit)
 
     def _read(self) -> tuple | None:
         """Prečíta polia, overí ich a polia s tajomstvom vyprázdni. Vráti (názov, služba, hodnoty) alebo None (chyba je v okne)."""
@@ -24979,11 +25005,12 @@ class CloudAddDialog(QDialog):
                 values = {"client_id": self.oauth_id.text().strip(), "client_secret": self.oauth_secret.text().strip()}
             self.oauth_secret.clear()
         elif service == "drive":
-            values = {"client_id": self.google_id.text().strip(), "client_secret": self.google_secret.text().strip()}
-            if not values["client_id"] or not values["client_secret"]:
-                self.name_hint.setText(T("Google Drive potrebuje vlastný client_id a client_secret (pozri postup vyššie)."))
-                self.name_hint.setStyleSheet("color: #b00020")
-                return None
+            if self.google_own.isChecked():
+                values = {"client_id": self.google_id.text().strip(), "client_secret": self.google_secret.text().strip()}
+                if not values["client_id"] or not values["client_secret"]:
+                    self.name_hint.setText(T("Vyplňte client_id aj client_secret, alebo vypnite „Vlastná aplikácia“."))
+                    self.name_hint.setStyleSheet("color: #b00020")
+                    return None
             self.google_secret.clear()
         else:
             values = {"user": self.proton_user.text().strip(), "password": self.proton_password.text(), "two_factor": self.proton_2fa.text().strip()}
@@ -25000,6 +25027,7 @@ class CloudAddDialog(QDialog):
             return
         read = self._read()
         if read is None:
+            QTimer.singleShot(0, self._fit)
             return
         name, service, values = read
         self.running = True
@@ -25015,7 +25043,7 @@ class CloudAddDialog(QDialog):
         oauth = rsc_cloud.SERVICES[service]["kind"] == "oauth"
         self.progress_label.setText(T("Prihláste sa v prehliadači…") if oauth else T("Pridávam úložisko…"))
         self.open_link.hide()
-        QTimer.singleShot(0, self.adjustSize)
+        QTimer.singleShot(0, self._fit)
 
         def work() -> None:
             error, cancelled = "", False
@@ -25093,7 +25121,7 @@ class CloudAddDialog(QDialog):
         self.auth_url_text, self.auth_rclone_opens = url, rclone_opens
         self.progress_label.setText(T("Prihláste sa v prehliadači…") + "\n\n" + T("Ak sa prehliadač neotvoril, otvorte tento odkaz:") + "\n" + url)
         self.open_link.show()
-        QTimer.singleShot(0, self.adjustSize)
+        QTimer.singleShot(0, self._fit)
         if not rclone_opens:
             self._open_auth(False)
 
@@ -25146,7 +25174,7 @@ class CloudAddDialog(QDialog):
             self.close_button.show()
             self.name_hint.setText(rsc_cloudui.display_text(error, 600))
             self.name_hint.setStyleSheet("color: #b00020")
-            QTimer.singleShot(0, self.adjustSize)
+            QTimer.singleShot(0, self._fit)
             return
         self.accept()
 

@@ -13,6 +13,7 @@ Nič sa nesťahuje ani neinštaluje; bez rclone sa táto časť preskočí a vyp
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -513,6 +514,43 @@ for bad in ("a b", "x;rm", "a\nb", "$(x)", "x" * 400):
         check(False, f"client_id {bad[:8]!r} sa odmietne")
     except rc.CloudError:
         check(True, f"client_id {bad[:8]!r} sa odmietne")
+# spoločný kľúč rclone: na jedinú otázku `config_shared_client_id` sa pri Drive bez client_id odpovie „true“ samo
+SHARED = {"Name": "config_shared_client_id", "Help": "Continue using the shared client_id anyway?", "Default": False, "DefaultStr": "false",
+          "Type": "bool", "Exclusive": True, "Examples": [{"Value": "true", "Help": "Yes"}, {"Value": "false", "Help": "No"}]}
+OTHER = {"Name": "config_change_team_drive", "Help": "Shared Drive?", "Default": False, "DefaultStr": "false", "Type": "bool",
+         "Exclusive": True, "Examples": SHARED["Examples"]}
+
+
+def oauth_run(name: str, service: str, spec: dict, **kwargs) -> tuple[list, list, str]:
+    """Jedno pridanie proti falošnému rcd: (otázky do okna, odpovede poslané rclone, text chyby)."""
+    canned(folder, "oauth", spec)
+    (folder / "fake" / "answers.jsonl").write_text("")
+    seen: list[str] = []
+    error = ""
+    try:
+        cloud.add_oauth(name, service, ask=lambda q: (seen.append(q["name"]), "false")[1], **kwargs)
+    except rc.CloudError as problem:
+        error = str(problem)
+    return seen, [json.loads(l)["result"] for l in (folder / "fake" / "answers.jsonl").read_text().splitlines()], error
+
+
+HINT = "vlastným kľúčom"
+seen, sent, error = oauth_run("sk1", "drive", {"questions": [SHARED, OTHER]})
+check(seen == ["config_change_team_drive"] and sent == ["true", "true", "false"] and not error and cloud.exists("sk1"),
+      f"Drive bez client_id: otázka o spoločnom kľúči sa zodpovie „true“ sama, iná ide do okna ({seen}, {sent}, {error})")
+seen, sent, error = oauth_run("sk2", "drive", {"questions": [OTHER]})
+check(seen == ["config_change_team_drive"] and sent == ["true", "false"] and not error, "Drive: rclone bez otázky o spoločnom kľúči funguje tiež")
+seen, sent, error = oauth_run("sk3", "drive", {"questions": [SHARED]}, client_id="123-abc", client_secret="GOCSPX-x")
+check(seen == ["config_shared_client_id"] and sent == ["true", "false"], f"Drive s vlastným client_id: na otázku sa samo neodpovedá ({seen}, {sent})")
+seen, sent, error = oauth_run("sk4", "onedrive", {"questions": [SHARED]})
+check(seen == ["config_shared_client_id"] and sent == ["true", "false"], "iná služba: na otázku sa samo neodpovedá")
+seen, sent, error = oauth_run("sk5", "drive", {"fail_at": 0})
+check(HINT in error and "SECRET123" not in error and not cloud.exists("sk5"), f"Drive so spoločným kľúčom: chyba prihlásenia ukáže na vlastný kľúč ({error})")
+seen, sent, error = oauth_run("sk6", "drive", {"fail_at": 0}, client_id="123-abc", client_secret="GOCSPX-x")
+check(error and HINT not in error, f"Drive s vlastným kľúčom: chyba bez dodatku o spoločnom kľúči ({error})")
+seen, sent, error = oauth_run("sk7", "dropbox", {"fail_at": 0})
+check(error and HINT not in error, "Dropbox: chyba bez dodatku o spoločnom kľúči")
+canned(folder, "oauth", {})
 # ďalšie otázky (výber disku)
 canned(folder, "oauth", {"questions": [
     {"Name": "config_type", "Help": "Type of connection\x1b[31m", "Default": "onedrive", "DefaultStr": "onedrive", "Type": "string", "Exclusive": True,
@@ -1145,6 +1183,16 @@ for bad in (["cloud", "add", "s3", "x1", "--provider", "Minio", "--access-key", 
         check(False, f"CLI odmietne tajomstvo v argumente {bad[3:5]}")
     except rscc.UsageError:
         check(True, f"CLI odmietne tajomstvo v argumente ({bad[-2]})")
+# CLI: Google Drive bez --client-id vypíše poznámku o spoločnom kľúči a pokračuje; s vlastným kľúčom ani pri inej službe nie
+added: list[tuple] = []
+quiet_cloud = type("C", (), {"add_oauth": lambda self, *a, **k: added.append(a)})()
+for service, own_id, noted in (("drive", "", True), ("drive", "123-abc", False), ("onedrive", "", False)):
+    errors, before = io.StringIO(), len(added)
+    with contextlib.redirect_stderr(errors), contextlib.redirect_stdout(io.StringIO()):
+        rscc.cloud_add(quiet_cloud, rc, [service, "gd"], {}, lambda flag, value=own_id: value if flag == "--client-id" else "")
+    said = errors.getvalue().count(rscc.T("Toto používa spoločný kľúč rclone. Google ho počas roka 2026 ruší, takže môže kedykoľvek prestať "
+                                          "fungovať. Potom pridajte úložisko znova s vlastným kľúčom."))
+    check(said == (1 if noted else 0) and len(added) == before + 1, f"CLI: cloud add {service}, client_id „{own_id}“: poznámka {noted}, pridanie pokračuje")
 split = rscc.cloud_split
 check(split("mys3:a/b", {"mys3"}) == ("mys3", "a/b") and split("other:a", {"mys3"}) is None and split("./mys3:a", {"mys3"}) is None and split("/mys3:a", {"mys3"}) is None,
       "CLI: MENO:cesta je cloud len pri nastavenom zdroji; ./meno:x je miestne")

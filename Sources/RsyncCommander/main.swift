@@ -161,6 +161,11 @@ if let flag = modeFlag("--dialog-snapshots"), flag + 1 < CommandLine.arguments.c
         grid.appearance = NSAppearance(named: .aqua)
         snap(grid, "dependencies")
     }
+    for own in [false, true] {
+        let add = CloudAddDialog(existing: [], services: Cloud.knownServices.map { CloudService(id: $0, label: $0, kind: $0 == "s3" ? "keys" : "oauth", experimental: false) })
+        add.testGoogle(own: own)
+        window(add.testPanel, own ? "cloud-add-gdrive-own" : "cloud-add-gdrive")
+    }
     window(TidyController(folder: folder, showHidden: false).panel, "tidy")
     window(CompareController(left: folder, right: other.path, options: JobOptions()).panel, "compare")
     window(DuplicatesController(folder: folder).panel, "duplicates")
@@ -2224,6 +2229,22 @@ if (modeFlag("--cloud-selftest") != nil) {
     wipeDialog.testFields.s3Secret.stringValue = "TAJNE-2"
     wipeDialog.testClose()
     check(wipeDialog.testState.secretsEmpty && !wipeDialog.testState.running, "Zrušiť vyprázdni polia s tajomstvom")
+    // Google Drive: predvolená jednoduchá cesta (bez polí, bez kľúča); s vlastnou aplikáciou sa vyžadujú obe hodnoty.
+    let driveServices = [CloudService(id: "drive", label: "Google Drive", kind: "oauth", experimental: false)]
+    let simple = CloudAddDialog(existing: [], services: driveServices)
+    simple.testGoogle(own: false)
+    let simpleBody = simple.testRead()
+    check(simple.testGoogleFields.box.isHidden && simpleBody?["service"] as? String == "drive" && simpleBody?["client_id"] == nil && simpleBody?["client_secret"] == nil,
+          "Google Drive: jednoduchá cesta je predvolená, polia sú schované a nič o kľúči sa neposiela")
+    let ownKey = CloudAddDialog(existing: [], services: driveServices)
+    ownKey.testGoogle(own: true)
+    check(!ownKey.testGoogleFields.box.isHidden && ownKey.testRead() == nil && ownKey.testHint.contains("client_secret"), "Google Drive: s vlastnou aplikáciou sa prázdne polia odmietnu")
+    ownKey.testGoogleFields.id.stringValue = "123-abc.apps.googleusercontent.com"
+    check(ownKey.testRead() == nil, "Google Drive: samotný client_id nestačí")
+    ownKey.testGoogleFields.secret.stringValue = "GOCSPX-test"
+    let ownBody = ownKey.testRead()
+    check(ownBody?["client_id"] as? String == "123-abc.apps.googleusercontent.com" && ownBody?["client_secret"] as? String == "GOCSPX-test"
+          && ownKey.testGoogleFields.secret.stringValue.isEmpty, "Google Drive: vlastný kľúč ide do jadra a pole s tajomstvom sa vyprázdni")
     CloudAddDialog.stopTimeout = 0.6
     let stuckDialog = CloudAddDialog(existing: [], services: addServices)
     stuckDialog.testFields.s3Secret.stringValue = "TAJNE-3"

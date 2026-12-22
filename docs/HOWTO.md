@@ -1581,7 +1581,7 @@ On the Mac the same window is **Panel → Cloud Storage…** (next to *Connect t
 
 - **S3:** provider, server address (endpoint), region, access key and secret key (the secret key is masked and the field is emptied as soon as it is sent).
 - **OneDrive, Dropbox:** nothing is needed (optionally your own client_id and client_secret). The app shows *Sign in in the browser…* and opens the sign-in link in your browser; **Stop** cancels it and leaves nothing half-created. Only a link to this computer (`127.0.0.1` / `localhost`) is ever opened. If rclone asks a further question (for example which OneDrive drive to use), it appears as a choice window.
-- **Google Drive:** needs your own client_id and client_secret (see below); the window has a button that opens the Google Cloud Console.
+- **Google Drive:** nothing is needed, you only sign in in the browser. This uses rclone's shared key, which Google is retiring during 2026, so it may stop working at any time. The durable way is your own key (tick **Own application**, see below).
 - **Proton Drive (experimental):** user name, password and, if you use it, the two-factor code. rclone has this backend in beta; do not keep the only copy of important files there.
 
 The name is yours to choose (letters, digits, `_` and `-`, 2 to 32 characters); the window proposes `onedrive`, `s3-2` and so on and tells you in a sentence when a name is not valid or already taken. **Remove…** asks for confirmation; the files in the cloud stay, only the app's access is removed. **Open in pane** (or a double click) shows the storage in the active pane.
@@ -1613,15 +1613,17 @@ The app refuses these with an explanatory sentence (never silently): move (F6), 
 
 After copying, the checksums are compared where the service has them. Where it has none (or only for some files), the app says openly that only the size was verified. Not available yet: move, mirror, cloud-to-cloud copies and scheduled cloud transfers.
 
-### Google Drive needs your own client ID
+### Google Drive: the simple way and your own key
 
-rclone's shared Google client_id is being retired in 2026, so every user needs an own one:
+**The simple way:** *Add…* → Google Drive → **Add**, then sign in in the browser (in the terminal: `rscc cloud add drive gd`). It uses rclone's shared Google client_id, which [is being retired and will stop working during 2026](https://rclone.org/drive/#making-your-own-client-id); no exact day is given. When it stops, remove the storage and add it again with your own key.
+
+**The durable way – your own key:**
 
 1. Open the [Google Cloud Console](https://console.cloud.google.com/), create a project (any name).
 2. *APIs & Services → Library*: find **Google Drive API** and enable it.
 3. *APIs & Services → OAuth consent screen*: choose *External*, fill in the app name and your e-mail, add yourself as a *test user* (or publish the app, otherwise the sign-in expires every 7 days).
 4. *Credentials → Create credentials → OAuth client ID*, type **Desktop app**. Copy the client ID and the client secret.
-5. In the app: *File → Cloud Storage… → Add…* → Google Drive, and paste the two values. In the terminal: `rscc cloud add drive gd --client-id … --client-secret …`.
+5. In the app: *File → Cloud Storage… → Add…* (Mac: *Panel → Cloud Storage…*) → Google Drive, tick **Own application** and paste the two values. In the terminal: `rscc cloud add drive gd --client-id … --client-secret …`.
 
 The client secret of a desktop application is not confidential in Google's own terms. The app passes it to rclone through rclone's authenticated control interface, so it does not appear in rclone's command line; only if you type it into an `rscc` command is it visible in that command's line.
 

@@ -315,8 +315,9 @@ encrypted by rclone; its random password is stored in the system keychain and ha
 A storage is written \fINAME\fR:\fIpath\fR. \fBcloud list\fR [\fB\-\-json\fR] and \fBcloud status\fR show the storages and the rclone found.
 \fBcloud add s3\fR \fINAME\fR \fB\-\-provider\fR \fIP\fR \fB\-\-access\-key\fR \fIKEY\fR [\fB\-\-endpoint\fR \fIURL\fR] [\fB\-\-region\fR \fIR\fR] asks for the
 secret key at the prompt (or \fB\-\-secret\-stdin\fR); secrets are never accepted as arguments. \fBcloud add onedrive|dropbox|drive\fR \fINAME\fR opens the
-sign-in of the service in your browser (rclone does it; the application never sees your password); for Google Drive give your own
-\fB\-\-client\-id\fR and \fB\-\-client\-secret\fR (rclone's shared Google client_id is being retired in 2026). \fBcloud add protondrive\fR \fINAME\fR
+sign-in of the service in your browser (rclone does it; the application never sees your password). Google Drive works without any key,
+with rclone's shared Google client_id; that one is being retired during 2026, so the durable way is your own
+\fB\-\-client\-id\fR and \fB\-\-client\-secret\fR. \fBcloud add protondrive\fR \fINAME\fR
 \fB\-\-user\fR \fIACCOUNT\fR is experimental (rclone has it in beta). \fBcloud ls\fR \fINAME:path\fR, \fBcloud mkdir\fR, \fBcloud rename\fR \fINAME:path NEW_NAME\fR (nothing
 is overwritten), \fBcloud delete\fR \fINAME:path\fR (asks you to type the storage name, or \fB\-\-yes\fR; a folder is deleted with its content),
 \fBcloud about\fR \fINAME\fR (free space where the service reports it). \fBcloud copy\fR \fISOURCE DEST\fR copies one item; exactly one side is

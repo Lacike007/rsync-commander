@@ -7506,7 +7506,16 @@ check(not any("SECRETVALUE" in str(c) for c in fake.calls), "pridanie S3: tajoms
 google = rc.CloudAddDialog(dialog, [])
 google.service.setCurrentIndex(google.services.index("drive"))
 google.name.setText("gdrive")
-check(google._read() is None and "client_id" in google.name_hint.text(), "Google Drive: bez vlastného client_id sa nedá pokračovať")
+check(not google.google_own.isChecked() and google.google_own_box.isHidden() and google._read() == ("gdrive", "drive", {}),
+      "Google Drive: jednoduchá cesta je predvolená, polia sú schované a nič o kľúči sa neposiela")
+google.google_own.setChecked(True)
+check(not google.google_own_box.isHidden() and google._read() is None and "client_secret" in google.name_hint.text(),
+      "Google Drive: s vlastnou aplikáciou sa prázdne polia odmietnu")
+google.google_id.setText("123-abc.apps.googleusercontent.com")
+check(google._read() is None, "Google Drive: samotný client_id nestačí")
+google.google_secret.setText("GOCSPX-test")
+check(google._read() == ("gdrive", "drive", {"client_id": "123-abc.apps.googleusercontent.com", "client_secret": "GOCSPX-test"})
+      and google.google_secret.text() == "", "Google Drive: vlastný kľúč ide do jadra a pole s tajomstvom sa vyprázdni")
 proton = rc.CloudAddDialog(dialog, [])
 proton.service.setCurrentIndex(proton.services.index("protondrive"))
 check("experimentálne" in proton.service.currentText(), "Proton Drive je označený ako experimentálny")
