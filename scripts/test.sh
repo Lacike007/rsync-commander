@@ -83,7 +83,7 @@ if (( SMOKE )); then
     check "Python sa dá preložiť (py_compile)" python3 -m py_compile linux/*.py scripts/testing/*.py
     check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check
     check "poistky proti strate dát (--guard-selftest)" "$BIN" --guard-selftest
-    for t in shred wipe label eject mkv pdf tips toolupdates cloud transcribe features packagekind; do
+    for t in shred wipe label eject mkv pdf tips toolupdates cloud transcribe features packagekind selfupdate; do
         check "linux/${t}_selftest.py" python3 "$ROOT/linux/${t}_selftest.py"
     done
     print
@@ -175,6 +175,7 @@ check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
 check "odhad zostávajúceho času (--eta-selftest)" "$BIN" --eta-selftest
 check "tipy na začiatok a Čo je nové: tips.json, rozhodovanie (linux/tips_selftest.py)" python3 "$ROOT/linux/tips_selftest.py"
 check "druh balíka (AppImage, Flatpak, deb): rozpoznanie a čistenie prostredia (linux/packagekind_selftest.py)" python3 "$ROOT/linux/packagekind_selftest.py"
+check "poistky aktualizácie: skúšobné premenné, architektúra, pkexec, súčet pred spustením (linux/selfupdate_selftest.py)" python3 "$ROOT/linux/selfupdate_selftest.py"
 [[ $MAC == 1 ]] && check "tipy na začiatok a Čo je nové v appke macOS (--tips-selftest)" "$BIN" --tips-selftest
 check "funkcie a doplnky: skupiny, stav, príkazy, skrývanie ponúk (linux/features_selftest.py)" python3 "$ROOT/linux/features_selftest.py"
 [[ $MAC == 1 ]] && check "funkcie a doplnky v appke macOS: zhoda s tabuľkou nástrojov, stav, príkazy (--features-selftest)" "$BIN" --features-selftest

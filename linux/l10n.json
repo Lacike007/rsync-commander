@@ -2932,7 +2932,9 @@
 "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Le résultat pour « %@ » n’est pas certain : vérifiez-le.",
 "Pomocný proces na presun do Koša neočakávane skončil.": "Le processus auxiliaire de mise à la corbeille s’est arrêté de façon inattendue.",
 "AI": "IA",
-"MB/s": "Mo/s"
+"MB/s": "Mo/s",
+"Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Le programme d’installation téléchargé a changé entre-temps – rien n’est installé.",
+"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "%@ est introuvable, le mot de passe administrateur ne peut donc pas être demandé. Exécutez dans le Terminal :\n\n%@"
 },
 "es": {
 "Zvuk a video": "Audio y vídeo",
@@ -5867,7 +5869,9 @@
 "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "El resultado de «%@» no es seguro: compruébelo.",
 "Pomocný proces na presun do Koša neočakávane skončil.": "El proceso auxiliar que mueve a la papelera terminó inesperadamente.",
 "AI": "IA",
-"MB/s": "MB/s"
+"MB/s": "MB/s",
+"Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "El instalador descargado ha cambiado mientras tanto: no se instala nada.",
+"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Falta %@, por lo que no se puede pedir la contraseña de administrador. Ejecute en el Terminal:\n\n%@"
 },
 "cs": {
 "Zvuk a video": "Zvuk a video",
@@ -8802,7 +8806,9 @@
 "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Výsledek položky „%@“ není jistý – zkontrolujte ji.",
 "Pomocný proces na presun do Koša neočakávane skončil.": "Pomocný proces pro přesun do Koše neočekávaně skončil.",
 "AI": "AI",
-"MB/s": "MB/s"
+"MB/s": "MB/s",
+"Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Stažený instalátor se mezitím změnil – nic se neinstaluje.",
+"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Chybí %@, proto se nelze zeptat na heslo správce. Spusťte v Terminálu:\n\n%@"
 },
 "pl": {
 "Zvuk a video": "Dźwięk i wideo",
@@ -11737,6 +11743,8 @@
 "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Wynik dla „%@” nie jest pewny – sprawdź ten element.",
 "Pomocný proces na presun do Koša neočakávane skončil.": "Proces pomocniczy przenoszący do kosza nieoczekiwanie się zakończył.",
 "AI": "AI",
-"MB/s": "MB/s"
+"MB/s": "MB/s",
+"Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Pobrany instalator w międzyczasie się zmienił – nic nie zostanie zainstalowane.",
+"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Brakuje %@, dlatego nie można poprosić o hasło administratora. Uruchom w Terminalu:\n\n%@"
 }
 }

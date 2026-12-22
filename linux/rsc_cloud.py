@@ -587,6 +587,30 @@ def death_prefix() -> list[str]:
     return list(_DEATH_PREFIX)
 
 
+# Strážca (macOS, Linux bez setpriv): drží koniec rúry od appky; keď sa rúra zavrie (appka zanikla akokoľvek, aj SIGKILL),
+# ukončí skupinu procesov rcd. Pri bežnom zatvorení sa strážca zruší skôr, než sa rcd pozbiera (číslo skupiny je stále naše).
+_GUARD_SCRIPT = 'while read -r _; do :; done; kill -s KILL -- "-$1"'
+
+
+def start_guard(group: int) -> subprocess.Popen | None:
+    try:
+        return subprocess.Popen(["/bin/sh", "-c", _GUARD_SCRIPT, "sh", str(group)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,  # console-ok: POSIX only
+                                stderr=subprocess.DEVNULL, cwd="/", env={"LC_ALL": "C"}, start_new_session=True)
+    except (OSError, ValueError):
+        return None
+
+
+def end_guard(guard: subprocess.Popen | None) -> None:
+    if guard is None:
+        return
+    with contextlib.suppress(OSError):
+        guard.kill()   # najprv zabiť: zatvorenie rúry by inak spustilo ukončenie skupiny
+    with contextlib.suppress(OSError):
+        guard.stdin.close()
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        guard.wait(timeout=5)
+
+
 def run_process(argv: list[str], env: dict, timeout: float, cap: int = 1 << 20, on_line=None, cancel: threading.Event | None = None,
                 stdin_data: bytes | None = None, grace: float = 5.0) -> Result:
     """Program bez shellu, s časovým limitom, výstup (stdout) najviac `cap` bajtov (viac = zabitie, `overflow`), riadky stderr
@@ -957,6 +981,8 @@ class RcSession:
         self.user, self.token = "rsc" + secrets.token_hex(4), secrets.token_urlsafe(24)
         self.auth = "Basic " + base64.b64encode(f"{self.user}:{self.token}".encode()).decode()
         self.aborted = False
+        self.guard: subprocess.Popen | None = None   # POSIX bez setpriv: strážca skupiny rcd
+        self.job = None                              # Windows: job „ukončiť pri zatvorení“
 
     def __enter__(self) -> "RcSession":
         cloud = self.cloud
@@ -977,13 +1003,19 @@ class RcSession:
             kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000200
         else:
             kwargs["start_new_session"] = True
-            argv = death_prefix() + argv
+            prefix = death_prefix()
+            argv = prefix + argv
         try:
             self.process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
                                             cwd=safe_cwd(), **kwargs)
         except OSError as problem:
             self.close()
             raise CloudError(clean_text(problem)) from None
+        # rcd nesmie prežiť appku zabitú natvrdo (Linux to rieši setpriv v death_prefix)
+        if ON_WINDOWS:
+            self.job = rsc_paths.kill_on_close_job(self.process)
+        elif not prefix:
+            self.guard = start_guard(self.process.pid)
         if self.cancel is not None:
             with cloud._sessions_lock:
                 cloud._sessions[self.cancel] = self
@@ -1125,10 +1157,14 @@ class RcSession:
             with self.cloud._sessions_lock:
                 if self.cloud._sessions.get(self.cancel) is self:
                     del self.cloud._sessions[self.cancel]
+        end_guard(self.guard)
+        self.guard = None
         if self.process is not None:
             _terminate(self.process, 3.0)
             with contextlib.suppress(OSError, ValueError):
                 self.process.stderr.close()
+        rsc_paths.close_job(self.job, leave=False)
+        self.job = None
         if self.folder:
             shutil_rmtree(self.folder)
             self.folder = None

@@ -3118,5 +3118,7 @@
  "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Výsledek položky „%@“ není jistý – zkontrolujte ji.",
  "Pomocný proces na presun do Koša neočakávane skončil.": "Pomocný proces pro přesun do Koše neočekávaně skončil.",
  "AI": "AI",
- "MB/s": "MB/s"
+ "MB/s": "MB/s",
+ "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Stažený instalátor se mezitím změnil – nic se neinstaluje.",
+ "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Chybí %@, proto se nelze zeptat na heslo správce. Spusťte v Terminálu:\n\n%@"
 }

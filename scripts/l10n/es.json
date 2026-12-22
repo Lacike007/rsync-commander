@@ -3118,5 +3118,7 @@
  "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "El resultado de «%@» no es seguro: compruébelo.",
  "Pomocný proces na presun do Koša neočakávane skončil.": "El proceso auxiliar que mueve a la papelera terminó inesperadamente.",
  "AI": "IA",
- "MB/s": "MB/s"
+ "MB/s": "MB/s",
+ "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "El instalador descargado ha cambiado mientras tanto: no se instala nada.",
+ "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Falta %@, por lo que no se puede pedir la contraseña de administrador. Ejecute en el Terminal:\n\n%@"
 }

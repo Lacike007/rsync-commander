@@ -1928,12 +1928,61 @@ def _floor_locations() -> list[tuple[str, str]]:
     items += [(p, "a system startup or settings folder") for p in (
         "/etc/rsync-commander", "/etc/xdg/autostart", "/etc/systemd", "/etc/profile", "/etc/profile.d", "/etc/cron.d",
         "/Library/LaunchAgents", "/Library/LaunchDaemons")]
-    # Priečinky z PATH: súbor v nich je príkaz. Nie tie, ktoré obsahujú domov alebo dočasný priečinok (napr. „/“).
     anchors = [_real(str(home)), _real(tempfile.gettempdir())]
+    # Priečinky, do ktorých appka sťahuje alebo kde hľadá pomocné programy (Windows: whisper.cpp, winget, MKVToolNix).
+    if core.ON_WINDOWS:
+        items += [(local / "whisper.cpp", "a folder with programs used by Rsync Commander"),
+                  (local / "Microsoft" / "WinGet", "a folder with programs used by Rsync Commander"),
+                  (local / "Programs" / "MKVToolNix", "a folder with programs used by Rsync Commander")]
+    items += _tool_path_locations(anchors)
+    # Priečinky z PATH: súbor v nich je príkaz. Nie tie, ktoré obsahujú domov alebo dočasný priečinok (napr. „/“).
     for folder in _path_dirs(raw=True):
         if not any(_under(anchor, _fold(folder)) for anchor in anchors):
             items.append((folder, "a folder with programs (on PATH)"))
     return [((str(p).replace("\\", "/") if core.ON_WINDOWS else str(p)), label) for p, label in items]
+
+
+TOOL_LABEL = "a program used by Rsync Commander (set in Helper Tools)"
+TOOL_FOLDER_LABEL = "the folder of a program used by Rsync Commander (set in Helper Tools)"
+
+
+def _broad_folder(folder: str, anchors: list[str]) -> bool:
+    """Priečinok, ktorý sa kvôli jednému programu nechráni celý: koreň disku či zväzku, domov a dočasný priečinok
+    (aj všetko nad nimi), bežné priečinky používateľa priamo v domove (Downloads, Documents …) a Program Files."""
+    real = _real(folder)
+    if os.path.dirname(folder) == folder or os.path.ismount(folder) or any(_under(anchor, real) for anchor in anchors):
+        return True
+    parent, name = os.path.split(os.path.realpath(folder))
+    if _fold(parent) in _home_forms():
+        names, prefixes = _user_folder_keys()
+        if _key(name) in names or _key(name).startswith(prefixes):
+            return True
+    return core.ON_WINDOWS and any(os.environ.get(v) and _real(os.environ[v]) == real
+                                   for v in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "APPDATA"))
+
+
+def _tool_path_locations(anchors: list[str]) -> list[tuple[Path | str, str]]:
+    """Vlastné cesty k pomocným programom (z Pomocných nástrojov, tu sa len čítajú): appka ich neskôr spustí, preto sa chráni uložená aj
+    skutočná cesta a jej priečinok; pri širokom priečinku (_broad_folder) len samotný program, spoločník vedľa neho
+    a vo Windowse knižnice DLL (program ich načíta zo svojho priečinka). Číta sa pri každom zostavení zoznamu dna."""
+    items: list[tuple[Path | str, str]] = []
+    for tool, stored in rsc_paths.tool_paths().items():
+        try:
+            if not os.path.isabs(stored):
+                continue
+            for program in dict.fromkeys((os.path.abspath(stored), os.path.realpath(stored))):
+                folder = os.path.dirname(program)
+                items.append((program, TOOL_LABEL))
+                if not _broad_folder(folder, anchors):
+                    items.append((folder, TOOL_FOLDER_LABEL))
+                    continue
+                items += [(os.path.join(folder, other + (".exe" if core.ON_WINDOWS else "")), TOOL_LABEL)
+                          for other, main in rsc_paths.COMPANIONS.items() if main == tool]
+                if core.ON_WINDOWS:
+                    items.append((os.path.join(glob.escape(folder), "*.dll"), TOOL_LABEL))
+        except (OSError, ValueError):
+            continue   # nezmyselná cesta v nastavení (napr. nulový znak) sa ani nespustí
+    return items
 
 
 # Súbory a priečinky s prihlasovacími údajmi (čítanie aj zápis sa odmietne, rovnako ako ~/.aws): (cesta od domova, popis, priečinok).

@@ -3118,5 +3118,7 @@
  "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Le résultat pour « %@ » n’est pas certain : vérifiez-le.",
  "Pomocný proces na presun do Koša neočakávane skončil.": "Le processus auxiliaire de mise à la corbeille s’est arrêté de façon inattendue.",
  "AI": "IA",
- "MB/s": "Mo/s"
+ "MB/s": "Mo/s",
+ "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Le programme d’installation téléchargé a changé entre-temps – rien n’est installé.",
+ "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "%@ est introuvable, le mot de passe administrateur ne peut donc pas être demandé. Exécutez dans le Terminal :\n\n%@"
 }

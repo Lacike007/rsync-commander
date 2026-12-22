@@ -1288,3 +1288,61 @@ def stored_path(packed: str | None, tool: str) -> str | None:
         return value if isinstance(value, str) else (value.get("path") if isinstance(value, dict) else None)
     except Exception:  # noqa: BLE001
         return None
+
+
+# --- Windows: job object s „ukončiť pri zatvorení“ (spoločné pre rsc_translate a rsc_cloud) -----------------------------
+def job_limits(job, kill_on_close: bool) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong), ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("Basic", Basic), ("IoInfo", ctypes.c_ulonglong * 6), ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.SetInformationJobObject.restype = wintypes.BOOL
+    info = Extended()
+    info.Basic.LimitFlags = 0x2000 if kill_on_close else 0   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    return bool(kernel.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)))   # ExtendedLimitInformation
+
+
+def kill_on_close_job(process):
+    """Windows: job, ktorý ukončí proces (Ollamu s bežcami modelov, rclone rcd) aj s potomkami, keď appka zanikne akokoľvek. None = nepodarilo sa (nevadí)."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        kernel.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        kernel.AssignProcessToJobObject.restype = wintypes.BOOL
+        job = kernel.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        if job_limits(job, True) and kernel.AssignProcessToJobObject(job, wintypes.HANDLE(int(process._handle))):
+            return job
+        close_job(job, leave=True)
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def close_job(job, leave: bool) -> None:
+    """leave=True: najprv sa zruší „ukončiť pri zatvorení“, takže proces ostane bežať."""
+    if not job:
+        return
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        import ctypes
+        from ctypes import wintypes
+        if leave and not job_limits(job, False):
+            return
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle(job)

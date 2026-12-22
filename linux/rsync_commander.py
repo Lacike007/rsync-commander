@@ -37,6 +37,7 @@ import subprocess
 import stat
 import struct
 import sys
+import sysconfig
 import tempfile
 import threading
 import time
@@ -819,6 +820,10 @@ EN = {
         "The update signature does not match – nothing is installed. Download it from the releases page.",
     "Toto vydanie nemá inštalátor pre túto architektúru – stiahnite si ho zo stránky vydania.":
         "This release has no installer for this architecture – download it from the releases page.",
+    "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.":
+        "The downloaded installer changed in the meantime – nothing is installed.",
+    "Chýba %s, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%s":
+        "%s is missing, so the administrator password cannot be asked for. Run in Terminal:\n\n%s",
     "Stiahnutý inštalátor nesedí s podpísaným kontrolným súčtom – nič sa neinštaluje.":
         "The downloaded installer does not match the signed checksum – nothing is installed.",
     "O aplikácii Rsync Commander": "About Rsync Commander", "Dvojpanelový správca súborov nad rsyncom": "Two-pane file manager over rsync",
@@ -3852,12 +3857,22 @@ def pdf_merge_tool() -> str | None:
     return which_safe("pdfunite") or which_safe("qpdf") or ("pypdf" if rsc_pdf.pdf_library() else None)
 
 
+PKEXEC = "/usr/bin/pkexec"   # plná cesta: appka nespúšťa „pkexec“ z PATH (podhodený program s právami správcu)
+
+
+def pkexec_ready() -> bool:
+    return os.path.isfile(PKEXEC) and os.access(PKEXEC, os.X_OK)
+
+
+def pkexec_missing(command: str) -> str:
+    return T("Chýba %s, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%s") % (PKEXEC, command)
+
+
 def apt_installer() -> list[str] | None:
     """Príkaz na inštaláciu balíkov s grafickým oknom na heslo (pkexec), ak je systém s apt."""
     apt = "/usr/bin/apt-get"
-    pkexec = "/usr/bin/pkexec"   # plná cesta: appka nespúšťa „pkexec“ z PATH (podhodený program s právami správcu)
-    if os.path.isfile(pkexec) and os.access(pkexec, os.X_OK) and os.path.exists(apt):
-        return [pkexec, apt, "install", "-y"]
+    if pkexec_ready() and os.path.exists(apt):
+        return [PKEXEC, apt, "install", "-y"]
     return None
 
 
@@ -6163,8 +6178,10 @@ def set_machine_passwords(allowed: bool) -> str | None:
     if True:
         command = (f"mkdir -p /etc/rsync-commander && printf '# Rsync Commander\\nsaved-passwords = {value}\\n' "
                    "> /etc/rsync-commander/policy.conf && chmod 644 /etc/rsync-commander/policy.conf")
+        if not pkexec_ready():
+            return pkexec_missing("sudo sh -c " + shlex.quote(command))
         try:
-            done = subprocess.run(["pkexec", "/bin/sh", "-c", command], capture_output=True, text=True, timeout=300)  # console-ok: not on Windows (pkexec)
+            done = subprocess.run([PKEXEC, "/bin/sh", "-c", command], capture_output=True, text=True, timeout=300)  # console-ok: not on Windows (pkexec)
         except (OSError, subprocess.SubprocessError) as error:
             return str(error)
         if done.returncode in (126, 127) and not done.stderr.strip():
@@ -6453,6 +6470,7 @@ class AptUpdate:
     LIB = "/usr/lib/rsync-commander"
     LAUNCHER = "/usr/bin/rsync-commander"
     MANUAL = "sudo apt update && sudo apt install --only-upgrade rsync-commander"
+    PKEXEC = PKEXEC
 
     @staticmethod
     def installed_version() -> str | None:
@@ -6470,7 +6488,7 @@ class AptUpdate:
         """Toto okno beží z balíka (/usr/lib/rsync-commander), repozitár je zapnutý a je pkexec aj apt-get."""
         if ON_WINDOWS or sys.platform == "darwin" or HERE != Path(AptUpdate.LIB):
             return False
-        return (os.path.isfile(AptUpdate.SOURCES) and bool(shutil.which("pkexec")) and os.path.exists("/usr/bin/apt-get")
+        return (os.path.isfile(AptUpdate.SOURCES) and pkexec_ready() and os.path.exists("/usr/bin/apt-get")
                 and AptUpdate.installed_version() is not None)
 
     @staticmethod
@@ -6482,7 +6500,7 @@ class AptUpdate:
         script = ("export DEBIAN_FRONTEND=noninteractive; cd /; /usr/bin/apt-get update; "
                   "/usr/bin/apt-get install --only-upgrade -y -o Dpkg::Options::=--force-confold "
                   f"{AptUpdate.PACKAGE}")
-        return ["pkexec", "/bin/sh", "-c", script]
+        return [AptUpdate.PKEXEC, "/bin/sh", "-c", script]
 
     @staticmethod
     def relaunch_arguments(pid: int, launcher: str | None = None) -> list[str]:
@@ -6518,6 +6536,7 @@ class SelfUpdate:
     PREFIX = "rsc-update-"
     MAX_BYTES = 400_000_000
     SETUP_ARGS = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELAUNCH"]
+    SHA256: dict = {}   # cesta stiahnutého inštalátora → podpísaný súčet (overí sa znova tesne pred spustením)
     SETUP_NAME = re.compile(r"rsync-commander-[0-9]+(\.[0-9]+){1,3}-windows-(x64|arm64)-setup\.exe")
 
     @staticmethod
@@ -6525,7 +6544,12 @@ class SelfUpdate:
         """Architektúra tohto zostavenia: "arm64" alebo "x64". Berie sa z procesu, nie z počítača: x64 appka bežiaca
         emulovane na Windowse ARM64 sa aktualizuje na x64 (používateľ si zvolil toto zostavenie; na ARM64 prejde sám
         stiahnutím ARM64 inštalátora), ARM64 appka na ARM64."""
-        machine = (os.environ.get("RSC_UPDATE_ARCH") if SelfUpdate._test() else None) or platform.machine()
+        machine = os.environ.get("RSC_UPDATE_ARCH") if SelfUpdate._test() else None
+        if not machine:
+            # Windows: platform.machine() hlási aj emulovanému x64 procesu architektúru počítača; sysconfig hovorí o tomto
+            # zostavení Pythonu (win-amd64, win-arm64).
+            build = sysconfig.get_platform()
+            machine = build[4:] if build.startswith("win-") else platform.machine()
         return "arm64" if machine.lower() in ("arm64", "aarch64") else "x64"
 
     @staticmethod
@@ -6534,14 +6558,26 @@ class SelfUpdate:
         return "windows-arm64" if (arch or SelfUpdate.arch()) == "arm64" else "windows"
 
     @staticmethod
+    def _loopback(url: str) -> bool:
+        """http(s) adresa tohto počítača (127.0.0.1, ::1, localhost) – rozobratá, nie porovnaná podľa začiatku."""
+        if "\\" in url:
+            return False
+        try:
+            parts = urllib.parse.urlsplit(url)
+            parts.port   # noqa: B018 – zlé číslo portu vyhodí ValueError
+        except ValueError:
+            return False
+        return parts.scheme in ("http", "https") and "@" not in parts.netloc and parts.hostname in ("127.0.0.1", "::1", "localhost")
+
+    @staticmethod
     def _test() -> bool:
-        """Skúšky (RSC_UPDATE_TEST=1) môžu použiť vlastný kľúč a server na tomto počítači – inak nič z prostredia."""
-        return os.environ.get("RSC_UPDATE_TEST") == "1"
+        """Skúšky (RSC_UPDATE_TEST=1) platia len spolu so serverom na tomto počítači (RSC_UPDATE_BASE): až vtedy sa smie
+        použiť vlastný server a kľúč – vo vydanej appke prostredie nikdy nepresmeruje aktualizácie inam."""
+        return os.environ.get("RSC_UPDATE_TEST") == "1" and SelfUpdate._loopback(os.environ.get("RSC_UPDATE_BASE", ""))
 
     @staticmethod
     def base() -> str:
-        custom = os.environ.get("RSC_UPDATE_BASE", "") if SelfUpdate._test() else ""
-        return custom.rstrip("/") if custom and SelfUpdate.allowed_url(custom) else SelfUpdate.BASE
+        return os.environ["RSC_UPDATE_BASE"].rstrip("/") if SelfUpdate._test() else SelfUpdate.BASE
 
     @staticmethod
     def public_key() -> str:
@@ -6550,8 +6586,7 @@ class SelfUpdate:
     @staticmethod
     def allowed_url(url: str) -> bool:
         parts = urllib.parse.urlsplit(url)
-        return parts.scheme == "https" or (SelfUpdate._test() and parts.scheme == "http"
-                                           and parts.hostname in ("127.0.0.1", "localhost"))
+        return parts.scheme == "https" or (parts.scheme == "http" and SelfUpdate._test() and SelfUpdate._loopback(url))
 
     @staticmethod
     def available() -> bool:
@@ -6650,15 +6685,48 @@ class SelfUpdate:
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
+        SelfUpdate.SHA256[str(setup)] = info["sha256"]
         return info["version"], setup
 
     @staticmethod
+    @contextlib.contextmanager
+    def locked(path: Path):
+        """Windows: kým blok beží, do súboru sa nedá zapisovať, zmazať ho ani premenovať (zdieľanie len na čítanie, čo
+        spustenie programu nevylučuje). Inde bez účinku."""
+        if not ON_WINDOWS:
+            yield
+            return
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                       wintypes.DWORD, wintypes.HANDLE]
+        kernel.CreateFileW.restype = wintypes.HANDLE
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING
+        handle = kernel.CreateFileW(str(path), 0x80000000, 0x00000001, None, 3, 0, None)
+        if handle is None or handle == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            yield
+        finally:
+            kernel.CloseHandle(handle)
+
+    @staticmethod
     def launch(setup: Path) -> None:
-        """Spustí inštalátor potichu; appku zavrie on (/CLOSEAPPLICATIONS) a po inštalácii ju znova spustí."""
+        """Spustí inštalátor potichu; appku zavrie on (/CLOSEAPPLICATIONS) a po inštalácii ju znova spustí. Tesne predtým
+        sa súčet overí znova (medzi stiahnutím a spustením mohol súbor niekto vymeniť)."""
         flags = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-        subprocess.Popen([str(setup), *SelfUpdate.SETUP_ARGS], cwd=str(setup.parent), close_fds=True,  # noqa: S603
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         creationflags=flags if ON_WINDOWS else 0)
+        with SelfUpdate.locked(setup):
+            digest = hashlib.sha256()
+            with open(setup, "rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+            if digest.hexdigest() != SelfUpdate.SHA256.get(str(setup)):
+                raise UpdateFailed(T("Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje."))
+            subprocess.Popen([str(setup), *SelfUpdate.SETUP_ARGS], cwd=str(setup.parent), close_fds=True,  # noqa: S603
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             creationflags=flags if ON_WINDOWS else 0)
 
 
 # MARK: - Import z FileZilly -------------------------------------------------------------------------
@@ -29818,7 +29886,7 @@ class MainWindow(QMainWindow):
         _version, setup = result
         try:
             SelfUpdate.launch(setup)
-        except OSError as error:
+        except (OSError, UpdateFailed) as error:
             self.warn(T("Aktualizácia sa nepodarila"), str(error))
             return
         # Inštalátor appku aj tak zavrie; takto sa zavrie hneď a po inštalácii sa spustí nová verzia.
@@ -29849,6 +29917,12 @@ class MainWindow(QMainWindow):
         process.finished.connect(finished)
         process.errorOccurred.connect(lambda error: error == QProcess.ProcessError.FailedToStart and finished(127, ""))
         command = AptUpdate.command()
+        if command[0] == PKEXEC and not pkexec_ready():   # zmizol od otvorenia ponuky: inak by sa nestalo nič
+            process.deleteLater()
+            self.apt_process = None
+            dialog.close()
+            self.warn(T("Aktualizácia sa nepodarila"), pkexec_missing(AptUpdate.MANUAL))
+            return
         process.start(command[0], command[1:])
 
     def apt_finished(self, code: int, output: str) -> None:
@@ -32056,7 +32130,11 @@ def main() -> int:
             print(f"update failed: {error}")
             return 1
         print(f"update {version}: {setup}")
-        SelfUpdate.launch(setup)
+        try:
+            SelfUpdate.launch(setup)
+        except (OSError, UpdateFailed) as error:
+            print(f"update failed: {error}")
+            return 1
         return 0
     if "--set-machine-passwords" in sys.argv and ON_WINDOWS:
         # Povýšený beh z Nastavení (UAC): len zapíše zákaz/povolenie hesiel pre celý počítač a skončí.
