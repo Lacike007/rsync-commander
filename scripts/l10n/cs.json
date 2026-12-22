@@ -3106,5 +3106,6 @@
  "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Slovník neodpověděl včas. Zkontrolujte, zda je disk připojen.",
  "čiastočný": "částečný",
  "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Stažený instalátor se mezitím změnil – nic se neinstaluje.",
- "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Chybí %@, proto se nelze zeptat na heslo správce. Spusťte v Terminálu:\n\n%@"
+ "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Chybí %@, proto se nelze zeptat na heslo správce. Spusťte v Terminálu:\n\n%@",
+ "Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Instalátor právě drží jiný program (například antivirus) – zkuste to za chvíli znovu."
 }

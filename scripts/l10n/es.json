@@ -3106,5 +3106,6 @@
  "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "El glosario no respondió a tiempo. Compruebe que el disco esté conectado.",
  "čiastočný": "parcial",
  "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "El instalador descargado ha cambiado mientras tanto: no se instala nada.",
- "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Falta %@, por lo que no se puede pedir la contraseña de administrador. Ejecute en el Terminal:\n\n%@"
+ "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Falta %@, por lo que no se puede pedir la contraseña de administrador. Ejecute en el Terminal:\n\n%@",
+ "Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Otro programa (por ejemplo, un antivirus) está usando el instalador: vuelva a intentarlo en un momento."
 }
