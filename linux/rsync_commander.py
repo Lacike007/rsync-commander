@@ -19217,6 +19217,7 @@ class SpaceDialog(QDialog):
         self.items: list[tuple[str, int, bool]] = []
         self.total = 0
         self.run = 0
+        self.closed = False   # zatvorené okno sa už neobnovuje; skryté (appka pri hodinách) áno
         self.target: tuple[str, str] | None = None
         self.trashed = False
         self.setWindowTitle(T("Čo zaberá miesto"))
@@ -19391,7 +19392,7 @@ class SpaceDialog(QDialog):
         def finished(_removed: list[str], failed: list[str]) -> None:
             self.deleting = False
             self.trashed = True
-            if not self.isVisible():
+            if self.closed:
                 return
             if self.folder == folder:
                 self.load()
@@ -19405,6 +19406,7 @@ class SpaceDialog(QDialog):
     deleting = False   # kým beží presun do koša z tohto okna, mazať sa odtiaľ znova nedá
 
     def done(self, result: int) -> None:
+        self.closed = True
         self.run += 1
         self.window_.deletions.host_closed(self)
         super().done(result)
@@ -19430,6 +19432,7 @@ class DuplicatesDialog(QDialog):
         self.groups: list = []
         self.marked: set[str] = set()
         self.run = 0
+        self.closed = False   # zatvorené okno sa už neobnovuje; skryté (appka pri hodinách) áno
         self.searching = False
         self.deleting = False   # beží presun do koša: označovanie ani mazanie sa nedá
         self.target: tuple[str, str] | None = None
@@ -19686,7 +19689,7 @@ class DuplicatesDialog(QDialog):
             self.deleting = False
             gone = set(removed)
             self.trashed = self.trashed or bool(gone)
-            if not self.isVisible():
+            if self.closed:
                 return
             self.groups = [g for g in ([item for item in g if item[0] not in gone] for g in self.groups) if len(g) > 1]
             self.marked -= gone
@@ -19700,6 +19703,7 @@ class DuplicatesDialog(QDialog):
             self.update_buttons()
 
     def done(self, result: int) -> None:
+        self.closed = True
         self.run += 1
         if hasattr(self.parent(), "deletions"):
             self.parent().deletions.host_closed(self)

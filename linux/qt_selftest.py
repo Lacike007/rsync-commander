@@ -28,9 +28,10 @@ os.environ["RSYNCCOMMANDER_LANG"] = "sk"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PySide6.QtCore import QEventLoop, QSettings, QTimer  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QKeyEvent, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox  # noqa: E402
 from PySide6.QtGui import QCloseEvent  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 
 import rsync_commander as rc  # noqa: E402
 from selftest_util import pid_gone  # noqa: E402
@@ -57,6 +58,35 @@ def tool_path(path) -> str:
     """Cesta tak, ako ju dostane rsync: na Windowse v tvare MSYS2 (/c/Users/…)."""
     text = str(path)
     return "/" + text[0].lower() + text[2:].replace("\\", "/") if WIN else text
+
+class QTest:
+    """Myš a klávesy cez udalosti: modul PySide6.QtTest v distribúciách býva v samostatnom balíku a na testovacom stroji byť nemusí."""
+    @staticmethod
+    def _send(widget, kind, point, button, buttons):
+        QApplication.sendEvent(widget, QMouseEvent(kind, QPointF(point), QPointF(widget.mapToGlobal(point)), button, buttons, Qt.KeyboardModifier.NoModifier))
+
+    @staticmethod
+    def mouseMove(widget, point):  # noqa: N802
+        QTest._send(widget, QEvent.Type.MouseMove, point, Qt.MouseButton.NoButton, Qt.MouseButton.NoButton)
+
+    @staticmethod
+    def mousePress(widget, button, _modifiers, point):  # noqa: N802
+        QTest._send(widget, QEvent.Type.MouseButtonPress, point, button, button)
+
+    @staticmethod
+    def mouseRelease(widget, button, _modifiers, point):  # noqa: N802
+        QTest._send(widget, QEvent.Type.MouseButtonRelease, point, button, Qt.MouseButton.NoButton)
+
+    @staticmethod
+    def keyClick(widget, key, modifiers=Qt.KeyboardModifier.NoModifier, text=""):  # noqa: N802
+        for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            QApplication.sendEvent(widget, QKeyEvent(kind, key, modifiers, text))
+
+    @staticmethod
+    def keyClicks(widget, text):  # noqa: N802
+        for letter in text:
+            QTest.keyClick(widget, Qt.Key(ord(letter.upper())), text=letter)
+
 
 failed = 0
 
@@ -1963,32 +1993,6 @@ is_favorite = window.left.path in {i["path"] for i in rc.Favorites.load()}
 wanted = ("Odobrať „%s“ z obľúbených" if is_favorite else "Pridať „%s“ do obľúbených") % here
 check(wanted in titles and "Pridať tento priečinok do obľúbených" not in titles, f"ponuka obľúbených: {wanted}")
 # ---- Vysunutie priamo z riadku disku v ponuke (⏏, Ctrl+E), bez skutočných diskov
-from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QKeyEvent, QMouseEvent  # noqa: E402
-
-
-class QTest:
-    """Myš a klávesy cez udalosti: modul PySide6.QtTest v distribúciách býva v samostatnom balíku a na testovacom stroji byť nemusí."""
-    @staticmethod
-    def _send(widget, kind, point, button, buttons):
-        QApplication.sendEvent(widget, QMouseEvent(kind, QPointF(point), QPointF(widget.mapToGlobal(point)), button, buttons, Qt.KeyboardModifier.NoModifier))
-
-    @staticmethod
-    def mouseMove(widget, point):  # noqa: N802
-        QTest._send(widget, QEvent.Type.MouseMove, point, Qt.MouseButton.NoButton, Qt.MouseButton.NoButton)
-
-    @staticmethod
-    def mousePress(widget, button, _modifiers, point):  # noqa: N802
-        QTest._send(widget, QEvent.Type.MouseButtonPress, point, button, button)
-
-    @staticmethod
-    def mouseRelease(widget, button, _modifiers, point):  # noqa: N802
-        QTest._send(widget, QEvent.Type.MouseButtonRelease, point, button, Qt.MouseButton.NoButton)
-
-    @staticmethod
-    def keyClick(widget, key, modifiers=Qt.KeyboardModifier.NoModifier):  # noqa: N802
-        for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
-            QApplication.sendEvent(widget, QKeyEvent(kind, key, modifiers))
 
 
 class _Volume:
