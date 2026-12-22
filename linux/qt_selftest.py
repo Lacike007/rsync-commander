@@ -1857,7 +1857,7 @@ class _Volume:
 
 
 _pane, _menu = window.left, window.left.favorites_menu
-_real = (rc.ON_WINDOWS, rc.QStorageInfo, rc.shutil.which, rc.MainWindow.gvfs_folder, rc.Pane.refresh_windows_eject, dict(rc.Pane._windows_eject_cache))
+_real = (rc.ON_WINDOWS, (rc.volume_roots, rc.query_volume, rc.disk_present), rc.shutil.which, rc.MainWindow.gvfs_folder, rc.Pane.refresh_windows_eject, dict(rc.Pane._windows_eject_cache))
 _real_clouds, rc.cloud_places = rc.cloud_places, lambda: []   # na inom systéme by siahlo po registroch Windowsu
 _long = "Archív fotografií & videí " * 12
 _gvfs = base / "gvfs-ejekt"
@@ -1866,7 +1866,9 @@ if sys.platform != "win32":   # dvojbodka v názve priečinka vo Windowse nejde 
 _calls, _volumes = [], []
 _pane.eject_volume = lambda title, root: _calls.append(("eject", title, root))
 _pane.navigate = lambda path, *args, **kwargs: _calls.append(("go", path))
-rc.QStorageInfo = type("_Storage", (), {"mountedVolumes": staticmethod(lambda: list(_volumes))})
+rc.volume_roots = lambda: [(v.rootPath(), b"ext4") for v in _volumes]
+rc.query_volume = lambda root, kind: next(v for v in _volumes if v.rootPath() == root)
+rc.disk_present = lambda root, gvfs: True
 rc.shutil.which = lambda name, *args, **kwargs: "/usr/bin/gio" if name == "gio" else _real[2](name, *args, **kwargs)
 rc.Pane.refresh_windows_eject = staticmethod(lambda: None)
 
@@ -1904,6 +1906,7 @@ def _symbol(action):
 try:
     for _windows in ((True,) if sys.platform == "win32" else (False, True)):
         rc.ON_WINDOWS = _windows
+        rc.DISKS.known.clear()
         _system = "Windows" if _windows else "Linux"
         if _windows:
             _roots = [os.path.normpath(r) for r in ("C:/", "E:/", "F:/", "G:/")]
@@ -1986,7 +1989,8 @@ try:
 finally:
     _menu.close()
     del _pane.eject_volume, _pane.navigate
-    rc.ON_WINDOWS, rc.QStorageInfo, rc.shutil.which = _real[:3]
+    rc.ON_WINDOWS, (rc.volume_roots, rc.query_volume, rc.disk_present), rc.shutil.which = _real[:3]
+    rc.DISKS.known.clear()
     rc.cloud_places = _real_clouds
     rc.MainWindow.gvfs_folder = _real[3]
     rc.Pane.refresh_windows_eject = staticmethod(_real[4])
@@ -9456,6 +9460,61 @@ for _code, _expected in ((0, None), (17, rc.T("Niektorý z nových názvov už v
     check(wait(lambda: not _frz.isVisible(), 10) and _frz.failure == _expected and _frz.result() == rc.QDialog.DialogCode.Accepted
           and _frz.results == ["a-x.txt", "b-x.txt"], f"premenovanie na serveri ({_code}): výsledok {_frz.failure}")
 del window._ssh
+
+# Ponuka diskov: zisťovanie vo vlákne, mŕtvy disk ju nezastaví a pri kliknutí sa disk overí
+_frz_real = (rc.volume_roots, rc.query_volume, rc.disk_present, rc.cloud_places)
+_frz_gate = threading.Event()
+_frz_mounted = ["/media/t/zdravy", "/media/t/mrtvy"]
+_frz_queries: list = []
+
+
+def _frz_query(root, kind):
+    _frz_queries.append(root)
+    if root.endswith("mrtvy"):
+        _frz_gate.wait(30)
+    return rc.Volume(root, "Meno " + os.path.basename(root), fstype=b"ext4")
+
+
+rc.volume_roots = lambda: [(r, b"ext4") for r in _frz_mounted]
+rc.query_volume = _frz_query
+rc.cloud_places = lambda: []
+rc.DISKS.known.clear()
+
+
+def _frz_titles() -> list:
+    _started = time.monotonic()
+    window.left._fill_favorites()
+    check(time.monotonic() - _started < 1.5, "ponuka diskov: mŕtvy disk ju nezastaví")
+    return [a.text().split("\t")[0] for a in window.left.favorites_menu.actions()]
+
+
+_frz_shown = _frz_titles()
+check("Meno zdravy" in _frz_shown and "mrtvy" in _frz_shown, f"ponuka diskov: zdravý disk a neodpovedajúci pod menom priečinka ({_frz_shown})")
+_frz_titles()
+check(_frz_queries.count("/media/t/mrtvy") == 1, "ponuka diskov: na neodpovedajúci disk čaká najviac jedno vlákno")
+_frz_gate.set()
+check(wait(lambda: "Meno mrtvy" in _frz_titles(), 10), "ponuka diskov: neskorá odpoveď sa ukáže pri ďalšom otvorení")
+# disk medzitým zmizol: klik ho ani neotvorí, ani nevysunie
+_frz_calls, _frz_warned = [], []
+window.left.navigate = lambda path, *a, **k: _frz_calls.append(("go", path))
+window.left.eject_volume = lambda title, root: _frz_calls.append(("eject", root))
+_frz_warn = window.warn
+window.warn = lambda title, text="": _frz_warned.append(title)
+for _answer, _title in ((False, "Disk už nie je pripojený"), (None, "Disk neodpovedá")):
+    rc.disk_present = lambda root, gvfs: _answer
+    _frz_warned.clear()
+    window.left.open_disk("/media/t/zdravy")
+    window.left.eject_listed("Meno", "/media/t/zdravy")
+    check(_frz_calls == [] and _frz_warned == [rc.T(_title)] * 2, f"ponuka diskov: {_title} – nič sa neotvorí ani nevysunie")
+rc.disk_present = lambda root, gvfs: True
+window.left.open_disk("/media/t/zdravy")
+window.left.eject_listed("Meno", "/media/t/zdravy")
+check(_frz_calls == [("go", "/media/t/zdravy"), ("eject", "/media/t/zdravy")], "ponuka diskov: pripojený disk sa otvorí a vysunie")
+del window.left.navigate, window.left.eject_volume
+window.warn = _frz_warn
+rc.volume_roots, rc.query_volume, rc.disk_present, rc.cloud_places = _frz_real
+rc.DISKS.known.clear()
+rc.DISKS.result = None
 
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“

@@ -2068,15 +2068,14 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: places.bounds.height + 4), in: places)
     }
 
-    private func fillPlaces(_ menu: NSMenu) {
+    func fillPlaces(_ menu: NSMenu) {
         func place(_ title: String, _ target: String, _ action: Selector) -> NSMenuItem {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
             item.representedObject = target
             if RsyncCommand.isRemote(target) {
                 item.image = NSImage(systemSymbolName: "network", accessibilityDescription: nil)
-            } else if FileManager.default.fileExists(atPath: target) {
-                let icon = NSWorkspace.shared.icon(forFile: target)
+            } else if let found = VolumeList.shared.icon(target), let icon = found.copy() as? NSImage {
                 icon.size = NSSize(width: 16, height: 16)
                 item.image = icon
             }
@@ -2103,10 +2102,13 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             menu.addItem(place(Preferences.favoriteTitle(favorite), favorite, #selector(placeChosen(_:))))
         }
 
-        let volumeKeys: [URLResourceKey] = [.volumeNameKey, .volumeIsEjectableKey, .volumeIsRemovableKey,
-                                            .volumeIsLocalKey, .volumeIsInternalKey]
-        let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: volumeKeys,
-                                                            options: [.skipHiddenVolumes]) ?? []
+        let listed = VolumeList.shared.forMenu()
+        let volumes = listed ?? []
+        if listed == nil {
+            menu.addItem(.separator())
+            header(L("Disky"))
+            header(L("Hľadám disky…"))
+        }
         if !volumes.isEmpty {
             menu.addItem(.separator())
             header(L("Disky"))
@@ -2120,29 +2122,24 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 menu.addItem(waiting)
             }
             for volume in volumes {
-                let values = try? volume.resourceValues(forKeys: Set(volumeKeys))
-                let name = values?.volumeName ?? volume.lastPathComponent
+                let name = volume.name
                 // Vysunúť sa dá všetko okrem systémového a vstavaných diskov: externé, sieťové, obrazy diskov.
-                let external = values?.volumeIsEjectable == true || values?.volumeIsRemovable == true
-                    || values?.volumeIsLocal == false || values?.volumeIsInternal == false
-                guard volume.path != "/" && external else {
-                    menu.addItem(place(name, volume.path, #selector(placeChosen(_:))))
+                guard volume.path != "/" && volume.external else {
+                    menu.addItem(place(name, volume.path, #selector(volumeChosen(_:))))
                     continue
                 }
                 // Riadok s ikonkou ⏏ vpravo, ako v bočnom paneli Findera.
                 let volumePath = volume.path
                 let backupTarget = TimeMachine.destination(forMount: volumePath, in: backupTargets)
-                var icon = NSWorkspace.shared.icon(forFile: volumePath)
+                var icon = volume.icon?.copy() as? NSImage
+                    ?? NSImage(systemSymbolName: "externaldrive", accessibilityDescription: nil) ?? NSImage()
                 // Cieľ Time Machine má hodiny, ako vo Finderi.
                 if backupTarget != nil, let clock = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: L("Time Machine")) { icon = clock }
                 icon.size = NSSize(width: 16, height: 16)
                 let row = VolumeMenuRow(title: name, icon: icon)
                 row.toolTip = volumePath
-                row.onOpen = { [weak self] in
-                    self?.navigate(to: volumePath)
-                    self?.focus()
-                }
-                row.onEject = { [weak self] in self?.eject(volumePath: volumePath, name: name) }
+                row.onOpen = { [weak self] in self?.openVolume(volumePath) }
+                row.onEject = { [weak self] in self?.ejectListed(volumePath: volumePath, name: name) }
                 let item = NSMenuItem()
                 item.view = row
                 menu.addItem(item)
@@ -2937,6 +2934,30 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     @objc private func contextNewFolder() { onCommand?(.newFolder) }
     @objc private func contextCopy() { onCommand?(.copy) }
     @objc private func cloudRefresh() { reload() }
+
+    @objc private func volumeChosen(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? String else { return }
+        openVolume(target)
+    }
+
+    /// Zoznam v ponuke môže byť starší: pred otvorením či vysunutím sa disk overí znova.
+    private func volumeStillThere(_ volumePath: String) -> Bool {
+        if VolumeList.shared.isPresent(volumePath) { return true }
+        NSSound.beep()
+        flashFooter(L("Disk už nie je pripojený"))
+        return false
+    }
+
+    func openVolume(_ volumePath: String) {
+        guard volumeStillThere(volumePath) else { return }
+        navigate(to: volumePath)
+        focus()
+    }
+
+    func ejectListed(volumePath: String, name: String) {
+        guard volumeStillThere(volumePath) else { return }
+        eject(volumePath: volumePath, name: name)
+    }
 
     @objc private func placeChosen(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? String else { return }

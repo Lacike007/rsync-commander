@@ -968,6 +968,8 @@ EN = {
 "Odpoveď AI": "AI Answer",
 "(bez otázky)": "(no question)",
 "Zastaviť": "Stop",
+"Disk už nie je pripojený": "The disk is no longer connected",
+"Disk neodpovedá": "The disk is not answering",
 "Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.": "Stopping… If the disk does not answer, you can close the window.",
 "Čakám na odpoveď…": "Waiting for the answer…",
 "Zastavené.": "Stopped.",

@@ -1088,7 +1088,47 @@ if (modeFlag("--pane-selftest") != nil) {
         check(q.finish() == nil && !q.isBusy && q.pending.isEmpty, "fronta štartov: po poslednom je fronta prázdna")
         check(q.submit(o1) == .runNow, "fronta štartov: po skončení sa rovnaký štart dá spustiť znova")
     }
+    volumeMenuSelftest(check)
     exit(failed == 0 ? 0 : 1)
+}
+
+// Ponuka diskov: mŕtvy disk ju nezastaví a zmiznutý disk sa neotvorí (súčasť --pane-selftest nižšie).
+func volumeMenuSelftest(_ check: (Bool, String) -> Void) {
+    let list = VolumeList.shared
+    let real = (list.list, list.query, list.mounted)
+    let gate = DispatchSemaphore(value: 0)
+    var queries = 0
+    let lock = NSLock()
+    list.list = { [URL(fileURLWithPath: "/Volumes/rsc-zdravy"), URL(fileURLWithPath: "/Volumes/rsc-mrtvy")] }
+    list.query = { url in
+        if url.lastPathComponent == "rsc-mrtvy" {
+            lock.withLock { queries += 1 }
+            gate.wait()
+        }
+        return VolumeList.Volume(path: url.path, name: "Meno " + url.lastPathComponent, external: true, icon: nil)
+    }
+    list.forget()
+    var started = Date()
+    var names = (list.forMenu() ?? []).map(\.name)
+    check(Date().timeIntervalSince(started) < 1.5 && names == ["Meno rsc-zdravy", "rsc-mrtvy"], "ponuka diskov: mŕtvy disk ju nezastaví \(names)")
+    started = Date()
+    _ = list.forMenu()
+    check(Date().timeIntervalSince(started) < 1.5 && lock.withLock { queries } == 1, "ponuka diskov: na mŕtvy disk čaká najviac jedna otázka")
+    gate.signal()
+    let end = Date().addingTimeInterval(5)
+    repeat {
+        names = (list.forMenu() ?? []).map(\.name)
+    } while names.last != "Meno rsc-mrtvy" && Date() < end
+    check(names.last == "Meno rsc-mrtvy", "ponuka diskov: neskorá odpoveď sa ukáže pri ďalšom otvorení")
+    list.mounted = { ["/"] }
+    let pane = FilePane(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    pane.navigate(to: NSTemporaryDirectory())
+    let before = pane.path
+    pane.openVolume("/Volumes/rsc-zdravy")
+    check(pane.path == before && !list.isPresent("/Volumes/rsc-zdravy"), "ponuka diskov: odpojený disk sa neotvorí")
+    for _ in 0..<50 { gate.signal() }
+    (list.list, list.query, list.mounted) = real
+    list.forget()
 }
 
 // Okno Informácie: práva, text z ffprobe (aj nepriateľský), odhad Quick Look, počítanie priečinka: --info-selftest
