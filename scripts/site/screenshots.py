@@ -149,7 +149,7 @@ def demo_files() -> None:
     # Videá (riedke súbory, na disku nezaberajú nič) a priečinok webu (na okno Informácie).
     videos = HOME / "Videos"
     videos.mkdir(exist_ok=True)
-    for name, size in (("Harbour Lights.mkv", 1_474_000_000), ("Garden walk.mp4", 312_000_000)):
+    for name, size in (("Boat trip.mkv", 1_474_000_000), ("Garden walk.mp4", 312_000_000)):
         with open(videos / name, "wb") as handle:
             handle.write((str(videos / name) + "\n").encode())
             handle.truncate(size)
@@ -531,7 +531,7 @@ _extras = rsc_info.file_extras
 
 def _demo_extras(path, ffprobe, cancel=None):
     name = os.path.basename(path)
-    if name == "Harbour Lights.mkv":
+    if name == "Boat trip.mkv":
         return {"media": {"duration": 6138.0, "container": "matroska", "subs": ["eng", "deu", "fra", "eng"],
                           "video": [{"codec": "hevc", "width": 1920, "height": 1080, "fps": 23.976, "bitrate": 8_400_000}],
                           "audio": [{"codec": "dts", "channels": 6, "layout": "5.1(side)", "language": "eng"},
@@ -562,7 +562,7 @@ def info_shot(pane, name_in_pane, out, size=(620, 520), wait=1500):
 
 window.left.navigate(str(HOME / "Videos"))
 settle(700)
-info_shot(window.left, "Harbour Lights.mkv", "info", (640, 440))
+info_shot(window.left, "Boat trip.mkv", "info", (640, 440))
 window.left.navigate(str(HOME / "Projects"))
 settle(700)
 info_shot(window.left, "website", "info-folder", (640, 420))
@@ -583,7 +583,7 @@ def _demo_discover(timeout=3.0, on_device=None, **_ignored):
 
 rsc_cast.discover = _demo_discover
 cast = rc.CastDeviceDialog(window, QSettings(str(HOME / "cast-demo.ini"), QSettings.Format.IniFormat),
-                           [(str(HOME / "Videos" / "Harbour Lights.mkv"), "video")])
+                           [(str(HOME / "Videos" / "Boat trip.mkv"), "video")])
 cast.resize(560, 330)
 cast.show()
 settle(1500)
@@ -605,7 +605,7 @@ _MKV = {"container": {"recognized": True, "type": "Matroska"}, "tracks": [
     {"id": 7, "type": "subtitles", "codec": "SubRip/SRT", "properties": {"codec_id": "S_TEXT/UTF8", "language": "fre"}},
     {"id": 8, "type": "subtitles", "codec": "SubRip/SRT", "properties": {"codec_id": "S_TEXT/UTF8", "language": "eng", "forced_track": True}}]}
 rsc_mkv.load_tracks = lambda mkvmerge, path, cancel=None: rsc_mkv.parse_tracks(_json.dumps(_MKV))
-mkv = rc.MkvTracksDialog(window, str(HOME / "Videos" / "Harbour Lights.mkv"), "mkvmerge", "mkvextract")
+mkv = rc.MkvTracksDialog(window, str(HOME / "Videos" / "Boat trip.mkv"), "mkvmerge", "mkvextract")
 mkv.resize(800, 470)
 mkv.show()
 settle(900)
@@ -699,7 +699,7 @@ def shoot(dialog, name: str) -> None:
 
 def new_in_35() -> None:
     # Preložiť… – titulky, model 12B
-    subtitles = HOME / "Videos" / "Harbour Lights.en.srt"
+    subtitles = HOME / "Videos" / "Boat trip.en.srt"
     subtitles.write_text("1\n00:00:01,000 --> 00:00:03,500\nThe harbour is quiet tonight.\n", encoding="utf-8")
     translate = rc.TranslateDialog(window, [str(subtitles)], _demo_status())
     translate.resize(560, 10)
@@ -893,7 +893,7 @@ def menus_and_settings() -> None:
     photos = ("IMG_4010.jpg", "IMG_4011.jpg", "IMG_4012.jpg")
     context_shot(HOME / "Documents", ("Trip plan.docx",), (quick,), "context-menu")
     context_shot(PICS, photos, (quick,), "context-image")
-    context_shot(PICS, photos, ("AI",), "context-ai")
+    context_shot(PICS, photos, (rc.T("AI"),), "context-ai")
     lectures = HOME / "Lectures"
     lectures.mkdir(exist_ok=True)
     for name, size in (("Lecture 04.mkv", 690_000_000), ("Lecture 05.mkv", 720_000_000), ("Lecture 05.m4a", 58_000_000)):
