@@ -626,6 +626,8 @@ def trust_problem(path: str, uid: int | None = None) -> Problem | None:
         problem, real = _chain_problem(absolute, me)
         if problem:
             return problem
+        if no_owner_detector[0](real):   # aj pre programy nájdené automaticky (rclone, Ollama): vlastník a práva tam nič nezaručujú
+            return problem_of(R_NOOWNERS)
         info = os.stat(real)
         if not stat.S_ISREG(info.st_mode) or not os.access(real, os.X_OK):
             return problem_of(R_UNTRUSTED)

@@ -181,7 +181,10 @@ extension ToolPaths {
               && problem(tool: "ffmpeg", path: root + "/netlink/ffmpeg") == noOwnerReason() && trustProblem(good) == nil)
         try? fm.createSymbolicLink(atPath: root + "/tight/chain", withDestinationPath: root + "/netlink/ffmpeg")
         check("odkaz uprostred reťaze na disku bez vlastníkov sa odmietne", trustProblem(root + "/tight/chain") == noOwnerReason())
+        noOwnerDetector = { $0.hasSuffix("/ffmpeg") }
+        check("obyčajný súbor na disku bez vlastníkov sa odmietne aj pri automatickom hľadaní", trustProblem(good) == noOwnerReason() && !trusted(good))
         noOwnerDetector = { defaultNoOwner($0) }
+        check("ten istý súbor na bežnom disku prejde", trusted(good))
 
         // ACL: pravidlo nad záznamami
         func entry(_ rights: UInt64, allow: Bool = true, inherit: Bool = false, user: Bool? = false, id: UInt32 = 12) -> ACLEntry {

@@ -788,6 +788,13 @@ if sys.platform != "win32":
                   and _rp.trust_problem(_ff) is None, "odkaz (aj uprostred reťaze) na disku bez vlastníkov sa odmietne, cieľ sám prejde")
         finally:
             _rp.no_owner_detector[0] = _saved_det
+        _rp.no_owner_detector[0] = lambda real: real.endswith("/ffmpeg")
+        try:
+            check(_rp.trust_problem(_ff) == _rp.R_NOOWNERS and not _rp.trusted_executable(_ff),
+                  "obyčajný súbor na disku bez vlastníkov sa odmietne aj pri automatickom hľadaní")
+        finally:
+            _rp.no_owner_detector[0] = _saved_det
+        check(_rp.trusted_executable(_ff), "ten istý súbor na bežnom disku prejde")
 
         # ACL: pravidlo nad záznamami (všade), Linux s náhradným čítaním, macOS so skutočným chmod +a
         _me, _all = os.getuid(), _rp.MAC_ACL_DANGEROUS

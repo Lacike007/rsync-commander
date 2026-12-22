@@ -299,6 +299,7 @@ enum ToolPaths {
         let chain = chainProblem(path, me)
         if let problem = chain.problem { return problem }
         let file = chain.real
+        if noOwnerDetector(file) { return noOwnerReason() }   // aj pre programy nájdené automaticky (rclone, Ollama)
         guard let info = statOf(file), (info.st_mode & S_IFMT) == S_IFREG, access(file, X_OK) == 0 else { return fail }
         if let problem = dirProblem((file as NSString).deletingLastPathComponent, me, strict: true) { return problem }
         if info.st_uid != 0 && info.st_uid != me { return L("\(file) nepatrí vám ani rootovi.") }

@@ -296,6 +296,11 @@ check(not any(k.upper().startswith(("RCLONE_", "LD_", "DYLD_")) for k in env) an
       "child_env: RCLONE_*, LD_*, DYLD_* a GODEBUG sa zahodia, ostatné ostane")
 
 # --- nájdenie rclone -----------------------------------------------------------------------------------------------------
+# Skutočný rclone nainštalovaný na tomto počítači (napr. /opt/homebrew/bin) nesmie ovplyvniť hľadanie: do konca testov s napodobeninou
+# sa berú len programy z priečinka testov; pred časťou so skutočným rclone sa pravidlo vráti.
+real_usable = rc._usable
+rc._usable = lambda candidate, *rest, **named: (os.path.abspath(str(candidate)).startswith(os.path.abspath(str(base)) + os.sep)
+                                                and real_usable(candidate, *rest, **named))
 script, folder = make_fake("find")
 check(rc.find_rclone(str(folder / "bin")) == script, "find_rclone: nájde program v absolútnej položke PATH")
 check(rc.find_rclone("relative/bin:") != "relative/bin/rclone", "find_rclone: relatívna položka PATH sa preskočí")
@@ -1771,6 +1776,7 @@ finally:
     os.chdir(saved_cwd)
 
 # --- skutočný rclone (voliteľne) ------------------------------------------------------------------------------------------
+rc._usable = real_usable
 real = os.environ.get("RSC_TEST_RCLONE") or rc.find_rclone()
 if not real or not os.path.isfile(real):
     print("skip  skutočný rclone sa nenašiel (nastavte RSC_TEST_RCLONE=/cesta/k/rclone): okruh proti `rclone serve s3` sa preskočil")
