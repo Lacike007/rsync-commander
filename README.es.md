@@ -65,6 +65,12 @@ convertidas a 1080p para Chromecast, una versión nativa para **Windows ARM64** 
 
 | | |
 |---|---|
+| ![Menú contextual de un documento con las acciones rápidas: comprimir, crear PDF, traducir](docs/screenshots/es/context-menu.png) | ![Acciones rápidas para tres fotos: comprimir, convertir, PDF, reconocer texto, girar, traducir](docs/screenshots/es/context-image.png) |
+| **Clic derecho en un documento** | **Clic derecho en fotos** |
+| ![Acciones rápidas para la grabación de una clase: voz a texto, pistas de audio y subtítulos, traducción](docs/screenshots/es/context-media.png) | ![Menú contextual con el submenú IA: preguntar sobre los archivos seleccionados o abrir un agente de IA en la carpeta](docs/screenshots/es/context-ai.png) |
+| **Clic derecho en un vídeo** | **IA con el clic derecho** |
+| ![Herramientas de audio y vídeo: falta una, con la orden para instalarla, y otra usa su propia ruta](docs/screenshots/es/helper-media.png) | ![Propuesta para ordenar ocho archivos en cuatro carpetas, cada fila se puede desmarcar](docs/screenshots/es/ai-tidy.png) |
+| **Comprueba sus herramientas auxiliares** | **Ordenar una carpeta** |
 | ![Menú de IA](docs/screenshots/es/ai-menu.png) | ![Ajustes – IA con clave](docs/screenshots/es/settings-ai.png) |
 | **Menú de IA** junto a Herramientas | **Ajustes → IA** – Claude, OpenAI, Gemini o un modelo local |
 | ![Tools menu](docs/screenshots/es/tools.png) | ![Folder comparison](docs/screenshots/es/compare.png) |

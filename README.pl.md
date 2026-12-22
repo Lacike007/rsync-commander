@@ -65,6 +65,12 @@ Macu, wysuwanie wszystkich woluminów dysku, filmy 4K na Chromecaście zamienian
 
 | | |
 |---|---|
+| ![Menu kontekstowe dokumentu z szybkimi działaniami: spakuj, utwórz PDF, przetłumacz](docs/screenshots/pl/context-menu.png) | ![Szybkie działania dla trzech zdjęć: spakuj, konwertuj, PDF, rozpoznaj tekst, obróć, przetłumacz](docs/screenshots/pl/context-image.png) |
+| **Prawy klik na dokumencie** | **Prawy klik na zdjęciach** |
+| ![Szybkie działania dla nagrania wykładu: spisanie mowy, ścieżki dźwiękowe i napisy, tłumaczenie](docs/screenshots/pl/context-media.png) | ![Menu kontekstowe z podmenu AI: zapytaj o zaznaczone pliki lub otwórz agenta AI w folderze](docs/screenshots/pl/context-ai.png) |
+| **Prawy klik na filmie** | **AI pod prawym przyciskiem** |
+| ![Narzędzia do dźwięku i wideo: jednego brakuje, jest przy nim polecenie instalacji, inne ma własną ścieżkę](docs/screenshots/pl/helper-media.png) | ![Propozycja rozłożenia ośmiu plików do czterech folderów, każdy wiersz można odznaczyć](docs/screenshots/pl/ai-tidy.png) |
+| **Sprawdza narzędzia pomocnicze** | **Porządkowanie folderu** |
 | ![Menu AI](docs/screenshots/pl/ai-menu.png) | ![Ustawienia – AI z kluczem](docs/screenshots/pl/settings-ai.png) |
 | **Menu AI** obok Narzędzi | **Ustawienia → AI** – Claude, OpenAI, Gemini lub model lokalny |
 | ![Menu Narzędzia](docs/screenshots/pl/tools.png) | ![Porównanie folderów](docs/screenshots/pl/compare.png) |
