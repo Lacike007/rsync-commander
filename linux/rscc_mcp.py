@@ -484,6 +484,11 @@ class Server:
         stream = _stream_refusal(path) if not core.is_remote(path) else None
         if stream:
             raise ToolError(f"{stream}: {path!r}")
+        if write and not core.is_remote(path):
+            problem = _inner_links()[2]
+            if problem:
+                raise ToolError(f"nothing can be written on this computer: the check of links in program and settings "
+                                f"folders is incomplete ({problem}). Reading works; try again later.")
         """Pravidlá miest (bez --allow-changes) pre všetky nástroje, aj tie, ktoré len čítajú; pravidlá serverov
         platia vždy. S --allow-changes platí na tomto počítači pevné dno (floor_refusal): prihlasovacie údaje,
         položky spúšťané pri prihlásení a nastavenia appky sa nezapisujú, súkromné kľúče sa nečítajú.
@@ -1966,18 +1971,21 @@ def _floor_base() -> list[tuple[str, str]]:
                   (local / "Microsoft" / "WinGet", "a folder with programs used by Rsync Commander"),
                   (local / "Programs" / "MKVToolNix", "a folder with programs used by Rsync Commander")]
     # Pevné priečinky, v ktorých appka pomocné programy hľadá sama – aj keď ich PATH klienta MCP neobsahuje.
-    if core.ON_WINDOWS:
-        fixed = [os.path.join(os.environ[v], "MKVToolNix") for v in ("ProgramFiles", "ProgramFiles(x86)") if os.environ.get(v)]
-    else:
-        fixed = ["/opt/homebrew/bin", "/opt/homebrew/Cellar", "/usr/local/bin", "/usr/local/Cellar", "/opt/local/bin",
-                 "/usr/bin", "/bin", "/snap/bin", "/var/lib/flatpak/exports/bin"]
-    items += [(folder, "a folder with programs used by Rsync Commander") for folder in fixed]
+    items += [(folder, "a folder with programs used by Rsync Commander") for folder in _fixed_program_folders()]
     items += _tool_path_locations(anchors)
     # Priečinky z PATH: súbor v nich je príkaz. Nie tie, ktoré obsahujú domov alebo dočasný priečinok (napr. „/“).
     for folder in _path_dirs(raw=True):
         if not any(_under(anchor, _fold(folder)) for anchor in anchors):
             items.append((folder, "a folder with programs (on PATH)"))
     return [((str(p).replace("\\", "/") if core.ON_WINDOWS else str(p)), label) for p, label in items]
+
+
+def _fixed_program_folders() -> list[str]:
+    """Pevné priečinky, v ktorých appka pomocné programy hľadá sama (dno aj prehliadka odkazov)."""
+    if core.ON_WINDOWS:
+        return [os.path.join(os.environ[v], "MKVToolNix") for v in ("ProgramFiles", "ProgramFiles(x86)") if os.environ.get(v)]
+    return ["/opt/homebrew/bin", "/opt/homebrew/Cellar", "/usr/local/bin", "/usr/local/Cellar", "/opt/local/bin",
+            "/usr/bin", "/bin", "/snap/bin", "/var/lib/flatpak/exports/bin"]
 
 
 TOOL_LABEL = "a program used by Rsync Commander (set in Helper Tools)"
@@ -2113,62 +2121,81 @@ def _link_places() -> list[str]:
 
 # Odkazy PRIAMO v priečinkoch s programami a v priečinkoch s nastaveniami spúšťanými pri prihlásení: to, na čo ukazujú, sa
 # spúšťa rovnako, ako keby tam ležalo.
-INNER_SECONDS = 2.0       # celá prehliadka; potom sa nedoriešené odkazy chránia len podľa textu cieľa (bez ďalších volaní)
-INNER_ENTRIES = 20000     # položiek jedného priečinka
-INNER_LINKS = 8000        # rozvinutých odkazov spolu
+# Neúplná prehliadka (limit, zaseknutý disk, chyba) = na tomto počítači sa nezapisuje (check_path): limity sú preto štedré.
+INNER_SECONDS = 15.0      # celá prehliadka
+INNER_ENTRIES = 200000    # položiek jedného priečinka
+INNER_LINKS = 50000       # rozvinutých odkazov spolu
 INNER_DEPTH = 2           # priečinky s nastaveniami: ich položky a položky ich podpriečinkov
 BIN_NAMES = ("bin", "sbin", ".bin", "scripts")
 INNER_LABEL = "a program or settings file that a link in a protected folder points to"
 INNER_SYSTEM = ("/System/Library/", "/usr/bin/", "/usr/lib/", "/usr/libexec/", "/usr/share/", "/bin/", "/opt/homebrew/Cellar/", "/usr/local/Cellar/", "/snap/")   # chránené a plné odkazov
 
 
-def _inner_links() -> tuple[list[str], list[tuple[str, str]]]:
-    """(mená odkazov na ceste – len samotné meno, ciele na dno) z _collect_inner_links; raz za volanie nástroja."""
+def _inner_links() -> tuple[list[str], list[tuple[str, str]], str | None]:
+    """(mená odkazov na ceste – len samotné meno, ciele na dno, prečo je prehliadka neúplná) z _collect_inner_links;
+    raz za volanie nástroja."""
     return _scoped("inner", _collect_inner_links)
 
 
-def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]]]:
+def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]], str | None]:
     """Beží vo vlastnom vlákne s limitom (mŕtvy sieťový disk nezastaví server). Cieľ odkazu: chráni sa samotný súbor, jeho
     priečinok len keď je to priečinok s programami (bin) – odkaz z ~/bin do projektu nezakáže celý projekt. Cieľ-priečinok
     sa chráni len z priečinka s nastaveniami. Každý odkaz na ceste k cieľu ide do mien odkazov. Čo sa nestihlo rozvinúť,
-    chráni sa textom cieľa (mená odkazov sa nikdy nerozvíjajú)."""
+    chráni sa textom cieľa (mená odkazov sa nikdy nerozvíjajú) a prehliadka je neúplná. Priečinok, ktorý používateľ nesmie
+    čítať, sa chráni celý (nie je to neúplnosť)."""
     base = _scoped("floor-base", _floor_base)
     home = str(Path.home())
     anchors = [_real(home), _real(tempfile.gettempdir())]
     deadline = time.monotonic() + INNER_SECONDS
-    programs = dict.fromkeys(_path_entries() + [os.path.join(home, "bin"), os.path.join(home, ".local", "bin")])
-    settings = [place for place, label in base
-                if place.startswith(home.rstrip("/\\") + "/") or core.ON_WINDOWS and _under(_fold(place), _fold(home))]
+    fixed = [folder for folder in _fixed_program_folders() if os.access(folder, os.W_OK)]
+    programs = dict.fromkeys(_path_entries() + [os.path.join(home, "bin"), os.path.join(home, ".local", "bin")] + fixed)
+    # Priečinky s nastaveniami: pod domovom, mimo neho (XDG_CONFIG_HOME, APPDATA) len tie, do ktorých sa dá zapisovať.
+    settings = [place for place, label in base if not label.startswith(("a folder with programs", TOOL_LABEL, TOOL_FOLDER_LABEL))
+                and (_under(_fold(place), _fold(home)) or os.access(place, os.W_OK))]
+    problems: list[str] = []
+    done = threading.Event()
     links: dict[str, None] = {}
     targets: dict[str, None] = {}
     seen_raw: dict[str, str] = {}   # odkaz -> text cieľa, kým nie je rozvinutý
 
+    def late() -> bool:
+        if time.monotonic() <= deadline:
+            return False
+        problems.append(f"it took longer than {INNER_SECONDS:g} s")
+        return True
+
     def listing(folder: str, depth: int, is_programs: bool, found: list, visited: set) -> None:
-        if time.monotonic() > deadline:
+        if late():
             return
         try:
             with os.scandir(folder) as entries:
                 for count, entry in enumerate(entries):
-                    if count >= INNER_ENTRIES or time.monotonic() > deadline:
+                    if count >= INNER_ENTRIES:
+                        problems.append(f"{folder} has more than {INNER_ENTRIES} entries")
                         break
-                    link = entry.is_symlink() or _entry_is_junction(entry)
-                    if link:
-                        try:
+                    if late():
+                        break
+                    try:
+                        if entry.is_symlink() or _entry_is_junction(entry):
                             raw = os.readlink(entry.path)
-                        except (OSError, ValueError):
-                            continue
-                        if core.ON_WINDOWS and raw.startswith("\\\\?\\"):
-                            raw = raw[4:]
-                        raw = os.path.normpath(os.path.join(folder, raw))
-                        if raw.startswith(INNER_SYSTEM) or entry.path in seen_raw:
-                            continue
-                        seen_raw[entry.path] = raw
-                        found.append((entry.path, is_programs))
-                    if depth > 1 and entry.is_dir() and entry.path not in visited:
-                        visited.add(entry.path)
-                        listing(entry.path, depth - 1, is_programs, found, visited)
-        except OSError:
+                            if core.ON_WINDOWS and raw.startswith("\\\\?\\"):
+                                raw = raw[4:]
+                            raw = os.path.normpath(os.path.join(folder, raw))
+                            if raw.startswith(INNER_SYSTEM) or entry.path in seen_raw:
+                                continue
+                            seen_raw[entry.path] = raw
+                            found.append((entry.path, is_programs))
+                        if depth > 1 and entry.is_dir() and entry.path not in visited:
+                            visited.add(entry.path)
+                            listing(entry.path, depth - 1, is_programs, found, visited)
+                    except (OSError, ValueError):
+                        continue   # jedna pokazená položka neukončí prehliadku
+        except (FileNotFoundError, NotADirectoryError):
             return
+        except PermissionError:
+            targets[folder] = None
+        except (OSError, ValueError) as problem:
+            problems.append(f"{folder}: {getattr(problem, 'strerror', None) or problem}")
 
     def resolve(link: str, is_programs: bool) -> None:
         chain = _link_chain(link)
@@ -2190,26 +2217,28 @@ def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]]]:
 
     def work() -> None:
         found: list[tuple[str, bool]] = []
-        for folder in programs:
-            try:
-                if not _broad_folder(folder, anchors):
-                    listing(folder, 1, True, found, set())
-            except (ToolError, OSError, ValueError):
-                continue
-        for folder in dict.fromkeys(settings):
+        for folder in dict.fromkeys(settings):   # najprv nastavenia: veľký priečinok v PATH im nesmie zjesť čas
             if not _has_glob(folder.replace("\\", "/")):
                 listing(folder, INNER_DEPTH, False, found, set())
+        for folder in programs:
+            if not _broad_folder(folder, anchors):
+                listing(folder, 1, True, found, set())
+        if len(found) > INNER_LINKS:
+            problems.append(f"there are more than {INNER_LINKS} links in program and settings folders")
         for link, is_programs in found[:INNER_LINKS]:
-            if time.monotonic() > deadline:
+            if late():
                 break
             try:
                 resolve(link, is_programs)
             except (ToolError, OSError, ValueError):
-                continue
+                continue   # nezmyselný odkaz: ostane chránený podľa textu cieľa
+        done.set()
 
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
     worker.join(INNER_SECONDS + 0.5)
+    if not done.is_set():   # zaseknutý disk alebo chyba vo vlákne
+        problems.append("it did not finish")
     # Nedoriešené (limit počtu či času): meno cieľa z textu odkazu – bez volaní systému, ktoré by sa mohli zaseknúť.
     names = list(links.copy()) + list(seen_raw.copy().values())
     covered = {_fold(place) for place, _label in base}
@@ -2220,7 +2249,7 @@ def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]]]:
     found = [(place, INNER_LABEL) for place in _grouped(found, home)]
     if core.ON_WINDOWS:
         found = [(place.replace("\\", "/"), label) for place, label in found]
-    return names, found
+    return names, found, problems[0] if problems else None
 
 
 INNER_GROUP = 20   # toľko cieľov líšiacich sa jedinou zložkou (venvs/*/bin) sa zapíše jedným vzorom
@@ -3917,7 +3946,11 @@ def _scan_links(sources: list[str], job: dict | None = None, state: dict | None 
 
     state["link_folds"] = _link_folds() if job and job.get("write") else frozenset()
 
+    memo = _IDENT.__dict__.get("memo") if getattr(_IDENT, "scope", 0) else None
+
     def work() -> None:
+        if memo is not None:
+            _IDENT.scope, _IDENT.memo = 1, memo   # zoznamy miest toho istého volania (neprehliadať odkazy znova)
         if targets is not None:
             _IDENT.scope, _IDENT.targets = 1, targets
         if table is not None:

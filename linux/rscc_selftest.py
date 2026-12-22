@@ -5953,6 +5953,74 @@ if os.name != "nt":
                       and rscc_mcp._is_link_place(str(_pr / "projects" / "p" / "x.py"), rscc_mcp._link_folds()))
         finally:
             rscc_mcp.INNER_LINKS, rscc_mcp.INNER_SECONDS = _limits
+        import threading
+        # Neúplná prehliadka odkazov v priečinkoch: zápis sa odmietne, čítanie nie
+        _server = rscc_mcp.Server(True)
+
+        def _writes_refused() -> str:
+            with rscc_mcp.call_scope():
+                _server.check_path(str(_pr / "src"), tree=True)   # čítanie prejde vždy
+                try:
+                    _server.check_path(str(_pr / "projects" / "p" / "new"), write=True)
+                except rscc_mcp.ToolError as error:
+                    return str(error)
+            return ""
+
+        os.environ["PATH"] = f"{_pr / 'bin'}:/usr/bin"
+        check("prehliadka odkazov: úplná nebráni zápisu", not _writes_refused())
+        _limits = (rscc_mcp.INNER_LINKS, rscc_mcp.INNER_SECONDS, rscc_mcp.INNER_ENTRIES)
+        _scandir, _chain = os.scandir, rscc_mcp._link_chain
+        try:
+            for _name, _value in (("INNER_SECONDS", -1.0), ("INNER_ENTRIES", 3), ("INNER_LINKS", 3)):
+                setattr(rscc_mcp, _name, _value)
+                check(f"prehliadka odkazov: {_name} = zápis sa odmietne", "incomplete" in _writes_refused())
+                rscc_mcp.INNER_LINKS, rscc_mcp.INNER_SECONDS, rscc_mcp.INNER_ENTRIES = _limits
+            _bin = str(_pr / "bin")
+            for _error, _refuses in ((OSError(5, "Input/output error"), True), (PermissionError(13, "denied"), False),
+                                     (RuntimeError("crash"), True)):
+                def _broken(path=".", _error=_error):
+                    if str(path) == _bin:
+                        raise _error
+                    return _scandir(path)
+                os.scandir = _broken
+                _hook = threading.excepthook
+                threading.excepthook = lambda _args: None
+                try:
+                    check(f"prehliadka odkazov: {type(_error).__name__} pri výpise", bool(_writes_refused()) == _refuses)
+                finally:
+                    os.scandir, threading.excepthook = _scandir, _hook
+            rscc_mcp.INNER_SECONDS = 0.3
+
+            def _stuck(path):
+                if path.startswith(_bin):
+                    time.sleep(2)
+                return _chain(path)
+            rscc_mcp._link_chain = _stuck
+            with rscc_mcp.call_scope():
+                check("prehliadka odkazov: zaseknuté vlákno = neúplná", bool(rscc_mcp._inner_links()[2]))
+        finally:
+            os.scandir, rscc_mcp._link_chain = _scandir, _chain
+            rscc_mcp.INNER_LINKS, rscc_mcp.INNER_SECONDS, rscc_mcp.INNER_ENTRIES = _limits
+        # priečinok s nastaveniami mimo domova a zapisovateľný pevný priečinok s programami
+        _out = _lk / "outside"
+        (_out / "cfg" / "fish").mkdir(parents=True)
+        (_out / "brew").mkdir()
+        (_out / "data").mkdir()
+        for _file in ("config.fish", "tool"):
+            (_out / "data" / _file).write_text("GENUINE", encoding="utf-8")
+        os.symlink("../../data/config.fish", _out / "cfg" / "fish" / "config.fish")
+        os.symlink("../data/tool", _out / "brew" / "tool")
+        os.environ["XDG_CONFIG_HOME"] = str(_out / "cfg")
+        _fixed = rscc_mcp._fixed_program_folders
+        rscc_mcp._fixed_program_folders = lambda: [str(_out / "brew")]
+        try:
+            with rscc_mcp.call_scope():
+                check("prehliadka odkazov: XDG_CONFIG_HOME mimo domova a pevný priečinok s programami",
+                      bool(rscc_mcp.floor_refusal(str(_out / "data" / "config.fish"), True))
+                      and bool(rscc_mcp.floor_refusal(str(_out / "data" / "tool"), True)))
+        finally:
+            rscc_mcp._fixed_program_folders = _fixed
+            os.environ.pop("XDG_CONFIG_HOME", None)
         (_h / "keep").mkdir()
         os.symlink("../dotfiles/config", _h / "keep" / "cur")
         os.environ["PATH"] = f"{_h / 'keep' / 'cur'}:/usr/bin"
