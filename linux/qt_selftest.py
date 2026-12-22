@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PySide6.QtCore import QEventLoop, QSettings, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox  # noqa: E402
 from PySide6.QtGui import QCloseEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 
 import rsync_commander as rc  # noqa: E402
 from selftest_util import pid_gone  # noqa: E402
@@ -299,7 +300,7 @@ check(bar_titles.index("AI") == bar_titles.index(rc.T("Nástroje")) + 1 == bar_t
 ai_titles = [a.text().replace("&", "").split("\t")[0] for a in window.ai_menu.actions() if a.text()]
 check(ai_titles == [rc.T(t) for t in ("Spýtať sa AI…", "Otvoriť AI agenta v tomto priečinku", "Roztriediť priečinok (AI)…",
                                       "Čo s označenými? (AI)…", "Preložiť…", "Ako nainštalovať prekladač…",
-                                      "Nastavenia AI…")], f"menu AI: položky ({ai_titles})")
+                                      "Slovníky prekladu…", "Nastavenia AI…")], f"menu AI: položky ({ai_titles})")
 
 # Overenie a zrkadlenie
 window.set_active(window.left)
@@ -7514,37 +7515,165 @@ try:
     _g.set_glossary("")
     _target("de")
     check(_g.options()["glossary"] is None, "slovníky: ručne zrušený slovník sa po zmene jazyka nevráti")
-    # nový slovník zo šablóny: bez skutočného okna uloženia a editora
-    _real_ask, _real_edit = rc.ask_new_glossary_path, rc.open_glossary_editor
-    _asked, _edited = [], []
-    _new = _tr_dir / "novy.txt"
-    rc.ask_new_glossary_path = lambda parent, name: (_asked.append(name), str(_new))[1]
+    # editor slovníka: bez skutočného modálneho okna a textového editora
+    _real_exec, _real_edit = rc.GlossaryEditor.exec, rc.open_glossary_editor
+    _real_discard, _real_broken, _real_folder = rc.ask_discard_glossary, rc.ask_broken_glossary, rc.glossary_folder
+    _edited, _broken, _steps, _answers = [], [], [], {"discard": True, "text": False}
+
+    def _drive(editor):
+        _steps.pop(0)(editor)
+        return editor.result()
+    rc.GlossaryEditor.exec = _drive
     rc.open_glossary_editor = lambda parent, path: _edited.append(path)
+    rc.ask_discard_glossary = lambda parent: _answers["discard"]
+    rc.ask_broken_glossary = lambda parent, message: (_broken.append(message), _answers["text"])[1]
+    _own = _tr_dir / "slovniky"
+    rc.glossary_folder = lambda: _own
+    _header = rc.T("# Jedna dvojica na riadok: zdroj = cieľ") + "\n"
+    _new = _own / "slovnik-de.txt"
+
+    def _read(path):
+        return Path(path).read_bytes().decode("utf-8")
     try:
+        _steps.append(lambda e: e.reject())
+        _g.new_glossary()
+        check(not _own.exists() and not _g.glossary_path, "editor slovníka: Zrušiť nič nevytvorí")
+
+        def _fill(e):
+            e.set_cell(0, 0, " Green Valley ")
+            check(len(e.rows) == 2 and not e.save_button.isEnabled() and e.problem_label.text() == rc.T("Riadok %d: doplňte obe strany.") % 1,
+                  "editor slovníka: nový prázdny riadok pribudne sám a polovičná dvojica sa nedá uložiť")
+            e.set_cell(0, 1, "Green Valley")
+            check(e.save_button.isEnabled() and not e.problem_label.text(), "editor slovníka: úplná dvojica sa dá uložiť")
+            check(e.paste("printer\tDrucker\r\nMr. Smith = Herr Smith\n\n", 1, 0)
+                  and [r[1] for r in e.rows] == [" Green Valley ", "printer", "Mr. Smith", ""] and [e.rows[1][2], e.rows[2][2]] == ["Drucker", "Herr Smith"]
+                  and e.table.item(1, 1).text() == "Drucker", "editor slovníka: vložené dva stĺpce a riadky „a = b“ naplnia riadky")
+            check(not e.paste("jedno slovo\n", 3, 0), "editor slovníka: obyčajný text sa vloží do bunky ako zvyčajne")
+            e.save()
+        _steps.append(_fill)
         _g.new_glossary()
         wait(lambda: not _g.checking)
-        check(_asked == ["slovnik-de.txt"] and _edited == [str(_new)] and _g.glossary_path == str(_new) and _g.options()["glossary"] is None
-              and _g.buttons.button(_ok).isEnabled() and not _g.glossary_error.text(),
-              "slovníky: Nový… vytvorí šablónu (ako bez slovníka), otvorí ju a vyberie")
-        check(_new.read_text(encoding="utf-8") == rc.glossary_template("de") and rc.rsc_translate.language_label("de", "sk") in _new.read_text(encoding="utf-8")
-              and not [f for f in os.listdir(_tr_dir) if f.startswith(".glossary-")], "slovníky: šablóna má v hlavičke jazyk, dočasný súbor neostal")
-        _locked = _tr_dir / "len-citanie.txt"
-        _locked.write_text("a = b\n", encoding="utf-8")
-        _locked.chmod(0o444)
-        try:
-            rc.write_glossary_template(str(_locked), "de")
-            _refused = os.access(_locked, os.W_OK)   # správca smie zapísať aj do súboru len na čítanie
-        except PermissionError:
-            _refused = _locked.read_text(encoding="utf-8") == "a = b\n"
-        check(_refused and not [f for f in os.listdir(_tr_dir) if f.startswith(".glossary-")], "slovníky: súbor len na čítanie sa neprepíše a nič po sebe nenechá")
-        _locked.chmod(0o644)
+        check(_read(_new) == _header + "Green Valley = Green Valley\nprinter = Drucker\nMr. Smith = Herr Smith\n" and _g.glossary_path == str(_new)
+              and _g.options()["glossary"]["printer"] == "Drucker" and not _g.glossary_error.text() and not _g.glossary_remember.isChecked(),
+              "editor slovníka: Nový… uloží súbor v priečinku appky a vyberie ho")
         if not rc.ON_WINDOWS:
-            _aim, _link = _tr_dir / "ciel.txt", _tr_dir / "odkaz.txt"
-            _aim.write_text("a = b\n", encoding="utf-8")
-            _link.symlink_to(_aim)
-            rc.write_glossary_template(str(_link), "de")
-            check(_link.is_symlink() and _aim.read_text(encoding="utf-8") == rc.glossary_template("de"), "slovníky: Nový… na odkaz prepíše jeho cieľ, odkaz ostane")
-        _new.write_text(rc.glossary_template("de") + "x = y\n", encoding="utf-8")
+            check(_new.stat().st_mode & 0o777 == 0o600 and _own.stat().st_mode & 0o777 == 0o700, "editor slovníka: práva len pre používateľa")
+
+        # klávesy v tabuľke: Enter a Tab idú ďalej, Esc ruší celé okno
+        _k = rc.GlossaryEditor(window, "fr")
+        _k.show()
+        wait(lambda: _k.table.findChild(rc.QLineEdit) is not None, 5)
+
+        def _key(key, text=""):
+            field = rc.QApplication.focusWidget()
+            if not isinstance(field, rc.QLineEdit):
+                field = [f for f in _k.table.findChildren(rc.QLineEdit) if f.isVisible()][-1]
+            if text:
+                field.clear()
+                QTest.keyClicks(field, text)
+            QTest.keyClick(field, key)
+            app.processEvents()
+        _key(rc.Qt.Key.Key_Return, "alfa")
+        _first = (_k.table.currentRow(), _k.table.currentColumn())
+        _key(rc.Qt.Key.Key_Tab, "beta")
+        _second = (_k.table.currentRow(), _k.table.currentColumn())
+        check(_first == (0, 1) and _second == (1, 0) and _k.filled() == [[None, "alfa", "beta"]],
+              f"editor slovníka: Enter a Tab idú na ďalšiu bunku ({_first}, {_second}, {_k.filled()})")
+        _answers["discard"] = False
+        _key(rc.Qt.Key.Key_Escape)
+        check(_k.isVisible(), "editor slovníka: Esc sa pri neuložených zmenách pýta")
+        _answers["discard"] = True
+        _k.reject()
+        check(not _k.isVisible(), "editor slovníka: po potvrdení sa okno zavrie")
+
+        # úprava súboru s poznámkami
+        _kept = _tr_dir / "s-komentarmi.txt"
+        _kept.write_bytes("# moje poznámky\n\n  a=b\nc = d\n# koniec\ne = f\n".encode())
+        _target_path = _kept
+        if not rc.ON_WINDOWS:
+            _target_path = _tr_dir / "odkaz-k.txt"
+            _target_path.symlink_to(_kept)
+        _steps.append(lambda e: e.save())
+        check(rc.edit_glossary(window, str(_target_path), "fr") == str(_target_path) and _read(_kept).startswith("# moje poznámky\n\n  a=b\n"),
+              "editor slovníka: Uložiť bez zmien súbor neprepíše")
+
+        def _change(e):
+            e.set_cell(1, 1, "dé")
+            e.remove_rows({2})
+            e.set_cell(2, 0, "g")
+            e.set_cell(2, 1, "h = i")
+            e.save()
+        _steps.append(_change)
+        rc.edit_glossary(window, str(_target_path), "fr")
+        check(_read(_kept) == "# moje poznámky\n\n  a=b\nc = dé\n# koniec\ng = h = i\n" and (rc.ON_WINDOWS or _target_path.is_symlink()),
+              "editor slovníka: zmeny zachovajú poznámky aj nezmenené riadky, odkaz ostane odkazom")
+
+        def _limits(e):
+            for source, target, message in (("a=b", "c", "Riadok %d: výraz v origináli nesmie obsahovať „=“ ani začínať znakom „#“."),
+                                            ("#a", "c", "Riadok %d: výraz v origináli nesmie obsahovať „=“ ani začínať znakom „#“."),
+                                            ("a", "c\x07", "Riadok %d: obsahuje riadiaci znak.")):
+                e.set_cell(0, 0, source)
+                e.set_cell(0, 1, target)
+                check(e.problem_label.text() == rc.T(message) % 1 and not e.save_button.isEnabled(), f"editor slovníka: neplatná dvojica {source!r}")
+            e.set_cell(0, 0, "x" * 101)
+            e.set_cell(0, 1, "c")
+            check(e.problem_label.text() == rc.T("Riadok %d: najviac %d znakov na každej strane.") % (1, 100), "editor slovníka: 101 znakov je priveľa")
+            e.set_cell(0, 0, "x" * 100)
+            check(e.save_button.isEnabled(), "editor slovníka: 100 znakov je v poriadku")
+            e.paste("\n".join(f"s{n}\tt" for n in range(201)), 0, 0)
+            check(e.problem_label.text() == rc.T("Najviac %d položiek (teraz %d).") % (200, len(e.filled())) and not e.save_button.isEnabled(),
+                  "editor slovníka: najviac 200 položiek")
+            e.reject()
+        _before = _read(_kept)
+        _steps.append(_limits)
+        check(rc.edit_glossary(window, str(_kept), "fr") == "" and _read(_kept) == _before, "editor slovníka: po zahodení sa nič nezapíše")
+        _bad_file = _tr_dir / "zly.txt"
+        _bad_file.write_bytes("a = b\nzlý riadok\n".encode())
+        _answers["text"] = True
+        check(rc.edit_glossary(window, str(_bad_file), "fr") == "" and "2" in _broken[-1] and _edited == [str(_bad_file)]
+              and _read(_bad_file) == "a = b\nzlý riadok\n", "editor slovníka: nečitateľný súbor sa neprepíše, ponúkne sa text s číslom riadku")
+        _answers["text"] = False
+        _locked = _tr_dir / "len-citanie.txt"
+        _locked.write_bytes(b"a = b\n")
+        _locked.chmod(0o444)
+
+        def _readonly(e):
+            e.set_cell(0, 1, "z")
+            e.save()
+            check(e.problem_label.text().startswith(rc.T("Slovník sa nepodarilo uložiť.")), "editor slovníka: chyba zápisu sa ukáže v okne")
+            e.reject()
+        if not (rc.ON_WINDOWS or os.access(_locked, os.W_OK)):
+            _steps.append(_readonly)
+            check(rc.edit_glossary(window, str(_locked), "fr") == "" and _read(_locked) == "a = b\n", "editor slovníka: súbor len na čítanie ostane")
+        _locked.chmod(0o644)
+        _csv = _tr_dir / "z-tabulky.csv"
+        _csv.write_bytes('\ufeffprinter;imprimante\r\n"a; b";"c ""d""";;\r\n'.encode())
+
+        def _edit_csv(e):
+            check([r[1] for r in e.rows] == ["printer", "a; b", ""] and e.rows[1][2] == 'c "d"', "editor slovníka: CSV s bodkočiarkami a úvodzovkami")
+            e.set_cell(0, 1, "l’imprimante")
+            e.save()
+        _steps.append(_edit_csv)
+        _copy = rc.edit_glossary(window, str(_csv), "cs")
+        check(_copy == str(_own / "slovnik-cs.txt") and _read(_csv).startswith("\ufeffprinter;imprimante")
+              and _read(_copy) == _header + 'printer = l’imprimante\na; b = c "d"\n', "editor slovníka: úprava CSV uloží kópiu, pôvodný nemení")
+
+        def _existing(e):
+            check(len(e.rows) == 4 and e.rows[0][1] == "Green Valley", "editor slovníka: Nový… nad existujúcim súborom ho otvorí")
+            e.reject()
+        _steps.append(_existing)
+        check(rc.create_glossary(window, "de") == "" and _read(_new).startswith(_header + "Green Valley"), "editor slovníka: existujúci slovník ostal")
+
+        def _as_text(e):
+            e.set_cell(0, 0, "a")
+            e.set_cell(0, 1, "b")
+            e.open_as_text()
+        _edited.clear()
+        _steps.append(_as_text)
+        _textual = rc.create_glossary(window, "pl")
+        check(bool(_textual) and _edited == [_textual] and _read(_textual) == _header + "a = b\n", "editor slovníka: „Otvoriť ako text“ uloží a otvorí")
+        check(not [f for f in os.listdir(_tr_dir) + os.listdir(_own) if f.startswith(".glossary-")], "editor slovníka: dočasný súbor neostal")
+        _new.write_text("x = y\n", encoding="utf-8")
         _g.accept()
         check(wait(lambda: _g.result() == _accepted, 20) and _g.options()["glossary"] == {"x": "y"}, "slovníky: úprava po výbere platí (nové čítanie pri Preložiť)")
         _g2 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
@@ -7594,23 +7723,54 @@ try:
                 or [_st.glossary_rows.itemAt(i).widget().text() for i in range(_st.glossary_rows.count())]
         check(_labels() == [rc.T("Žiadny jazyk zatiaľ nemá vlastný slovník.")], "slovníky: prázdny zoznam v Nastaveniach má jeden riadok")
         _st.glossary_language.setCurrentIndex(_st.glossary_language.findData("fr"))
-        _new = _tr_dir / "nastavenia-fr.txt"
+
+        def _from_settings(e):
+            e.set_cell(0, 0, "a")
+            e.set_cell(0, 1, "b")
+            e.save()
+        _steps.append(_from_settings)
         _st.new_glossary()
-        check(_asked[-1] == "slovnik-fr.txt" and rc.translate_glossaries() == {"fr": str(_new)} and any("nastavenia-fr.txt" in t for t in _labels()),
+        # Text riadku sa skracuje podľa šírky a písma, preto rozhoduje nápoveda s celou cestou.
+        _tips = [w.toolTip() for i in range(_st.glossary_rows.count()) for w in _st.glossary_rows.itemAt(i).widget().findChildren(rc.QLabel)]
+        check(rc.translate_glossaries() == {"fr": str(_own / "slovnik-fr.txt")} and any("slovnik-fr.txt" in t for t in _tips),
               "slovníky: Nový… v Nastaveniach priradí súbor jazyku")
+        _st.add_glossary("fr", str(_fr))
+        _broken.clear()
+        _st.use_picked("fr", str(_bad_file))
+        check(rc.translate_glossaries() == {"fr": str(_fr)} and len(_broken) == 1, "slovníky: zlý vybraný súbor sa nepriradí a povie sa prečo")
+        _st.use_picked("es", str(_csv))
+        check(rc.translate_glossaries().get("es") == str(_csv) and len(_broken) == 1, "slovníky: CSV z tabuľky sa dá vybrať rovno")
+
+        def _change_copy(e):
+            e.set_cell(0, 1, "upravené")
+            e.save()
+        _steps.append(_change_copy)
+        _st.edit_glossary("es", str(_csv))
+        check(rc.translate_glossaries().get("es") == str(_own / "slovnik-es.txt"), "slovníky: po úprave CSV sa priradí kópia")
+        rc.translate_set_glossary("es", "")
+        check(_st.glossary_help.isHidden(), "slovníky: pomoc je zbalená")
+        _st.glossary_help_link.linkActivated.emit("#")
+        _links: list = []
+        _real_external = rc.open_external
+        rc.open_external = _links.append
+        try:
+            check(not _st.glossary_help.isHidden() and not _links, "slovníky: pomoc sa rozbalí a nič sa samo neotvára")
+            for _link in _st.glossary_help.links:
+                _link.linkActivated.emit("#")
+        finally:
+            rc.open_external = _real_external
+        check(_links == [url for _title, url in rc.GLOSSARY_SITES] and all(u.startswith("https://") for u in _links), "slovníky: odkazy na terminológiu")
         _st.add_glossary("fr", str(_fr))
         check(rc.translate_glossaries() == {"fr": str(_fr)}, "slovníky: pridanie nahradí priradenie jazyka")
         _st.remove_glossary("fr")
         check(rc.translate_glossaries() == {} and _fr.exists(), "slovníky: Odobrať zabudne priradenie, súbor nezmaže")
     finally:
-        rc.ask_new_glossary_path, rc.open_glossary_editor = _real_ask, _real_edit
+        rc.GlossaryEditor.exec, rc.open_glossary_editor = _real_exec, _real_edit
+        rc.ask_discard_glossary, rc.ask_broken_glossary, rc.glossary_folder = _real_discard, _real_broken, _real_folder
         rc.Prefs.set("translateGlossaries", "")
-    # šablóna a texty vo všetkých šiestich jazykoch
+    # texty vo všetkých šiestich jazykoch
     _tables = json.loads((Path(rc.__file__).parent / "l10n.json").read_text(encoding="utf-8"))
-    _source = next(k for k in rc.EN if k.startswith("# Slovník pre preklad"))
-    _forms = [_source, rc.EN[_source]] + [_tables[c][_source.replace("%s", "%@")].replace("%@", "%s") for c in ("fr", "es", "cs", "pl")]
-    check(len(_forms) == 6 and all(rc.rsc_translate.parse_glossary(f % "x") == {} for f in _forms), "slovníky: šablóna v šiestich jazykoch je prázdny slovník")
-    _keys = ("Nový…", "Upraviť", "Slovníky", "Slovníky prekladu…", "Nový slovník", "slovnik.txt", "Používať vždy pre tento jazyk")
+    _keys = ("Nový…", "Upraviť", "Slovníky", "Slovníky prekladu…", "Výraz v origináli", "Otvoriť ako text", "slovnik.txt", "Používať vždy pre tento jazyk")
     check(all(k in rc.EN and all(k in _tables[c] for c in ("fr", "es", "cs", "pl")) for k in _keys), "slovníky: texty sú vo všetkých jazykoch")
     # menu AI
     _opened = []

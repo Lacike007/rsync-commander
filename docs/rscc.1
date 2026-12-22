@@ -300,7 +300,7 @@ Used by the macOS app: reads JSON lines from standard input (\fBmodels\fR, \fBsa
 Translates srt, vtt, txt, md, docx, odt and epub files, text subtitle tracks of MKV films (\fB\-\-tracks\fR lists them, \fB\-\-track\fR \fIN\fR picks one) and the text of PDFs and images offline through Ollama on this computer (always 127.0.0.1; models running in
 the cloud are refused, so the text never leaves the computer). Options: \fB\-\-from\fR \fILANGUAGE\fR (default: detected),
 \fB\-\-tone\fR \fBformal\fR|\fBinformal\fR, \fB\-\-model\fR \fINAME\fR, \fB\-\-glossary\fR \fIFILE\fR
-(UTF\-8, one entry per line \(lqsource = target\(rq, # starts a comment, at most 200 entries of at most 100 characters per side; only the terms
+(UTF\-8, one entry per line \(lqsource = target\(rq or two tab\-separated columns, or a .csv file; # starts a comment, at most 200 entries of at most 100 characters per side; only the terms
 found in a segment are sent to the model), \fB\-\-json\fR (a possible \fBwarning\fR, for example many segments returned unchanged, is included). The result is a new file next to the original
 (\fIcontract (en).docx\fR; a taken name gets a number); the original is never overwritten and Ctrl+C deletes the unfinished file.
 The translation is saved continuously (after every finished request, in a private folder of the app), so a crash or an interruption loses at most

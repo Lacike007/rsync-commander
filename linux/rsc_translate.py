@@ -31,6 +31,8 @@ Texty pre používateľa idú cez T(); volajúci si nastaví vlastný preklad (r
 from __future__ import annotations
 
 import contextlib
+import csv
+import errno
 import hashlib
 import http.client
 import io
@@ -2708,18 +2710,65 @@ def _glossary_ok(glossary: object) -> bool:
                     and not any(unicodedata.category(ch) in ("Cc", "Cs") for ch in k + v) for k, v in glossary.items()))
 
 
-def parse_glossary(text: str) -> dict[str, str]:
-    """Riadky „zdroj = cieľ“; # začína komentár, prázdne riadky sa preskočia. Najviac 200 položiek, strana najviac 100 znakov."""
+def _glossary_cells(line: str, delimiter: str) -> list[str] | None:
+    """Riadok tabuľky rozdelený na bunky bez prázdnych na konci; None, keď to taký riadok nie je (zlé úvodzovky)."""
+    try:
+        cells = [cell.strip() for cell in next(csv.reader([line], delimiter=delimiter, strict=True, skipinitialspace=True))]
+    except (csv.Error, StopIteration):
+        return None
+    while cells and not cells[-1]:
+        cells.pop()
+    return cells
+
+
+def _glossary_delimiter(lines: list[str]) -> str | None:
+    """Oddeľovač súboru .csv podľa prvého riadku s údajmi; None = v skutočnosti sú to riadky „zdroj = cieľ“."""
+    first = next((line.strip() for line in lines if line.strip() and not line.strip().startswith("#")), "")
+    if " = " in first:
+        return None
+    for delimiter in (";", "\t", ","):
+        cells = _glossary_cells(first, delimiter)
+        if cells is not None and len(cells) == 2 and all(cells):
+            return delimiter
+    return None
+
+
+def glossary_lines(text: str, table: bool = False):
+    """Po riadkoch (číslo, pôvodný riadok, zdroj, cieľ); komentár a prázdny riadok majú zdroj aj cieľ None.
+    Riadok s „=“ znamená vždy „zdroj = cieľ“, inak dva stĺpce oddelené tabulátorom (skopírované z tabuľky). `table` = súbor
+    .csv: čiarky alebo bodkočiarky s úvodzovkami, ako ich ukladajú tabuľkové programy."""
+    lines = text.lstrip("\ufeff").splitlines()
+    delimiter = _glossary_delimiter(lines) if table else None
+    for number, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            yield number, raw, None, None
+            continue
+        cells = None
+        if delimiter:
+            cells = _glossary_cells(line, delimiter)
+            if cells == []:   # prázdny riadok tabuľky (samé oddeľovače)
+                yield number, raw, None, None
+                continue
+        elif "=" in line:
+            cells = [part.strip() for part in line.split("=", 1)]
+        elif "\t" in line:
+            cells = [part.strip() for part in line.split("\t")]
+            while cells and not cells[-1]:
+                cells.pop()
+        if (cells is None or len(cells) != 2 or not all(cells)
+                or any(unicodedata.category(ch) in ("Cc", "Cs") for ch in cells[0] + cells[1])):
+            raise TranslateError(T("Slovník: riadok %d nemá tvar „zdroj = cieľ“.") % number)
+        yield number, raw, cells[0], cells[1]
+
+
+def parse_glossary(text: str, table: bool = False) -> dict[str, str]:
+    """Slovník ako {zdroj: cieľ}; # začína komentár, prázdne riadky sa preskočia. Najviac 200 položiek, strana najviac 100 znakov."""
     out: dict[str, str] = {}
     entries = 0
-    for number, line in enumerate(text.lstrip("\ufeff").splitlines(), 1):
-        line = line.strip()
-        if not line or line.startswith("#"):
+    for number, _raw, source, target in glossary_lines(text, table):
+        if source is None:
             continue
-        source, sep, target = line.partition("=")
-        source, target = source.strip(), target.strip()
-        if not sep or not source or not target or any(unicodedata.category(ch) in ("Cc", "Cs") for ch in source + target):
-            raise TranslateError(T("Slovník: riadok %d nemá tvar „zdroj = cieľ“.") % number)
         if len(source) > GLOSSARY_SIDE or len(target) > GLOSSARY_SIDE:
             raise TranslateError(T("Slovník: riadok %d je príliš dlhý (najviac %d znakov na stranu).") % (number, GLOSSARY_SIDE))
         entries += 1
@@ -2729,7 +2778,7 @@ def parse_glossary(text: str) -> dict[str, str]:
     return out
 
 
-def load_glossary(path: str) -> dict[str, str]:
+def glossary_text(path: str) -> str:
     try:
         if not stat.S_ISREG(os.stat(path).st_mode):   # rúra, zariadenie alebo priečinok by mohli čítanie zablokovať
             raise TranslateError(T("Slovník sa nepodarilo prečítať."))
@@ -2740,9 +2789,107 @@ def load_glossary(path: str) -> dict[str, str]:
     except OSError:
         raise TranslateError(T("Slovník sa nepodarilo prečítať.")) from None
     try:
-        return parse_glossary(data.decode("utf-8"))
+        return data.decode("utf-8")
     except UnicodeDecodeError:
         raise TranslateError(T("Slovník nie je text v UTF-8.")) from None
+
+
+def _is_table(path: str) -> bool:
+    return path.lower().endswith(".csv")
+
+
+def load_glossary(path: str) -> dict[str, str]:
+    return parse_glossary(glossary_text(path), _is_table(path))
+
+
+def read_glossary(path: str) -> tuple[list[str], list[list], bool]:
+    """Pre editor v appke: (pôvodné riadky, [číslo riadku od 0, zdroj, cieľ], je to tabuľka .csv). Limity tu nevadia: editor
+    ich ukáže a nedovolí uložiť. Riadok, ktorý sa nedá prečítať, je chyba s jeho číslom."""
+    lines: list[str] = []
+    rows: list[list] = []
+    for number, raw, source, target in glossary_lines(glossary_text(path), _is_table(path)):
+        lines.append(raw)
+        if source is not None:
+            rows.append([number - 1, source, target])
+    return lines, rows, _is_table(path)
+
+
+def glossary_row_ok(source: str, target: str) -> bool:
+    """Dá sa dvojica zapísať ako „zdroj = cieľ“ a znova rovnako prečítať?"""
+    return (all(0 < len(side) <= GLOSSARY_SIDE and side == side.strip()
+                and not any(unicodedata.category(ch) in ("Cc", "Cs", "Zl", "Zp") for ch in side) for side in (source, target))
+            and "=" not in source and not source.startswith("#"))
+
+
+def compose_glossary(lines: list[str], rows: list) -> str:
+    """Nový obsah súboru: komentáre a nezmenené riadky ostávajú tak, ako boli; zmenené sa prepíšu na svojom mieste,
+    zmazané vypadnú a nové (číslo riadku None) pribudnú na koniec."""
+    if len(rows) > GLOSSARY_MAX or not all(glossary_row_ok(source, target) for _line, source, target in rows):
+        raise ValueError("glossary")
+    old = {line: (source, target) for line, source, target in rows if line is not None}
+    out: list[str] = []
+    for index, raw in enumerate(lines):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            out.append(raw)
+        elif index in old:
+            source, target = old[index]
+            try:
+                same = next(glossary_lines(raw))[2:] == (source, target)
+            except TranslateError:
+                same = False
+            out.append(raw if same else f"{source} = {target}")
+    out += [f"{source} = {target}" for line, source, target in rows if line is None]
+    return "".join(line + "\n" for line in out)
+
+
+def _write_text_atomically(path: str, text: str) -> None:
+    """Cez dočasný súbor vedľa: pri chybe ostane pôvodný celý. Odkaz ostane odkazom, súbor len na čítanie sa neprepíše."""
+    path = os.path.realpath(path)
+    mode = 0o600
+    if os.path.exists(path):
+        if not os.path.isfile(path) or not os.access(path, os.W_OK):
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+    handle, temporary = tempfile.mkstemp(prefix=".glossary-", suffix=".tmp", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
+            out.write(text)
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(temporary)
+
+
+def write_glossary(path: str, lines: list[str], rows: list) -> str:
+    """Uloží slovník na svoje miesto; vráti cestu."""
+    _write_text_atomically(path, compose_glossary(lines, rows))
+    return path
+
+
+def write_new_glossary(folder: str, name: str, lines: list[str], rows: list) -> str:
+    """Nový slovník v priečinku appky (práva len pre používateľa). Existujúci súbor sa nikdy neprepíše: nový dostane číslo."""
+    text = compose_glossary(lines, rows)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    if os.path.islink(folder) or not os.path.isdir(folder):
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), folder)
+    stem, extension = os.path.splitext(os.path.basename(name))
+    for number in range(1, 1000):
+        path = os.path.join(folder, stem + (f" {number}" if number > 1 else "") + extension)
+        try:
+            handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        except FileExistsError:
+            continue
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
+                out.write(text)
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.remove(path)
+            raise
+        return path
+    raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), folder)
 
 
 PARTIAL_WORD = "čiastočný"   # súčasť mena čiastočného výsledku: „zmluva (sk, čiastočný).docx“

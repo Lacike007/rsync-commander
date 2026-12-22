@@ -51,6 +51,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 from xml.etree import ElementTree
 
 import rsc_devices  # TFTP a sériová konzola, spoločné s rscc_tui (vedľa tohto súboru)
@@ -81,7 +82,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QChe
                                QDateTimeEdit, QDoubleSpinBox, QGroupBox, QButtonGroup, QSpinBox, QFileDialog, QFileIconProvider, QFormLayout, QHBoxLayout, QHeaderView,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QRadioButton, QScrollArea, QSlider,
                                QMessageBox, QPlainTextEdit, QProgressBar, QTextEdit, QProgressDialog, QPushButton, QSizePolicy, QSpacerItem, QSplitter, QStyle, QStyleOptionMenuItem, QTableView, QToolTip,
-                               QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabBar, QTabWidget, QToolButton, QVBoxLayout, QWidget)
+                               QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabBar, QTabWidget, QToolButton, QVBoxLayout, QWidget, QAbstractItemDelegate,
+                               QStyledItemDelegate)
 
 VERSION = "3.5.0"
 ON_WINDOWS = sys.platform == "win32"
@@ -378,21 +380,38 @@ EN = {
     "neformálny": "informal",
     "Model": "Model",
     "Slovník (nepovinný)": "Glossary (optional)",
+    "Väčšinou ho netreba: bežné slová model pozná.": "You usually do not need one: the model knows ordinary words.",
+    "Okno Preložiť… vyberie slovník podľa cieľového jazyka. Pridaním sa doterajší slovník toho jazyka nahradí (súbor ostane).": "The Translate… window picks the glossary by the target language. Adding one replaces that language’s current glossary (the file stays).",
+    "# Jedna dvojica na riadok: zdroj = cieľ": "# One pair per line: source = target",
+    "Zahodiť zmeny?": "Discard changes?",
+    "Pokračovať v úprave": "Keep Editing",
+    "Zahodiť": "Discard",
+    "Otvoriť ako text": "Open as Text",
+    "Slovník: %s": "Glossary: %s",
+    "Každý riadok je jeden výraz a jeho preklad, napríklad „Mr. Smith“ → „pán Smith“.": "Each row is one term and its translation, for example “Mr. Smith” → “Herr Smith”.",
+    "Výraz v origináli": "Original term",
+    "Pridať riadok": "Add row",
+    "Odstrániť riadok": "Remove row",
+    "Súbor z tabuľky ostane bez zmeny; upravený slovník sa uloží ako kópia v appke.": "The spreadsheet file stays unchanged; the edited glossary is saved as a copy inside the app.",
+    "Riadok %d: doplňte obe strany.": "Row %d: fill in both sides.",
+    "Riadok %d: najviac %d znakov na každej strane.": "Row %d: at most %d characters on each side.",
+    "Riadok %d: obsahuje riadiaci znak.": "Row %d: contains a control character.",
+    "Riadok %d: výraz v origináli nesmie obsahovať „=“ ani začínať znakom „#“.": "Row %d: the original term must not contain “=” or start with “#”.",
+    "Najviac %d položiek (teraz %d).": "At most %d entries (now %d).",
+    "Slovník sa nepodarilo uložiť.": "The glossary could not be saved.",
+    "Slovník sa nepodarilo prečítať.": "The glossary could not be read.",
+    "Čo je slovník a kde ho vziať?": "What is a glossary and where to get one?",
+    "Slovník je zoznam výrazov, ktoré sa majú preložiť presne podľa vás: mená, odborné pojmy, názvy vo firme. Bežné slová doň netreba, model ich pozná.\n\nPríklady:\nGreen Valley → Green Valley (meno ostane)\nMr. Smith → pán Smith\nprinter → tlačiareň\n\nVytvoríte ho tlačidlom „Nový…“: vpíšete dvojice, alebo do tabuľky vložíte dva stĺpce skopírované z tabuľkového programu. Cez „Vybrať…“ sa dá použiť aj súbor s dvoma stĺpcami uložený ako CSV (UTF-8) alebo text s tabulátormi.\n\nÚradné výrazy si môžete vyhľadať na týchto stránkach a potrebné si prepísať:": "A glossary is a list of terms that are to be translated exactly your way: names, technical terms, names used in your company. Ordinary words do not belong in it, the model knows them.\n\nExamples:\nGreen Valley → Green Valley (the name stays)\nMr. Smith → Herr Smith\nprinter → Drucker\n\nMake one with the “New…” button: type the pairs, or paste two columns copied from a spreadsheet into the table. With “Choose…” you can also use a two-column file saved as CSV (UTF-8) or as tab-separated text.\n\nYou can look up official terms on these sites and copy the ones you need:",
     "Bez slovníka": "No glossary",
     "Vyberte súbor so slovníkom": "Choose the glossary file",
     "Nový…": "New…",
     "Upraviť": "Edit",
     "Slovníky": "Glossaries",
     "Slovníky prekladu…": "Translation Glossaries…",
-    "Nový slovník": "New glossary",
     "slovnik.txt": "glossary.txt",
     "Používať vždy pre tento jazyk": "Always use for this language",
     "Žiadny jazyk zatiaľ nemá vlastný slovník.": "No language has its own glossary yet.",
-    "Slovník sa nepodarilo vytvoriť.": "The glossary could not be created.",
     "Slovník „%s“ sa nepoužije: %s": "The glossary “%s” will not be used: %s",
-    "Slovník určí, ako sa majú prekladať mená a odborné výrazy. Väčšinou ho netreba; ak ho nemáte, vytvorte si ho cez „Nový…“.": "A glossary says how names and technical terms are to be translated. You usually do not need one; if you have none, create it with “New…”.",
-    "Slovník určí, ako sa majú prekladať mená a odborné výrazy; väčšinou ho netreba. Okno Preložiť… ho vyberie podľa cieľového jazyka. Pridaním sa doterajší slovník toho jazyka nahradí (súbor ostane).": "A glossary says how names and technical terms are to be translated; you usually do not need one. The Translate… window picks it by the target language. Adding one replaces that language’s current glossary (the file stays).",
-    "# Slovník pre preklad do jazyka: %s\n#\n# Na čo je: mená, odborné výrazy a slová, ktoré sa majú vždy preložiť rovnako.\n# Väčšinou ho netreba.\n#\n# Ako sa píše: na každý riadok jedna dvojica\n#     zdroj = cieľ\n# Najviac 200 položiek, každá strana najviac 100 znakov.\n# Riadky začínajúce # sú poznámky a nepoužijú sa.\n#\n# Príklady, ukazujú len zápis (ak chcete riadok použiť, zmažte na jeho začiatku #):\n# printer = tlačiareň\n# Mr. Smith = pán Smith\n# Green Valley = Green Valley\n#\n# Svoje riadky napíšte pod tento text, súbor uložte a potom spustite preklad.\n": "# Glossary for translation into: %s\n#\n# What it is for: names, technical terms and words that must always be translated the same way.\n# You usually do not need one.\n#\n# How to write it: one pair per line\n#     source = target\n# At most 200 entries, each side at most 100 characters.\n# Lines starting with # are comments and are not used.\n#\n# Examples, they only show the format (to use a line, delete the # at its start):\n# printer = Drucker\n# Mr. Smith = Herr Smith\n# Green Valley = Green Valley\n#\n# Write your own lines below this text, save the file and then start the translation.\n",
     "Zrušiť výber": "Clear Selection",
     "Preložiť": "Translate",
     "Začať odznova": "Start Over",
@@ -23118,31 +23137,9 @@ def glossary_file_name(code: str) -> str:
     return f"{stem}-{code}{extension}"
 
 
-def glossary_template(code: str) -> str:
-    """Obsah nového slovníka: samé komentáre, takže kým sa v ňom nič neupraví, je to to isté ako bez slovníka."""
-    return T("# Slovník pre preklad do jazyka: %s\n#\n# Na čo je: mená, odborné výrazy a slová, ktoré sa majú vždy preložiť rovnako.\n# Väčšinou ho netreba.\n#\n# Ako sa píše: na každý riadok jedna dvojica\n#     zdroj = cieľ\n# Najviac 200 položiek, každá strana najviac 100 znakov.\n# Riadky začínajúce # sú poznámky a nepoužijú sa.\n#\n# Príklady, ukazujú len zápis (ak chcete riadok použiť, zmažte na jeho začiatku #):\n# printer = tlačiareň\n# Mr. Smith = pán Smith\n# Green Valley = Green Valley\n#\n# Svoje riadky napíšte pod tento text, súbor uložte a potom spustite preklad.\n") % rsc_translate.language_label(code, LANG_CODE)
-
-
-def write_glossary_template(path: str, code: str) -> None:
-    """Zapíše šablónu atomicky: pri chybe ostane pôvodný súbor celý. Odkaz ostane odkazom, súbor len na čítanie sa neprepíše."""
-    path = os.path.realpath(path)
-    if os.path.exists(path) and not os.access(path, os.W_OK):
-        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
-    handle, temporary = tempfile.mkstemp(prefix=".glossary-", suffix=".tmp", dir=os.path.dirname(os.path.abspath(path)))
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as out:
-            out.write(glossary_template(code))
-        os.chmod(temporary, stat.S_IMODE(os.stat(path).st_mode) if os.path.exists(path) else 0o644)
-        os.replace(temporary, path)
-    finally:
-        with contextlib.suppress(OSError):
-            os.remove(temporary)
-
-
-def ask_new_glossary_path(parent: QWidget, name: str) -> str:
-    """Kam uložiť nový slovník (v teste sa nahradí; na prepísanie sa pýta samotné okno uloženia)."""
-    documents = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation) or str(Path.home())
-    return QFileDialog.getSaveFileName(parent, T("Nový slovník"), os.path.join(documents, name), "")[0]
+def glossary_folder() -> Path:
+    """Priečinok slovníkov vytvorených v appke (vedľa ostatných údajov prekladu; práva len pre používateľa)."""
+    return data_dir() / "glossaries"
 
 
 def open_glossary_editor(parent: QWidget, path: str) -> None:
@@ -23152,18 +23149,419 @@ def open_glossary_editor(parent: QWidget, path: str) -> None:
         QMessageBox.warning(parent, "Rsync Commander", problem)
 
 
+def ask_discard_glossary(parent: QWidget) -> bool:
+    """True = zahodiť neuložené zmeny (v teste sa nahradí)."""
+    box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Zahodiť zmeny?"), parent=parent)
+    stay = box.addButton(T("Pokračovať v úprave"), QMessageBox.ButtonRole.RejectRole)
+    discard = box.addButton(T("Zahodiť"), QMessageBox.ButtonRole.DestructiveRole)
+    box.setDefaultButton(stay)
+    box.setEscapeButton(stay)
+    box.exec()
+    return box.clickedButton() is discard
+
+
+def ask_broken_glossary(parent: QWidget, message: str) -> bool:
+    """Súbor, ktorý sa nedá prečítať: True = otvoriť ho ako text (v teste sa nahradí)."""
+    box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", "", parent=parent)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setText(message)
+    as_text = box.addButton(T("Otvoriť ako text"), QMessageBox.ButtonRole.AcceptRole)
+    cancel = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+    box.setEscapeButton(cancel)
+    box.exec()
+    return box.clickedButton() is as_text
+
+
+class ElidedLabel(QLabel):
+    """Jeden riadok textu skrátený v strede podľa skutočnej šírky (a teda aj písma); celý text patrí do nápovedy."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.full = text
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setText(text)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.setText(self.fontMetrics().elidedText(self.full, Qt.TextElideMode.ElideMiddle, max(0, self.contentsRect().width())))
+
+
+class GlossaryDelegate(QStyledItemDelegate):
+    """Klávesy v rozpísanej bunke: Enter a Tab idú ďalej, Esc ruší celé okno, vloženie viacerých riadkov naplní tabuľku."""
+
+    def __init__(self, dialog: "GlossaryEditor") -> None:
+        super().__init__(dialog)
+        self.dialog = dialog
+
+    def createEditor(self, parent, option, index):  # noqa: N802
+        editor = QLineEdit(parent)
+        editor.setFrame(False)
+        editor.textEdited.connect(lambda text, row=index.row(), column=index.column(): self.dialog.typed(row, column, text))
+        editor.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        editor.customContextMenuRequested.connect(lambda point, editor=editor: self.menu(editor, point))
+        return editor
+
+    def menu(self, editor: QLineEdit, point) -> None:
+        menu = editor.createStandardContextMenu()
+        for action in menu.actions():
+            if action.objectName() == "edit-paste":
+                action.triggered.disconnect()
+                action.triggered.connect(lambda _c=False: self.paste_into(editor))
+        menu.exec(editor.mapToGlobal(point))
+
+    def paste_into(self, editor: QLineEdit) -> None:
+        index = self.dialog.table.currentIndex()
+        if not self.dialog.paste(QApplication.clipboard().text(), index.row(), index.column()):
+            editor.paste()
+
+    def eventFilter(self, editor, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.KeyPress:
+            key = event.key()
+            if event.matches(QKeySequence.StandardKey.Paste):
+                self.paste_into(editor)
+                return True
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                self.dialog.save()
+                return True
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                index = self.dialog.table.currentIndex()
+                self.commitData.emit(editor)
+                self.closeEditor.emit(editor, QAbstractItemDelegate.EndEditHint.NoHint)
+                self.dialog.move_from(index.row(), index.column(), key != Qt.Key.Key_Backtab)
+                return True
+            if key == Qt.Key.Key_Escape:
+                self.commitData.emit(editor)
+                self.closeEditor.emit(editor, QAbstractItemDelegate.EndEditHint.NoHint)
+                self.dialog.reject()
+                return True
+        return super().eventFilter(editor, event)
+
+
+class GlossaryTable(QTableWidget):
+    def __init__(self, dialog: "GlossaryEditor") -> None:
+        super().__init__(0, 2, dialog)
+        self.dialog = dialog
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.matches(QKeySequence.StandardKey.Paste):
+            row = self.currentRow() if self.currentRow() >= 0 else self.rowCount() - 1
+            self.dialog.paste(QApplication.clipboard().text(), row, 0, always=True)
+        elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier):
+            if self.currentItem() is not None:
+                self.editItem(self.currentItem())
+        else:
+            super().keyPressEvent(event)
+
+
+class GlossaryEditor(QDialog):
+    """Slovník ako tabuľka dvoch stĺpcov: nikto nemusí poznať formát súboru. Riadok je [číslo riadku v súbore alebo None,
+    originál, preklad]; posledný je vždy prázdny, pripravený na písanie. Po prijatí je uložený súbor v `saved_path`."""
+
+    def __init__(self, parent: QWidget, code: str, path: str = "", lines: list | None = None, rows: list | None = None,
+                 table: bool = False) -> None:
+        super().__init__(parent)
+        self.code = code
+        self.path = path
+        self.lines = [T("# Jedna dvojica na riadok: zdroj = cieľ")] if lines is None else list(lines)
+        self.is_table = table          # .csv: do pôvodného súboru sa nepíše, uloží sa kópia v appke
+        self.original = [list(row) for row in rows or []]
+        self.rows = [list(row) for row in rows or []] + [[None, "", ""]]
+        self.saved_path = ""
+        self.setWindowTitle(T("Slovník: %s") % rsc_translate.language_label(code, LANG_CODE))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
+        intro = QLabel(T("Každý riadok je jeden výraz a jeho preklad, napríklad „Mr. Smith“ → „pán Smith“."))
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        self.table = GlossaryTable(self)
+        self.table.setHorizontalHeaderLabels([T("Výraz v origináli"), T("Preklad")])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().setDefaultSectionSize(self.fontMetrics().height() + 10)
+        self.table.setItemDelegate(GlossaryDelegate(self))
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.AllEditTriggers)
+        self.table.setTabKeyNavigation(True)
+        self.table.setMinimumHeight(220)
+        layout.addWidget(self.table, 1)
+        tools = QHBoxLayout()
+        self.add_button, self.remove_button = QPushButton("+"), QPushButton("−")
+        for button, title, slot in ((self.add_button, T("Pridať riadok"), self.add_row),
+                                    (self.remove_button, T("Odstrániť riadok"), self.remove_selected)):
+            button.setToolTip(title)
+            button.setAccessibleName(title)
+            button.setAutoDefault(False)
+            button.setFixedWidth(44)
+            button.clicked.connect(lambda _c=False, slot=slot: slot())
+            tools.addWidget(button)
+        tools.addStretch(1)
+        self.text_button = QPushButton(T("Otvoriť ako text"))
+        self.text_button.setAutoDefault(False)
+        self.text_button.clicked.connect(lambda _c=False: self.open_as_text())
+        tools.addWidget(self.text_button)
+        layout.addLayout(tools)
+        if table:
+            note = QLabel(T("Súbor z tabuľky ostane bez zmeny; upravený slovník sa uloží ako kópia v appke."))
+            note.setWordWrap(True)
+            note.setStyleSheet("color: palette(placeholder-text)")
+            layout.addWidget(note)
+        self.problem_label = QLabel()
+        self.problem_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.problem_label.setWordWrap(True)
+        self.problem_label.setStyleSheet("color: #e5484d;")
+        self.problem_label.setMinimumHeight(self.fontMetrics().height() * 2 + 4)
+        layout.addWidget(self.problem_label)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        self.save_button = self.buttons.button(QDialogButtonBox.StandardButton.Save)
+        self.save_button.setText(T("Uložiť"))
+        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(T("Zrušiť"))
+        for button in self.buttons.buttons():
+            button.setAutoDefault(False)   # samotný Enter patrí tabuľke (ďalšia bunka); uložiť sa dá aj Ctrl+Enter
+        self.buttons.accepted.connect(self.save)
+        self.buttons.rejected.connect(self.reject)
+        QShortcut(QKeySequence("Ctrl+Return"), self, activated=self.save)
+        layout.addWidget(self.buttons)
+        self.fill()
+        self.resize(520, 440)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        QTimer.singleShot(0, self, lambda: self.edit_cell(len(self.rows) - 1, 0))
+
+    def fill(self) -> None:
+        self.table.setRowCount(len(self.rows))
+        for index, row in enumerate(self.rows):
+            for column in (0, 1):
+                self.table.setItem(index, column, QTableWidgetItem(row[column + 1]))
+        self.validate()
+
+    def edit_cell(self, row: int, column: int) -> None:
+        if 0 <= row < self.table.rowCount():
+            self.table.setCurrentCell(row, column)   # už to samo môže začať úpravu
+            if self.table.state() != QAbstractItemView.State.EditingState:
+                self.table.editItem(self.table.item(row, column))
+
+    def append_empty(self) -> None:
+        self.rows.append([None, "", ""])
+        index = len(self.rows) - 1
+        self.table.insertRow(index)
+        for column in (0, 1):
+            self.table.setItem(index, column, QTableWidgetItem(""))
+
+    @staticmethod
+    def empty(row: list) -> bool:
+        return not row[1].strip() and not row[2].strip()
+
+    def typed(self, row: int, column: int, text: str) -> None:
+        if not 0 <= row < len(self.rows):
+            return
+        self.rows[row][column + 1] = text
+        if row == len(self.rows) - 1 and not self.empty(self.rows[row]):
+            self.append_empty()
+        self.validate()
+
+    def set_cell(self, row: int, column: int, text: str) -> None:
+        self.typed(row, column, text)
+        self.table.item(row, column).setText(text)
+
+    def move_from(self, row: int, column: int, forward: bool) -> None:
+        """Enter a Tab: originál → preklad → originál ďalšieho riadku (na konci pribudne nový); Shift+Tab opačne."""
+        if forward and column == 1 and row == len(self.rows) - 1 and not self.empty(self.rows[row]):
+            self.append_empty()
+        cell = row * 2 + column + (1 if forward else -1)
+        if 0 <= cell < len(self.rows) * 2:
+            self.edit_cell(cell // 2, cell % 2)
+
+    def paste(self, text: str, row: int, column: int, always: bool = False) -> bool:
+        """Dva stĺpce z tabuľkového programu (tabulátor) alebo riadky „a = b“ naplnia riadky od zvoleného. False = obyčajný
+        text jednej bunky (vloží ho pole samo)."""
+        pieces = [piece for piece in text.splitlines() if piece.strip()]
+        structured = len(pieces) > 1 or bool(pieces) and ("\t" in pieces[0] or " = " in pieces[0])
+        if not pieces or not (structured or always):
+            return False
+        pairs: list[tuple[str, str | None]] = []
+        for piece in pieces:
+            if "\t" in piece:
+                cells = [cell.strip() for cell in piece.split("\t")]
+                while len(cells) > 1 and not cells[-1]:
+                    cells.pop()
+                pairs.append((cells[0], " ".join(cells[1:]) if len(cells) > 1 else None))
+            elif "=" in piece:
+                source, _sep, target = piece.partition("=")
+                pairs.append((source.strip(), target.strip()))
+            else:
+                pairs.append((piece.strip(), None))
+        focused = QApplication.focusWidget()
+        if isinstance(focused, QLineEdit) and self.table.isAncestorOf(focused):
+            self.table.itemDelegate().closeEditor.emit(focused, QAbstractItemDelegate.EndEditHint.NoHint)
+        at = max(0, min(row, len(self.rows) - 1))
+        if not self.empty(self.rows[at]) and pairs[0][1] is not None:
+            at = len(self.rows) - 1   # hotová dvojica sa neprepíše
+        for first, second in pairs:
+            if at >= len(self.rows):
+                self.rows.append([None, "", ""])
+            if second is not None:
+                if not self.empty(self.rows[at]):
+                    self.rows.insert(at, [None, "", ""])
+                self.rows[at][1:] = [first, second]
+            else:
+                self.rows[at][2 if column == 1 else 1] = first
+            at += 1
+        if not self.empty(self.rows[-1]):
+            self.rows.append([None, "", ""])
+        self.fill()
+        return True
+
+    def add_row(self) -> None:
+        if not self.empty(self.rows[-1]):
+            self.append_empty()
+        self.edit_cell(len(self.rows) - 1, 0)
+
+    def remove_selected(self) -> None:
+        chosen = {index.row() for index in self.table.selectedIndexes()} or {self.table.currentRow()}
+        self.remove_rows(chosen)
+
+    def remove_rows(self, chosen: set) -> None:
+        self.rows = [row for index, row in enumerate(self.rows) if index not in chosen]
+        if not self.rows or not self.empty(self.rows[-1]):
+            self.rows.append([None, "", ""])
+        self.fill()
+
+    def filled(self) -> list:
+        return [[line, source.strip(), target.strip()] for line, source, target in self.rows if source.strip() or target.strip()]
+
+    def changed(self) -> bool:
+        return self.filled() != self.original
+
+    def problem(self) -> str:
+        """Prečo sa nedá uložiť (prázdne = dá). Tie isté pravidlá stráži aj jadro."""
+        side_max, entries = rsc_translate.GLOSSARY_SIDE, rsc_translate.GLOSSARY_MAX
+        for number, row in enumerate(self.rows, 1):
+            if self.empty(row):
+                continue
+            source, target = row[1].strip(), row[2].strip()
+            if not source or not target:
+                return T("Riadok %d: doplňte obe strany.") % number
+            if len(source) > side_max or len(target) > side_max:
+                return T("Riadok %d: najviac %d znakov na každej strane.") % (number, side_max)
+            if any(unicodedata.category(ch) in ("Cc", "Cs", "Zl", "Zp") for ch in source + target):
+                return T("Riadok %d: obsahuje riadiaci znak.") % number
+            if "=" in source or source.startswith("#"):
+                return T("Riadok %d: výraz v origináli nesmie obsahovať „=“ ani začínať znakom „#“.") % number
+        count = len(self.filled())
+        return T("Najviac %d položiek (teraz %d).") % (entries, count) if count > entries else ""
+
+    def validate(self) -> None:
+        problem = self.problem()
+        self.problem_label.setText(problem)
+        self.save_button.setEnabled(not problem)
+
+    def write(self) -> str:
+        """Zapíše slovník (keď ho treba) a vráti jeho súbor; prázdny = chyba je ukázaná v okne."""
+        if self.problem():
+            self.validate()
+            return ""
+        if self.path and not self.changed():
+            return self.path
+        rows, lines = self.filled(), self.lines
+        if self.is_table:
+            lines = [T("# Jedna dvojica na riadok: zdroj = cieľ")] + [line for line in self.lines if line.strip().startswith("#")]
+            rows = [[None, source, target] for _line, source, target in rows]
+        try:
+            if not self.path or self.is_table:
+                return rsc_translate.write_new_glossary(str(glossary_folder()), glossary_file_name(self.code), lines, rows)
+            return rsc_translate.write_glossary(self.path, lines, rows)
+        except (OSError, ValueError) as problem:
+            self.problem_label.setText(T("Slovník sa nepodarilo uložiť.") + " " + (getattr(problem, "strerror", "") or ""))
+            return ""
+
+    def save(self) -> None:
+        path = self.write()
+        if path:
+            self.saved_path = path
+            self.accept()
+
+    def open_as_text(self) -> None:
+        """Súbor z tabuľky bez úprav sa otvorí ten pôvodný; inak sa najprv uloží, aby v editore bolo to, čo vidno."""
+        path = self.write()
+        if path:
+            self.saved_path = path
+            open_glossary_editor(self.parentWidget(), path)
+            self.accept()
+
+    def reject(self) -> None:
+        if not self.changed() or ask_discard_glossary(self):
+            super().reject()
+
+
 def create_glossary(parent: QWidget, code: str) -> str:
-    """Vytvorí šablónu slovníka a otvorí ju v editore; vráti cestu, prázdnu pri zrušení alebo chybe."""
-    path = ask_new_glossary_path(parent, glossary_file_name(code))
-    if not path:
-        return ""
+    """„Nový…“: miesto vyberá appka; keď tam slovník toho jazyka už je, upraví sa ten. Vráti cestu, prázdnu pri zrušení."""
+    path = glossary_folder() / glossary_file_name(code)
+    if path.exists():
+        return edit_glossary(parent, str(path), code)
+    dialog = GlossaryEditor(parent, code)
+    dialog.exec()
+    return dialog.saved_path
+
+
+def edit_glossary(parent: QWidget, path: str, code: str) -> str:
+    """„Upraviť“: tabuľka nad súborom. Súbor, ktorý sa nedá prečítať, sa neprepisuje – ponúkne sa textový editor."""
     try:
-        write_glossary_template(path, code)
-    except OSError as problem:
-        QMessageBox.warning(parent, "Rsync Commander", T("Slovník sa nepodarilo vytvoriť.") + " " + (problem.strerror or ""))
+        lines, rows, table = rsc_translate.read_glossary(path)
+    except rsc_translate.TranslateError as problem:
+        if ask_broken_glossary(parent, str(problem)):
+            open_glossary_editor(parent, path)
         return ""
-    open_glossary_editor(parent, path)
-    return path
+    dialog = GlossaryEditor(parent, code, path, lines, rows, table)
+    dialog.exec()
+    return dialog.saved_path
+
+
+GLOSSARY_SITES = (("IATE", "https://iate.europa.eu"),
+                  ("Microsoft Terminology", "https://learn.microsoft.com/en-us/globalization/reference/microsoft-terminology"))
+
+
+class GlossaryHelp(QWidget):
+    """Krátka pomoc k slovníku: v Nastaveniach sa rozbalí pod odkazom, z okna Preložiť… sa otvorí v okienku."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.text = QLabel(T("Slovník je zoznam výrazov, ktoré sa majú preložiť presne podľa vás: mená, odborné pojmy, názvy vo firme. Bežné slová doň netreba, model ich pozná.\n\nPríklady:\nGreen Valley → Green Valley (meno ostane)\nMr. Smith → pán Smith\nprinter → tlačiareň\n\nVytvoríte ho tlačidlom „Nový…“: vpíšete dvojice, alebo do tabuľky vložíte dva stĺpce skopírované z tabuľkového programu. Cez „Vybrať…“ sa dá použiť aj súbor s dvoma stĺpcami uložený ako CSV (UTF-8) alebo text s tabulátormi.\n\nÚradné výrazy si môžete vyhľadať na týchto stránkach a potrebné si prepísať:"))
+        self.text.setTextFormat(Qt.TextFormat.PlainText)
+        self.text.setWordWrap(True)
+        self.text.setStyleSheet("color: palette(placeholder-text)")
+        layout.addWidget(self.text)
+        self.links: list[QLabel] = []
+        for title, url in GLOSSARY_SITES:
+            link = glossary_link(title, lambda url=url: open_external(url))
+            link.setToolTip(url)
+            self.links.append(link)
+            layout.addWidget(link)
+
+
+def glossary_link(title: str, slot: Callable) -> QLabel:
+    link = QLabel(f'<a href="#">{html.escape(title)}</a>')
+    link.setTextFormat(Qt.TextFormat.RichText)
+    link.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+    link.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+    link.linkActivated.connect(lambda _link: slot())
+    return link
+
+
+def glossary_help_dialog(parent: QWidget) -> QDialog:
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(T("Čo je slovník a kde ho vziať?"))
+    layout = QVBoxLayout(dialog)
+    layout.addWidget(GlossaryHelp())
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+    buttons.button(QDialogButtonBox.StandardButton.Close).setText(T("Zavrieť"))
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    dialog.setFixedWidth(460)
+    dialog.resize(460, layout.totalHeightForWidth(460))
+    return dialog
 
 
 # -- sťahovanie a mazanie prekladových modelov (len po kliknutí a potvrdení) a inštalácia Ollamy
@@ -23930,7 +24328,9 @@ class TranslateDialog(QDialog):
             glossary_row.addWidget(button)
         glossary_row.addStretch(1)
         glossary_box.addLayout(glossary_row)
-        self.glossary_note = QLabel(T("Slovník určí, ako sa majú prekladať mená a odborné výrazy. Väčšinou ho netreba; ak ho nemáte, vytvorte si ho cez „Nový…“."))
+        self.glossary_help = glossary_link(T("Čo je slovník a kde ho vziať?"), lambda: glossary_help_dialog(self).exec())
+        glossary_box.addWidget(self.glossary_help)
+        self.glossary_note = QLabel(T("Väčšinou ho netreba: bežné slová model pozná."))
         self.glossary_note.setWordWrap(True)
         self.glossary_note.setStyleSheet("color: palette(placeholder-text)")
         glossary_box.addWidget(self.glossary_note)
@@ -24362,7 +24762,13 @@ class TranslateSettingsTab(QWidget):
         layout.addWidget(heading(T("Slovníky")))
         layout.addLayout(self.glossary_rows)
         layout.addLayout(glossary_add)
-        layout.addWidget(small(T("Slovník určí, ako sa majú prekladať mená a odborné výrazy; väčšinou ho netreba. Okno Preložiť… ho vyberie podľa cieľového jazyka. Pridaním sa doterajší slovník toho jazyka nahradí (súbor ostane).")))
+        layout.addWidget(small(T("Okno Preložiť… vyberie slovník podľa cieľového jazyka. Pridaním sa doterajší slovník toho jazyka nahradí (súbor ostane).")))
+        self.glossary_help = GlossaryHelp()
+        self.glossary_help.hide()
+        self.glossary_help_link = glossary_link(T("Čo je slovník a kde ho vziať?"),
+                                                lambda: self.glossary_help.setVisible(self.glossary_help.isHidden()))
+        layout.addWidget(self.glossary_help_link)
+        layout.addWidget(self.glossary_help)
         layout.addWidget(heading(T("Katalóg modelov")))
         layout.addLayout(self.catalog_box)
         self.fill_glossaries()
@@ -24400,13 +24806,11 @@ class TranslateSettingsTab(QWidget):
             line = QWidget()
             row = QHBoxLayout(line)
             row.setContentsMargins(0, 0, 0, 0)
-            label = QLabel()
-            label.setTextFormat(Qt.TextFormat.PlainText)
-            label.setText(label.fontMetrics().elidedText(f"{name} – {os.path.basename(path)}", Qt.TextElideMode.ElideMiddle, 300))
+            label = ElidedLabel(f"{name} – {os.path.basename(path)}")
             label.setToolTip(f"<qt>{html.escape(path)}</qt>" if path else "")
             row.addWidget(label, 1)
             edit = QPushButton(T("Upraviť"))
-            edit.clicked.connect(lambda _c=False, path=path: open_glossary_editor(self.window(), path))
+            edit.clicked.connect(lambda _c=False, code=code, path=path: self.edit_glossary(code, path))
             remove = QPushButton(T("Odobrať"))
             remove.clicked.connect(lambda _c=False, code=code: self.remove_glossary(code))
             row.addWidget(edit)
@@ -24425,7 +24829,22 @@ class TranslateSettingsTab(QWidget):
 
     def pick_glossary(self) -> None:
         code = self.glossary_language.currentData()
-        self.add_glossary(code, QFileDialog.getOpenFileName(self, T("Vyberte súbor so slovníkom"), "", "")[0])
+        self.use_picked(code, QFileDialog.getOpenFileName(self, T("Vyberte súbor so slovníkom"), "", "")[0])
+
+    def use_picked(self, code: str, path: str) -> None:
+        """Vybraný súbor sa hneď prečíta: zlý sa jazyku nepriradí a povie sa, na ktorom riadku."""
+        if not path:
+            return
+        try:
+            rsc_translate.read_glossary(path)
+        except rsc_translate.TranslateError as problem:
+            if ask_broken_glossary(self.window(), str(problem)):
+                open_glossary_editor(self.window(), path)
+            return
+        self.add_glossary(code, path)
+
+    def edit_glossary(self, code: str, path: str) -> None:
+        self.add_glossary(code, edit_glossary(self.window(), path, code))
 
     def new_glossary(self) -> None:
         code = self.glossary_language.currentData()

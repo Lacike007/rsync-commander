@@ -373,6 +373,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
         root.layoutSubtreeIfNeeded()
         var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: root.fittingSize))
         frame.origin = NSPoint(x: window.frame.minX, y: top - frame.height)
+        // Spodok okna (tlačidlá) ostane na obrazovke: keď by vyšiel pod ňu, okno sa posunie hore.
+        if let visible = window.screen?.visibleFrame, frame.minY < visible.minY {
+            frame.origin.y = min(visible.minY, visible.maxY - frame.height)
+        }
         window.setFrame(frame, display: true, animate: window.isVisible)
     }
 
@@ -404,6 +408,22 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
                 shoot((item.identifier as? String) ?? "tab")
             }
         }
+    }
+
+    // Len pre --translate-selftest (okno sa v ňom neotvára).
+    var translatePageForTest: ScrollPage? { translatePane.view.enclosingScrollView as? ScrollPage }
+    func showTranslateForTest() {
+        tabs.selectTabViewItem(withIdentifier: "aiTabs")
+        for tabView in innerTabs where tabView.indexOfTabViewItem(withIdentifier: "translate") != NSNotFound { tabView.selectTabViewItem(withIdentifier: "translate") }
+        fitTabs(keepTop: true)
+    }
+    func showOtherTabForTest() { tabs.selectTabViewItem(at: 0) }
+    func toggleGlossaryHelpForTest() {
+        translatePane.glossaryHelp.isHidden.toggle()
+        fitTabs(keepTop: true)
+    }
+    var glossaryHelpTopForTest: CGFloat? {
+        translatePageForTest?.documentView.map { translatePane.glossaryHelp.convert(translatePane.glossaryHelp.bounds, to: $0).minY }
     }
 
     func show() {
@@ -736,8 +756,12 @@ final class InnerTabsHolder: NSView {
     }
 }
 
-/// Karta, ktorá by bola vyššia než obrazovka (Preklad: slovníky a katalóg modelov), sa posúva.
+/// Vysoká karta (Preklad: slovníky a katalóg modelov) sa posúva: okno Nastavení ostane pohodlne nízke a posuvník je stále vidno.
 final class ScrollPage: NSScrollView {
+    /// Najväčšia výška karty; s okrajmi, dvoma radmi kariet a titulkom má okno najviac asi 640 bodov.
+    static let tallest: CGFloat = 510
+    /// Toľko z okna je mimo karty (titulok, okraje, dva rady kariet).
+    static let chrome: CGFloat = 130
     private let page: NSView
     private var width: NSLayoutConstraint?
     private var height: NSLayoutConstraint?
@@ -747,7 +771,7 @@ final class ScrollPage: NSScrollView {
         super.init(frame: .zero)
         drawsBackground = false
         hasVerticalScroller = true
-        autohidesScrollers = true
+        autohidesScrollers = false
         let document = GlossaryFlippedView()
         document.translatesAutoresizingMaskIntoConstraints = false
         page.translatesAutoresizingMaskIntoConstraints = false
@@ -771,11 +795,15 @@ final class ScrollPage: NSScrollView {
 
     required init?(coder: NSCoder) { nil }
 
+    /// Výška karty pre obrazovku s danou viditeľnou výškou.
+    static func limit(screen: CGFloat) -> CGFloat { max(260, min(tallest, screen - chrome)) }
+
     func fit() {
+        scrollerStyle = .legacy   // systém ho vie vrátiť na „len pri posúvaní“, preto pri každom prispôsobení znova
         let size = page.fittingSize
-        let limit = max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 170)   // titulok okna a dva rady kariet
-        width?.constant = size.width
-        height?.constant = min(size.height, limit)
+        let screen = (window?.screen ?? NSScreen.main)?.visibleFrame.height ?? 800
+        width?.constant = size.width + NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+        height?.constant = min(size.height, Self.limit(screen: screen))
     }
 }
 #endif

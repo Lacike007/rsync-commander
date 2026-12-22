@@ -144,7 +144,7 @@ final class TranslateDialog: NSObject {
     private var confirming = false   // beží posledné overenie slovníka po stlačení „Preložiť“
     private var glossaryGeneration = 0
     private let glossaryNew = NSButton(title: L("Nový…"), target: nil, action: nil)
-    private let glossaryNote = NSTextField(wrappingLabelWithString: L("Slovník určí, ako sa majú prekladať mená a odborné výrazy. Väčšinou ho netreba; ak ho nemáte, vytvorte si ho cez „Nový…“."))
+    private let glossaryNote = NSTextField(wrappingLabelWithString: L("Väčšinou ho netreba: bežné slová model pozná."))
     let glossaryRemember = NSButton(checkboxWithTitle: L("Používať vždy pre tento jazyk"), target: nil, action: nil)
     private var glossaryByHand = false        // vybraný alebo zrušený v tomto okne: zmena cieľového jazyka ho už nemení
     private var glossaryFromSettings = false  // predvybraný slovník jazyka: keď je zlý, preklad sa neblokuje
@@ -446,9 +446,10 @@ final class TranslateDialog: NSObject {
             view.leadingAnchor.constraint(equalTo: slot.leadingAnchor).isActive = true
             view.trailingAnchor.constraint(lessThanOrEqualTo: slot.trailingAnchor).isActive = true
         }
-        let height = max(56, glossaryNote.sizeThatFits(NSSize(width: 300, height: 1000)).height)
+        let height = max(36, glossaryNote.sizeThatFits(NSSize(width: 300, height: 1000)).height)
         slot.heightAnchor.constraint(equalToConstant: height).isActive = true
-        let area = NSStackView(views: [glossaryField, buttons, slot])
+        let help = GlossaryHelpView.link(target: self, action: #selector(glossaryHelpClicked))
+        let area = NSStackView(views: [glossaryField, buttons, help, slot])
         area.orientation = .vertical
         area.alignment = .leading
         area.spacing = 5
@@ -543,13 +544,10 @@ final class TranslateDialog: NSObject {
     }
 
     @objc func newGlossary() {
-        do {
-            if let url = try TranslateGlossary.create(targetCode) { chooseGlossary(url) }
-        } catch {
-            glossaryError.stringValue = L("Slovník sa nepodarilo vytvoriť.") + " " + error.localizedDescription
-            updateGlossary()
-        }
+        if let url = TranslateGlossary.new(targetCode) { chooseGlossary(url) }
     }
+
+    @objc private func glossaryHelpClicked() { GlossaryHelpView.showWindow() }
 
     @objc func clearGlossary() {
         glossaryByHand = true
