@@ -3583,7 +3583,7 @@ je TEXTOVÝ súbor „zmluva (en).txt“ so stranami oddelenými riadkom „--- 
   --model NÁZOV     model Ollamy (inak najlepší nainštalovaný z odporúčaných: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
   --track ČÍSLO     film: číslo stopy s titulkami (zoznam: --tracks); inak predvolená
   --tracks          vypíše titulkové stopy filmov (textové sa dajú preložiť, obrazové s dôvodom) a skončí
-  --status          stav Ollamy a modelov, odporúčanie podľa pamäte RAM a poznámka ku každému modelu
+  --status          stav Ollamy a modelov, odporúčanie podľa pamäte RAM a grafickej karty a poznámka ku každému modelu
   --no-start-ollama Ollamu nespúšťať ani nezastavovať (predvolene ju appka spustí na čas prekladu a potom zastaví, ak ju nespustil niekto iný)
   --resume          pokračovať v rozpracovanom preklade toho istého súboru do toho istého jazyka (film: tej istej stopy)
   --save-partial    nepreloží nič nové: doterajší preklad uloží ako súbor „zmluva (en, čiastočný).docx“ (nepreložené úseky ostanú
@@ -3838,7 +3838,7 @@ tesseract) and the result is a TEXT file "contract (en).txt" with the pages sepa
   --model NAME      Ollama model (otherwise the best installed of the recommended: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
   --track NUMBER    film: the number of the subtitle track (list: --tracks); otherwise the default one
   --tracks          lists the subtitle tracks of films (text ones can be translated, picture ones with the reason) and exits
-  --status          state of Ollama and the models, recommendation by memory (RAM) and a note on each model
+  --status          state of Ollama and the models, recommendation by memory (RAM) and graphics card, and a note on each model
   --no-start-ollama do not start or stop Ollama (by default the app starts it for the time of the translation and stops it afterwards, unless somebody else started it)
   --resume          continue the partial translation of the same file into the same language (film: of the same track)
   --save-partial    translates nothing new: saves what has been translated so far as a file "contract (en, čiastočný).docx"
@@ -5406,12 +5406,20 @@ TRANSLATE_EN = {
 }
 
 
+def source_checkout() -> bool:
+    """Beží sa zo zdrojového stromu (nie zo zabaleného programu, balíka ani z appky)?"""
+    if getattr(sys, "frozen", False):
+        return False
+    here = Path(__file__).resolve().parent
+    return here.name == "linux" and (here.parent / "Package.swift").is_file() and (here.parent / "scripts" / "test.sh").is_file()
+
+
 def translate_test_hooks() -> tuple[int, dict] | None:
-    """Len pre testy: falošná Ollama na inom porte (RSCC_TRANSLATE_PORT). Vlastný „program“ ollama, krátka výdrž a priečinok logu
+    """Len pre testy (a len zo zdrojového stromu; vydaná appka tieto premenné ignoruje): falošná Ollama na inom porte (RSCC_TRANSLATE_PORT). Vlastný „program“ ollama, krátka výdrž a priečinok logu
     (RSC_TEST_OLLAMA, RSC_TEST_OLLAMA_GRACE, RSC_TEST_OLLAMA_LOGS) platia len vtedy, keď je nastavený aj RSC_TEST_OLLAMA s absolútnou
     cestou; bez nich sa skutočný program nikdy nehľadá ani nespúšťa."""
     port = os.environ.get("RSCC_TRANSLATE_PORT", "")
-    if not (port.isdigit() and 0 < int(port) < 65536):
+    if not (port.isdigit() and 0 < int(port) < 65536) or not source_checkout():
         return None
     binary = os.environ.get("RSC_TEST_OLLAMA", "")
     if not os.path.isabs(binary):
@@ -5568,18 +5576,24 @@ def translate_ollama_hold(engine):
         host.acquire(None, True)
     except BaseException:
         host.remove_listener(note)
-        host.shutdown()
+        host.finish()
         raise
     return host, note
 
 
 def translate_ollama_drop(held) -> None:
-    """Koniec prekladu v tomto procese: ak Ollamu spustila appka, zastaví sa hneď (príkaz sa o chvíľu skončí, výdrž by len čakala)."""
+    """Koniec prekladu v tomto procese: ak Ollamu spustila appka, zastaví sa hneď (príkaz sa o chvíľu skončí, výdrž by len čakala).
+    Ak ju medzitým používa iný preklad, nezabije sa."""
     if held is None:
         return
     host, note = held
+    def waiting() -> None:
+        sys.stderr.write(safe(T("Ollamu ešte používa iný preklad; čaká sa na jeho koniec (Ctrl+C čakanie ukončí a Ollama ostane bežať).")) + "\n")
+        sys.stderr.flush()
     host.release()
-    host.shutdown()
+    if host.finish(waiting) == "left":
+        if os.name != "nt":   # Windows: sem sa dostane len po Ctrl+C
+            sys.stderr.write(safe(T("Ollamu ešte používa iný preklad; zastaví sa, keď skončí.")) + "\n")
     host.remove_listener(note)
 
 
@@ -5734,8 +5748,9 @@ class TranslateServe(CastServe):
         super().__init__(stdin, stdout, engine)
         self.cancel = threading.Event()
         self.worker: threading.Thread | None = None
-        port = os.environ.get("RSCC_TRANSLATE_PORT")   # len pre testy: falošná Ollama na inom porte
-        self.client = engine.Ollama(port=int(port)) if port and port.isdigit() and 0 < int(port) < 65536 else None
+        hooks = translate_test_hooks()   # len pre testy: falošná Ollama na inom porte
+        self.client = engine.Ollama(port=hooks[0]) if hooks else None
+        self.closing = False
         self.hosts: dict = {}
         self.hosts_lock = threading.Lock()
         self.lease_cancel = threading.Event()
@@ -5755,6 +5770,8 @@ class TranslateServe(CastServe):
         with self.hosts_lock:   # dva súbežné prvé použitia by pridali poslucháča dvakrát
             if key not in self.hosts:
                 item = translate_host(self.engine)
+                if self.closing:
+                    item.closed = True
                 item.add_listener(self.ollama_state)
                 self.hosts[key] = item
             return self.hosts[key]
@@ -5786,14 +5803,26 @@ class TranslateServe(CastServe):
     def shutdown(self) -> None:
         """Najviac ~6 s (appka po 8 s zabije jadro SIGKILL): úloha sa zruší a Ollama sa zastavuje súbežne s tým, ako úloha ukladá stav."""
         end = time.monotonic() + 6.0
+        if threading.current_thread() is threading.main_thread():
+            for name in ("SIGTERM", "SIGHUP"):   # appka po zavretí stdin posiela SIGTERM: nesmie prerušiť upratovanie
+                if getattr(signal, name, None) is not None:
+                    with contextlib.suppress(ValueError, OSError):
+                        signal.signal(getattr(signal, name), signal.SIG_IGN)
         self.cancel.set()
+        with self.hosts_lock:   # odteraz sa nič nespustí, ani v hostovi, ktorý ešte len vznikne
+            self.closing = True
+            hosts = list(self.hosts.values())
         self.lease_cancel.set()
         stoppers = []
-        for item in list(self.hosts.values()):
+        for item in hosts:
             item.remove_listener(self.ollama_state)
             thread = threading.Thread(target=item.shutdown, daemon=True)   # Ollama, ktorú sme spustili my, sa zastaví (aj keď stdin sa zavrel)
             thread.start()
             stoppers.append(thread)
+        lease = self.lease_thread
+        if lease is not None and lease is not threading.current_thread():
+            self.lease_queue.put(("end",))
+            lease.join(timeout=max(0.1, min(5.0, end - time.monotonic())))
         worker = self.worker
         if worker is not None and worker is not threading.current_thread():
             worker.join(timeout=max(0.1, min(3.0, end - time.monotonic())))   # úloha pri zrušení uloží rozpracovaný stav
@@ -5814,6 +5843,10 @@ class TranslateServe(CastServe):
     def lease_loop(self) -> None:
         while True:
             op = self.lease_queue.get()
+            if op[0] == "end":
+                return
+            if self.closing:
+                continue
             try:
                 if op[0] == "acquire":
                     self.ollama_acquire(op[1])

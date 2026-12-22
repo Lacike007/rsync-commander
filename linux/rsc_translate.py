@@ -38,6 +38,7 @@ import json
 import os
 import re
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -60,7 +61,7 @@ EN_TEXTS = {
     "Najmenší model; presný názov v Ollame si overte v jej knižnici.": "The smallest model; check its exact name in the Ollama library.",
     "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Fast, but the quality is clearly weaker (Czech words, wrong genders).",
     "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Recommended for documents and subtitles; nearly correct Slovak.",
-    "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM alebo viac.": "Best style for demanding texts, but slow; needs 32 GB RAM or more.",
+    "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": "Best style for demanding texts, but slow; needs 32 GB RAM and a graphics card with 16 GB of memory (on a Mac with an Apple chip 32 GB RAM is enough).",
     "Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje.": "Ollama is not running (or not installed). Install it from ollama.com and start it; the app does not install it.",
     "Model „%s“ nie je nainštalovaný. Nainštalujte ho sami príkazom: ollama pull %s": "Model “%s” is not installed. Install it yourself with: ollama pull %s",
     "Žiadny prekladový model nie je nainštalovaný. Odporúčaný pre tento počítač: %s (%s). Nainštalujte ho sami príkazom: ollama pull %s": "No translation model is installed. Recommended for this computer: %s (%s). Install it yourself with: ollama pull %s",
@@ -129,7 +130,7 @@ CATALOG = (
     {"id": "translategemma:12b", "label": "TranslateGemma 12B", "tier": "recommended", "name": "translategemma:12b", "languages": "all",
      "disk": 8_100_000_000, "ram": 16 * GIB, "note": "Odporúčaný na dokumenty a titulky; takmer správna slovenčina."},
     {"id": "translategemma:27b", "label": "TranslateGemma 27B", "tier": "best", "name": "translategemma:27b", "languages": "all",
-     "disk": 17_000_000_000, "ram": 32 * GIB, "note": "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM alebo viac."},
+     "disk": 17_000_000_000, "ram": 32 * GIB, "note": "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM)."},
 )
 
 # Jazyky z dokumentácie TranslateGemma („55 languages“ = WMT24++, kde sú niektoré jazyky dvakrát v regionálnych variantoch, napr. pt-BR/pt-PT);
@@ -336,11 +337,75 @@ def ram_bytes() -> int | None:
         return None
 
 
-def recommend_model(ram: int | None) -> dict | None:
-    """Najlepší model z katalógu, na ktorý RAM stačí (podľa CATALOG, orientačne); None, keď nestačí ani na najmenší."""
+GPU_MIN_VRAM = 15 * GIB      # „aspoň 16 GB“: karty hlásia o niečo menej než 16384 MiB
+GPU_QUERY_TIMEOUT = 4.0
+_GPU_CACHE: list = []
+_GPU_LOCK = threading.Lock()
+
+
+def nvidia_smi_path() -> str | None:
+    """nvidia-smi len z pevného systémového miesta (nikdy z PATH)."""
+    if sys.platform == "win32":
+        path = rsc_pdf._windows_tool("nvidia-smi.exe")
+    elif sys.platform.startswith("linux"):
+        path = "/usr/bin/nvidia-smi"
+    else:
+        return None
+    return path if os.path.isabs(path) and os.path.isfile(path) else None
+
+
+def _nvidia_memory(tool: str, timeout: float = GPU_QUERY_TIMEOUT) -> int:
+    """Pamäť najväčšej karty NVIDIA v bajtoch; 0 = nezistila sa (chyba, časový limit, nezmyselný výstup)."""
+    env = {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR")}
+    env["LC_ALL"] = "C"
+    try:
+        done = rsc_pdf._run_tool([tool, "--query-gpu=memory.total", "--format=csv,noheader,nounits"], timeout, env=env, cwd=os.path.dirname(tool))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return 0
+    if done.returncode != 0:
+        return 0
+    return max((int(line.strip()) << 20 for line in done.stdout.splitlines()[:64] if line.strip().isdigit()), default=0)
+
+
+def _amd_memory(root: str = "/sys/class/drm") -> int:
+    """Linux, ovládač amdgpu: pamäť najväčšej karty zo sysfs; 0 = nič."""
+    best = 0
+    try:
+        cards = os.listdir(root)
+    except OSError:
+        return 0
+    for card in cards:
+        if not re.fullmatch(r"card\d+", card):
+            continue
+        try:
+            with open(os.path.join(root, card, "device", "mem_info_vram_total"), "rb") as handle:
+                best = max(best, int(handle.read(32)))
+        except (OSError, ValueError):
+            continue
+    return best
+
+
+def gpu_memory() -> int | None:
+    """Pamäť najväčšej nájdenej grafickej karty (NVIDIA; na Linuxe aj AMD), inak None. Zisťuje sa raz za beh a môže trvať
+    niekoľko sekúnd, preto sa volá len mimo vlákna okna (cez `status`)."""
+    with _GPU_LOCK:
+        if not _GPU_CACHE:
+            tool = nvidia_smi_path()
+            found = _nvidia_memory(tool) if tool else 0
+            if sys.platform.startswith("linux"):
+                found = max(found, _amd_memory())
+            _GPU_CACHE.append(found or None)
+        return _GPU_CACHE[0]
+
+
+def recommend_model(ram: int | None, vram: int | None = None, platform: str | None = None) -> dict | None:
+    """Najlepší model z katalógu, na ktorý počítač stačí (podľa CATALOG, orientačne); None, keď nestačí ani na najmenší.
+    Mimo macOS (tam je pamäť spoločná) sa najväčší model odporučí len s grafickou kartou s aspoň 16 GB."""
     if ram is None:
         return None
     fitting = [m for m in CATALOG if ram >= m["ram"] * RAM_TOLERANCE]
+    if (platform or sys.platform) != "darwin" and not (vram and vram >= GPU_MIN_VRAM):
+        fitting = [m for m in fitting if m["tier"] != "best"]
     return fitting[-1] if fitting else None
 
 
@@ -491,12 +556,15 @@ class Ollama:
         return content
 
 
-def status(client: Ollama | None = None, model: str | None = None, ram: int | None = -1) -> dict:
+def status(client: Ollama | None = None, model: str | None = None, ram: int | None = -1, vram: int | None = -1) -> dict:
     """Stav pre okno aj `rscc translate --status`: state = not_running | missing | ready (zvlášť), message, model, installed,
     skipped_cloud, catalog (s príznakom nainštalované), ram, recommended. Nič sa neinštaluje ani nesťahuje."""
     client = client or Ollama()
     ram = ram_bytes() if ram == -1 else ram
-    recommended = recommend_model(ram)
+    if vram == -1:   # karta sa zisťuje, len keď od nej odporúčanie závisí
+        top = recommend_model(ram, platform="darwin")
+        vram = gpu_memory() if sys.platform != "darwin" and top and top["tier"] == "best" else None
+    recommended = recommend_model(ram, vram)
     result: dict = {"state": "not_running", "model": None, "installed": [], "skipped_cloud": [], "ram": ram,
                     "recommended": recommended["id"] if recommended else None, "message": "", "catalog": [],
                     "can_start": False, "app_only": False}
@@ -572,6 +640,13 @@ EN_TEXTS.update({
     "Ollama skončila hneď po spustení.": "Ollama exited right after it was started.",
     "Spúšťam Ollamu na čas prekladu…": "Starting Ollama for the time of the translation…",
     "Ollama zastavená.": "Ollama stopped.",
+    "Port 127.0.0.1:%s je obsadený, ale neodpovedá; appka cez neho Ollamu nespustí. Skúste to o chvíľu znova.":
+        "The port 127.0.0.1:%s is taken but does not answer; the app does not start Ollama on it. Try again in a moment.",
+    "Formátovanie sa nepodarilo zachovať v %d titulkoch; sú preložené bez značiek.":
+        "Formatting could not be kept in %d subtitle cues; they are translated without the tags.",
+    "Ollamu ešte používa iný preklad; zastaví sa, keď skončí.": "Another translation is still using Ollama; it will be stopped when that one finishes.",
+    "Ollamu ešte používa iný preklad; čaká sa na jeho koniec (Ctrl+C čakanie ukončí a Ollama ostane bežať).":
+        "Another translation is still using Ollama; waiting for it to finish (Ctrl+C stops waiting and leaves Ollama running).",
 })
 
 
@@ -694,10 +769,26 @@ def _log_tail(path: str, limit: int = 300) -> str:
     return text.strip()[:limit]
 
 
+_WINDOWS = os.name == "nt"
+OLLAMA_SILENT_WAIT = 10.0    # port niekto drží, ale neodpovedá: toľko sa to skúša, kým sa to ohlási ako chyba
+OLLAMA_SHUTDOWN_WAIT = 4.5   # koniec appky: najviac toľko sa čaká na rozbehnuté spúšťanie
+
+
 def ollama_probe(port: int = DEFAULT_PORT, timeout: float | None = None) -> str:
-    """Kto odpovedá na 127.0.0.1:port? „ollama“ (odpoveď /api/version s poľom version), „absent“ (nikto) alebo „foreign“ (niečo iné)."""
-    connection = http.client.HTTPConnection(HOST, port, timeout=timeout or (4.0 if os.name == "nt" else 2.5))
+    """Kto odpovedá na 127.0.0.1:port? „ollama“ (odpoveď /api/version s poľom version), „absent“ (nikto), „foreign“ (naozajstná
+    odpoveď, ktorá nie je od Ollamy) alebo „silent“ (port niekto drží, ale zatiaľ neodpovedá: pomalý štart, časový limit,
+    prerušené spojenie). Windows: spojenie na zatvorený port môže trvať ~2 s a skončiť časovým limitom, preto je tam časový
+    limit už pri SPÁJANÍ „absent“; limit pri čítaní odpovede je vždy „silent“."""
+    connection = http.client.HTTPConnection(HOST, port, timeout=timeout or (4.0 if _WINDOWS else 2.5))
     try:
+        try:
+            connection.connect()
+        except ConnectionRefusedError:
+            return "absent"
+        except (TimeoutError, socket.timeout):
+            return "absent" if _WINDOWS else "silent"
+        except OSError:
+            return "silent"
         connection.request("GET", "/api/version")
         response = connection.getresponse()
         data = response.read(4096)
@@ -706,13 +797,245 @@ def ollama_probe(port: int = DEFAULT_PORT, timeout: float | None = None) -> str:
             if isinstance(parsed, dict) and isinstance(parsed.get("version"), str):
                 return "ollama"
         return "foreign"
-    except ConnectionRefusedError:
-        return "absent"
-    except (OSError, http.client.HTTPException, ValueError, UnicodeDecodeError):
+    except (OSError, http.client.IncompleteRead):   # aj časový limit, reset a RemoteDisconnected
+        return "silent"
+    except (http.client.HTTPException, ValueError, UnicodeDecodeError):
         return "foreign"
     finally:
         with contextlib.suppress(OSError):
             connection.close()
+
+
+# -- zámok medzi procesmi: kto Ollamu používa (okno appky, `rscc`, `rscc translate-serve`)
+
+def ollama_lock_folder() -> str:
+    """Súkromný priečinok zámkov tohto používateľa (rovnaký pre okno aj `rscc`; prenosná verzia ho má pri sebe)."""
+    import rsc_paths
+    portable = rsc_paths.folder("cache")
+    if portable:
+        return os.path.join(str(portable), "locks")
+    home = os.path.expanduser("~")
+    if os.name == "nt":
+        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local"), "Rsync Commander", "locks")
+    if sys.platform == "darwin":
+        return os.path.join(home, "Library", "Caches", "RsyncCommander", "locks")
+    return os.path.join(home, ".cache", "rsync-commander", "locks")
+
+
+def ollama_lock_path(port: int, folder: str | None = None) -> str | None:
+    """Súbor zámku pre port; priečinok musí byť môj a nikoho iného (0700). None = zámok sa nedá použiť."""
+    try:
+        folder = folder or ollama_lock_folder()
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        info = os.lstat(folder)
+        if not stat.S_ISDIR(info.st_mode):
+            return None
+        if os.name != "nt":
+            if info.st_uid != os.getuid():
+                return None
+            if info.st_mode & 0o077:
+                os.chmod(folder, 0o700)
+                if os.lstat(folder).st_mode & 0o077:
+                    return None
+        return os.path.join(folder, f"ollama-{port}.lock")
+    except OSError:
+        return None
+
+
+def _windows_lock(descriptor: int, exclusive: bool | None) -> bool:
+    """LockFileEx (msvcrt.locking zdieľaný zámok nepozná). exclusive=None = odomknúť. False = drží ho niekto iný."""
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    class Overlapped(ctypes.Structure):
+        _fields_ = [("Internal", ctypes.c_void_p), ("InternalHigh", ctypes.c_void_p), ("Offset", wintypes.DWORD),
+                    ("OffsetHigh", wintypes.DWORD), ("hEvent", wintypes.HANDLE)]
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = wintypes.HANDLE(msvcrt.get_osfhandle(descriptor))
+    where = Overlapped()
+    if exclusive is None:
+        kernel.UnlockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(Overlapped)]
+        kernel.UnlockFileEx(handle, 0, 1, 0, ctypes.byref(where))
+        return True
+    kernel.LockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(Overlapped)]
+    kernel.LockFileEx.restype = wintypes.BOOL
+    if kernel.LockFileEx(handle, 0x1 | (0x2 if exclusive else 0), 0, 1, 0, ctypes.byref(where)):   # FAIL_IMMEDIATELY, EXCLUSIVE
+        return True
+    error = ctypes.get_last_error()
+    if error in (33, 997):   # ERROR_LOCK_VIOLATION, ERROR_IO_PENDING
+        return False
+    raise OSError(error, "LockFileEx")
+
+
+def _take_lock(path: str, exclusive: bool) -> int | None:
+    """Jeden pokus o zámok bez čakania: deskriptor (zámok drží, kým je otvorený), alebo None (drží ho niekto iný).
+    OSError = zamykanie tu nefunguje. Deskriptor nededí žiadny potomok (O_CLOEXEC / O_NOINHERIT)."""
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOINHERIT", 0)
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or (os.name != "nt" and info.st_uid != os.getuid()):
+            raise OSError("not our lock file")
+        if os.name == "nt":
+            if _windows_lock(descriptor, exclusive):
+                return descriptor
+        else:
+            import fcntl
+            try:
+                fcntl.flock(descriptor, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+                return descriptor
+            except BlockingIOError:
+                pass
+    except BaseException:
+        os.close(descriptor)
+        raise
+    os.close(descriptor)
+    return None
+
+
+def _drop_lock(descriptor: int | None) -> None:
+    if descriptor is None or descriptor < 0:
+        return
+    if os.name == "nt":
+        with contextlib.suppress(OSError):
+            _windows_lock(descriptor, None)
+    with contextlib.suppress(OSError):
+        os.close(descriptor)
+
+
+# -- ochrany pred osirelým `ollama serve`
+
+# Strážca (POSIX): samostatný malý proces vo vlastnej relácii. Appka mu pošle číslo skupiny procesov Ollamy a drží otvorenú rúru.
+# Keď sa rúra zavrie (appka skončila akokoľvek, aj SIGKILL, alebo server prenechala iným), počká, kým Ollamu nikto nepoužíva
+# (výhradný zámok portu), a skupinu ukončí. Pri bežnom zastavení appka strážcu zabije skôr, než Ollamu zoberie.
+_GUARD_CODE = """
+import fcntl, os, signal, sys, time
+lock, grace = sys.argv[1], float(sys.argv[2])
+line = sys.stdin.readline().strip()
+if not line.isdigit() or int(line) < 2:
+    sys.exit(0)
+group = int(line)
+while sys.stdin.read(4096):
+    pass
+def alive():
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
+descriptor = -1
+if lock:
+    try:
+        descriptor = os.open(lock, os.O_RDWR | os.O_NOFOLLOW)
+    except OSError:
+        pass
+while descriptor >= 0:
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        break
+    except BlockingIOError:
+        if not alive():
+            sys.exit(0)
+        time.sleep(0.5)
+    except OSError:
+        break
+for number, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 0.0)):
+    try:
+        os.killpg(group, number)
+    except OSError:
+        break
+    end = time.monotonic() + wait
+    while alive() and time.monotonic() < end:
+        time.sleep(0.1)
+"""
+
+
+def _start_guard(lock_path: str | None, grace: float) -> subprocess.Popen | None:
+    if os.name == "nt" or getattr(sys, "frozen", False) or not sys.executable:
+        return None
+    python = sys.executable
+    # Linux: systémový Python, ak je – Python v AppImage zmizne spolu s jeho pripojeným obrazom, keď appka skončí.
+    if sys.platform.startswith("linux") and os.access("/usr/bin/python3", os.X_OK):
+        python = "/usr/bin/python3"
+    try:
+        return subprocess.Popen([python, "-I", "-S", "-c", _GUARD_CODE, lock_path or "", str(grace)], stdin=subprocess.PIPE,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd="/", env={"LC_ALL": "C"}, start_new_session=True)   # console-ok: len POSIX
+    except (OSError, ValueError):
+        return None
+
+
+def _end_guard(guard: subprocess.Popen | None, leave: bool) -> None:
+    """leave=True: rúra sa len zavrie a strážca Ollamu ukončí, keď ju nikto nebude používať. Inak sa strážca hneď zruší."""
+    if guard is None:
+        return
+    if not leave:
+        with contextlib.suppress(OSError):
+            guard.kill()
+    with contextlib.suppress(OSError):
+        guard.stdin.close()
+    if not leave:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            guard.wait(timeout=5)
+
+
+def _job_limits(job, kill_on_close: bool) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong), ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("Basic", Basic), ("IoInfo", ctypes.c_ulonglong * 6), ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.SetInformationJobObject.restype = wintypes.BOOL
+    info = Extended()
+    info.Basic.LimitFlags = 0x2000 if kill_on_close else 0   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    return bool(kernel.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)))   # ExtendedLimitInformation
+
+
+def _kill_on_close_job(process: subprocess.Popen):
+    """Windows: job, ktorý ukončí Ollamu aj s bežcami modelov, keď appka zanikne akokoľvek. None = nepodarilo sa (nevadí)."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        kernel.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        kernel.AssignProcessToJobObject.restype = wintypes.BOOL
+        job = kernel.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        if _job_limits(job, True) and kernel.AssignProcessToJobObject(job, wintypes.HANDLE(int(process._handle))):
+            return job
+        _close_job(job, leave=True)
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def _close_job(job, leave: bool) -> None:
+    """leave=True: najprv sa zruší „ukončiť pri zatvorení“, takže Ollama ostane bežať."""
+    if not job:
+        return
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        import ctypes
+        from ctypes import wintypes
+        if leave and not _job_limits(job, False):
+            return
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle(job)
 
 
 def _death_prefix() -> list[str]:
@@ -727,11 +1050,22 @@ def _death_prefix() -> list[str]:
 
 class OllamaHost:
     """Ollama na pevnom porte: použije bežiacu, inak ju (ak to dovolíme) spustí a po poslednom preklade po krátkej výdrži zastaví.
-    Počíta súbežné úlohy; zastaví len to, čo spustila sama. Metódy sú bezpečné z viacerých vlákien."""
+    Počíta súbežné úlohy; zastaví len to, čo spustila sama. Metódy sú bezpečné z viacerých vlákien.
+
+    Medzi procesmi: každý, kto Ollamu používa, drží zdieľaný zámok súboru pre port (berie ho PRED zisťovaním, kto na porte je).
+    Ten, kto ju spustil, ju zastaví len s výhradným zámkom; kým ju používa iný proces, nechá ju bežať a skúsi to neskôr, a keď
+    medzitým sám končí, prenechá ju strážcovi (POSIX), ktorý ju zastaví po poslednom. Bez zámku (nedá sa vytvoriť) sa správa
+    ako predtým."""
 
     def __init__(self, port: int = DEFAULT_PORT, grace: float = OLLAMA_GRACE, start_timeout: float = OLLAMA_START_TIMEOUT,
                  finder: Callable[[], str | None] | None = None, log_folder: str | None = None, kill_grace: float = OLLAMA_KILL_GRACE,
-                 base_env: dict | None = None) -> None:
+                 base_env: dict | None = None, lock_folder: str | None = None) -> None:
+        self.lock_folder = lock_folder
+        self.closed = False          # appka končí: nič sa už nespúšťa
+        self.acquiring = 0
+        self.shared: int | None = None   # zdieľaný zámok portu, kým Ollamu niekto v tomto procese používa
+        self.guard = None            # strážca nášho servera (POSIX)
+        self.job = None              # job nášho servera (Windows)
         self.port, self.grace, self.start_timeout, self.kill_grace = port, grace, start_timeout, kill_grace
         self.finder = finder or find_ollama
         self.log_folder, self.base_env = log_folder, base_env
@@ -776,17 +1110,62 @@ class OllamaHost:
             return {"state": self.state, "ours": self.ours, "kept": self.kept, "refs": self.refs, "external": self.external,
                     "pending_stop": self.pending_stop}
 
+    # -- zámok medzi procesmi
+    def _check_open(self, cancel: threading.Event | None) -> None:
+        if self.closed or (cancel is not None and cancel.is_set()):
+            raise Cancelled(T("Zrušené."))
+
+    def _hold_shared(self, cancel: threading.Event | None) -> None:
+        """Zdieľaný zámok pred zisťovaním portu: kým iný proces svoju Ollamu práve zastavuje, počká sa na koniec."""
+        if self.shared is not None:
+            return
+        path = ollama_lock_path(self.port, self.lock_folder)
+        if path is None:
+            return
+        end = time.monotonic() + self.kill_grace + 25
+        while True:
+            self._check_open(cancel)
+            try:
+                taken = _take_lock(path, False)
+            except OSError:
+                return
+            if taken is not None:
+                with self.lock:
+                    self.shared = taken
+                return
+            if time.monotonic() >= end:
+                return
+            time.sleep(0.05)
+
+    def _drop_shared(self) -> None:
+        with self.lock:
+            taken, self.shared = self.shared, None
+        _drop_lock(taken)
+
+    def _take_exclusive(self) -> int | None:
+        """Výhradný zámok = Ollamu nikto iný nepoužíva. None = používa; -1 = zamykať sa nedá (správa sa ako predtým)."""
+        path = ollama_lock_path(self.port, self.lock_folder)
+        if path is None:
+            return -1
+        try:
+            return _take_lock(path, True)
+        except OSError:
+            return -1
+
     # -- spustenie
     def acquire(self, cancel: threading.Event | None = None, auto: bool = True) -> str:
         """Zabezpečí bežiacu Ollamu pre jednu úlohu. Vráti „ours“ (spustila ju appka) alebo „external“. Výnimky: OllamaDown (nedá sa
         spustiť / niečo iné na porte), Cancelled. Volajúci po skončení vždy zavolá release()."""
         while not self.start_lock.acquire(timeout=0.1):
-            if cancel is not None and cancel.is_set():
-                raise Cancelled(T("Zrušené."))
+            self._check_open(cancel)
+        with self.lock:
+            self.acquiring += 1
         try:
+            self._check_open(cancel)
             self._cancel_timer()
             self._join_stopping()
-            found = ollama_probe(self.port)
+            self._hold_shared(cancel)
+            found = self._probe_answered(cancel)
             if found == "foreign":
                 raise OllamaDown(T("Na adrese 127.0.0.1:%s odpovedá iný program než Ollama; appka ho nepoužije ani nezastaví.") % self.port)
             if found == "ollama" and self.ours:
@@ -794,10 +1173,10 @@ class OllamaHost:
             if found == "ollama":
                 self.external = True
                 return self._taken("external")
-            if not auto:
+            if not auto and not self.ours:
                 raise OllamaDown(T("Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje."))
-            binary = self.finder()
-            if not binary:
+            binary = None if self.ours else self.finder()
+            if not binary and not self.ours:
                 raise OllamaDown(T("Ollama je nainštalovaná ako aplikácia, ale nebeží – spustite ju sami (appka ju ako aplikáciu nespúšťa).")
                                  if ollama_app_only(binary) else
                                  T("Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje."))
@@ -809,13 +1188,38 @@ class OllamaHost:
                 mode = self._wait_ready(cancel)
             except BaseException:   # aj zrušenie, Ctrl+C a časový limit
                 # Pravidlo: zabijeme, čo sme práve spustili my; už bežiaci náš server len vtedy, keď ho nikto iný nedrží (refs == 0).
+                # Ak už odpovedá, mohol ho začať používať aj iný proces: vtedy sa nezabije.
                 if spawned_now or self.refs == 0:
-                    self._stop_ours()
+                    if ollama_probe(self.port, timeout=0.5 if not _WINDOWS else None) == "ollama":
+                        self._drop_shared()
+                        self._stop_or_leave()
+                    else:
+                        self._stop_ours()
                 raise
             self.external = mode == "external"
             return self._taken(mode)
         finally:
+            with self.lock:
+                self.acquiring -= 1
+                unused = not self.refs and not self.acquiring
+            if unused:
+                self._drop_shared()
             self.start_lock.release()
+
+    def _probe_answered(self, cancel: threading.Event | None) -> str:
+        """Kto je na porte; „silent“ sa chvíľu skúša znova a potom je to chyba (nikdy sa nespúšťa nad obsadeným portom). Keď
+        na porte mlčí náš vlastný server, vráti „absent“ a čaká sa naň ako pri štarte."""
+        end = time.monotonic() + min(self.start_timeout, OLLAMA_SILENT_WAIT)
+        while True:
+            found = ollama_probe(self.port)
+            if found != "silent":
+                return found
+            if self.ours:
+                return "absent"
+            self._check_open(cancel)
+            if time.monotonic() >= end:
+                raise OllamaDown(T("Port 127.0.0.1:%s je obsadený, ale neodpovedá; appka cez neho Ollamu nespustí. Skúste to o chvíľu znova.") % self.port)
+            time.sleep(0.2)
 
     def _taken(self, mode: str) -> str:
         with self.lock:
@@ -823,14 +1227,16 @@ class OllamaHost:
         self._emit("started_by_us" if mode == "ours" else "external")
         return mode
 
+    def _argv(self, binary: str) -> list[str]:
+        return [binary, "serve"]
+
     def _spawn(self, binary: str) -> None:
-        argv = [binary, "serve"]
+        argv = self._argv(binary)
         kwargs: dict = {}
         if os.name == "nt":
             kwargs["creationflags"] = 0x08000000 | 0x00000200   # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
         else:
             kwargs["start_new_session"] = True
-            argv = _death_prefix() + argv
         try:
             log, self.log_path = _open_ollama_log(self.log_folder or ollama_log_folder())
         except OSError as error:
@@ -840,27 +1246,53 @@ class OllamaHost:
         stop = threading.Event()
         thread = threading.Thread(target=self._supervise, args=(argv, ollama_child_env(self.port, self.base_env), kwargs, log, box, started, stop),
                                   name="ollama-serve", daemon=True)
-        thread.start()
-        started.wait(15)
+        if self.closed:
+            log.close()
+            raise Cancelled(T("Zrušené."))
+        try:
+            thread.start()
+            started.wait(15)
+        except BaseException:   # Ctrl+C počas štartu: proces, ktorý už mohol vzniknúť, sa ukončí
+            stop.set()
+            if thread.is_alive():
+                thread.join(self.kill_grace + 5)
+            raise
         if "error" in box or "proc" not in box:
             stop.set()
             error = box.get("error")
             raise OllamaDown(T("Ollamu sa nepodarilo spustiť: %s") % ((getattr(error, "strerror", None) or str(error or "?"))[:200]))
-        with self.lock:
-            self.proc, self.thread, self.stop_event = box["proc"], thread, stop
+        if self.closed:
+            self._stop_ours()
+            raise Cancelled(T("Zrušené."))
 
     def _supervise(self, argv, env, kwargs, log, box, started, stop) -> None:
         """Jedno dlhodobé vlákno: spustí proces, stráži ho a na pokyn (alebo keď appka skončí) ho zastaví."""
         import rsc_mkv
-        process = None
+        process = guard = None
         try:
             try:
+                guard = _start_guard(ollama_lock_path(self.port, self.lock_folder), self.kill_grace)
+                if guard is None and os.name != "nt":
+                    argv = _death_prefix() + argv   # bez strážcu aspoň ochrana jadra (Linux)
                 process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=os.path.expanduser("~"), **kwargs)
             except (OSError, ValueError) as error:
                 box["error"] = error
                 with contextlib.suppress(OSError):
                     log.close()
                 return
+            if guard is not None:
+                try:
+                    guard.stdin.write(b"%d\n" % process.pid)
+                    guard.stdin.flush()
+                except OSError:
+                    _end_guard(guard, leave=False)
+                    guard = None
+            job = _kill_on_close_job(process)
+            with self.lock:
+                self.proc, self.thread, self.stop_event = process, threading.current_thread(), stop
+                self.guard, self.job = guard, job
+                if self.closed:
+                    stop.set()
             box["proc"] = process
             started.set()
             ticks = 0
@@ -874,18 +1306,25 @@ class OllamaHost:
                             os.truncate(self.log_path, 0)
         finally:
             started.set()
-            if process is not None:
-                self._end_process(process)
+            if process is None:
+                _end_guard(guard, leave=False)
+            else:
+                leave = box.get("leave", False) or getattr(stop, "leave", False)
+                if leave:   # používa ju iný proces: nezabíja sa, o koniec sa postará strážca
+                    _end_guard(guard, leave=True)
+                else:
+                    self._end_process(process, guard)
                 with contextlib.suppress(OSError):
                     log.close()
                 with self.lock:
                     mine = self.proc is process
                     if mine:
-                        self.proc = None
-                if mine:
+                        _close_job(self.job, leave)
+                        self.proc = self.guard = self.job = None
+                if mine and not leave:
                     self._emit("stopped")
 
-    def _end_process(self, process) -> None:
+    def _end_process(self, process, guard=None) -> None:
         """SIGTERM na našu skupinu, po výdrži SIGKILL; zombie drží pid (WNOWAIT), takže killpg nezasiahne cudziu skupinu. Windows: strom procesov."""
         import rsc_mkv
         import rsc_pdf
@@ -894,6 +1333,7 @@ class OllamaHost:
                 os.killpg(process.pid, signal.SIGTERM)
             rsc_mkv._wait_exit(process, self.kill_grace)
         rsc_pdf._kill_group(process)   # zvyšok skupiny (bežci modelov); Windows: taskkill /T
+        _end_guard(guard, leave=False)   # až po zabití skupiny a pred zberom: pid skupiny ešte nemohol dostať nikto iný
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             process.wait(timeout=10)
 
@@ -904,22 +1344,21 @@ class OllamaHost:
 
     def _wait_ready(self, cancel: threading.Event | None) -> str:
         """Počká na odpoveď Ollamy; vráti „ours“, alebo „external“, keď odpovedá niekto iný (náš proces medzitým skončil, napr. keď
-        nám port v poslednej chvíli obsadil iný program – taký server sa nikdy nezastavuje)."""
+        nám port v poslednej chvíli obsadil iný program – taký server sa nikdy nezastavuje). Kým server mlčí, čaká sa ďalej."""
         end = time.monotonic() + self.start_timeout
         while True:
-            if cancel is not None and cancel.is_set():
-                raise Cancelled(T("Zrušené."))
+            self._check_open(cancel)
             if not self.ours:
                 tail = _log_tail(self.log_path)
                 raise OllamaDown(T("Ollamu sa nepodarilo spustiť: %s") % (tail or T("Ollama skončila hneď po spustení.")))
-            found = ollama_probe(self.port, timeout=1.0)
+            found = ollama_probe(self.port)
             if found == "ollama":
                 time.sleep(OLLAMA_CONFIRM)   # prvá odpoveď mohla byť od iného servera: náš proces musí ešte žiť a odpoveď sa zopakovať
-                if self._child_alive() and ollama_probe(self.port, timeout=1.0) == "ollama":
+                again = ollama_probe(self.port)
+                if self._child_alive() and again == "ollama":
                     return "ours"
-                if self._child_alive():
-                    continue
-                return "external"
+                if not self._child_alive() and again == "ollama":
+                    return "external"
             if found == "foreign":
                 raise OllamaDown(T("Na adrese 127.0.0.1:%s odpovedá iný program než Ollama; appka ho nepoužije ani nezastaví.") % self.port)
             if time.monotonic() >= end:
@@ -931,6 +1370,8 @@ class OllamaHost:
         with self.lock:
             self.refs = max(0, self.refs - 1)
             refs, ours, kept, pending = self.refs, self.ours, self.kept, self.pending_stop
+            if not refs and not self.acquiring:
+                self._drop_shared()
         if refs:
             return
         if not ours:
@@ -940,10 +1381,12 @@ class OllamaHost:
         elif not kept:
             self._schedule_stop()
 
-    def _schedule_stop(self) -> None:
+    def _schedule_stop(self, delay: float | None = None) -> None:
         with self.lock:
             self._cancel_timer()
-            self.timer = threading.Timer(self.grace, self._idle_stop)
+            if self.closed:
+                return
+            self.timer = threading.Timer(self.grace if delay is None else delay, self._idle_stop)
             self.timer.daemon = True
             self.timer.start()
 
@@ -954,17 +1397,28 @@ class OllamaHost:
             timer.cancel()
 
     def _idle_stop(self) -> None:
-        self._stop_unused(idle=True)
+        self._stop_unused(idle=not self.pending_stop)
 
     def _stop_unused(self, idle: bool) -> None:
         """Zastaví našu Ollamu, ak ju nikto nedrží. Pod `start_lock`: úloha, ktorá sa práve prihlasuje (acquire), počká, takže jej server
-        nikdy nezabijeme pod rukami; refs sa kontrolujú až po získaní zámku."""
+        nikdy nezabijeme pod rukami; refs sa kontrolujú až po získaní zámku. Keď ju drží iný proces, skúsi sa to neskôr (nečaká sa)."""
         with self.start_lock:
             with self.lock:
                 if self.refs > 0 or (idle and self.kept):
                     return
                 self.pending_stop = False
-            self._stop_ours()
+                if not self.ours:
+                    return
+            taken = self._take_exclusive()
+            if taken is None:
+                with self.lock:
+                    self.pending_stop = not idle
+                self._schedule_stop(min(max(self.grace, 0.2), 5.0))
+                return
+            try:
+                self._stop_ours()
+            finally:
+                _drop_lock(taken)
 
     def _stop_ours(self) -> None:
         with self.lock:
@@ -976,6 +1430,42 @@ class OllamaHost:
             stop.set()
         if thread is not threading.current_thread():
             thread.join(self.kill_grace + 25)
+
+    def _leave_running(self) -> None:
+        """Prenechá náš server ostatným: nezabije ho, strážca ho ukončí po poslednom; vo Windowse ostane bežať."""
+        with self.lock:
+            thread, stop, ours = self.thread, self.stop_event, self.proc is not None
+        if not ours or thread is None or stop is None:
+            return
+        stop.leave = True
+        stop.set()
+        if thread is not threading.current_thread():
+            thread.join(10)
+        self.state = "external"
+
+    def _stop_or_leave(self, waiting: Callable[[], None] | None = None) -> str:
+        """„stopped“ (zastavená), „left“ (používa ju iný proces, ostáva bežať) alebo „none“ (nie je naša). `waiting`: bez strážcu
+        (Windows) sa na ostatných počká a pred čakaním sa zavolá."""
+        if not self.ours:
+            return "none"
+        taken = self._take_exclusive()
+        if taken is None and waiting is not None and self.guard is None:
+            waiting()
+            try:
+                while taken is None and self._child_alive():
+                    time.sleep(0.5)
+                    taken = self._take_exclusive()
+            except BaseException:
+                self._leave_running()
+                raise
+        if taken is None and self._child_alive():
+            self._leave_running()
+            return "left"
+        try:
+            self._stop_ours()
+        finally:
+            _drop_lock(taken)
+        return "stopped"
 
     def _join_stopping(self) -> None:
         with self.lock:
@@ -1001,13 +1491,26 @@ class OllamaHost:
         if not busy:
             self._stop_unused(idle=False)
 
-    def shutdown(self) -> None:
+    def shutdown(self) -> str:
+        """Appka končí: po tomto sa už nič nespustí. Na rozbehnuté spúšťanie sa počká najviac OLLAMA_SHUTDOWN_WAIT."""
+        with self.lock:
+            self.closed = True
+        return self.finish()
+
+    def finish(self, waiting: Callable[[], None] | None = None) -> str:
+        """Koniec práce s Ollamou bez výdrže (napr. na konci `rscc translate`); výsledok ako `_stop_or_leave`."""
         with self.lock:
             self.kept = False
             self.refs = 0
             self.pending_stop = False
         self._cancel_timer()
-        self._stop_ours()
+        locked = self.start_lock.acquire(timeout=OLLAMA_SHUTDOWN_WAIT)
+        try:
+            self._drop_shared()
+            return self._stop_or_leave(waiting)
+        finally:
+            if locked:
+                self.start_lock.release()
 
 
 def ollama_row_state(snapshot: dict) -> str:
@@ -1020,6 +1523,7 @@ def ollama_row_state(snapshot: dict) -> str:
 
 _OLLAMA_HOSTS: dict[int, OllamaHost] = {}
 _OLLAMA_HOSTS_LOCK = threading.Lock()
+_OLLAMA_CLOSING = False   # po ollama_shutdown_all sa už nič nespúšťa
 
 
 def ollama_host(port: int | None = None, **options) -> OllamaHost:
@@ -1029,13 +1533,18 @@ def ollama_host(port: int | None = None, **options) -> OllamaHost:
         if not _OLLAMA_HOSTS:
             import atexit
             atexit.register(ollama_shutdown_all)
-        if port not in _OLLAMA_HOSTS:
+        if port not in _OLLAMA_HOSTS or (_OLLAMA_HOSTS[port].closed and not _OLLAMA_CLOSING):   # zavretý (po shutdown) sa znova nepoužije
             _OLLAMA_HOSTS[port] = OllamaHost(port, **options)
+            _OLLAMA_HOSTS[port].closed = _OLLAMA_CLOSING
         return _OLLAMA_HOSTS[port]
 
 
 def ollama_shutdown_all() -> None:
-    for item in list(_OLLAMA_HOSTS.values()):
+    global _OLLAMA_CLOSING
+    with _OLLAMA_HOSTS_LOCK:
+        _OLLAMA_CLOSING = True
+        hosts = list(_OLLAMA_HOSTS.values())
+    for item in hosts:
         with contextlib.suppress(Exception):
             item.shutdown()
 
@@ -1678,7 +2187,124 @@ _THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
 _QUOTES = (('"', '"'), ("\u201c", "\u201d"), ("\u201e", "\u201c"), ("\u00ab", "\u00bb"), ("'", "'"))
 
 
-def check_answer(content: str, source: str, multiline: bool, tags: bool) -> str:
+# -- formátovacie značky titulkov: čo obaľuje celý titulok alebo riadok, model vôbec nevidí
+
+_FORMAT_NAMES = frozenset({"i", "b", "u", "s", "font", "c", "v", "lang", "ruby", "rt"})
+_TAG_NAME = re.compile(r"<\s*(/?)\s*([A-Za-z]+)")
+_TIMESTAMP_TAG = re.compile(r"<(?:\d+:)?\d\d:\d\d\.\d{3}>")
+_POSITION_TAG = re.compile(r"\{\\[^{}]*?(?:an?\d|pos\(|move\(|org\()[^{}]*\}")
+
+
+def _tag_kind(tag: str) -> tuple[str, str] | None:
+    """(„override“ | „open“ | „close“ | „single“, meno); None = nie je formátovanie (napr. „<smiech>“, ostáva v texte)."""
+    if tag.startswith("{"):
+        return "override", ""
+    if _TIMESTAMP_TAG.fullmatch(tag):
+        return "single", ""
+    found = _TAG_NAME.match(tag)
+    if not found or found.group(2).lower() not in _FORMAT_NAMES:
+        return None
+    return ("close" if found.group(1) else "open"), found.group(2).lower()
+
+
+def _tag_pairs(text: str) -> tuple[list, dict]:
+    """Formátovacie značky textu a dvojice otváracia ↔ zatváracia (indexy v zozname, obojsmerne)."""
+    tags = [(m, kind) for m in TAG_RE.finditer(text) if (kind := _tag_kind(m.group(0)))]
+    pairs: dict[int, int] = {}
+    stack: list[int] = []
+    for index, (_match, (kind, name)) in enumerate(tags):
+        if kind == "open":
+            stack.append(index)
+        elif kind == "close":
+            for depth in range(len(stack) - 1, -1, -1):
+                if tags[stack[depth]][1][1] == name:
+                    pairs[index], pairs[stack[depth]] = stack[depth], index
+                    del stack[depth:]
+                    break
+    return tags, pairs
+
+
+def _peel(text: str) -> tuple[str, str, str]:
+    """(začiatok, jadro, koniec): značky, ktoré obaľujú celý text. Keď by v jadre nič neostalo, neodoberie sa nič."""
+    head, core, tail = "", text, ""
+    while True:
+        tags, pairs = _tag_pairs(core)
+        if not tags:
+            break
+        first, (first_kind, _) = tags[0]
+        last, (last_kind, _) = tags[-1]
+        leads, trails = not core[:first.start()].strip(), not core[last.end():].strip()
+        if leads and (first_kind in ("override", "single") or (first_kind == "open" and 0 not in pairs)):
+            head, core = head + core[:first.end()], core[first.end():]
+        elif leads and trails and first_kind == "open" and pairs.get(0) == len(tags) - 1:
+            head, core, tail = head + core[:first.end()], core[first.end():last.start()], core[last.start():] + tail
+        elif trails and (last_kind in ("override", "single") or (last_kind == "close" and len(tags) - 1 not in pairs)):
+            core, tail = core[:last.start()], core[last.start():] + tail
+        else:
+            break
+    inner = core.strip()
+    if not inner:
+        return "", text, ""
+    start = core.index(inner)
+    return head + core[:start], inner, core[start + len(inner):] + tail
+
+
+class _Frame:
+    """Titulok rozdelený na značky okolo (celého titulku a jednotlivých riadkov) a text, ktorý ide do modelu."""
+
+    def __init__(self, segment: str) -> None:
+        self.head, body, self.tail = _peel(segment)
+        lines = body.split("\n")
+        tags, pairs = _tag_pairs(body)
+        across = any(a < b and "\n" in body[tags[a][0].end():tags[b][0].start()] for a, b in pairs.items())
+        parts = [("", line, "") if across else _peel(line) for line in lines]
+        self.lines = [(head, tail) for head, _core, tail in parts]
+        self.core = "\n".join(core for _head, core, _tail in parts)
+
+    def plain(self) -> str:
+        """Jadro bez formátovacích značiek aj vnútri viet (druhý pokus)."""
+        text = TAG_RE.sub(lambda m: "" if _tag_kind(m.group(0)) else m.group(0), self.core)
+        return "\n".join(re.sub(r" {2,}", " ", line).strip() for line in text.split("\n"))
+
+    def positions(self) -> str:
+        """Značky polohy zvnútra textu (pri preklade bez značiek sa presunú na začiatok)."""
+        return "".join(_POSITION_TAG.findall(self.core))
+
+    def join(self, text: str, force: bool = False) -> tuple[str | None, bool, bool]:
+        """(výsledok, má menej značiek než zdroj, formátovanie sa stratilo); výsledok None = riadky sa nedajú priradiť."""
+        fewer = lost = False
+        if any(head or tail for head, tail in self.lines):
+            lines = text.split("\n")
+            if len(lines) == len(self.lines):
+                text = "\n".join(head + line + tail for (head, tail), line in zip(self.lines, lines))
+            elif len(set(self.lines)) == 1:   # každý riadok rovnako (napr. kurzíva): obalí sa celý preklad
+                text, fewer = self.lines[0][0] + text + self.lines[0][1], True
+            elif force:
+                text = "".join(_POSITION_TAG.findall("".join(head for head, _ in self.lines))) + text
+                fewer = lost = True
+            else:
+                return None, False, False
+        return clean(self.head.lstrip() + text + self.tail.rstrip(), True), fewer, lost
+
+
+def _unmarkdown(text: str, source: str) -> str:
+    """Model niekedy obalí odpoveď do *…* alebo _…_, hoci zdroj ich nemal (z kurzívy spraví Markdown)."""
+    def strip(value: str, original: str) -> str:
+        for mark in ("**", "__", "*", "_"):
+            inner = value[len(mark):-len(mark)]
+            original = original.strip()
+            if (len(value) > 2 * len(mark) and value.startswith(mark) and value.endswith(mark) and inner.strip() and mark[0] not in inner
+                    and not (original.startswith(mark[0]) or original.endswith(mark[0]))):
+                return inner.strip()
+        return value
+    text = strip(text, source)
+    lines, originals = text.split("\n"), source.split("\n")
+    if len(lines) > 1:
+        text = "\n".join(strip(line.strip(), originals[i] if i < len(originals) else source) for i, line in enumerate(lines))
+    return text
+
+
+def check_answer(content: str, source: str, multiline: bool, tags: bool, markdown: bool = False) -> str:
     text = _THINK.sub("", content).strip()
     fence = _FENCE.match(text)
     if fence and not source.lstrip().startswith("```"):
@@ -1688,6 +2314,8 @@ def check_answer(content: str, source: str, multiline: bool, tags: bool) -> str:
                 and not (source.strip()[:1] == left and source.strip()[-1:] == right):
             text = text[1:-1].strip()
             break
+    if markdown:   # len pri novej odpovedi modelu; uložené preklady sa overujú bez zásahu
+        text = _unmarkdown(text, source)
     if not multiline:
         text = " ".join(line.strip() for line in text.replace("\r", "\n").split("\n") if line.strip())
     value = clean(text, multiline)
@@ -1712,7 +2340,7 @@ def parse_group(content: str, sources: list[str]) -> list[str]:
         found = _MARKER.match(line)
         if not found or int(found.group(1)) != number or not found.group(2).strip():
             raise _Bad("group")
-        result.append(check_answer(found.group(2), source, False, False))
+        result.append(check_answer(found.group(2), source, False, False, True))
     return result
 
 
@@ -1922,11 +2550,15 @@ class Job:
             raise SourceChanged(T("Zdrojový súbor sa zmenil, preklad sa nedá obnoviť ani dokončiť."))
         if state is not None:
             tags = self.kind in ("srt", "vtt")
-            for source, done in zip(state["segments"], state["translations"]):
+            fewer = set(state.get("reshaped", [])) | set(state.get("unformatted", []))
+            for number, (source, done) in enumerate(zip(state["segments"], state["translations"])):
                 if done is None:
                     continue
                 try:
-                    ok = check_answer(done, source, tags, tags) == done
+                    if tags and number in fewer:   # preklad s menším počtom značiek: žiadna značka nesmie pribudnúť
+                        ok = check_answer(done, source, True, False) == done and not Counter(TAG_RE.findall(done)) - Counter(TAG_RE.findall(source))
+                    else:
+                        ok = check_answer(done, source, tags, tags) == done
                 except _Bad:
                     ok = False
                 if not ok:
@@ -2021,15 +2653,35 @@ class Job:
     def doc_multiline(self) -> bool:
         return self.kind in ("srt", "vtt")
 
-    def _ask(self, i: int, cancel) -> str:
+    def _ask(self, i: int, cancel, second: bool = False) -> tuple[str, bool, bool]:
+        """(preklad, má menej značiek než zdroj, formátovanie sa stratilo). Pri titulkoch značky okolo textu model nevidí; `second`
+        = druhý pokus, vtedy sa posiela text aj bez značiek vnútri viet."""
         segments, done = self.state["segments"], self.state["translations"]
         previous = (segments[i - 1], done[i - 1]) if i > 0 and done[i - 1] is not None else None
+        frame = _Frame(segments[i]) if self.doc_multiline else None
+        text = segments[i] if frame is None else frame.plain() if second else frame.core
+        if frame is not None and previous is not None:
+            previous = tuple(_Frame(part).plain() for part in previous)
         model = self.state["model"]
         family = model_family(model)
-        system, user = build_request(family, segments[i], (self.code, self.target_name), self.source, self.state["tone"],
+        system, user = build_request(family, text, (self.code, self.target_name), self.source, self.state["tone"],
                                      self.glossary, previous)
         answer = self.client.chat(model, system, user, cancel, request_options(family))
-        return check_answer(answer, segments[i], self.doc_multiline, self.kind in ("srt", "vtt"))
+        tags = self.kind in ("srt", "vtt")
+        value = check_answer(answer, text, self.doc_multiline, tags, True)
+        if frame is None:
+            return value, False, False
+        result, fewer, lost = frame.join(value, force=second)
+        if result is None:
+            raise _Bad("lines")
+        if second and frame.plain() != frame.core:
+            positions = frame.positions()
+            kept = Counter(TAG_RE.findall(positions))
+            inside = Counter(m for m in TAG_RE.findall(frame.core) if _tag_kind(m))
+            if inside - kept:
+                fewer = lost = True
+            result = positions + result
+        return result, fewer, lost
 
     def _group_at(self, i: int) -> int:
         """Koľko úsekov od i (aspoň 2, inak 1) sa pošle spolu: neprekladané, krátke, jednoriadkové, z tej istej súčasti, nie titulky."""
@@ -2060,11 +2712,16 @@ class Job:
 
     def _translate(self, i: int, cancel) -> str:
         """Úsek najviac dvakrát; ak ani potom nie je odpoveď použiteľná, chyba (nič sa nevynechá ani nevydáva za preložené)."""
-        for _ in range(2):
+        for attempt in range(2):
             try:
-                return self._ask(i, cancel)
+                value, fewer, lost = self._ask(i, cancel, attempt > 0)
             except _Bad:
                 continue
+            if lost:
+                self.state.setdefault("unformatted", []).append(i)
+            elif fewer:
+                self.state.setdefault("reshaped", []).append(i)
+            return value
         raise TranslateError(T("Model vrátil nepoužiteľnú odpoveď pre úsek %d z %d, preklad sa zastavil.") % (i + 1, self.total))
 
     def eta(self) -> float | None:
@@ -2098,7 +2755,8 @@ class Job:
         self.warning = None
         judged = [(s, t) for s, t in zip(self.state["segments"], self.state["translations"])
                   if len(s.split()) > 3 and _has_letters(s)]
-        same = sum(1 for s, t in judged if t is not None and t.strip() == s.strip())
+        bare = (lambda text: _Frame(text).plain()) if self.doc_multiline else (lambda text: text)   # aj bez značiek je to nepreložené
+        same = sum(1 for s, t in judged if t is not None and bare(t).strip() == bare(s).strip())
         if judged and same > UNCHANGED_SHARE * len(judged):
             self.warning = T("Model vrátil %d z %d úsekov nezmenených; preklad môže byť neúplný (skúste iný model alebo zadajte zdrojový jazyk).") % (same, len(judged))
 
@@ -2145,8 +2803,11 @@ class Job:
             if progress:
                 progress(self.done, self.total, results[-1])
         self._check_unchanged()
-        if self.notes:
-            self.warning = " ".join(x for x in [self.warning, *self.notes] if x)
+        notes = list(self.notes)
+        if self.state.get("unformatted"):
+            notes.append(T("Formátovanie sa nepodarilo zachovať v %d titulkoch; sú preložené bez značiek.") % len(set(self.state["unformatted"])))
+        if notes:
+            self.warning = " ".join(x for x in [self.warning, *notes] if x)
         if cancel.is_set():
             raise Cancelled(T("Zrušené."))
         if self._source_changed():
@@ -2208,6 +2869,8 @@ def _state_ok(state: object) -> bool:
             and (state.get("from_format") is None or isinstance(state.get("from_format"), str))
             and (state.get("origin") not in ("mkv", "pdf", "image") or isinstance(state.get("extracted"), str))
             and isinstance(state.get("target"), str) and state.get("tone") in (None, "formal", "informal")
+            and all(isinstance(state.get(key, []), list) and all(type(n) is int and 0 <= n < len(segments) for n in state.get(key, []))
+                    for key in ("reshaped", "unformatted"))
             and _glossary_ok(state.get("glossary")) and isinstance(state.get("source_lang"), (str, type(None))) and isinstance(state.get("model"), (str, type(None))))
 
 

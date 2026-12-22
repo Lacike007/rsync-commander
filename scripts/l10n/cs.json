@@ -2585,7 +2585,7 @@
  "Najmenší model; presný názov v Ollame si overte v jej knižnici.": "Nejmenší model; přesný název v Ollamě ověřte v její knihovně.",
  "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Rychlý, ale kvalita je znatelně slabší (česká slova, chybné rody).",
  "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Doporučený pro dokumenty a titulky; téměř správná slovenština.",
- "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM alebo viac.": "Nejlepší styl pro náročné texty, ale pomalý; potřebuje 32 GB RAM nebo víc.",
+ "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": "Nejlepší styl pro náročné texty, ale pomalý; potřebuje 32 GB RAM a grafickou kartu se 16 GB paměti (na Macu s čipem Apple stačí 32 GB RAM).",
  "Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje.": "Ollama neběží (nebo není nainstalována). Nainstalujte ji z ollama.com a spusťte; aplikace ji sama neinstaluje.",
  "Model „%@“ nie je nainštalovaný. Nainštalujte ho sami príkazom: ollama pull %@": "Model „%@“ není nainstalován. Nainstalujte jej sami příkazem: ollama pull %@",
  "Žiadny prekladový model nie je nainštalovaný. Odporúčaný pre tento počítač: %@ (%@). Nainštalujte ho sami príkazom: ollama pull %@": "Není nainstalován žádný překladový model. Doporučený pro tento počítač: %@ (%@). Nainstalujte jej sami příkazem: ollama pull %@",

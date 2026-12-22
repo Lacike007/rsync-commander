@@ -1794,6 +1794,17 @@ if (modeFlag("--translate-selftest") != nil) {
             check(!c.isRunning, "rscc translate-serve skončí po quit")
         } else { check(false, "TranslateConnection sa nevytvorila") }
 
+        // close() nezabije jadro, ktoré ešte zastavuje Ollamu (pôvodne SIGKILL ~1,2 s po quit), a neblokuje.
+        let lateScript = base + "/late-quit.py", lateMark = base + "/late-quit.done"
+        try? "import sys, time\nsys.stdin.buffer.read()\ntime.sleep(3)\nopen(sys.argv[1], 'w').write('ok')\n".write(toFile: lateScript, atomically: true, encoding: .utf8)
+        if let slow = TranslateConnection(arguments: [lateScript, lateMark], executable: python), (try? slow.launch()) != nil {
+            let began = Date()
+            slow.close()
+            let blocked = Date().timeIntervalSince(began)
+            spin(10) { fm.fileExists(atPath: lateMark) }
+            check(blocked < 0.5 && fm.fileExists(atPath: lateMark), "TranslateConnection.close: jadro dostane čas dokončiť upratovanie, UI nečaká")
+        } else { check(false, "TranslateConnection (pomalý koniec) sa nespustila") }
+
         // Ollama spustená appkou: falošný program `ollama` a krátka výdrž; skutočný rscc translate-serve drží Ollamu cez OllamaKeeper.
         let fakeBin = base + "/fake-ollama"
         let fakePid = base + "/fake-ollama.pid"
