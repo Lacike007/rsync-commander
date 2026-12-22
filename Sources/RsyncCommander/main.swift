@@ -1875,7 +1875,31 @@ if (modeFlag("--translate-selftest") != nil) {
             check(TranslateGlossary.path(for: "fr") == newFile, "slovníky: „Používať vždy“ uloží slovník pre jazyk")
             window.glossaryRemember.performClick(nil)
             check(TranslateGlossary.path(for: "fr") == frFile, "slovníky: odškrtnutie vráti doterajší")
+            // „Preložiť“ slovník overí znova: zlý nechá okno otvorené s chybou, po oprave súboru sa pokračuje.
+            let realFinish = TranslateDialog.finish
+            var pressed = 0
+            TranslateDialog.finish = { pressed += 1 }
+            try? "bez oddelovaca\n".write(toFile: newFile, atomically: true, encoding: .utf8)
+            window.translateClicked()
+            spin(20) { !window.glossaryShown.checking }
+            check(pressed == 0 && !window.glossaryShown.error.isEmpty && window.chosenGlossary == newFile, "slovníky: slovník pokazený po výbere nechá okno otvorené s chybou")
+            try? "x = y\n".write(toFile: newFile, atomically: true, encoding: .utf8)
+            window.translateClicked()
+            spin(20) { pressed > 0 }
+            check(pressed == 1 && window.glossaryShown.error.isEmpty, "slovníky: po oprave súboru sa preklad spustí")
             window.clearGlossary()
+            window.translateClicked()
+            check(pressed == 2, "slovníky: bez slovníka sa preklad spustí hneď")
+            TranslateDialog.finish = realFinish
+            let linked = base + "/odkaz.txt"
+            try? fm.createSymbolicLink(atPath: linked, withDestinationPath: frFile + ".ciel")
+            try? "a = b\n".write(toFile: frFile + ".ciel", atomically: true, encoding: .utf8)
+            TranslateGlossary.askNewPath = { _ in URL(fileURLWithPath: linked) }
+            _ = try? TranslateGlossary.create("fr")
+            check((try? fm.destinationOfSymbolicLink(atPath: linked)) != nil && (try? String(contentsOfFile: frFile + ".ciel", encoding: .utf8)) == TranslateGlossary.template("fr"),
+                  "slovníky: Nový… na odkaz prepíše jeho cieľ, odkaz ostane")
+            TranslateGlossary.askNewPath = { asked.append($0); return URL(fileURLWithPath: newFile) }
+            edited = [newFile]
             target("de")
             check(window.chosenGlossary == nil, "slovníky: ručne zrušený sa po zmene jazyka nevráti")
             window.closeForTest()
@@ -2121,15 +2145,52 @@ if (modeFlag("--translate-selftest") != nil) {
                 view.subviews.forEach(walk)
             }
             alert.accessoryView?.layoutSubtreeIfNeeded()
-            if let view = alert.accessoryView { walk(view) }
-            return .alertSecondButtonReturn
+            if let view = alert.accessoryView {
+                walk(view)
+                if view.frame.height + 1 < view.fittingSize.height { cut.append("okno \(Lang.current)") }
+            }
+            if let folder = ProcessInfo.processInfo.environment["RSC_SHOT"] {   // obrázky okna na prezretie
+                alert.layout()
+                if let view = alert.window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                    view.cacheDisplay(in: view.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder + "/\(Lang.current).png"))
+                }
+            }
+            guard Lang.current == "sk" else { return .alertSecondButtonReturn }
+            // Raz naozaj: otvorené okno sa stlačením „Preložiť“ zatvorí s výsledkom (poistka ho po 15 s zavrie).
+            let limit = Date().addingTimeInterval(15)
+            let clicker = Timer(timeInterval: 0.2, repeats: true) { timer in
+                if Date() > limit { timer.invalidate(); NSApp.abortModal() }
+                else if alert.window.isVisible, alert.buttons.first?.isEnabled == true { timer.invalidate(); alert.buttons.first?.performClick(nil) }
+            }
+            RunLoop.main.add(clicker, forMode: .common)
+            defer { clicker.invalidate() }
+            return alert.runModal()
         }
-        DispatchQueue.main.async {
-            TranslateUI.present(paths: [base + "/quick.txt"], status: small, listings: [:]) { _ in finished = true }
+        var chosen: [String] = []
+        let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        func speak(_ code: String) {
+            UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+            UserDefaults.standard.setVolatileDomain(arguments.merging(["language": code]) { _, new in new }, forName: UserDefaults.argumentDomain)
         }
-        spin(25) { finished }
-        check(opened && enabled && finished, "okno Preložiť otvorené z odpovede jadra: kontrola uloženého prekladu dobehne a „Preložiť“ sa zapne")
-        check(small.catalog.count == 1 && cut.isEmpty, "okno Preložiť: poznámky sa zalomia celé \(cut)")
+        var seen: Set<String> = []
+        for code in Lang.codes {
+            speak(code)
+            opened = false; enabled = false; finished = false
+            DispatchQueue.main.async {
+                TranslateUI.present(paths: [base + "/quick.txt"], status: small, listings: [:]) { options in
+                    if let options { chosen.append(options.model) }
+                    finished = true
+                }
+            }
+            spin(25) { finished }
+            seen.insert(L("Preložiť do"))
+            check(opened && enabled && finished, "okno Preložiť otvorené z odpovede jadra (\(code)): kontrola uloženého prekladu dobehne a „Preložiť“ sa zapne")
+        }
+        UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        check(chosen == ["translategemma:4b"], "okno Preložiť: skutočné okno sa stlačením „Preložiť“ zatvorí s voľbami, Zrušiť nevráti nič")
+        check(small.catalog.count == 1 && seen.count >= 5 && cut.isEmpty, "okno Preložiť: poznámky sa zalomia celé vo všetkých jazykoch \(cut)")
         TranslateDialog.testRun = nil
         TranslateConnection.testCommand = previous
     }

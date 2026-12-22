@@ -141,6 +141,7 @@ final class TranslateDialog: NSObject {
     private let glossaryError = NSTextField(wrappingLabelWithString: "")
     private var glossaryPath: String?
     private var glossaryChecking = false
+    private var confirming = false   // beží posledné overenie slovníka po stlačení „Preložiť“
     private var glossaryGeneration = 0
     private let glossaryNew = NSButton(title: L("Nový…"), target: nil, action: nil)
     private let glossaryNote = NSTextField(wrappingLabelWithString: L("Slovník určí, ako sa majú prekladať mená a odborné výrazy. Väčšinou ho netreba; ak ho nemáte, vytvorte si ho cez „Nový…“."))
@@ -155,6 +156,8 @@ final class TranslateDialog: NSObject {
     private let areaWidth: CGFloat = 440
     /// Šírka pravého stĺpca; poznámky v ňom sa musia zalomiť na ňu, inak sa z nich ukáže len prvý riadok.
     private let columnWidth: CGFloat = 300
+    private let area = NSStackView()
+    private weak var grid: NSGridView?
     /// Len pre --translate-selftest: namiesto modálneho okna.
     static var testRun: ((NSAlert) -> NSApplication.ModalResponse)?
     private var connection: TranslateConnection?
@@ -326,14 +329,15 @@ final class TranslateDialog: NSObject {
         }
         resumeArea.heightAnchor.constraint(equalToConstant: 76).isActive = true
         resumeArea.widthAnchor.constraint(equalToConstant: areaWidth).isActive = true
-        let area = NSStackView(views: [grid, resumeArea])
+        self.grid = grid
+        for view in [grid, resumeArea] as [NSView] { area.addArrangedSubview(view) }
         area.orientation = .vertical
         area.alignment = .leading
         area.spacing = 10
-        area.layoutSubtreeIfNeeded()
-        area.setFrameSize(NSSize(width: areaWidth, height: area.fittingSize.height))
         alert.accessoryView = area
-        alert.addButton(withTitle: L("Preložiť"))
+        let translate = alert.addButton(withTitle: L("Preložiť"))
+        translate.target = self
+        translate.action = #selector(translateClicked)
         alert.addButton(withTitle: L("Zrušiť"))
         for note in [sourceNote, modelNote, ollamaNote, languageNote, glossaryError] { note.preferredMaxLayoutWidth = columnWidth }
         showModelNote()
@@ -341,8 +345,7 @@ final class TranslateDialog: NSObject {
         refreshDefaultTracks()
         applyLanguageGlossary()
         findSaved()
-        area.layoutSubtreeIfNeeded()
-        area.setFrameSize(NSSize(width: areaWidth, height: area.fittingSize.height))
+        fitArea()
         NSApp.activate(ignoringOtherApps: true)
         let response = Self.testRun?(alert) ?? alert.runKeyed()
         connection?.close()
@@ -361,11 +364,13 @@ final class TranslateDialog: NSObject {
     @objc private func modelChanged() {
         showModelNote()
         showLanguageNote()
+        fitArea()
     }
 
     @objc private func languageChanged() {
         showLanguageNote()
         refreshDefaultTracks()
+        fitArea()
     }
 
     /// Upozornenie (nič neblokuje), keď model podľa svojej dokumentácie nepodporuje zdrojový alebo cieľový jazyk.
@@ -396,10 +401,13 @@ final class TranslateDialog: NSObject {
         case .glossary(let path, _, let message):
             guard glossaryChecking, path == glossaryPath else { return }
             glossaryChecking = false
+            let confirming = self.confirming
+            self.confirming = false
+            if confirming, message.isEmpty, pending == 0 { return Self.finish() }
             if !message.isEmpty {
                 let name = String(((glossaryPath ?? "") as NSString).lastPathComponent.prefix(40))
                 glossaryError.stringValue = glossaryFromSettings ? L("Slovník „\(name)“ sa nepoužije: \(message)") : message
-                glossaryPath = nil
+                if !confirming || glossaryFromSettings { glossaryPath = nil }   // ručne vybraný sa po oprave súboru overí ďalším „Preložiť“
             }
             updateEnabled()
         default:
@@ -450,6 +458,20 @@ final class TranslateDialog: NSObject {
         return area
     }
 
+    /// Riadky mriežky bez poznámky nezaberajú miesto; keď pribudne dlhšia poznámka, otvorené okno sa zväčší (nikdy nezmenší).
+    private func fitArea() {
+        guard let grid, alert.accessoryView === area else { return }
+        for note in [sourceNote, modelNote, ollamaNote, languageNote] {
+            grid.cell(for: note)?.row?.isHidden = note.stringValue.isEmpty
+            note.isHidden = note.stringValue.isEmpty
+        }
+        area.layoutSubtreeIfNeeded()
+        let height = area.fittingSize.height
+        guard area.frame.width != areaWidth || height > area.frame.height else { return }
+        area.setFrameSize(NSSize(width: areaWidth, height: height))
+        if alert.window.isVisible { alert.layout() }
+    }
+
     /// Slovník zvoleného cieľového jazyka z Nastavení, kým si používateľ v okne nevybral sám.
     func applyLanguageGlossary() {
         guard !glossaryByHand else { return updateGlossary() }
@@ -462,12 +484,27 @@ final class TranslateDialog: NSObject {
         glossaryError.stringValue = ""
         glossaryBefore = nil
         glossaryChecking = false
+        confirming = false
         if let path, let connection = openConnection() {
             glossaryChecking = true
             connection.send(["cmd": "check_glossary", "path": path])
         }
         updateEnabled()
     }
+
+    /// „Preložiť“: slovník sa mohol od výberu upraviť, preto sa overí znova. Zlý nechá okno otvorené a povie prečo.
+    @objc func translateClicked() {
+        glossaryError.stringValue = ""
+        let onlyResuming = isResuming && paths.allSatisfy { saved[$0] != nil }   // pokračovanie má slovník v uloženom stave
+        guard let path = glossaryPath, !onlyResuming, let connection = openConnection() else { return Self.finish() }
+        confirming = true
+        glossaryChecking = true
+        updateEnabled()
+        connection.send(["cmd": "check_glossary", "path": path])
+    }
+
+    /// Zatvorí okno ako stlačené „Preložiť“ (v teste sa nahradí).
+    static var finish: () -> Void = { NSApp.stopModal(withCode: .alertFirstButtonReturn) }
 
     func chooseGlossary(_ url: URL) {
         glossaryByHand = true
@@ -482,8 +519,7 @@ final class TranslateDialog: NSObject {
         target.removeAllItems()
         target.addItem(withTitle: code)
         target.lastItem?.representedObject = code
-        glossaryBefore = nil
-        applyLanguageGlossary()
+        targetChanged()
     }
     func closeForTest() { connection?.close(); connection = nil }
 
@@ -493,7 +529,7 @@ final class TranslateDialog: NSObject {
         let usable = glossaryPath != nil && !glossaryChecking
         glossaryError.isHidden = glossaryError.stringValue.isEmpty
         glossaryNote.isHidden = glossaryPath != nil || !glossaryError.isHidden
-        glossaryRemember.isHidden = !usable
+        glossaryRemember.isHidden = !usable || !glossaryError.isHidden
         glossaryRemember.state = usable && TranslateGlossary.path(for: targetCode) == glossaryPath ? .on : .off
     }
 
@@ -604,6 +640,7 @@ final class TranslateDialog: NSObject {
         for control in [source, tone, model, glossaryPick, glossaryNew, glossaryRemember] { control.isEnabled = !resuming }
         glossaryClear.isEnabled = !resuming && glossaryPath != nil
         updateGlossary()
+        fitArea()
         alert.buttons.first?.isEnabled = pending == 0 && model.numberOfItems > 0 && !glossaryChecking
     }
 }

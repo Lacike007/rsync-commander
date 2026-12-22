@@ -7525,6 +7525,22 @@ try:
               "slovníky: Nový… vytvorí šablónu (ako bez slovníka), otvorí ju a vyberie")
         check(_new.read_text(encoding="utf-8") == rc.glossary_template("de") and rc.rsc_translate.language_label("de", "sk") in _new.read_text(encoding="utf-8")
               and not [f for f in os.listdir(_tr_dir) if f.startswith(".glossary-")], "slovníky: šablóna má v hlavičke jazyk, dočasný súbor neostal")
+        _locked = _tr_dir / "len-citanie.txt"
+        _locked.write_text("a = b\n", encoding="utf-8")
+        _locked.chmod(0o444)
+        try:
+            rc.write_glossary_template(str(_locked), "de")
+            _refused = os.access(_locked, os.W_OK)   # správca smie zapísať aj do súboru len na čítanie
+        except PermissionError:
+            _refused = _locked.read_text(encoding="utf-8") == "a = b\n"
+        check(_refused and not [f for f in os.listdir(_tr_dir) if f.startswith(".glossary-")], "slovníky: súbor len na čítanie sa neprepíše a nič po sebe nenechá")
+        _locked.chmod(0o644)
+        if not rc.ON_WINDOWS:
+            _aim, _link = _tr_dir / "ciel.txt", _tr_dir / "odkaz.txt"
+            _aim.write_text("a = b\n", encoding="utf-8")
+            _link.symlink_to(_aim)
+            rc.write_glossary_template(str(_link), "de")
+            check(_link.is_symlink() and _aim.read_text(encoding="utf-8") == rc.glossary_template("de"), "slovníky: Nový… na odkaz prepíše jeho cieľ, odkaz ostane")
         _new.write_text(rc.glossary_template("de") + "x = y\n", encoding="utf-8")
         _g.accept()
         check(wait(lambda: _g.result() == _accepted, 20) and _g.options()["glossary"] == {"x": "y"}, "slovníky: úprava po výbere platí (nové čítanie pri Preložiť)")

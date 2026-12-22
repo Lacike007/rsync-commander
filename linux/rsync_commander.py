@@ -392,7 +392,7 @@ EN = {
     "Slovník „%s“ sa nepoužije: %s": "The glossary “%s” will not be used: %s",
     "Slovník určí, ako sa majú prekladať mená a odborné výrazy. Väčšinou ho netreba; ak ho nemáte, vytvorte si ho cez „Nový…“.": "A glossary says how names and technical terms are to be translated. You usually do not need one; if you have none, create it with “New…”.",
     "Slovník určí, ako sa majú prekladať mená a odborné výrazy; väčšinou ho netreba. Okno Preložiť… ho vyberie podľa cieľového jazyka. Pridaním sa doterajší slovník toho jazyka nahradí (súbor ostane).": "A glossary says how names and technical terms are to be translated; you usually do not need one. The Translate… window picks it by the target language. Adding one replaces that language’s current glossary (the file stays).",
-    "# Slovník pre preklad do jazyka: %s\n#\n# Na čo je: mená, odborné výrazy a slová, ktoré sa majú vždy preložiť rovnako.\n# Väčšinou ho netreba.\n#\n# Ako sa píše: na každý riadok jedna dvojica\n#     zdroj = cieľ\n# Najviac 200 položiek, každá strana najviac 100 znakov.\n# Riadky začínajúce # sú poznámky a nepoužijú sa.\n#\n# Príklady (ak chcete riadok použiť, zmažte na jeho začiatku #):\n# printer = tlačiareň\n# Mr. Smith = pán Smith\n# Green Valley = Green Valley\n#\n# Svoje riadky napíšte pod tento text, súbor uložte a potom spustite preklad.\n": "# Glossary for translation into: %s\n#\n# What it is for: names, technical terms and words that must always be translated the same way.\n# You usually do not need one.\n#\n# How to write it: one pair per line\n#     source = target\n# At most 200 entries, each side at most 100 characters.\n# Lines starting with # are comments and are not used.\n#\n# Examples (to use a line, delete the # at its start):\n# printer = Drucker\n# Mr. Smith = Herr Smith\n# Green Valley = Green Valley\n#\n# Write your own lines below this text, save the file and then start the translation.\n",
+    "# Slovník pre preklad do jazyka: %s\n#\n# Na čo je: mená, odborné výrazy a slová, ktoré sa majú vždy preložiť rovnako.\n# Väčšinou ho netreba.\n#\n# Ako sa píše: na každý riadok jedna dvojica\n#     zdroj = cieľ\n# Najviac 200 položiek, každá strana najviac 100 znakov.\n# Riadky začínajúce # sú poznámky a nepoužijú sa.\n#\n# Príklady, ukazujú len zápis (ak chcete riadok použiť, zmažte na jeho začiatku #):\n# printer = tlačiareň\n# Mr. Smith = pán Smith\n# Green Valley = Green Valley\n#\n# Svoje riadky napíšte pod tento text, súbor uložte a potom spustite preklad.\n": "# Glossary for translation into: %s\n#\n# What it is for: names, technical terms and words that must always be translated the same way.\n# You usually do not need one.\n#\n# How to write it: one pair per line\n#     source = target\n# At most 200 entries, each side at most 100 characters.\n# Lines starting with # are comments and are not used.\n#\n# Examples, they only show the format (to use a line, delete the # at its start):\n# printer = Drucker\n# Mr. Smith = Herr Smith\n# Green Valley = Green Valley\n#\n# Write your own lines below this text, save the file and then start the translation.\n",
     "Zrušiť výber": "Clear Selection",
     "Preložiť": "Translate",
     "Začať odznova": "Start Over",
@@ -23120,11 +23120,14 @@ def glossary_file_name(code: str) -> str:
 
 def glossary_template(code: str) -> str:
     """Obsah nového slovníka: samé komentáre, takže kým sa v ňom nič neupraví, je to to isté ako bez slovníka."""
-    return T("# Slovník pre preklad do jazyka: %s\n#\n# Na čo je: mená, odborné výrazy a slová, ktoré sa majú vždy preložiť rovnako.\n# Väčšinou ho netreba.\n#\n# Ako sa píše: na každý riadok jedna dvojica\n#     zdroj = cieľ\n# Najviac 200 položiek, každá strana najviac 100 znakov.\n# Riadky začínajúce # sú poznámky a nepoužijú sa.\n#\n# Príklady (ak chcete riadok použiť, zmažte na jeho začiatku #):\n# printer = tlačiareň\n# Mr. Smith = pán Smith\n# Green Valley = Green Valley\n#\n# Svoje riadky napíšte pod tento text, súbor uložte a potom spustite preklad.\n") % rsc_translate.language_label(code, LANG_CODE)
+    return T("# Slovník pre preklad do jazyka: %s\n#\n# Na čo je: mená, odborné výrazy a slová, ktoré sa majú vždy preložiť rovnako.\n# Väčšinou ho netreba.\n#\n# Ako sa píše: na každý riadok jedna dvojica\n#     zdroj = cieľ\n# Najviac 200 položiek, každá strana najviac 100 znakov.\n# Riadky začínajúce # sú poznámky a nepoužijú sa.\n#\n# Príklady, ukazujú len zápis (ak chcete riadok použiť, zmažte na jeho začiatku #):\n# printer = tlačiareň\n# Mr. Smith = pán Smith\n# Green Valley = Green Valley\n#\n# Svoje riadky napíšte pod tento text, súbor uložte a potom spustite preklad.\n") % rsc_translate.language_label(code, LANG_CODE)
 
 
 def write_glossary_template(path: str, code: str) -> None:
-    """Zapíše šablónu atomicky: pri chybe ostane pôvodný súbor celý."""
+    """Zapíše šablónu atomicky: pri chybe ostane pôvodný súbor celý. Odkaz ostane odkazom, súbor len na čítanie sa neprepíše."""
+    path = os.path.realpath(path)
+    if os.path.exists(path) and not os.access(path, os.W_OK):
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
     handle, temporary = tempfile.mkstemp(prefix=".glossary-", suffix=".tmp", dir=os.path.dirname(os.path.abspath(path)))
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as out:
@@ -24099,7 +24102,7 @@ class TranslateDialog(QDialog):
 
     def show_glossary_name(self, path: str) -> None:
         self.glossary_field.setText(os.path.basename(path) if path else T("Bez slovníka"))
-        self.glossary_field.setToolTip(html.escape(path))
+        self.glossary_field.setToolTip(f"<qt>{html.escape(path)}</qt>" if path else "")
 
     def show_glossary_error(self, text: str) -> None:
         self.glossary_error.setText(text)
@@ -24123,12 +24126,13 @@ class TranslateDialog(QDialog):
             return
         self.checking += 1
         self.update_enabled()
-        serial = self.gloss_serial
+        serial, code = self.gloss_serial, self.target.currentData()
 
         def done(value) -> None:
             self.checking -= 1
             self.update_enabled()
-            if serial != self.gloss_serial:   # medzitým iný slovník alebo Zrušiť
+            # Medzitým iný slovník, Zrušiť alebo iný cieľový jazyk (jeho uložený preklad sa ešte len hľadá): treba potvrdiť znova.
+            if serial != self.gloss_serial or code != self.target.currentData() or self.checking:
                 return
             error = self.glossary_problem(value)
             if not error:
@@ -24399,7 +24403,7 @@ class TranslateSettingsTab(QWidget):
             label = QLabel()
             label.setTextFormat(Qt.TextFormat.PlainText)
             label.setText(label.fontMetrics().elidedText(f"{name} – {os.path.basename(path)}", Qt.TextElideMode.ElideMiddle, 300))
-            label.setToolTip(html.escape(path))
+            label.setToolTip(f"<qt>{html.escape(path)}</qt>" if path else "")
             row.addWidget(label, 1)
             edit = QPushButton(T("Upraviť"))
             edit.clicked.connect(lambda _c=False, path=path: open_glossary_editor(self.window(), path))
