@@ -378,7 +378,7 @@ enum TranslateEvent: Equatable {
     case progress(path: String, done: Int, total: Int, percent: Int, eta: Int?, last: String, text: String = "", cut: Bool = false)
     case finished(path: String, output: String, warning: String)
     case partial(path: String, output: String, done: Int, total: Int)
-    case glossary(path: String, entries: Int, message: String, map: [String: String] = [:])
+    case glossary(path: String, entries: Int, message: String, map: NSDictionary = [:])
     case tracks(path: String, tag: Int, tracks: [Translate.SubtitleTrack], missing: Bool, message: String)
     /// Chýba MKVToolNix (film sa nedá prečítať): appka ponúkne Pomocné nástroje.
     case missingTool(path: String, message: String)
@@ -391,6 +391,13 @@ enum TranslateEvent: Equatable {
     case error(String)
 
     static func == (lhs: TranslateEvent, rhs: TranslateEvent) -> Bool { String(describing: lhs) == String(describing: rhs) }
+
+    /// NSDictionary, nie [String: String]: Swift by dva zápisy toho istého výrazu (NFC a NFD) zlial do jedného.
+    private static func glossaryMap(_ value: Any?) -> NSDictionary {
+        guard let map = value as? NSDictionary, map.count <= GlossaryEditor.maxEntries,
+              map.allKeys.allSatisfy({ $0 is String }), map.allValues.allSatisfy({ $0 is String }) else { return [:] }
+        return map
+    }
 
     private static func int(_ value: Any?, max limit: Double = 1e9) -> Int? {
         guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite,
@@ -419,7 +426,7 @@ enum TranslateEvent: Equatable {
             return .partial(path: path, output: (body["output"] as? String) ?? "", done: int(body["done"]) ?? 0, total: int(body["total"]) ?? 0)
         case "glossary":
             return .glossary(path: path, entries: int(body["entries"]) ?? 0, message: FileInfo.clean((body["message"] as? String) ?? "", limit: 300),
-                             map: (body["map"] as? [String: String]).flatMap { $0.count <= GlossaryEditor.maxEntries ? $0 : nil } ?? [:])
+                             map: glossaryMap(body["map"]))
         case "tracks":
             var list: [Translate.SubtitleTrack] = []
             for case let item as [String: Any] in ((body["tracks"] as? [Any]) ?? []).prefix(500) {
@@ -472,7 +479,7 @@ struct TranslateOptions {
     /// Cesta k slovníku („zdroj = cieľ“ na riadok), nil = bez slovníka.
     var glossary: String?
     /// Obsah slovníka pri spustení: celá dávka aj „Pokračovať“ prekladajú s ním, nie so súborom, aký je neskôr.
-    var glossaryEntries: [String: String]?
+    var glossaryEntries: NSDictionary?
     var resume = false
     /// Súbory, ktoré majú rozpracovaný preklad (pokračuje sa len v nich).
     var resumable: Set<String> = []

@@ -3598,7 +3598,7 @@ je TEXTOVÝ súbor „zmluva (en).txt“ so stranami oddelenými riadkom „--- 
   --yes             neopýtať sa (--pull, --remove)
   --no-start-ollama Ollamu nespúšťať ani nezastavovať (predvolene ju appka spustí na čas prekladu a potom zastaví, ak ju nespustil niekto iný)
   --resume          pokračovať v rozpracovanom preklade toho istého súboru do toho istého jazyka (film: tej istej stopy)
-  --save-partial    nepreloží nič nové: doterajší preklad uloží ako súbor „zmluva (en, čiastočný).docx“ (nepreložené úseky ostanú
+  --save-partial    nepreloží nič nové: doterajší preklad uloží ako súbor „zmluva (en, čiastočný).docx“ (slovo „čiastočný“ je v jazyku rozhrania; nepreložené úseky ostanú
                     v pôvodnom jazyku); uložený stav ostáva, takže --resume ďalej funguje
   --json            jeden objekt JSON (pre skripty)
 Preklad sa ukladá priebežne (po každej hotovej požiadavke do súkromného priečinka appky), takže po páde či prerušení sa stratí najviac
@@ -3862,7 +3862,7 @@ tesseract) and the result is a TEXT file "contract (en).txt" with the pages sepa
   --yes             do not ask (--pull, --remove)
   --no-start-ollama do not start or stop Ollama (by default the app starts it for the time of the translation and stops it afterwards, unless somebody else started it)
   --resume          continue the partial translation of the same file into the same language (film: of the same track)
-  --save-partial    translates nothing new: saves what has been translated so far as a file "contract (en, partial).docx"
+  --save-partial    translates nothing new: saves what has been translated so far as a file "contract (en, partial).docx" (the word "partial" is in the interface language)
                     (segments not translated yet stay in the original language; the name uses the Slovak word for "partial");
                     the saved state stays, so --resume still works
   --json            one JSON object (for scripts)
@@ -6285,7 +6285,7 @@ class TranslateServe(CastServe):
     def glossary_write(self, request: dict) -> None:
         """Uloží slovník z editora: do `path`, alebo ako nový súbor `name` v priečinku `folder` (nič existujúce neprepíše).
         `hash` = odtlačok z čítania súboru `path` (pri kópii z tabuľky `source`): iný obsah sa neprepíše, odpoveď má `changed`."""
-        path, message, changed = "", "", False
+        path, message, changed, gone = "", "", False, False
         try:
             lines, rows = request.get("lines"), request.get("rows")
             if not (isinstance(lines, list) and all(isinstance(x, str) for x in lines) and isinstance(rows, list)
@@ -6293,6 +6293,11 @@ class TranslateServe(CastServe):
                             and isinstance(r[1], str) and isinstance(r[2], str) for r in rows)):
                 raise ValueError("rows")
             expected = request.get("hash") if isinstance(request.get("hash"), str) else None
+            # Najprv zmena na disku: zmazaný, presunutý či premenovaný súbor má ponúknuť uloženie inam, nie zlyhať.
+            read = request.get("path") if request.get("path") is not None else request.get("source")
+            if expected is not None and isinstance(read, str) and os.path.isabs(read) and "\0" not in read:
+                gone = not os.path.isfile(read)
+                self.engine.check_unchanged(os.path.realpath(read), expected)
             if request.get("path") is not None:
                 self.engine.write_glossary(self.glossary_source(request["path"]), lines, rows, expected)
                 path = request["path"]   # odkaz ostane v nastaveniach odkazom: vracia sa cesta, ktorú appka poslala
@@ -6309,10 +6314,11 @@ class TranslateServe(CastServe):
             message = problem.strerror or ""
         except self.engine.TranslateError as problem:
             message = str(problem)[:300]
-        except (ValueError, TypeError):
-            message = ""   # vnútorná chyba požiadavky: appka ukáže „Slovník sa nepodarilo uložiť.“
+        except (ValueError, TypeError) as problem:
+            text = str(problem)   # veta pre používateľa ostane; vnútorné slovo („rows“) nie: appka ukáže „Slovník sa nepodarilo uložiť.“
+            message = text[:300] if " " in text else ""
         ok = bool(path) and not message and not changed
-        self.emit({"event": "glossary_written", "path": path if ok else "", "message": message, "changed": changed})
+        self.emit({"event": "glossary_written", "path": path if ok else "", "message": message, "changed": changed, "gone": changed and gone})
 
     def send_status(self, model) -> None:
         try:

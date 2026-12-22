@@ -2918,7 +2918,11 @@
 "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Trop de lignes à coller : le tableau en affiche au maximum %@.",
 "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Le glossaire a trop de lignes : le tableau en affiche au maximum %@.",
 "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Le glossaire n’a pas répondu à temps. Vérifiez que le disque est connecté.",
-"čiastočný": "partiel"
+"čiastočný": "partiel",
+"Rozbehnuté uloženie sa ešte môže dokončiť a zmeny zapísať.": "L’enregistrement en cours peut encore se terminer et écrire les modifications.",
+"Prvé uloženie ešte beží a môže sa dokončiť. Počkajte a skúste to znova.": "Le premier enregistrement est encore en cours et peut se terminer. Attendez et réessayez.",
+"Súbor už na disku nie je (zmazaný, presunutý alebo premenovaný).": "Le fichier n’est plus sur le disque (supprimé, déplacé ou renommé).",
+"Nový súbor sa stane slovníkom tohto jazyka.": "Le nouveau fichier devient le glossaire de cette langue."
 },
 "es": {
 "Zvuk a video": "Audio y vídeo",
@@ -5839,7 +5843,11 @@
 "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Demasiadas filas para pegar: la tabla muestra como máximo %@.",
 "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "El glosario tiene demasiadas filas: la tabla muestra como máximo %@.",
 "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "El glosario no respondió a tiempo. Compruebe que el disco esté conectado.",
-"čiastočný": "parcial"
+"čiastočný": "parcial",
+"Rozbehnuté uloženie sa ešte môže dokončiť a zmeny zapísať.": "El guardado en curso todavía puede terminar y escribir los cambios.",
+"Prvé uloženie ešte beží a môže sa dokončiť. Počkajte a skúste to znova.": "El primer guardado sigue en curso y puede terminar. Espere e inténtelo de nuevo.",
+"Súbor už na disku nie je (zmazaný, presunutý alebo premenovaný).": "El archivo ya no está en el disco (eliminado, movido o renombrado).",
+"Nový súbor sa stane slovníkom tohto jazyka.": "El archivo nuevo pasa a ser el glosario de este idioma."
 },
 "cs": {
 "Zvuk a video": "Zvuk a video",
@@ -8760,7 +8768,11 @@
 "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Vkládaných řádků je příliš mnoho: tabulka jich zobrazí nejvýše %@.",
 "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Slovník má příliš mnoho řádků: tabulka jich zobrazí nejvýše %@.",
 "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Slovník neodpověděl včas. Zkontrolujte, zda je disk připojen.",
-"čiastočný": "částečný"
+"čiastočný": "částečný",
+"Rozbehnuté uloženie sa ešte môže dokončiť a zmeny zapísať.": "Rozběhnuté ukládání se ještě může dokončit a změny zapsat.",
+"Prvé uloženie ešte beží a môže sa dokončiť. Počkajte a skúste to znova.": "První uložení ještě běží a může se dokončit. Počkejte a zkuste to znovu.",
+"Súbor už na disku nie je (zmazaný, presunutý alebo premenovaný).": "Soubor už na disku není (smazaný, přesunutý nebo přejmenovaný).",
+"Nový súbor sa stane slovníkom tohto jazyka.": "Nový soubor se stane slovníkem tohoto jazyka."
 },
 "pl": {
 "Zvuk a video": "Dźwięk i wideo",
@@ -11681,6 +11693,10 @@
 "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Zbyt wiele wklejanych wierszy: tabela pokazuje najwyżej %@.",
 "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Słownik ma zbyt wiele wierszy: tabela pokazuje najwyżej %@.",
 "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Słownik nie odpowiedział na czas. Sprawdź, czy dysk jest podłączony.",
-"čiastočný": "częściowy"
+"čiastočný": "częściowy",
+"Rozbehnuté uloženie sa ešte môže dokončiť a zmeny zapísať.": "Trwający zapis może się jeszcze zakończyć i zapisać zmiany.",
+"Prvé uloženie ešte beží a môže sa dokončiť. Počkajte a skúste to znova.": "Pierwszy zapis nadal trwa i może się zakończyć. Poczekaj i spróbuj ponownie.",
+"Súbor už na disku nie je (zmazaný, presunutý alebo premenovaný).": "Pliku nie ma już na dysku (usunięty, przeniesiony lub przemianowany).",
+"Nový súbor sa stane slovníkom tohto jazyka.": "Nowy plik stanie się słownikiem tego języka."
 }
 }

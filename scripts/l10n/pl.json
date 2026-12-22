@@ -3104,5 +3104,9 @@
  "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Zbyt wiele wklejanych wierszy: tabela pokazuje najwyżej %@.",
  "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Słownik ma zbyt wiele wierszy: tabela pokazuje najwyżej %@.",
  "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Słownik nie odpowiedział na czas. Sprawdź, czy dysk jest podłączony.",
- "čiastočný": "częściowy"
+ "čiastočný": "częściowy",
+ "Rozbehnuté uloženie sa ešte môže dokončiť a zmeny zapísať.": "Trwający zapis może się jeszcze zakończyć i zapisać zmiany.",
+ "Prvé uloženie ešte beží a môže sa dokončiť. Počkajte a skúste to znova.": "Pierwszy zapis nadal trwa i może się zakończyć. Poczekaj i spróbuj ponownie.",
+ "Súbor už na disku nie je (zmazaný, presunutý alebo premenovaný).": "Pliku nie ma już na dysku (usunięty, przeniesiony lub przemianowany).",
+ "Nový súbor sa stane slovníkom tohto jazyka.": "Nowy plik stanie się słownikiem tego języka."
 }

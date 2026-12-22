@@ -247,11 +247,11 @@ final class TranslateSettingsPane: NSObject {
 
     @objc func newGlossary() {
         let code = addCode
-        if let url = TranslateGlossary.new(code) { addGlossary(url, code: code) }
+        if let url = TranslateGlossary.new(code, assigns: true) { addGlossary(url, code: code) }
     }
 
     func editGlossary(_ path: String, code: String) {
-        if let url = TranslateGlossary.edit(path, code: code) { addGlossary(url, code: code) }
+        if let url = TranslateGlossary.edit(path, code: code, assigns: true) { addGlossary(url, code: code) }
     }
 
     @objc private func toggleGlossaryHelp() {

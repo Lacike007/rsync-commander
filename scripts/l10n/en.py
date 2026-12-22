@@ -2187,4 +2187,8 @@ EN = {
 "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "The glossary has too many rows: the table shows at most %@.",
 "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "The glossary did not answer in time. Check that the disk is connected.",
 "čiastočný": "partial",
+"Rozbehnuté uloženie sa ešte môže dokončiť a zmeny zapísať.": "The save already running may still finish and write the changes.",
+"Prvé uloženie ešte beží a môže sa dokončiť. Počkajte a skúste to znova.": "The first save is still running and may finish. Wait and try again.",
+"Súbor už na disku nie je (zmazaný, presunutý alebo premenovaný).": "The file is no longer on the disk (deleted, moved or renamed).",
+"Nový súbor sa stane slovníkom tohto jazyka.": "The new file becomes the glossary of this language.",
 }

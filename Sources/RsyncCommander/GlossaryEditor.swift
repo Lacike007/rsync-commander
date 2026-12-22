@@ -79,12 +79,16 @@ final class GlossaryEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     enum ChangedChoice { case reload, saveNew, cancel }
     /// Súbor sa medzitým zmenil na disku. Predvolené je zrušiť (nič sa nestratí).
-    static var askChanged: () -> ChangedChoice = {
+    /// `gone` = súbor už na disku nie je (niet čo načítať), `assigns` = nový súbor sa stane slovníkom jazyka.
+    static var askChanged: (_ gone: Bool, _ assigns: Bool) -> ChangedChoice = { gone, assigns in
         let alert = NSAlert()
         alert.messageText = L("Súbor slovníka sa medzitým zmenil na disku.")
+        var notes = gone ? [L("Súbor už na disku nie je (zmazaný, presunutý alebo premenovaný).")] : []
+        if assigns { notes.append(L("Nový súbor sa stane slovníkom tohto jazyka.")) }
+        alert.informativeText = notes.joined(separator: "\n")
         alert.addButton(withTitle: L("Zrušiť"))
         alert.addButton(withTitle: L("Uložiť ako nový súbor"))
-        alert.addButton(withTitle: L("Načítať znova (moje zmeny sa stratia)"))
+        if !gone { alert.addButton(withTitle: L("Načítať znova (moje zmeny sa stratia)")) }
         switch alert.runKeyed() {
         case .alertSecondButtonReturn: return .saveNew
         case .alertThirdButtonReturn: return .reload
@@ -146,6 +150,7 @@ final class GlossaryEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private(set) var rows: [Row]
     private var original: [Row]
     private var result: URL?
+    var assigns = false   // uložený súbor sa stane slovníkom jazyka (otvorené z Nastavení)
     private var running = false
     private var editing = false   // beží `run()` (aj v teste bez modálneho okna)
 
@@ -498,7 +503,7 @@ final class GlossaryEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         if let digest { request["hash"] = digest }
         var answer = GlossaryCore.ask(request)
         if answer?["changed"] as? Bool == true {
-            switch Self.askChanged() {
+            switch Self.askChanged(answer?["gone"] as? Bool == true, assigns) {
             case .cancel: return nil
             case .reload:
                 reload()

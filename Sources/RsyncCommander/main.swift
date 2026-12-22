@@ -2075,7 +2075,7 @@ if (modeFlag("--translate-selftest") != nil) {
             for choice in [GlossaryEditor.ChangedChoice.cancel, .saveNew, .reload] {
                 write(shared, "a = b\n")
                 var asked = 0, shown: [String] = []
-                GlossaryEditor.askChanged = { asked += 1; return choice }
+                GlossaryEditor.askChanged = { _, _ in asked += 1; return choice }
                 drive { editor in
                     editor.set(0, 1, "moje"); write(shared, "a = cudzie\nc = d\n"); editor.saveClicked()
                     shown = editor.rows.map(\.target)
@@ -2087,6 +2087,41 @@ if (modeFlag("--translate-selftest") != nil) {
                 if choice == .saveNew { check(result != nil && result?.path != shared && read(result?.path ?? "") == "a = moje\n", "editor slovníka: uloženie ako nový súbor") }
                 if choice == .reload { check(shown == ["cudzie", "d", ""], "editor slovníka: Načítať znova ukáže obsah z disku (\(shown))") }
                 if choice == .cancel { check(shown == ["moje", ""] && result == nil, "editor slovníka: po Zrušiť ostanú moje zmeny v okne") }
+            }
+            // Zmazaný alebo premenovaný súbor: ponúkne sa uloženie inam (bez „Načítať znova“), zmeny sa nestratia.
+            for (kind, name) in [("zmazaný", "prec.txt"), ("premenovaný", "premenovany.txt"), ("tabuľka", "prec.csv")] {
+                let lost = base + "/" + name
+                write(lost, kind == "tabuľka" ? "a;b\n" : "a = b\n")
+                var seen: [Bool] = []
+                GlossaryEditor.askChanged = { gone, assigns in seen = [gone, assigns]; return .saveNew }
+                drive { editor in
+                    editor.set(0, 1, "moje")
+                    if kind == "premenovaný" { try? fm.moveItem(atPath: lost, toPath: lost + ".bak") } else { try? fm.removeItem(atPath: lost) }
+                    editor.saveClicked()
+                }
+                let made = TranslateGlossary.edit(lost, code: "hu", assigns: true)
+                check(seen == [true, true] && made != nil && read(made?.path ?? "").contains("a = moje"),
+                      "editor slovníka: \(kind) súbor – zmeny sa dajú uložiť ako nový (\(seen))")
+            }
+            // Dva zápisy toho istého výrazu (zložený a rozložený znak) ostanú v obsahu pre dávku dva.
+            let spellings = base + "/nfc-nfd.txt"
+            write(spellings, "caf\u{e9} = a\ncafe\u{301} = b\n")
+            if let answer = GlossaryCore.ask(["cmd": "glossary_read", "path": spellings]), let connection = TranslateConnection() {
+                _ = answer
+                var map: NSDictionary?
+                connection.onEvent = { if case .glossary(_, _, _, let found) = $0 { map = found } }
+                try? connection.launch()
+                connection.send(["cmd": "check_glossary", "path": spellings])
+                spin(20) { map != nil }
+                var options = TranslateOptions(target: "de", model: "m")
+                options.glossaryEntries = map
+                let sent = (try? JSONSerialization.data(withJSONObject: options.request(path: "/x")))
+                    .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }?["glossary_entries"] as? NSDictionary
+                check(map?.count == 2 && sent?.count == 2, "slovníky: zložený a rozložený zápis výrazu sa nezlejú (\(map?.count ?? -1), \(sent?.count ?? -1))")
+                connection.onEvent = nil
+                connection.close()
+            } else {
+                check(false, "slovníky: jadro pre obsah dávky sa nespustilo")
             }
             // Otvoriť ako text s chybou v tabuľke.
             write(shared, "a = b\n")

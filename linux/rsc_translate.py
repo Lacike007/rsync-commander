@@ -2907,6 +2907,7 @@ def _write_text_atomically(path: str, text: str, expected: str | None = None) ->
 
 def write_glossary(path: str, lines: list[str], rows: list, expected: str | None = None) -> str:
     """Uloží slovník na svoje miesto; vráti cestu. `expected` = odtlačok z čítania (iný obsah = GlossaryChanged)."""
+    check_unchanged(path, expected)   # aj zmazaný či presunutý súbor (alebo priečinok) je „zmenený“, nie chyba zápisu
     _write_text_atomically(path, compose_glossary(lines, rows), expected)
     return path
 

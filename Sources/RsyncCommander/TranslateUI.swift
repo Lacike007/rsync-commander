@@ -141,7 +141,7 @@ final class TranslateDialog: NSObject {
     private let glossaryClear = NSButton(title: L("Zrušiť výber"), target: nil, action: nil)
     private let glossaryError = NSTextField(wrappingLabelWithString: "")
     private var glossaryPath: String?
-    private var glossaryMap: [String: String]?   // obsah z posledného overenia
+    private var glossaryMap: NSDictionary?   // obsah z posledného overenia
     private var glossaryChecking = false
     private var confirming = false   // beží posledné overenie slovníka po stlačení „Preložiť“
     private var glossaryGeneration = 0

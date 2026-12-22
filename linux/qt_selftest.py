@@ -7790,6 +7790,7 @@ try:
         return Path(path).read_bytes().decode("utf-8")
     _real_assigned, _real_changed, _real_original = rc.ask_assigned_glossary, rc.ask_changed_glossary, rc.ask_open_original
     _real_cells, _real_quit = rc.ask_overwrite_cells, rc.ask_quit_glossary
+    rsc_write = rc.rsc_translate.write_glossary
     _assigned: list = []
     rc.ask_assigned_glossary = lambda parent, path: (_assigned.append(path), "new")[1]
     try:
@@ -8036,7 +8037,7 @@ try:
             _shared.write_text("a = b\n", encoding="utf-8")
             _asked: list = []
             _seen: list = []
-            rc.ask_changed_glossary = lambda parent, choice=_choice: (_asked.append(1), choice)[1]
+            rc.ask_changed_glossary = lambda parent, gone, assigns, choice=_choice: (_asked.append(1), choice)[1]
 
             def _changed(e, choice=_choice):
                 e.set_cell(0, 1, "moje")
@@ -8055,6 +8056,55 @@ try:
                 check(_seen == [["cudzie", "d", ""]], f"editor slovníka: Načítať znova ukáže obsah z disku ({_seen})")
             else:
                 check(_seen == [["moje", ""]] and not _made, "editor slovníka: po Zrušiť ostanú moje zmeny v okne")
+        # Zmazaný alebo premenovaný súbor: ponúkne sa uloženie inam, zmeny sa nestratia.
+        for _kind, _name in (("zmazaný", "prec.txt"), ("premenovaný", "premenovany.txt"), ("tabuľka", "prec.csv")):
+            _lost = _tr_dir / _name
+            _lost.write_text("a;b\n" if _kind == "tabuľka" else "a = b\n", encoding="utf-8")
+            _gone: list = []
+            rc.ask_changed_glossary = lambda parent, gone, assigns: (_gone.append((gone, assigns)), "new")[1]
+
+            def _removed(e, lost=_lost, kind=_kind):
+                e.set_cell(0, 1, "moje")
+                lost.rename(str(lost) + ".bak") if kind == "premenovaný" else lost.unlink()
+                e.save()
+            _steps.append(_removed)
+            _made = rc.edit_glossary(window, str(_lost), "es", True)
+            check(_gone == [(True, True)] and bool(_made) and "a = moje" in _read(_made), f"editor slovníka: {_kind} súbor – zmeny sa dajú uložiť ako nový ({_gone})")
+        # Zápis, na ktorý okno nedočkalo: druhý sa odmietne, a keď prvý dobehne, prevezme sa (nehlási sa ako cudzia zmena).
+        _slow = _tr_dir / "pomaly.txt"
+        _slow.write_text("# poznámka\na = b\nc = d\n", encoding="utf-8")
+        _release = threading.Event()
+        _real_write, _real_timeout, _real_pending = rsc_write, rc.GLOSSARY_IO_TIMEOUT, rc.ask_discard_pending
+        _foreign: list = []
+        rc.ask_changed_glossary = lambda parent, gone, assigns: (_foreign.append(1), "cancel")[1]
+        _pend: list = []
+        rc.ask_discard_pending = lambda parent: (_pend.append(1), False)[1]
+
+        def _blocked_write(*args):
+            _release.wait(20)
+            return _real_write(*args)
+
+        def _late(e):
+            rc.rsc_translate.write_glossary = _blocked_write
+            rc.GLOSSARY_IO_TIMEOUT = 0.2
+            e.remove_rows({0})
+            e.set_cell(1, 0, "e")
+            e.set_cell(1, 1, "f")
+            check(e.write() == "" and e.pending is not None, "editor slovníka: pomalý zápis sa po čakaní ohlási")
+            rc.rsc_translate.write_glossary = _real_write
+            rc.GLOSSARY_IO_TIMEOUT = _real_timeout
+            check(e.write() == "" and rc.T("Prvé uloženie ešte beží a môže sa dokončiť. Počkajte a skúste to znova.") == e.problem_label.text(),
+                  "editor slovníka: kým prvý zápis beží, druhý sa neurobí")
+            e.reject()
+            check(_pend == [1], "editor slovníka: zahodenie povie, že zápis ešte môže dobehnúť")
+            e.set_cell(0, 1, "D")
+            _release.set()
+            e.pending[0].join(20)
+            e.save()
+        _steps.append(_late)
+        rc.edit_glossary(window, str(_slow), "es")
+        rc.ask_discard_pending = _real_pending
+        check(not _foreign and _read(_slow) == "# poznámka\nc = D\ne = f\n", f"editor slovníka: oneskorený zápis sa prevezme ({_read(_slow)!r}, {_foreign})")
         # Otvoriť ako text s chybou v tabuľke.
         _shared.write_text("a = b\n", encoding="utf-8")
         _original = {"open": False, "asked": 0}

@@ -40,16 +40,21 @@ enum TranslateGlossary {
 
     /// „Nový…“: miesto vyberá appka. Keď už slovník toho jazyka v jej priečinku je, upraví sa ten – nič sa neprepíše.
     /// Vráti uložený súbor, nil = zrušené (vtedy nič nevznikne).
-    static func new(_ code: String) -> URL? {
+    static func new(_ code: String, assigns: Bool = false) -> URL? {
+        func fresh() -> URL? {
+            let editor = GlossaryEditor(code: code)
+            editor.assigns = assigns
+            return editor.run()
+        }
         if let assigned = self.path(for: code) {   // najprv sa ponúkne slovník, ktorý jazyk už má
             switch askAssigned(assigned) {
-            case .edit: return edit(assigned, code: code)
-            case .new: return GlossaryEditor(code: code).run()
+            case .edit: return edit(assigned, code: code, assigns: assigns)
+            case .new: return fresh()
             case .cancel: return nil
             }
         }
         let path = folder + "/" + fileName(code)
-        return FileManager.default.fileExists(atPath: path) ? edit(path, code: code) : GlossaryEditor(code: code).run()
+        return FileManager.default.fileExists(atPath: path) ? edit(path, code: code, assigns: assigns) : fresh()
     }
 
     enum AssignedChoice { case edit, new, cancel }
@@ -105,13 +110,15 @@ enum TranslateGlossary {
     }
 
     /// „Upraviť“: tabuľka nad súborom. Súbor, ktorý sa nedá prečítať, sa neprepisuje – ponúkne sa textový editor.
-    static func edit(_ path: String, code: String) -> URL? {
+    static func edit(_ path: String, code: String, assigns: Bool = false) -> URL? {
         let content = read(path)
         guard let content, content.message.isEmpty else {
             broken(path, content?.message ?? L("Slovník sa nepodarilo prečítať."), missing: content?.missing ?? false)
             return nil
         }
-        return GlossaryEditor(code: code, path: path, lines: content.lines, rows: content.rows, table: content.table, digest: content.digest).run()
+        let editor = GlossaryEditor(code: code, path: path, lines: content.lines, rows: content.rows, table: content.table, digest: content.digest)
+        editor.assigns = assigns
+        return editor.run()
     }
 }
 #endif

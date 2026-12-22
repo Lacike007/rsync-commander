@@ -3104,5 +3104,9 @@
  "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Trop de lignes à coller : le tableau en affiche au maximum %@.",
  "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Le glossaire a trop de lignes : le tableau en affiche au maximum %@.",
  "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Le glossaire n’a pas répondu à temps. Vérifiez que le disque est connecté.",
- "čiastočný": "partiel"
+ "čiastočný": "partiel",
+ "Rozbehnuté uloženie sa ešte môže dokončiť a zmeny zapísať.": "L’enregistrement en cours peut encore se terminer et écrire les modifications.",
+ "Prvé uloženie ešte beží a môže sa dokončiť. Počkajte a skúste to znova.": "Le premier enregistrement est encore en cours et peut se terminer. Attendez et réessayez.",
+ "Súbor už na disku nie je (zmazaný, presunutý alebo premenovaný).": "Le fichier n’est plus sur le disque (supprimé, déplacé ou renommé).",
+ "Nový súbor sa stane slovníkom tohto jazyka.": "Le nouveau fichier devient le glossaire de cette langue."
 }
