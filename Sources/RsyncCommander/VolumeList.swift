@@ -21,6 +21,8 @@ final class VolumeList {
     }
     var query: (URL) -> Volume = VolumeList.read
     var mounted: () -> [String] = { NetworkVolumes.mounts().map(\.point) }
+    /// Zariadenie na mieste prípojného bodu (tabuľka systému): iný disk na tej istej ceste nezdedí cudzie údaje.
+    var device: (String) -> String = { point in NetworkVolumes.mounts().last { $0.point == point }?.source ?? "" }
 
     /// Ako dlho čaká ponuka a ako dlho zisťovanie na všetky disky spolu.
     var wait = 0.4
@@ -73,13 +75,16 @@ final class VolumeList {
             scanning = done
             done.enter()
             Thread.detachNewThread { [self] in
-                let asked = list().map { url in (url, ask("v:" + url.path) { self.query(url) }) }
+                let asked = list().map { url -> (URL, String, DispatchGroup) in
+                    let key = "v:" + url.path + "\n" + device(url.path)
+                    return (url, key, ask(key) { self.query(url) })
+                }
                 let deadline = DispatchTime.now() + answer
-                asked.forEach { _ = $0.1.wait(timeout: deadline) }
+                asked.forEach { _ = $0.2.wait(timeout: deadline) }
                 lock.withLock {
-                    volumes = asked.map { url, _ in
-                        known["v:" + url.path] as? Volume
-                            ?? Volume(path: url.path, name: url.lastPathComponent, external: url.path != "/", icon: nil)
+                    // Kým disk neodpovedal, nevie sa, či sa dá vysunúť: bez ⏏.
+                    volumes = asked.map { url, key, _ in
+                        known[key] as? Volume ?? Volume(path: url.path, name: url.lastPathComponent, external: false, icon: nil)
                     }
                     scanning = nil
                 }

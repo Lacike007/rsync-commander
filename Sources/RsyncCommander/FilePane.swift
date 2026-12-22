@@ -496,9 +496,13 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             if expanded.hasPrefix("/") && PathProbe.isOutside(expanded) {
                 let number = navigationCount
                 local = PathProbe.ask(expanded, { Self.localTarget(raw) }, late: { [weak self] answer in
-                    // Neskorá odpoveď platí len pre poslednú navigáciu. Cesta cez archív sa otvorí znova, správne.
-                    guard let self, self.navigationCount == number, answer.archive != nil else { return }
+                    // Neskorá odpoveď platí len pre poslednú navigáciu. Cesta cez archív, alebo iná než odhad podľa reťazca
+                    // (priečinok s medzerou na konci), sa otvorí znova, správne – bez nového záznamu v histórii.
+                    guard let self, self.navigationCount == number, answer.archive != nil || answer.path != self.path else { return }
+                    let moving = self.historyMove
+                    self.historyMove = true
                     self.navigate(to: answer.path, select: names)
+                    self.historyMove = moving
                 })
                 if local == nil {
                     late = true
@@ -591,6 +595,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         let opened = Descriptor()
         let attach: (Bool) -> Void = { [weak self] _ in
             guard let self, self.openingWatch == target, self.isPlainFolder, self.path == target, self.watchedPath != target else {
+                // Aj po odchode inam sa musí dať ten istý priečinok neskôr otvoriť znova.
+                if self?.openingWatch == target { self?.openingWatch = "" }
                 if opened.value >= 0 { close(opened.value) }
                 return
             }
@@ -604,6 +610,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     private var openingWatch = ""
     var selftestWatchedPath: String { watchedPath }
+    var selftestBack: [String] { tabs[tabIndex].back }
 
     private func attachWatch(_ target: String, _ descriptor: Int32) {
         guard descriptor >= 0 else { return }
@@ -2132,11 +2139,18 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         if CloudAddress.isCloud(value) || RsyncCommand.isRemote(value) { return open() }
         guard expanded.hasPrefix("/") && PathProbe.isOutside(expanded) else { return exists() ? open() : refuse() }
         let before = path
+        let list = virtualList
+        let history = (back: tabs[tabIndex].back, forward: tabs[tabIndex].forward)
         var number = 0
         let answer = PathProbe.ask(expanded, exists, late: { [weak self] found in
             // Neskoré „nič tam nie je“: späť, odkiaľ sa išlo – len ak sa medzitým nenavigovalo inam.
             guard let self, !found, self.navigationCount == number else { return }
-            self.navigate(to: before)
+            // Aj zoznam výsledkov hľadania a história sa vrátia tak, ako boli: neexistujúca cesta v nich neostane.
+            self.historyMove = true
+            if let list { self.showVirtual(title: list.title, folder: before, paths: list.paths) } else { self.navigate(to: before) }
+            self.historyMove = false
+            self.tabs[self.tabIndex].back = history.back
+            self.tabs[self.tabIndex].forward = history.forward
             refuse()
         })
         if answer == false { return refuse() }

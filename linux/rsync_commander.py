@@ -80,7 +80,7 @@ import rsc_tips  # tipy na začiatok a „Čo je nové“ (tips.json, rozhodovan
 import rsc_paths  # prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, spoločné s rscc
 
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QPointF, QRect, QRectF, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
-                            QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths, QStorageInfo,
+                            QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths,
                             Qt, QTimer,
                             QUrl, SLOT, Signal, Slot)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QFontMetrics, QIcon, QImage, QImageReader, QPolygonF, QKeySequence, QPainter, QPalette, QTextCursor,
@@ -7183,7 +7183,8 @@ class PaneTable(QTableView):
 
 
 class Volume:
-    """Údaje jedného disku pre ponuku, zistené vo vlákne (metódy ako QStorageInfo)."""
+    """Údaje jedného disku pre ponuku (metódy ako QStorageInfo). QStorageInfo sa tu použiť nedá: počas čakania na
+    mŕtvy disk drží zámok Pythonu (GIL) a okno by zamrzlo aj z vlákna."""
 
     def __init__(self, root: str, name: str = "", valid: bool = True, ready: bool = True, fstype: bytes = b"") -> None:
         self._values = (root, name, valid, ready, fstype)
@@ -7196,35 +7197,96 @@ class Volume:
     def fileSystemType(self) -> bytes: return self._values[4]
 
 
-def volume_roots() -> list[tuple[str, bytes]]:
-    """(prípojný bod, typ) z tabuľky systému – bez prístupu na disky, mŕtvy server nič nezdrží. Vyberá to isté, čo
-    QStorageInfo.mountedVolumes() (ten sa volať nedá: počas čakania na disk nepustí ostatné vlákna Pythonu)."""
-    if sys.platform == "win32":
+def windows_device(letter: str) -> str:
+    """Zariadenie za písmenom disku (QueryDosDevice) – bez prístupu na disk; iný disk na tom istom písmene má iné."""
+    import ctypes
+    target = ctypes.create_unicode_buffer(1024)
+    return target.value if ctypes.WinDLL("kernel32").QueryDosDeviceW(letter, target, len(target)) else ""
+
+
+def linux_disk_label(device: str, folder: str = "/dev/disk/by-label") -> str:
+    """Menovka disku podľa /dev/disk/by-label (tak ju berie aj Qt); číta sa len /dev, na disk sa nesiaha."""
+    if not device.startswith("/dev/"):
+        return ""
+    try:
+        wanted = os.stat(device).st_rdev
+        for name in os.listdir(folder):
+            if os.stat(os.path.join(folder, name)).st_rdev == wanted:
+                # Medzera a iné znaky sú v mene zapísané ako \x20 (po bajtoch UTF-8).
+                raw = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes([int(m.group(1), 16)]), os.fsencode(name))
+                return raw.decode("utf-8", "replace")
+    except OSError:
+        pass
+    return ""
+
+
+def volume_roots() -> list[tuple[str, bytes, str]]:
+    """(prípojný bod, typ, zariadenie) z tabuľky systému – bez prístupu na disky, mŕtvy server nič nezdrží."""
+    if ON_WINDOWS:
         import ctypes
-        bits = ctypes.windll.kernel32.GetLogicalDrives()
-        return [(f"{chr(65 + i)}:/", b"") for i in range(26) if bits & (1 << i)]
+        bits = ctypes.WinDLL("kernel32").GetLogicalDrives()
+        return [(f"{chr(65 + i)}:/", b"", windows_device(f"{chr(65 + i)}:")) for i in range(26) if bits & (1 << i)]
     mounts = system_mounts()
-    if not mounts:   # bez /proc/self/mountinfo (vývoj na macOS)
-        return [(v.rootPath(), bytes(v.fileSystemType())) for v in QStorageInfo.mountedVolumes()]
+    if not mounts:   # bez /proc/self/mountinfo (vývoj na macOS): len mená priečinkov vo /Volumes
+        try:
+            return [("/", b"", "")] + [(f"/Volumes/{name}", b"", "") for name in sorted(os.listdir("/Volumes"))]
+        except OSError:
+            return [("/", b"", "")]
     found: dict = {}
-    for root, kind, _source in mounts:
-        if kind == "rootfs" or root.startswith(("/dev", "/proc", "/sys", "/var/run", "/var/lock", "/var/lib", "/boot", "/snap")) \
-                or (root.startswith("/run") and not root.startswith("/run/media")):
+    for root, kind, source in mounts:
+        if kind == "rootfs" or root.startswith(("/dev", "/proc", "/sys", "/var/run", "/var/lock", "/var/lib", "/boot", "/snap", "/run/user")):
             continue
         if kind in ("tmpfs", "squashfs", "overlay", "devtmpfs", "efivarfs", "autofs"):
             continue
-        found[root] = kind.encode()
-    return list(found.items())
+        found[root] = (kind.encode(), source)
+    return [(root, kind, source) for root, (kind, source) in found.items()]
 
 
-def query_volume(root: str, kind: bytes) -> "Volume":
-    """Meno a stav disku; na mŕtvom disku visí – volá sa len vo vlastnom vlákne."""
-    info = QStorageInfo(root)
-    ready = info.isValid() and info.isReady()
-    # Ako mountedVolumes(): súborový systém bez veľkosti (pseudo) sa neukazuje.
-    if ready and not ON_WINDOWS and root != "/" and info.bytesTotal() <= 0:
-        ready = False
-    return Volume(info.rootPath() if ON_WINDOWS else root, info.name(), info.isValid(), ready, bytes(info.fileSystemType()) or kind)
+def query_volume(root: str, kind: bytes, device: str = "") -> "Volume":
+    """Meno a stav disku; na mŕtvom disku visí – volá sa len vo vlastnom vlákne. Len volania, ktoré počas čakania
+    púšťajú ostatné vlákna (os.statvfs, ctypes), nič z Qt."""
+    if ON_WINDOWS:
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32")
+        drive = root[:2] + "\\"
+        label, system = ctypes.create_unicode_buffer(261), ctypes.create_unicode_buffer(261)
+        old = ctypes.c_ulong()
+        kernel.SetThreadErrorMode(1, ctypes.byref(old))   # SEM_FAILCRITICALERRORS: bez okna „Vložte disk“
+        try:
+            ready = bool(kernel.GetVolumeInformationW(drive, label, len(label), None, None, None, system, len(system)))
+        finally:
+            kernel.SetThreadErrorMode(old.value, None)
+        return Volume(root, label.value if ready else "", True, ready, system.value.encode())
+    try:
+        info = os.statvfs(root)
+    except OSError:
+        return Volume(root, "", False, False, kind)
+    # Súborový systém bez veľkosti (pseudo) sa neukazuje.
+    return Volume(root, linux_disk_label(device), True, root == "/" or info.f_blocks > 0, kind)
+
+
+def disk_rows(volumes: list, letters: set) -> tuple[list, list]:
+    """(disky, vysunuteľné z nich) ako (názov, cesta) pre ponuku; `letters` sú vysunuteľné písmená vo Windowse."""
+    disks: list = []
+    ejectable: list = []
+    for volume in volumes:
+        root = volume.rootPath()
+        if ON_WINDOWS:
+            # Disky podľa písmen, aj pripojené sieťové: „Názov (C:)“ ako v Prieskumníkovi.
+            if volume.isValid() and volume.isReady():
+                letter = root[:2].upper()
+                disks.append((f"{volume.name() or T('Disk')} ({letter})", os.path.normpath(root)))
+                if letter[:1] in letters:
+                    ejectable.append((f"{volume.name() or T('Disk')} ({letter})", os.path.normpath(root)))
+            continue
+        if not volume.isValid() or not volume.isReady() or root == "/" or root.startswith(("/boot", "/snap", "/run/user", "/var/lib", "/sys", "/proc", "/dev")):
+            continue
+        if volume.fileSystemType() in (b"tmpfs", b"squashfs", b"overlay", b"devtmpfs", b"efivarfs"):
+            continue
+        disks.append((volume.displayName() or root, root))
+        if root.startswith(("/media/", "/run/media/", "/mnt/")):
+            ejectable.append((volume.displayName() or root, root))
+    return disks, ejectable
 
 
 class DiskList:
@@ -7234,55 +7296,52 @@ class DiskList:
     ANSWER = 0.25    # ako dlho čaká zisťovanie na všetky disky spolu
 
     def __init__(self) -> None:
-        self.result: tuple | None = None          # (disky, gvfs priečinky)
+        self.result: tuple | None = None          # (disky, gvfs priečinky, odpovedali všetky)
         self.running: threading.Event | None = None
-        self.waiting: dict = {}                   # kľúč -> (vlákno, schránka s odpoveďou)
-        self.known: dict = {}                     # kľúč -> posledná odpoveď
+        self.waiting: dict = {}                   # kľúč -> (vlákno, udalosť „odpoveď je uložená“)
+        self.known: dict = {}                     # kľúč -> posledná odpoveď (ukladá ju pýtajúce sa vlákno, aj neskorú)
 
-    def _ask(self, key: str, work) -> tuple:
-        pending = self.waiting.get(key)
-        if pending is None or not pending[0].is_alive():
-            box: list = []
-
+    def ask(self, key, work) -> threading.Thread:
+        thread = self.waiting.get(key)
+        if thread is None or not thread.is_alive():
             def run() -> None:
                 try:
-                    box.append(work())
+                    self.known[key] = work()
                 except Exception:  # noqa: BLE001 – disk sa nedal prečítať
-                    box.append(None)
+                    pass
 
-            pending = (threading.Thread(target=run, daemon=True), box)
-            self.waiting[key] = pending
-            pending[0].start()
-        return pending
+            thread = self.waiting[key] = threading.Thread(target=run, daemon=True)
+            thread.start()
+        return thread
 
     def _scan(self, gvfs: Path, done: threading.Event) -> None:
         try:
-            asked = [(root, kind, self._ask("v:" + root, lambda r=root, k=kind: query_volume(r, k))) for root, kind in volume_roots()]
-            network = self._ask("g:" + str(gvfs), lambda: sorted(os.listdir(gvfs)) if gvfs.is_dir() else [])
+            # Kľúč je prípojný bod aj zariadenie: iný disk na tom istom mieste či písmene nezdedí cudzie meno.
+            asked = [(("v", root, device), root, kind, device, self.ask(("v", root, device), lambda r=root, k=kind, d=device: query_volume(r, k, d)))
+                     for root, kind, device in volume_roots()]
+            network_key = ("g", str(gvfs))
+            network = self.ask(network_key, lambda: sorted(os.listdir(gvfs)) if gvfs.is_dir() else [])
             deadline = time.monotonic() + self.ANSWER
-            for pending in [network, *(a[2] for a in asked)]:
-                pending[0].join(max(0.0, deadline - time.monotonic()))
-
-            def answer(key: str, pending: tuple, fallback):
-                if pending[1] and pending[1][0] is not None:
-                    self.known[key] = pending[1][0]
-                return self.known.get(key, fallback)
-
-            volumes = [answer("v:" + root, pending, Volume(root, os.path.basename(root.rstrip("/")), fstype=kind))
-                       for root, kind, pending in asked]
-            names = answer("g:" + str(gvfs), network, [])
-            self.result = (volumes, [(name, str(gvfs / name)) for name in names])
+            threads = [network, *(a[4] for a in asked)]
+            for thread in threads:
+                thread.join(max(0.0, deadline - time.monotonic()))
+            answered = not any(thread.is_alive() for thread in threads)
+            volumes = [self.known.get(key) or Volume(root, ("" if ON_WINDOWS else linux_disk_label(device)) or os.path.basename(root.rstrip("/")), fstype=kind)
+                       for key, root, kind, device, _thread in asked]
+            names = self.known.get(network_key, [])
+            self.result = (volumes, [(name, str(gvfs / name)) for name in names], answered)
         finally:
             done.set()
 
     def get(self, gvfs: Path) -> tuple[tuple | None, bool]:
-        """(posledný známy zoznam alebo None, je z tohto zisťovania)."""
+        """((disky, gvfs) alebo None, odpovedali všetky disky práve teraz)."""
         done = self.running
         if done is None or done.is_set():
             done = self.running = threading.Event()
             threading.Thread(target=self._scan, args=(gvfs, done), daemon=True).start()
-        fresh = done.wait(self.WAIT)
-        return self.result, fresh
+        finished = done.wait(self.WAIT)
+        result = self.result
+        return (result[:2] if result else None), bool(finished and result and result[2])
 
 
 DISKS = DiskList()
@@ -9285,35 +9344,23 @@ class Pane(QWidget):
                 action = menu.addAction(favorite_icon(item, themed("network-server")), Favorites.title(item),
                                         lambda p=item["path"]: self.navigate(p))
                 action.setToolTip(plain(item["path"]))
-        disks = []
-        ejectable = []
         listed, fresh = DISKS.get(MainWindow.gvfs_folder())
         volumes, network = listed or ([], [])
-        for volume in volumes:
-            root = volume.rootPath()
-            if ON_WINDOWS:
-                # Disky podľa písmen, aj pripojené sieťové: „Názov (C:)“ ako v Prieskumníkovi.
-                if volume.isValid() and volume.isReady():
-                    letter = root[:2].upper()
-                    disks.append((f"{volume.name() or T('Disk')} ({letter})", os.path.normpath(root)))
-                    if letter[:1] in Pane.windows_eject_letters():
-                        ejectable.append((f"{volume.name() or T('Disk')} ({letter})", os.path.normpath(root)))
-                continue
-            if not volume.isValid() or not volume.isReady() or root == "/" or root.startswith(("/boot", "/snap", "/run/user", "/var/lib", "/sys", "/proc", "/dev")):
-                continue
-            if volume.fileSystemType() in (b"tmpfs", b"squashfs", b"overlay", b"devtmpfs", b"efivarfs"):
-                continue
-            disks.append((volume.displayName() or root, root))
-            if root.startswith(("/media/", "/run/media/", "/mnt/")):
-                ejectable.append((volume.displayName() or root, root))
+        disks, ejectable = disk_rows(volumes, Pane.windows_eject_letters() if ON_WINDOWS else set())
         # Disky zo siete pripojené cez gio (SMB, AFP, NFS).
         disks += network
         ejectable += network
         # Sieťové disky, ktoré appka pripojila a ktoré sa odpojili: znova len na klik, nikdy samy.
         again = []
         if NETWORK_MOUNTS is not None:
-            # Keď disky neodpovedali, stav sa neprekontroluje (čítal by gvfs v okne): len to, čo už o sebe vieme.
-            again = NETWORK_MOUNTS.reconnectable() if fresh else [i for i in NETWORK_MOUNTS.items if i["state"] == "unmounted"]
+            # Stav sa overuje vo vlákne (číta gvfs, môže spustiť automount); keď nestihne, len to, čo už o sebe vieme.
+            roots = tuple(i["root"] for i in NETWORK_MOUNTS.mounted())
+            checked: dict = {}
+            thread = DISKS.ask(("r", roots), lambda: {root: resolve_root(root) for root in roots})
+            thread.join(DISKS.WAIT if fresh else 0.1)
+            if not thread.is_alive():
+                checked = DISKS.known.get(("r", roots), {})
+            again = NETWORK_MOUNTS.reconnectable(resolve=lambda root, _mounts: checked.get(root, (None, "")))
         # Vysunutie externých a sieťových diskov cez gio (ako na macOS); na Windowse cez cfgmgr32 (WindowsEject), bez gio tlačidlá nie sú.
         can_eject = ON_WINDOWS or bool(shutil.which("gio"))
         searching = ON_WINDOWS and Pane._windows_eject_cache["time"] == 0.0   # prvé zistenie ešte nedobehlo
@@ -11631,14 +11678,14 @@ class NetworkMounts(QObject):
     def mounted(self) -> list[dict]:
         return [i for i in self.items if i["state"] == "mounted"]
 
-    def sync_gone(self, mounts: list | None = None) -> None:
+    def sync_gone(self, mounts: list | None = None, resolve=None) -> None:
         """Disk, ktorý appka pripojila a ktorý zmizol mimo appky (niekto ho odpojil, sieť spadla), sa označí za odpojený.
         Inak by sa neskorší disk na tom istom mieste (pripojený niekým iným, iný server) mohol omylom odpojiť.
         Windows: podľa existujúcich pripojení, na server sa nesiaha."""
         for item in self.items:
             if item["state"] != "mounted":
                 continue
-            mounted, identity = resolve_root(item["root"], mounts)
+            mounted, identity = (resolve or resolve_root)(item["root"], mounts)
             if mounted is None:      # Windows nevie pripojenia vypísať: stav sa nemení
                 continue
             host = normalized_host(item["args"][1]) if len(item["args"]) > 1 and isinstance(item["args"][1], str) else ""
@@ -11648,9 +11695,9 @@ class NetworkMounts(QObject):
         if not self.mounted():
             self._release_delay()
 
-    def reconnectable(self, mounts: list | None = None) -> list[dict]:
+    def reconnectable(self, mounts: list | None = None, resolve=None) -> list[dict]:
         """Odpojené appkou alebo zmiznuté (už nie sú v mountinfo, resp. medzi pripojeniami Windows)."""
-        self.sync_gone(mounts)
+        self.sync_gone(mounts, resolve)
         return [item for item in self.items if item["state"] == "unmounted"]
 
     def reconnect(self, item: dict, window: "MainWindow") -> None:
@@ -20875,8 +20922,11 @@ class AttributesDialog(QDialog):
         run = self.running
         if run is not None and not run["finished"]:
             if not run["stop"].is_set():
+                run["stopped_at"] = time.monotonic()
                 run["stop"].set()
                 self.status.setText(T("Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť."))
+                return
+            if time.monotonic() - run["stopped_at"] < 0.5:   # dvojklik na „Zastaviť“ nie je druhé zavretie
                 return
             self.changed_any = True
         elif run is not None:
