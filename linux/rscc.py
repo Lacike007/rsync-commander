@@ -6397,9 +6397,22 @@ class TranslateServe(CastServe):
             if leased:
                 self.host.release()
 
+    def send_progress(self, path: str, preview, done: int, total: int, eta: int | None = None, last: str = "") -> None:
+        """Udalosť „progress“; „text“ (nepovinný) = novo hotové úseky ako obyčajný text pre okno s prekladom naživo. Veľa textu
+        sa pošle vo viacerých udalostiach; „cut“ = začiatok sa vynechal."""
+        pieces, cut = preview.take()
+        for index, piece in enumerate(pieces or [""]):
+            event = {"event": "progress", "path": path, "done": done, "total": total, "percent": min(99, done * 100 // max(1, total)),
+                     "eta": eta, "last": last}
+            if piece:
+                event["text"] = piece
+            if cut and index == 0:
+                event["cut"] = True
+            self.emit(event)
+
     def work_job(self, path, target, source, tone, model, resume, glossary, code, base, track=None, pages=None) -> None:
         engine, cancel = self.engine, self.cancel
-        job = None
+        job = preview = None
         state_file = translate_state_path(base, path, code, track)
 
         def notify(text: str) -> None:   # rozbaľovanie titulkov, čítanie a rozpoznávanie textu: ešte nie je žiadny úsek
@@ -6412,14 +6425,14 @@ class TranslateServe(CastServe):
             state = engine.load_state(str(state_file), path) if resume else None
             job = engine.Job(path, target, source, tone, model, client=self.client, glossary=glossary, state=state, autosave=str(state_file),
                              track=track, pages=pages, tools=translate_tools(), cancel=cancel, notify=notify, ui=LANG_CODE)
-            self.emit({"event": "progress", "path": path, "done": job.done, "total": job.total, "percent": min(99, job.done * 100 // max(1, job.total)),
-                       "eta": None, "last": ""})
+            preview = engine.Preview(job)
 
             def progress(done: int, total: int, last: str) -> None:
                 eta = job.eta()
                 sentence = " ".join(str(last).split())
-                self.emit({"event": "progress", "path": path, "done": done, "total": total, "percent": min(99, done * 100 // max(1, total)),
-                           "eta": round(eta) if eta is not None else None, "last": sentence[:117] + "…" if len(sentence) > 120 else sentence})
+                self.send_progress(path, preview, done, total, round(eta) if eta is not None else None,
+                                   sentence[:117] + "…" if len(sentence) > 120 else sentence)
+            self.send_progress(path, preview, job.done, job.total)   # pri pokračovaní aj s tým, čo je už preložené
             output = job.run(progress, cancel)
         except Exception as problem:   # noqa: BLE001 – každá chyba sa ukáže ako udalosť; pád vlákna nesmie vyzerať ako úspech
             cancelled = isinstance(problem, engine.Cancelled)
@@ -6431,6 +6444,8 @@ class TranslateServe(CastServe):
                     saved = {"done": job.done, "total": job.total}
                 except (OSError, ValueError, TypeError, engine.TranslateError):
                     saved = None
+            if preview is not None and preview.next < job.done:   # úseky hotové po poslednom hlásení (zrušené uprostred skupiny)
+                self.send_progress(path, preview, job.done, job.total)
             missing = isinstance(problem, engine.ToolMissing)
             message = translate_tools_missing() if missing else str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
             self.emit({"event": "failed", "path": path, "cancelled": cancelled, "message": message[:600 if missing else 300], "saved": saved, "missing_tool": missing})

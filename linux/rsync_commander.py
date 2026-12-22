@@ -359,6 +359,12 @@ EN = {
     "Nainštalovať MKVToolNix": "Install MKVToolNix",
     # Preložiť… (offline preklad súborov cez Ollamu)
     "Uložiť doterajší preklad…": "Save Translation So Far…",
+    "%d z %d": "%d of %d",
+    "Súbor %d z %d": "File %d of %d",
+    "Preklad: %s": "Translation: %s",
+    "Zobraziť preklad": "Show Translation",
+    "Zobrazuje sa len koniec prekladu.": "Only the end of the translation is shown.",
+    "Ollamu spustila appka; zastaví sa asi minútu po poslednom preklade.": "The app started Ollama; it stops about a minute after the last translation.",
     "Uložený doterajší preklad: %s": "Saved the translation so far: %s",
     "Uložený doterajší preklad:": "Saved the translation so far:",
     "Preložiť…": "Translate…",
@@ -5062,27 +5068,26 @@ class TranscribeDialog(QDialog):
                 "formats": self.selected_formats(), "resume": self.resuming(), "resumable": set(self.saved)}
 
 
-class TranscribeWindow(QDialog):
-    """Stavové okno prepisu: priebeh, text prepísaný DOTERAZ (naživo, dá sa označiť a skopírovať), Zastaviť, Pokračovať
-    a Uložiť doterajší prepis. Okno sa dá zavrieť; prepis beží ďalej a riadok v Prenosoch ho ukáže znova."""
+class LiveTextWindow(QDialog):
+    """Spoločný základ okien s textom naživo (prepis reči, preklad súborov): nadpis, stav, riadok „Uložené: …“ s „Ukázať
+    v paneli“, priebeh a text len na čítanie. Zavretie okna úlohu nezastaví."""
 
     found = Signal(list)   # ktoré z uložených súborov ešte sú (zistené na pozadí)
 
-    def __init__(self, parent: QWidget, session: TranscribeSession, pane) -> None:
+    def __init__(self, parent: QWidget, pane) -> None:
         super().__init__(parent)
-        self.session = session
         self.pane = pane
-        self.shown = 0
-        self.setWindowTitle(T("Prepis: %s") % os.path.basename(session.path))
         self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
+
+    def build(self, title: QWidget, heading: tuple = (), before_text: tuple = ()) -> QVBoxLayout:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 14)
-        title = QLabel(os.path.basename(session.path))
-        title.setTextFormat(Qt.TextFormat.PlainText)
         font = title.font()
         font.setBold(True)
         title.setFont(font)
         layout.addWidget(title)
+        for widget in heading:
+            layout.addWidget(widget)
         self.status = QLabel()
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
@@ -5116,24 +5121,24 @@ class TranscribeWindow(QDialog):
         self.progress.setTextVisible(False)
         self.progress.setMaximumHeight(8)
         layout.addWidget(self.progress)
+        for widget in before_text:
+            layout.addWidget(widget)
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
         self.text.setUndoRedoEnabled(False)
         self.text.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
         self.text.setMinimumSize(520, 260)
         layout.addWidget(self.text, 1)
+        return layout
+
+    def finish_layout(self, layout: QVBoxLayout, extra: tuple) -> None:
+        """Rad tlačidiel (Kopírovať text, vlastné, Zavrieť vpravo) a časovač, ktorý okno obnovuje."""
         buttons = QHBoxLayout()
         self.copy_button = QPushButton(T("Kopírovať text"))
         self.copy_button.clicked.connect(self.copy_text)
-        self.stop_button = QPushButton(T("Zastaviť"))
-        self.stop_button.clicked.connect(self.stop)
-        self.continue_button = QPushButton(T("Pokračovať"))
-        self.continue_button.clicked.connect(self.resume)
-        self.partial_button = QPushButton(T("Uložiť doterajší prepis…"))
-        self.partial_button.clicked.connect(self.save_partial)
         close = QPushButton(T("Zavrieť"))
         close.clicked.connect(self.close)
-        for button in (self.copy_button, self.stop_button, self.continue_button, self.partial_button):
+        for button in (self.copy_button, *extra):
             button.setAutoDefault(False)
             buttons.addWidget(button)
         buttons.addStretch(1)
@@ -5146,11 +5151,8 @@ class TranscribeWindow(QDialog):
         self.resize(640, 460)
         self.refresh()
 
-    def copy_text(self) -> None:
-        QApplication.clipboard().setText(self.session.text())
-
     def show_saved_files(self) -> None:
-        files = list(self.session.saved_files)
+        files = list(self.session.saved_files) if self.session is not None else []
         if files == self.listed:
             return
         self.listed = files
@@ -5187,6 +5189,39 @@ class TranscribeWindow(QDialog):
         window.raise_()
         window.activateWindow()
         pane.table.setFocus()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        self.timer.start()
+        self.refresh()
+        super().showEvent(event)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self.timer.stop()
+        super().closeEvent(event)
+
+
+class TranscribeWindow(LiveTextWindow):
+    """Stavové okno prepisu: priebeh, text prepísaný DOTERAZ (naživo, dá sa označiť a skopírovať), Zastaviť, Pokračovať
+    a Uložiť doterajší prepis. Okno sa dá zavrieť; prepis beží ďalej a riadok v Prenosoch ho ukáže znova."""
+
+    def __init__(self, parent: QWidget, session: TranscribeSession, pane) -> None:
+        super().__init__(parent, pane)
+        self.session = session
+        self.shown = 0
+        self.setWindowTitle(T("Prepis: %s") % os.path.basename(session.path))
+        title = QLabel(os.path.basename(session.path))
+        title.setTextFormat(Qt.TextFormat.PlainText)
+        layout = self.build(title)
+        self.stop_button = QPushButton(T("Zastaviť"))
+        self.stop_button.clicked.connect(self.stop)
+        self.continue_button = QPushButton(T("Pokračovať"))
+        self.continue_button.clicked.connect(self.resume)
+        self.partial_button = QPushButton(T("Uložiť doterajší prepis…"))
+        self.partial_button.clicked.connect(self.save_partial)
+        self.finish_layout(layout, (self.stop_button, self.continue_button, self.partial_button))
+
+    def copy_text(self) -> None:
+        QApplication.clipboard().setText(self.session.text())
 
     def stop(self) -> None:
         task = self.session.task
@@ -5241,15 +5276,6 @@ class TranscribeWindow(QDialog):
         self.continue_button.setVisible(stopped)
         self.partial_button.setVisible(stopped)
         self.copy_button.setEnabled(bool(segments))
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        self.timer.start()
-        self.refresh()
-        super().showEvent(event)
-
-    def closeEvent(self, event) -> None:  # noqa: N802
-        self.timer.stop()
-        super().closeEvent(event)
 
 
 def rotate_images(paths: list[str], degrees: int) -> list[str]:
@@ -8274,12 +8300,16 @@ class Pane(QWidget):
     def translate_install_help(self) -> None:
         translate_status_async(self, lambda status: TranslateInstallDialog(self, status).exec())
 
-    def save_partial_translation(self, path: str, code: str, track: int | None = None) -> None:
+    def save_partial_translation(self, path: str, code: str, track: int | None = None, session: "TranslateSession | None" = None) -> None:
         """„Uložiť doterajší preklad…“: z uloženého stavu vznikne súbor „… (sk, čiastočný).…“ vedľa originálu; stav ostáva."""
         def done(value) -> None:
             if isinstance(value, Exception):
                 plain_warning(self.window_ref, T("Preklad súborov"), str(value) if isinstance(value, rsc_translate.TranslateError) else f"{type(value).__name__}: {value}")
                 return
+            if session is not None:
+                session.saved_files = [value]
+                if session.batch.window is not None:
+                    session.batch.window.refresh()
             if self.path == os.path.dirname(os.path.abspath(path)):
                 self.pending_select = {os.path.basename(value)}
                 self.load()
@@ -8287,17 +8317,44 @@ class Pane(QWidget):
             self.flash_timer.start(12000)
         run_in_thread(self, lambda: translate_partial(path, code, track), done)
 
-    def run_translate(self, paths: list[str], options: dict) -> None:
+    def show_translation(self, batch: "TranslateBatch", session: "TranslateSession | None" = None) -> None:
+        """Ukáže okno dávky; `session` = súbor z riadka v Prenosoch (bežiaci znamená: okno ďalej sleduje beh)."""
+        if session is not None:
+            batch.picked = None if session.state == "running" else session
+        if batch.window is None:
+            batch.window = TranslateWindow(self.window_ref, batch, self)
+        batch.window.refresh()
+        batch.window.show()
+        batch.window.raise_()
+        batch.window.activateWindow()
+
+    def continue_translation(self, session: "TranslateSession") -> None:
+        """„Pokračovať“: nová úloha toho istého súboru s pôvodnými voľbami nadviaže na uložený stav (bez okna Preložiť…)."""
+        if session.task is not None and session.task.active:
+            return
+        options = {**session.options, "resume": True, "resumable": {session.path}}
+        session.batch.picked = session
+        self.run_translate([session.path], options, again=session)
+
+    def run_translate(self, paths: list[str], options: dict, again: "TranslateSession | None" = None) -> None:
         """Jeden riadok v Prenosoch na súbor; súbory sa prekladajú po jednom (každý čaká na predchádzajúci). Po chybe sa zvyšok
         dávky preskočí (zlyhala by rovnako); Stop zruší len ten jeden súbor."""
         batch = {"failed": False}
+        group = again.batch if again is not None else TranslateBatch()
+        first = again is None
         for path in paths:
             wait_for, mine = TRANSLATE_TAIL["event"], threading.Event()
             TRANSLATE_TAIL["event"] = mine
             folder = os.path.dirname(os.path.abspath(path))
             own = {**options, "resume": bool(options.get("resume")) and path in options.get("resumable", ())}
+            if again is not None:
+                session = again
+                session.restart(own)
+            else:
+                session = TranslateSession(path, own, group)
+                group.sessions.append(session)
 
-            def work(report, cancel, path=path, own=own, wait_for=wait_for, mine=mine) -> dict:
+            def work(report, cancel, path=path, own=own, wait_for=wait_for, mine=mine, session=session) -> dict:
                 try:
                     while wait_for is not None and not wait_for.wait(0.2):
                         if cancel.is_set():
@@ -8308,15 +8365,23 @@ class Pane(QWidget):
                     if batch["failed"]:
                         return {"ok": False, "cancelled": True, "paths": [], "warnings": [], "error": "",
                                 "text": T("Preskočené: predchádzajúci preklad zlyhal.")}
-                    result = translate_one(path, own, report, cancel)
+                    result = translate_one(path, own, report, cancel, session)
                     if not result["ok"] and not result["cancelled"]:
                         batch["failed"] = True
                     return result
                 finally:
                     mine.set()
 
-            def finish(task: MediaTask, result: dict, folder=folder, mine=mine) -> None:
+            def finish(task: MediaTask, result: dict, folder=folder, mine=mine, session=session) -> None:
                 mine.set()   # aj keď práca nikdy nebežala (zrušená/zlyhaná úloha), ďalší súbor sa nezasekne
+                if result.get("ok"):
+                    session.state, session.has_saved = "finished", False
+                    session.saved_files = list(result.get("paths") or [])
+                else:
+                    session.state = "stopped" if result.get("cancelled") else "failed"
+                    session.has_saved = session.has_saved or bool(result.get("resumable"))
+                session.message = task.result_text if result.get("cancelled") or result.get("ok") else result.get("error") or "?"
+                session.warned = bool(result.get("warnings"))
                 if result.get("paths") and self.path == folder:
                     self.pending_select = {os.path.basename(p) for p in result["paths"]}
                     self.load()
@@ -8335,10 +8400,17 @@ class Pane(QWidget):
                 if result.get("ok"):
                     self.translate_ollama_row(task)
             try:
-                start_media_task(self.window_ref, T("Prekladám: „%s“") % os.path.basename(path), work, finish, folder)
+                task = start_media_task(self.window_ref, T("Prekladám: „%s“") % os.path.basename(path), work, finish, folder, show=False)
             except Exception:
                 mine.set()   # úloha sa nespustila: ďalšie súbory v reťazci nesmú čakať donekonečna
                 raise
+            session.task = task
+            task.open_action = (T("Zobraziť preklad"), lambda s=session: self.show_translation(s.batch, s))
+            if first:
+                first = False
+                self.show_translation(group)
+        if group.window is not None:
+            group.window.refresh()
 
     def translate_ollama_row(self, task: "MediaTask") -> None:
         """Po poslednom hotovom preklade: Ollama, ktorú spustila appka, sa o chvíľu zastaví; riadok ponúkne „Nechať bežať“ (až do konca
@@ -11725,6 +11797,7 @@ class MediaTask:
         self.warnings: list[str] = []
         self.cancel_event = threading.Event()
         self.extra_action: tuple[str, object] | None = None   # (text, funkcia): tlačidlo v riadku po skončení (napr. Uložiť doterajší preklad…)
+        self.open_action: tuple[str, object] | None = None   # (text, funkcia): tlačidlo, ktoré ukáže okno úlohy (preklad)
         self.thread: threading.Thread | None = None
         self.folder = ""   # priečinok, v ktorom úloha pracuje (vysunutie disku s ním počká)
         self.real_folders: list[str] = []   # jeho skutočná cesta; zisťuje sa vo vlákne úlohy (mŕtvy sieťový disk by zmrazil okno)
@@ -12523,6 +12596,10 @@ class TransfersWindow(QDialog):
         extra.setFlat(True)
         extra.setVisible(False)
         extra.clicked.connect(lambda _=False, t=task: (getattr(t, "extra_action", None) or (None, lambda: None))[1]())
+        opener = QPushButton()
+        opener.setFlat(True)
+        opener.setVisible(False)
+        opener.clicked.connect(lambda _=False, t=task: (getattr(t, "open_action", None) or (None, lambda: None))[1]())
         progress = QProgressBar()
         progress.setTextVisible(False)
         progress.setMaximumHeight(6)
@@ -12533,6 +12610,7 @@ class TransfersWindow(QDialog):
         status.setStyleSheet("color: palette(placeholder-text)")
         top = QHBoxLayout()
         top.addWidget(title, 1)
+        top.addWidget(opener)
         top.addWidget(extra)
         top.addWidget(stop)
         column = QVBoxLayout(widget)
@@ -12541,7 +12619,7 @@ class TransfersWindow(QDialog):
         column.addLayout(top)
         column.addWidget(progress)
         column.addWidget(status)
-        return widget, {"stop": stop, "extra": extra, "progress": progress, "status": status, "row": widget}
+        return widget, {"stop": stop, "extra": extra, "open": opener, "progress": progress, "status": status, "row": widget}
 
     def _update_shred(self, task: ShredTask, parts: dict) -> None:
         active = task.active
@@ -12558,6 +12636,10 @@ class TransfersWindow(QDialog):
         parts["extra"].setVisible(bool(action))
         if action:
             parts["extra"].setText(action[0])
+        opener = getattr(task, "open_action", None)
+        parts["open"].setVisible(bool(opener))
+        if opener:
+            parts["open"].setText(opener[0])
 
     def _stop_shred(self, task) -> None:
         if task.active:
@@ -24075,14 +24157,217 @@ def translate_ollama_note() -> str:
     return T("Ollamu spustila appka na čas prekladu; po preklade ju zastaví.") if rsc_translate.ollama_host().ours else ""
 
 
-def translate_one(path: str, options: dict, report, cancel) -> dict:
+TRANSLATE_TEXT_MAX = 150_000    # viac znakov preloženého textu sa v okne nedrží (celá kniha by okno spomaľovala)
+TRANSLATE_TEXT_KEEP = 100_000   # toľko z konca ostane po skrátení
+
+
+class LiveText:
+    """Preložený text pre okno: pribúda z vlákna úlohy, okno si berie prírastky časovačom; drží sa najviac koniec textu."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.value = ""
+        self.start = 0          # koľko znakov je pred `value` (rastie pri skrátení)
+        self.lines_cut = 0      # koľko celých riadkov už z okna vypadlo
+        self.cut = False        # začiatok sa nezobrazuje
+
+    def add(self, piece: str, cut: bool = False) -> None:
+        with self.lock:
+            if cut:
+                self.start += len(self.value)
+                self.lines_cut += self.value.count("\n")
+                self.value, self.cut = "", True
+            self.value += piece
+            if len(self.value) > TRANSLATE_TEXT_MAX:
+                at = len(self.value) - TRANSLATE_TEXT_KEEP
+                line = self.value.find("\n", at)
+                if 0 <= line < at + TRANSLATE_TEXT_KEEP // 2:
+                    at = line + 1
+                self.lines_cut += self.value.count("\n", 0, at)
+                self.value = self.value[at:]
+                self.start += at
+                self.cut = True
+
+
+class TranslateSession:
+    """Stav prekladu jedného súboru pre okno. Po „Pokračovať“ sa použije tá istá relácia s novou úlohou."""
+
+    def __init__(self, path: str, options: dict, batch: "TranslateBatch") -> None:
+        self.path = path
+        self.batch = batch
+        self.has_saved = False   # je uložený rozpracovaný preklad: dá sa pokračovať a uložiť doterajší
+        self.task: MediaTask | None = None
+        self.restart(options)
+
+    def restart(self, options: dict) -> None:
+        self.options = options
+        self.live = LiveText()
+        self.done = self.total = 0
+        self.eta: float | None = None
+        self.note = ""           # čo sa robí, kým nie sú úseky (čítanie, rozpoznávanie, rozbaľovanie)
+        self.starting = False    # spúšťa sa Ollama
+        self.state = "waiting"   # waiting, running, finished, stopped, failed
+        self.message = ""
+        self.warned = False
+        self.saved_files: list[str] = []
+
+    @property
+    def code(self) -> str:
+        return rsc_translate.normalize_language(self.options["target"])[0]
+
+
+class TranslateBatch:
+    """Súbory spustené naraz z okna „Preložiť…“; majú jedno spoločné okno, ktoré ukazuje bežiaci (alebo zvolený) súbor."""
+
+    def __init__(self) -> None:
+        self.sessions: list[TranslateSession] = []
+        self.picked: TranslateSession | None = None   # vybraný používateľom (riadok, Zastaviť, Pokračovať)
+        self.last: TranslateSession | None = None     # naposledy bežiaci
+        self.window: QDialog | None = None
+
+    def shown(self) -> TranslateSession:
+        return self.picked or next((x for x in self.sessions if x.state == "running"), None) or self.last or self.sessions[0]
+
+
+class TranslateWindow(LiveTextWindow):
+    """Stavové okno prekladu: súbor, jazyk a model, priebeh, preložený text naživo, Zastaviť, Pokračovať, Uložiť doterajší
+    preklad. Jedno na dávku; zavretie okna preklad nezastaví a riadok v Prenosoch ho ukáže znova."""
+
+    def __init__(self, parent: QWidget, batch: TranslateBatch, pane) -> None:
+        super().__init__(parent, pane)
+        self.batch = batch
+        self.session: TranslateSession | None = None
+        self.live: LiveText | None = None
+        self.shown = 0       # koľko znakov textu (od začiatku) už okno má
+        self.lines_cut = 0
+        self.name_label = ElidedPathLabel("")
+        self.target_label = QLabel()
+        self.target_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.target_label.setWordWrap(True)
+        self.ollama_label = QLabel(T("Ollamu spustila appka; zastaví sa asi minútu po poslednom preklade."))
+        self.ollama_label.setWordWrap(True)
+        self.ollama_label.setStyleSheet("color: palette(placeholder-text)")
+        self.cut_label = QLabel(T("Zobrazuje sa len koniec prekladu."))
+        self.cut_label.setWordWrap(True)
+        self.cut_label.setStyleSheet("color: palette(placeholder-text)")
+        layout = self.build(self.name_label, (self.target_label,), (self.ollama_label, self.cut_label))
+        self.stop_button = QPushButton(T("Zastaviť"))
+        self.stop_button.clicked.connect(self.stop)
+        self.continue_button = QPushButton(T("Pokračovať"))
+        self.continue_button.clicked.connect(self.resume)
+        self.partial_button = QPushButton(T("Uložiť doterajší preklad…"))
+        self.partial_button.clicked.connect(self.save_partial)
+        self.text.setMinimumSize(520, 160)   # nad textom je viac riadkov než pri prepise: nič sa nesmie prekryť
+        self.finish_layout(layout, (self.stop_button, self.continue_button, self.partial_button))
+
+    def copy_text(self) -> None:
+        QApplication.clipboard().setText(self.text.toPlainText().rstrip("\n"))
+
+    def stop(self) -> None:
+        session = self.session
+        if session.task is not None and session.task.active:
+            self.batch.picked = session   # okno ostane na zastavenom súbore (Pokračovať), aj keď ide ďalší
+            session.task.cancel()
+            self.pane.window_ref.transfers.changed.emit()
+
+    def resume(self) -> None:
+        self.pane.continue_translation(self.session)
+
+    def save_partial(self) -> None:
+        session = self.session
+        self.pane.save_partial_translation(session.path, session.code, (session.options.get("tracks") or {}).get(session.path), session)
+
+    def refresh_text(self) -> None:
+        """Pridá len nový koniec textu (nikdy sa neprekresľuje celý); ak je okno dole, ostane dole."""
+        live = self.session.live
+        bar = self.text.verticalScrollBar()
+        at_end = bar.value() >= bar.maximum() - 4
+        if live is not self.live:
+            self.live, self.shown, self.lines_cut, at_end = live, 0, 0, True
+            self.text.clear()
+        with live.lock:
+            start, value, lines_cut = live.start, live.value, live.lines_cut
+        end = start + len(value)
+        if end == self.shown:
+            return
+        keep = bar.value()
+        if self.shown < start or self.text.document().characterCount() > 2 * TRANSLATE_TEXT_MAX:
+            self.text.setPlainText(value)   # obyčajný text (nikdy HTML): odpoveď modelu je nedôveryhodná
+        else:
+            cursor = QTextCursor(self.text.document())
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            cursor.insertText(value[self.shown - start:])
+            if lines_cut > self.lines_cut:   # začiatok preč, nech text v okne nerastie bez hraníc
+                cursor.movePosition(QTextCursor.MoveOperation.Start)
+                cursor.movePosition(QTextCursor.MoveOperation.NextBlock, QTextCursor.MoveMode.KeepAnchor, lines_cut - self.lines_cut)
+                cursor.removeSelectedText()
+        self.shown, self.lines_cut = end, lines_cut
+        bar.setValue(bar.maximum() if at_end else keep)
+
+    def refresh(self) -> None:
+        session = self.batch.shown()
+        if session is not self.session:
+            self.session = session
+            name = os.path.basename(session.path)
+            self.setWindowTitle(T("Preklad: %s") % name)
+            self.name_label.set_full(AIAPI.visible_only(name))
+            model = session.options.get("model")
+            self.target_label.setText(f"{T('Preložiť do')}: {rsc_translate.language_label(session.code, LANG_CODE)}"
+                                      + (f" · {T('Model')}: {model}" if model else ""))
+        self.refresh_text()
+        state, task = session.state, session.task
+        running = state in ("waiting", "running") and (task is None or task.active)
+        count = T("%d z %d") % (session.done, session.total) if session.total else ""
+        percent = min(99, session.done * 100 // session.total) if session.total else 0
+        parts = []
+        if len(self.batch.sessions) > 1:
+            parts.append(T("Súbor %d z %d") % (self.batch.sessions.index(session) + 1, len(self.batch.sessions)))
+        if running and task is not None and task.cancel_event.is_set():
+            parts.append(T("Ruším…"))
+        elif state == "waiting":
+            parts.append(T("Čaká na rad…"))
+        elif running and session.starting:
+            parts.append(T("Spúšťam Ollamu na čas prekladu…"))
+        elif running and not session.total:
+            parts.append(session.note or T("Pripravujem…"))
+        elif running:
+            parts += [count, f"{percent} %"]
+            if session.eta is not None:
+                parts.append(T("zostáva ~%s") % translate_eta_text(session.eta))
+        elif state == "finished":
+            parts += [session.message] if session.warned else [count, "100 %"]
+        else:
+            parts.append(session.message)
+        self.status.setText(" · ".join(x for x in parts if x))
+        self.show_saved_files()
+        host = rsc_translate.ollama_host().snapshot()
+        self.ollama_label.setVisible(bool(host.get("ours")) and not host.get("kept") and (running or state == "finished"))
+        self.cut_label.setVisible(self.live.cut)
+        if running and not session.total:
+            self.progress.setRange(0, 0)
+        else:
+            self.progress.setRange(0, 100)
+            self.progress.setValue(100 if state == "finished" else percent)
+        self.progress.setVisible(running or state == "finished")
+        self.stop_button.setVisible(running)
+        stopped = not running and state in ("stopped", "failed") and session.has_saved
+        self.continue_button.setVisible(stopped)
+        self.partial_button.setVisible(stopped)
+        self.copy_button.setEnabled(bool(self.shown))
+
+
+def translate_one(path: str, options: dict, report, cancel, session: TranslateSession | None = None) -> dict:
     """Preloží jeden súbor s Ollamou, ktorú podľa potreby spustí appka na čas úlohy (a po nej uvoľní; zastaví sa len tá, čo spustila sama)."""
     host = rsc_translate.ollama_host()
     auto = translate_ollama_auto()
     leased = False
+    if session is not None:
+        session.state, session.batch.last = "running", session
     try:
         def note(state: str) -> None:
             if state == "starting":
+                if session is not None:
+                    session.starting = True
                 report(0, T("Spúšťam Ollamu na čas prekladu…"))
         host.add_listener(note)
         try:
@@ -24096,18 +24381,34 @@ def translate_one(path: str, options: dict, report, cancel) -> dict:
                         **({"text": T("Zrušené – nedokončený súbor sa zmazal")} if cancelled else {})}
         finally:
             host.remove_listener(note)
-        return translate_one_job(path, options, report, cancel)
+            if session is not None:
+                session.starting = False
+        return translate_one_job(path, options, report, cancel, session)
     finally:
         if leased:
             host.release()
 
 
-def translate_one_job(path: str, options: dict, report, cancel) -> dict:
+def translate_one_job(path: str, options: dict, report, cancel, session: TranslateSession | None = None) -> dict:
     """Preloží jeden súbor (volá sa vo vlákne úlohy); vráti výsledok pre `start_media_task`. Pri Stop alebo chybe po aspoň jednom
     hotovom úseku sa stav uloží, aby sa dal preklad dokončiť."""
     engine = rsc_translate
-    job = None
+    job = preview = None
     saved = ""
+
+    def notify(text: str) -> None:
+        if session is not None:
+            session.note = text
+        report(0, text)
+
+    def show() -> None:
+        """Novo hotové úseky a počty pre okno s prekladom naživo."""
+        if session is None or preview is None:
+            return
+        pieces, cut = preview.take()
+        for index, piece in enumerate(pieces):
+            session.live.add(piece, cut and index == 0)
+        session.done, session.total = job.done, job.total
     try:
         code = engine.normalize_language(options["target"])[0]
         track = (options.get("tracks") or {}).get(path)
@@ -24115,15 +24416,22 @@ def translate_one_job(path: str, options: dict, report, cancel) -> dict:
         engine.prepare_state_folder(str(state_file.parent))
         state = engine.load_state(str(state_file), path) if options.get("resume") else None
         kind = translate_media_kind(path)
-        pages = translate_document_pages(path, kind, cancel, options.get("source"), report) if kind in ("pdf", "image") and state is None else None
+        read = lambda percent, text: (setattr(session, "note", text) if session is not None else None, report(percent, text))
+        pages = translate_document_pages(path, kind, cancel, options.get("source"), read) if kind in ("pdf", "image") and state is None else None
         job = engine.Job(path, options["target"], options.get("source"), options.get("tone"), options.get("model"),
                          glossary=options.get("glossary"), state=state, autosave=str(state_file),   # stav sa ukladá po každej požiadavke
-                         track=track, pages=pages, tools=translate_tools_dict(), cancel=cancel, notify=lambda text: report(0, text), ui=LANG_CODE)
+                         track=track, pages=pages, tools=translate_tools_dict(), cancel=cancel, notify=notify, ui=LANG_CODE)
+        if session is not None:
+            preview = engine.Preview(job)
+            show()   # pri pokračovaní aj s tým, čo je už preložené
 
         def progress(done: int, total: int, last: str) -> None:
             percent = min(99, done * 100 // max(1, total))
             note = f"{percent} %"
             left = job.eta()
+            if session is not None:
+                session.eta = left
+            show()
             if left is not None:
                 note += " · " + T("zostáva ~%s") % translate_eta_text(left)
             sentence = " ".join(str(last).split())
@@ -24135,6 +24443,7 @@ def translate_one_job(path: str, options: dict, report, cancel) -> dict:
         output = job.run(progress, cancel)
     except Exception as problem:  # noqa: BLE001 – každá chyba sa ukáže ako text, pád vlákna nesmie vyzerať ako úspech
         cancelled = isinstance(problem, engine.Cancelled)
+        show()   # úseky hotové po poslednom hlásení (zrušené uprostred skupiny)
         if job is not None and 0 < job.done < job.total:
             try:
                 state_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

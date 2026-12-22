@@ -921,6 +921,56 @@ send({"cmd": "start", "path": str(d / "a.txt"), "target": "sk", "model": "transl
 event = wait_for("finished", after=mark)
 check(bool(event) and event["output"] == str(d / "a (sk).txt") and (d / "a (sk).txt").read_text() == "T:Dobrý deň\n"
       and wait_for("progress", after=mark) is not None, "translate-serve: preklad súboru, priebeh a výsledok „a (sk).txt“")
+
+
+def live_text(after: int) -> str:
+    with sink.gate:
+        return "".join(e.get("text", "") for e in sink.events[after:] if e.get("event") == "progress")
+
+
+check(live_text(mark) == "T:Dobrý deň\n", f"translate-serve: progress nesie preložený text ({live_text(mark)!r})")
+# Text pre okno: všetky úseky po poradí, bez opakovania, veľa textu vo viacerých kusoch, pri priveľkom len koniec, bez značiek.
+
+
+class _Done:
+    doc_multiline = False
+
+    def __init__(self, translations):
+        self.state = {"translations": translations}
+
+
+_job = _Done(["prvý\u202e\x07", None, "tretí"])
+_preview = rt.Preview(_job)
+check(_preview.take() == (["prvý\n"], False) and _preview.take() == ([], False), "náhľad: len súvislý začiatok, čistý text, nič dvakrát")
+_job.state["translations"][1] = "druhý"
+check(_preview.take() == (["druhý\ntretí\n"], False), "náhľad: po doplnení ide zvyšok po poradí")
+_long = [f"{i} " + "ž" * 1000 for i in range(40)]
+_pieces, _cut = rt.Preview(_Done(_long)).take()
+check(not _cut and len(_pieces) == 3 and max(map(len, _pieces)) <= rt.PREVIEW_PIECE and "".join(_pieces) == "".join(x + "\n" for x in _long),
+      "náhľad: veľa textu sa rozdelí na kusy a nič nechýba")
+_book = [f"{i} " + "x" * 1000 for i in range(500)]
+_pieces, _cut = rt.Preview(_Done(_book)).take()
+_whole = "".join(_pieces)
+check(_cut and len(_whole) <= rt.PREVIEW_MOST and _whole.endswith(_book[-1] + "\n") and _whole[0].isdigit(), "náhľad: pri pokračovaní v knihe len koniec, po celých úsekoch")
+_pieces, _cut = rt.Preview(_Done(["y" * (rt.PREVIEW_MOST * 3)])).take()
+check(_cut and 0 < len("".join(_pieces)) <= rt.PREVIEW_MOST, "náhľad: jeden obrovský úsek sa skráti")
+_subs = _Done(["<i>Ahoj</i> svet", "{\\an8}hore"])
+_subs.doc_multiline = True
+check("".join(rt.Preview(_subs).take()[0]) == "Ahoj svet\nhore\n", "náhľad: titulky bez značiek")
+# pokračovanie cez translate-serve: prvá udalosť nesie to, čo je už v uloženom stave
+(d / "r.txt").write_text("Jedna veta tu je.\n\nDruha veta tu je.\n")
+_rjob = rt.Job(str(d / "r.txt"), "sk", model="translategemma:4b", client=server.client())
+_rjob.state["translations"][0] = "uložená veta"
+_rpath = rscc.translate_state_path(state_dir, str(d / "r.txt"), "sk", None)
+rt.prepare_state_folder(str(_rpath.parent))
+rt.save_state(_rjob.state, str(_rpath))
+mark = count()
+send({"cmd": "start", "path": str(d / "r.txt"), "target": "sk", "model": "translategemma:4b", "resume": True, "state_dir": str(state_dir)})
+event = wait_for("finished", after=mark)
+with sink.gate:
+    _first = next(e for e in sink.events[mark:] if e.get("event") == "progress")
+check(bool(event) and _first["done"] == 1 and _first.get("text") == "uložená veta\n" and live_text(mark) == "uložená veta\nT:Druha veta tu je.\n",
+      f"translate-serve: pri pokračovaní príde najprv už preložený text ({live_text(mark)!r})")
 # Slovník z okna: overenie (počet položiek alebo chyba) a preklad en → de so slovníkom cez translate-serve.
 (d / "g.txt").write_text("printer = Drucker\ninvoice = Rechnung\n")
 (d / "bad.txt").write_text("riadok bez rovná sa\n")
