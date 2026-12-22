@@ -1456,6 +1456,14 @@ rc.run_engine_json(window, ["--pair-check", _bad_path, _good_path], _answers.app
 check(wait(lambda: _answers, 10) and _answers[0]["ok"] is False and "a\ufffdb.txt" in _answers[0]["error"],
       f"mená: jadro sa s takým menom nespustí ({_answers!r})")
 check(rc.safe_folder(str(_names_dir / "x\udcff" / "y")) == str(_names_dir), "mená: do nastavení ide nadradený priečinok")
+_pane, _was = window.left, window.left.path
+_pane.path = str(_names_dir / "folder\udcff")
+_pane.load()
+check(_pane.process is None and "folder\ufffd" in (_pane.error or "") and not _pane.loading and not _pane.model.entries,
+      f"mená: priečinok s takým menom sa nevypíše ako iný ({_pane.error!r})")
+_pane.path = _was
+_pane.load()
+wait(lambda: not _pane.loading, 15)
 
 # Obľúbené
 rc.Favorites.save([])
