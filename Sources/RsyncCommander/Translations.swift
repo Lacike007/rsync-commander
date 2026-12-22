@@ -3882,6 +3882,8 @@ enum Translations {
         "priečinok je zapisovateľný aj pre iných": "the folder is writable by others too",
         "cesta teraz vedie cez odkaz – vyberte ju znova": "the path now goes through a link – choose it again",
         "uložená skutočná cesta: %@": "the real path was saved: %@",
+        "Zvuk a video": "Audio and Video",
+        "Preklad a cloud": "Translation and Cloud",
     ]
     static let fr: [String: String] = [
         "Ďalej": "Suivant",
@@ -6255,6 +6257,8 @@ enum Translations {
         "priečinok je zapisovateľný aj pre iných": "le dossier est modifiable aussi par d’autres",
         "cesta teraz vedie cez odkaz – vyberte ju znova": "le chemin passe maintenant par un lien – choisissez-le à nouveau",
         "uložená skutočná cesta: %@": "chemin réel enregistré : %@",
+        "Zvuk a video": "Audio et vidéo",
+        "Preklad a cloud": "Traduction et cloud",
     ]
     static let es: [String: String] = [
         "Ďalej": "Siguiente",
@@ -8628,6 +8632,8 @@ enum Translations {
         "priečinok je zapisovateľný aj pre iných": "la carpeta también es modificable por otros",
         "cesta teraz vedie cez odkaz – vyberte ju znova": "la ruta ahora pasa por un enlace: elíjala de nuevo",
         "uložená skutočná cesta: %@": "se guardó la ruta real: %@",
+        "Zvuk a video": "Audio y vídeo",
+        "Preklad a cloud": "Traducción y nube",
     ]
     static let cs: [String: String] = [
         "Ďalej": "Dále",
@@ -11001,6 +11007,8 @@ enum Translations {
         "priečinok je zapisovateľný aj pre iných": "složka je zapisovatelná i pro ostatní",
         "cesta teraz vedie cez odkaz – vyberte ju znova": "cesta nyní vede přes odkaz – vyberte ji znovu",
         "uložená skutočná cesta: %@": "uložená skutečná cesta: %@",
+        "Zvuk a video": "Zvuk a video",
+        "Preklad a cloud": "Překlad a cloud",
     ]
     static let pl: [String: String] = [
         "Ďalej": "Dalej",
@@ -13374,6 +13382,8 @@ enum Translations {
         "priečinok je zapisovateľný aj pre iných": "folder jest zapisywalny także dla innych",
         "cesta teraz vedie cez odkaz – vyberte ju znova": "ścieżka prowadzi teraz przez dowiązanie – wybierz ją ponownie",
         "uložená skutočná cesta: %@": "zapisano rzeczywistą ścieżkę: %@",
+        "Zvuk a video": "Dźwięk i wideo",
+        "Preklad a cloud": "Tłumaczenie i chmura",
     ]
 
     static func table(_ language: String) -> [String: String] {

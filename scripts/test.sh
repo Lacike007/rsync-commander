@@ -178,6 +178,7 @@ check "druh balíka (AppImage, Flatpak, deb): rozpoznanie a čistenie prostredia
 [[ $MAC == 1 ]] && check "tipy na začiatok a Čo je nové v appke macOS (--tips-selftest)" "$BIN" --tips-selftest
 check "funkcie a doplnky: skupiny, stav, príkazy, skrývanie ponúk (linux/features_selftest.py)" python3 "$ROOT/linux/features_selftest.py"
 [[ $MAC == 1 ]] && check "funkcie a doplnky v appke macOS: zhoda s tabuľkou nástrojov, stav, príkazy (--features-selftest)" "$BIN" --features-selftest
+[[ $MAC == 1 ]] && check "okno Pomocné nástroje: karty, riadky, veľkosť, obnova (--toolswindow-selftest)" "$BIN" --toolswindow-selftest
 check "panel po zmiznutí disku, východzie priečinky (--panehome-selftest)" "$BIN" --panehome-selftest
 check "poistky proti strate dát: cieľ je zdroj, prázdny zdroj, presun cez ssh, zoznam z porovnania (--guard-selftest)" "$BIN" --guard-selftest
 check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest

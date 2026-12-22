@@ -24,7 +24,8 @@ def check(ok: bool, what: str) -> None:
 data = f.load()
 check(len(data["groups"]) >= 10, "skupiny sa načítali")
 check(f.validate(data) == [], f"obsah je v poriadku {f.validate(data)[:3]}")
-check(f.load(Path("/nonexistent/features.json")) == {"core": [], "aliases": {}, "tools": {}, "groups": []}, "chýbajúci súbor nepadne")
+check(f.load(Path("/nonexistent/features.json")) == {"core": [], "aliases": {}, "tools": {}, "groups": [], "helperTabs": {}}, "chýbajúci súbor nepadne")
+check(set(data["helperTabs"]) == {"docs", "media", "net"} and "ffmpeg" in data["helperTabs"]["media"], "karty okna Pomocné nástroje sa načítali")
 with tempfile.TemporaryDirectory() as folder:
     broken = Path(folder) / "features.json"
     broken.write_text(json.dumps({"tools": {"a": 5, "b": {"url": 3, "apt": "x", "platforms": ["zzz"]}},

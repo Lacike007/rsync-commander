@@ -2990,5 +2990,7 @@
  "cesta teraz vedie cez odkaz – vyberte ju znova": "le chemin passe maintenant par un lien – choisissez-le à nouveau",
  "uložená skutočná cesta: %@": "chemin réel enregistré : %@",
  "Disk bez vlastníkov súborov alebo sieťový disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Disque sans propriétaires de fichiers ou disque réseau : le programme qui s’y trouve pourrait être remplacé. Copiez-le sur un disque local.",
- "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "le programme doit se trouver sur un disque fixe de cet ordinateur (un programme sur un disque amovible ou réseau pourrait être remplacé)"
+ "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "le programme doit se trouver sur un disque fixe de cet ordinateur (un programme sur un disque amovible ou réseau pourrait être remplacé)",
+ "Zvuk a video": "Audio et vidéo",
+ "Preklad a cloud": "Traduction et cloud"
 }

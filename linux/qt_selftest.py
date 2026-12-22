@@ -807,9 +807,16 @@ window.edit()
 check(wait(lambda: (work / "editor.out").exists(), 10) and (work / "editor.out").read_text().strip() == str(look / "text.txt"),
       "nastavenia: F4 otvorí zvolený editor")
 rc.Prefs.set("editor", "")
+
+
+def helper_rows(dialog) -> int:
+    """Počet riadkov nástrojov na všetkých kartách okna Pomocné nástroje."""
+    return sum(len(dialog.rows_of(t)) for t in dialog.TAB_IDS)
+
+
 tools = {t["name"]: t for t in rc.DependenciesDialog.tools()}
 check(bool(tools["rsync"]["found"]) and bool(tools["ssh"]["found"]), f"pomocné nástroje: rsync {tools['rsync']['found']}")
-check(rc.DependenciesDialog(window).body.count() == len(tools) + 2, "pomocné nástroje: okno má riadok pre každý nástroj")
+check(helper_rows(rc.DependenciesDialog(window)) == len(tools), "pomocné nástroje: okno má riadok pre každý nástroj")
 # Verzie a aktualizácia pomocných nástrojov: falošný starý Ghostscript dostane upozornenie, nič sa nespustí
 if not rc.ON_WINDOWS:
     _gs_old = work / "gs-old"
@@ -862,7 +869,7 @@ if not rc.ON_WINDOWS:
         _own = rc.DependenciesDialog(window)
         _own_row = next(t for t in _own._tools if t["name"] == "ffmpeg")
         check(_own_row.get("tool_id") == "ffmpeg" and "custom" not in _own_row, "vlastná cesta: riadok ffmpeg má id nástroja a bez nastavenia nič navyše")
-        check(_own.body.count() == len(_own._tools) + 2, "vlastná cesta: počet riadkov sa nezmenil")
+        check(helper_rows(_own) == len(_own._tools), "vlastná cesta: počet riadkov sa nezmenil")
         check(any(b.text() == rc.T("Vybrať cestu…") for b in _own.findChildren(rc.QPushButton))
               and not any(b.text() == rc.T("Vrátiť predvolené") for b in _own.findChildren(rc.QPushButton)),
               "vlastná cesta: riadok má „Vybrať cestu…“, „Vrátiť predvolené“ až keď je cesta nastavená")
@@ -932,6 +939,77 @@ if not rc.ON_WINDOWS:
     finally:
         rc.QMessageBox.warning = _real_warning
         rc.Prefs.set("toolPaths", "")
+
+# Okno Pomocné nástroje: karty, jeden zoznam na karte aj po opakovanom naplnení, veľkosť na malej obrazovke, obnova
+from PySide6.QtCore import QRect as _QRect  # noqa: E402
+
+check(rc.DependenciesDialog.tab_of("rsync") == "base" and rc.DependenciesDialog.tab_of("bsdtar") == "base"
+      and all(rc.DependenciesDialog.tab_of(i) == "docs" for i in ("LibreOffice", "Ghostscript", "qpdf", "tesseract"))
+      and all(rc.DependenciesDialog.tab_of(i) == "media" for i in ("whisper.cpp", "ffmpeg", "MKVToolNix"))
+      and all(rc.DependenciesDialog.tab_of(i) == "net" for i in ("Ollama", "model:translate", "rclone")), "karty: nástroje sú v správnych skupinách")
+check(rc.DependenciesDialog.tab_of("nový-nástroj") == "base" and rc.DependenciesDialog.tab_of("ffmpeg", {}) == "base", "karty: neznámy nástroj sa nestratí")
+_long = "/opt/veľmi dlhý priečinok/" + "podpriečinok/" * 12 + "ffmpeg"
+_real_base = rc.DependenciesDialog.tools()
+_fake_rows = [dict(t, found=_long if n % 3 == 0 else (None if n % 3 == 1 else "/usr/bin/x"), warning="slabá verzia" if n % 3 == 0 else None)
+              for n, t in enumerate(_real_base)] + [{"name": "nový-nástroj", "purpose": "x", "found": None, "hint": "sudo apt install " + "x" * 90}]
+_real_tools_fn = rc.DependenciesDialog.__dict__["tools"]   # staticmethod sa vracia celý, nie len jeho funkcia
+rc.DependenciesDialog.tools = staticmethod(lambda: [dict(t) for t in _fake_rows])
+try:
+    _aliases = rc.features_data().get("aliases", {})
+    for _w, _h in ((1280, 800), (800, 560)):
+        _d = rc.DependenciesDialog(window)
+        _d.fit(_QRect(0, 0, _w, _h))
+        _d.show()
+        app.processEvents()
+        _d._render(_d._tools)
+        _d._render(_d._tools)
+        for _ in range(4):
+            app.processEvents()
+        check(_d.width() <= _w and _d.height() <= _h - 40, f"karty {_w}×{_h}: okno sa zmestí na obrazovku ({_d.width()}×{_d.height()})")
+        _shown = []
+        for _index, _tab in enumerate(_d.TAB_IDS):
+            _d.tabs.setCurrentIndex(_index)
+            for _ in range(4):
+                app.processEvents()
+            _rows = _d.rows_of(_tab)
+            _ids = [r.property("toolId") for r in _rows]
+            _expected = [rc.rsc_features.row_id(t, _aliases) for t in _fake_rows if _d.tab_of(rc.rsc_features.row_id(t, _aliases)) == _tab]
+            _shown += _ids
+            check(_ids == _expected, f"karty {_w}×{_h} {_tab}: po opakovanom naplnení práve jeden riadok na nástroj ({len(_ids)}/{len(_expected)})")
+            _page = _d.scrolls[_tab].widget()
+            _visible = [c for c in _page.children() if isinstance(c, rc.QWidget) and c.isVisibleTo(_page) and c.property("toolId")]
+            check(len(_visible) == len(_expected), f"karty {_w}×{_h} {_tab}: nezostali staré riadky")
+            _boxes = sorted((r.geometry() for r in _rows), key=lambda g: g.top())
+            check(all(a.bottom() < b.top() for a, b in zip(_boxes, _boxes[1:])) and all(g.height() > 20 for g in _boxes), f"karty {_w}×{_h} {_tab}: riadky sa neprekrývajú")
+            check(_page.minimumSizeHint().width() <= _d.scrolls[_tab].viewport().width(), f"karty {_w}×{_h} {_tab}: obsah sa zmestí na šírku")
+            _problems = sum(1 for t in _fake_rows if _d.tab_of(rc.rsc_features.row_id(t, _aliases)) == _tab and (not t["found"] or t.get("warning")))
+            check(_d.tabs.tabText(_index) == _d.tab_title(_tab) + (f" ({_problems})" if _problems else ""), f"karty {_w}×{_h} {_tab}: počet v názve – {_d.tabs.tabText(_index)}")
+        check(sorted(_shown) == sorted(rc.rsc_features.row_id(t, _aliases) for t in _fake_rows), f"karty {_w}×{_h}: všetky nástroje, každý raz")
+        _bottom = _d.close_button.mapTo(_d, _d.close_button.rect().bottomRight())
+        check(_d.close_button.isVisible() and _d.rect().contains(_bottom), f"karty {_w}×{_h}: spodné tlačidlá sú viditeľné ({_bottom.x()},{_bottom.y()})")
+        _d.tabs.setCurrentIndex(0)
+        for _ in range(4):
+            app.processEvents()
+        _bar = _d.scrolls["base"].verticalScrollBar()
+        _bar.setValue(min(60, _bar.maximum()))
+        _position = _bar.value()
+        _d.fill()
+        for _ in range(4):
+            app.processEvents()
+        check(_d.tabs.currentIndex() == 0 and _bar.value() == _position, f"karty {_w}×{_h}: karta a posunutie ostali ({_bar.value()}/{_position})")
+        _older = _d._generation
+        _d.fill()
+        _count = helper_rows(_d)
+        _d._apply_enrichment(_older, [])
+        check(helper_rows(_d) == _count == len(_fake_rows), f"karty {_w}×{_h}: výsledok staršej obnovy sa zahodí")
+        _d.close()
+        _d._apply_enrichment(_d._generation, [])
+        check(_d._closed, f"karty {_w}×{_h}: po zavretí sa výsledok ignoruje")
+    _d = rc.DependenciesDialog(window, "net")
+    check(_d.tabs.currentIndex() == 3, "karty: hlásenie cloudu otvorí kartu Preklad a cloud")
+    _d.close()
+finally:
+    rc.DependenciesDialog.tools = _real_tools_fn
 
 # Novšie verzie nástrojov a najnižšie verzie z podpísaného manifestu (okno Pomocné nástroje, Nastavenia)
 _tu = rc.rsc_toolupdates

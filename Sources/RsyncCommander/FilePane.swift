@@ -3000,7 +3000,7 @@ extension FilePane {
         alert.addButton(withTitle: L("Pomocné nástroje…"))
         alert.beginKeyedSheet(for: window) { [weak self] response in
             if response == .alertThirdButtonReturn {
-                Dependencies.show()
+                Dependencies.show(selecting: "net")
             } else if response == .alertFirstButtonReturn {
                 self?.navigate(to: address)
             }

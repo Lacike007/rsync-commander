@@ -31,7 +31,7 @@ enum CloudUI {
         alert.addButton(withTitle: L("Pomocné nástroje…"))
         alert.addButton(withTitle: L("Zavrieť"))
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runKeyed() == .alertFirstButtonReturn { Dependencies.show() }
+        if alert.runKeyed() == .alertFirstButtonReturn { Dependencies.show(selecting: "net") }
     }
 
     static func showStorages(status: CloudStatus, parent: NSWindow?, openInPane: @escaping (String) -> Void) {

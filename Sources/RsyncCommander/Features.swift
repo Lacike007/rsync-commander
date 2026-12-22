@@ -32,6 +32,8 @@ enum Features {
         var aliases: [String: String] = [:]
         var tools: [String: Tool] = [:]
         var groups: [Group] = []
+        /// Karty okna Pomocné nástroje: karta → id riadkov (čo tu nie je, patrí do prvej karty).
+        var helperTabs: [String: [String]] = [:]
     }
     struct ToolState: Equatable {
         var found: Bool, warning: Bool
@@ -88,6 +90,7 @@ enum Features {
         var content = Content()
         content.core = strings(root["core"])
         content.aliases = table(root["aliases"])
+        content.helperTabs = (root["helperTabs"] as? [String: Any] ?? [:]).mapValues { strings($0) }
         for (name, raw) in root["tools"] as? [String: Any] ?? [:] {
             guard let tool = raw as? [String: Any] else { continue }
             let platforms = strings(tool["platforms"]).filter { ["mac", "linux", "windows"].contains($0) }

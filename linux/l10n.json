@@ -1,5 +1,7 @@
 {
 "fr": {
+"Zvuk a video": "Audio et vidéo",
+"Preklad a cloud": "Traduction et cloud",
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nLa source est supprimée juste après un transfert réussi.",
 "\n→ %@\n\nUloží sa aj aktuálne nastavenie volieb pod panelmi. Úlohu potom spustíte z menu Úlohy.": "\n→ %@\n\nLes options actuelles sous les panneaux sont également enregistrées. Lancez la tâche plus tard depuis le menu Tâches.",
 " (Windows ho uložiť nevie)": " (Windows ne peut pas l’enregistrer)",
@@ -2768,6 +2770,8 @@
 "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "le programme doit se trouver sur un disque fixe de cet ordinateur (un programme sur un disque amovible ou réseau pourrait être remplacé)"
 },
 "es": {
+"Zvuk a video": "Audio y vídeo",
+"Preklad a cloud": "Traducción y nube",
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
 "\n→ %@\n\nUloží sa aj aktuálne nastavenie volieb pod panelmi. Úlohu potom spustíte z menu Úlohy.": "\n→ %@\n\nTambién se guardan las opciones actuales bajo los paneles. Ejecuta la tarea más tarde desde el menú Tareas.",
 " (Windows ho uložiť nevie)": " (Windows no puede guardarlo)",
@@ -5536,6 +5540,8 @@
 "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "el programa debe estar en un disco fijo de este equipo (un programa en un disco extraíble o de red podría sustituirse)"
 },
 "cs": {
+"Zvuk a video": "Zvuk a video",
+"Preklad a cloud": "Překlad a cloud",
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
 "\n→ %@\n\nUloží sa aj aktuálne nastavenie volieb pod panelmi. Úlohu potom spustíte z menu Úlohy.": "\n→ %@\n\nUloží se i aktuální nastavení voleb pod panely. Úlohu pak spustíte z nabídky Úlohy.",
 " (Windows ho uložiť nevie)": " (Windows ho uložit neumí)",
@@ -8304,6 +8310,8 @@
 "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "program musí ležet na pevném disku tohoto počítače (program na výměnném nebo síťovém disku by šel podměnit)"
 },
 "pl": {
+"Zvuk a video": "Dźwięk i wideo",
+"Preklad a cloud": "Tłumaczenie i chmura",
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
 "\n→ %@\n\nUloží sa aj aktuálne nastavenie volieb pod panelmi. Úlohu potom spustíte z menu Úlohy.": "\n→ %@\n\nBieżące opcje pod panelami również zostaną zapisane. Uruchom zadanie później z menu Zadania.",
 " (Windows ho uložiť nevie)": " (Windows nie może tego zapisać)",

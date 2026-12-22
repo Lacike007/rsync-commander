@@ -859,7 +859,7 @@ final class TranslateController {
         if offerTools { alert.addButton(withTitle: L("Pomocné nástroje…")) }
         alert.alertStyle = .warning
         NSApp.activate(ignoringOtherApps: true)
-        DispatchQueue.main.async { if alert.runKeyed() == .alertSecondButtonReturn { Dependencies.show() } }
+        DispatchQueue.main.async { if alert.runKeyed() == .alertSecondButtonReturn { Dependencies.show(selecting: "media") } }
         startNext()
     }
 

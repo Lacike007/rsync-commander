@@ -1679,6 +1679,7 @@ EN = {
     "Bezpečnosť": "Security",
     "Terminál": "Terminal",
     "Základ": "Basics",
+    "Zvuk a video": "Audio and Video", "Preklad a cloud": "Translation and Cloud",
     "Pri mazaní ponúkať aj „Prepísať a zmazať“": "When deleting, also offer “Overwrite and Delete”",
     "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.": "The file is overwritten with random data before it is deleted, so ordinary recovery programs cannot restore it. Meant for USB sticks and memory cards; on an SSD it is not reliable.",
     "%s: iný disk vnútri priečinka – vynechaný": "%s: another disk inside the folder – skipped",
@@ -23835,6 +23836,28 @@ def tool_check_items() -> list[tuple]:
     return items
 
 
+class ElidedPathLabel(QLabel):
+    """Jeden riadok s verziou a cestou: skráti sa uprostred podľa šírky, celý je v bublinovej nápovede; dá sa označiť
+    myšou a cez pravé tlačidlo skopírovať celý."""
+
+    def __init__(self, full: str) -> None:
+        super().__init__()
+        self.full = full
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(1)
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.setToolTip("<p>" + html.escape(full) + "</p>")
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
+        copy = QAction(T("Kopírovať"), self)
+        copy.triggered.connect(lambda: QApplication.clipboard().setText(self.full))
+        self.addAction(copy)
+        self.setText(full)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.setText(self.fontMetrics().elidedText(self.full, Qt.TextElideMode.ElideMiddle, max(1, self.contentsRect().width() - 2)))
+
+
 class DependenciesDialog(QDialog):
     """Prehľad pomocných nástrojov, na ktorých stoja funkcie okna: čo je nainštalované, na čo to je a ako doplniť, čo chýba."""
 
@@ -23982,31 +24005,62 @@ class DependenciesDialog(QDialog):
                 "purpose": T("dokumenty (docx, xlsx, pptx, odt…) v rýchlej akcii Vytvoriť PDF") + (" – " + note if note and not usable else ""),
                 "found": ", ".join(usable) or None, "hint": hint, "bulk": False}
 
-    def __init__(self, parent: QWidget) -> None:
+    def __init__(self, parent: QWidget, tab: str | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(T("Pomocné nástroje"))
-        self.body = QVBoxLayout()
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        self.intro = QLabel()
+        self.intro.setWordWrap(True)
+        self.tabs = QTabWidget()
+        self.scrolls: dict[str, QScrollArea] = {}
+        self.lists: dict[str, QVBoxLayout] = {}
+        for tab_id in self.TAB_IDS:
+            page = QWidget()
+            column = QVBoxLayout(page)
+            column.setContentsMargins(10, 10, 10, 10)
+            rows = QVBoxLayout()
+            rows.setSpacing(8)
+            column.addLayout(rows)
+            if tab_id == "net":
+                more = QLabel(T("Chcete viac? Samostatný program %s prekladá bez internetu.") % '<a href="https://offlinetranslator.app">Perfect Offline Translator</a>')
+                more.setTextFormat(Qt.TextFormat.RichText)
+                more.setWordWrap(True)
+                more.setOpenExternalLinks(False)
+                more.linkActivated.connect(lambda url: open_external("https://offlinetranslator.app") if url == "https://offlinetranslator.app" else None)
+                self.more_label = more
+                column.addSpacing(10)
+                column.addWidget(more)
+            column.addStretch(1)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setWidget(page)
+            self.scrolls[tab_id], self.lists[tab_id] = scroll, rows
+            self.tabs.addTab(scroll, self.tab_title(tab_id))
+        buttons = QDialogButtonBox()
+        close = buttons.addButton(T("Zavrieť"), QDialogButtonBox.ButtonRole.AcceptRole)
+        close.setDefault(True)
+        self.close_button = close
         again = buttons.addButton(T("Skontrolovať znova"), QDialogButtonBox.ButtonRole.ActionRole)
         again.setAutoDefault(False)
         again.clicked.connect(self.fill)
         # Chýbajúce balíky z apt sa dajú doinštalovať rovno odtiaľto (heslo si vypýta systém).
-        self.install = buttons.addButton(T("Nainštalovať chýbajúce"), QDialogButtonBox.ButtonRole.ActionRole)
+        self.install = QPushButton(T("Nainštalovať chýbajúce"))
         self.install.setAutoDefault(False)
         self.install.clicked.connect(self.install_missing)
         features = buttons.addButton(T("Funkcie a doplnky…"), QDialogButtonBox.ButtonRole.ActionRole)
         features.setAutoDefault(False)
         features.clicked.connect(self.open_features)
-        self.ffmpeg_button = buttons.addButton(T("Nainštalovať ffmpeg"), QDialogButtonBox.ButtonRole.ActionRole)
+        self.ffmpeg_button = QPushButton(T("Nainštalovať ffmpeg"))
         self.ffmpeg_button.setAutoDefault(False)
         self.ffmpeg_button.clicked.connect(self.install_ffmpeg)
         self.ffmpeg_process: subprocess.Popen | None = None
-        self.mkv_button = buttons.addButton(T("Nainštalovať MKVToolNix"), QDialogButtonBox.ButtonRole.ActionRole)
+        self.mkv_button = QPushButton(T("Nainštalovať MKVToolNix"))
         self.mkv_button.setAutoDefault(False)
         self.mkv_button.clicked.connect(self.install_mkv)
         self.mkv_process: subprocess.Popen | None = None
         # Novšie verzie podľa správcu balíkov: ukladá sa posledný výsledok, ukáže sa potichu v riadku nástroja.
-        self.latest_button = buttons.addButton(T("Skontrolovať novšie verzie"), QDialogButtonBox.ButtonRole.ActionRole)
+        self.latest_button = QPushButton(T("Skontrolovať novšie verzie"))
         self.latest_button.setAutoDefault(False)
         self.latest_button.clicked.connect(self.check_latest)
         self.latest_checked_at, self.latest, self.latest_installed = rsc_toolupdates.parse_latest(Prefs.text("toolLatest"))
@@ -24027,12 +24081,55 @@ class DependenciesDialog(QDialog):
         self.ffmpeg_timer.setInterval(2000)
         self.ffmpeg_timer.timeout.connect(self._ffmpeg_poll)
         buttons.accepted.connect(self.accept)
+        actions = QHBoxLayout()
+        for button in (self.latest_button, self.install, self.ffmpeg_button, self.mkv_button):
+            actions.addWidget(button)
+        actions.addStretch(1)
+        self.latest_note = QLabel()
+        self.latest_note.setWordWrap(True)
+        self.latest_note.setStyleSheet("color: gray")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.addLayout(self.body)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.addWidget(self.intro)
+        layout.addWidget(self.tabs, 1)
+        layout.addLayout(actions)
+        layout.addWidget(self.latest_note)
         layout.addWidget(buttons)
-        self.resize(560, 10)
+        QShortcut(QKeySequence("Ctrl+W"), self, activated=self.accept)
+        screen = parent.screen() if parent is not None else QApplication.primaryScreen()
+        self.fit(screen.availableGeometry())
+        if tab in self.TAB_IDS:
+            self.tabs.setCurrentIndex(self.TAB_IDS.index(tab))
         self.fill()
+
+    # Karty (rovnaké ako v appke macOS); čo do ktorej patrí, hovorí „helperTabs“ vo features.json.
+    TAB_IDS = ("base", "docs", "media", "net")
+
+    @staticmethod
+    def tab_title(tab_id: str) -> str:
+        return {"docs": T("Dokumenty"), "media": T("Zvuk a video"), "net": T("Preklad a cloud")}.get(tab_id, T("Základ"))
+
+    @staticmethod
+    def tab_of(row_id: str, table: dict | None = None) -> str:
+        """Karta nástroja; neznámy nástroj (aj pri chýbajúcom features.json) patrí do prvej, nikdy sa nestratí."""
+        table = features_data().get("helperTabs", {}) if table is None else table
+        return next((t for t in DependenciesDialog.TAB_IDS if row_id in table.get(t, [])), DependenciesDialog.TAB_IDS[0])
+
+    def fit(self, area) -> None:
+        """Okno nikdy väčšie než dostupná plocha obrazovky (s rezervou na titulok), s rozumným minimom."""
+        self.available = area
+        width, height = area.width(), area.height() - 40
+        self.setMinimumSize(min(560, width), min(420, height))
+        self.setMaximumSize(width, height)
+        self.resize(min(700, width), min(660, height))
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        frame, area = self.frameGeometry(), self.available
+        x = max(area.left(), min(frame.left(), area.right() - frame.width() + 1))
+        y = max(area.top(), min(frame.top(), area.bottom() - frame.height() + 1))
+        if (x, y) != (frame.left(), frame.top()):
+            self.move(x, y)
 
     def open_features(self) -> None:
         """Z Pomocných nástrojov do okna Funkcie a doplnky (jedno okno naraz: tieto sa najprv zavrú)."""
@@ -24394,10 +24491,6 @@ class DependenciesDialog(QDialog):
         self._render(tools)
 
     def _render(self, tools: list[dict]) -> None:
-        while self.body.count():
-            item = self.body.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
         if translate_checking() and not self.recheck.isActive():
             self.recheck.start()   # stav Ollamy sa zisťuje na pozadí: riadky sa doplnia, hneď ako je známy
         self.missing = self.missing_packages(tools)
@@ -24409,73 +24502,133 @@ class DependenciesDialog(QDialog):
         self.latest_button.setEnabled(not self.latest_busy and not any(t.get("pending") for t in tools) and any(t.get("spec") for t in tools))
         self.latest_button.setText(T("Kontrolujem novšie verzie…") if self.latest_busy else T("Skontrolovať novšie verzie"))
         fine = all(t["found"] and not t.get("warning") for t in tools)
-        intro = QLabel(T("Všetko, čo appka vie využiť, je nainštalované.") if fine else
-                       T("Appka funguje aj bez označených nástrojov, len niektoré funkcie budú obmedzené. Príkazy spustite v Termináli a potom dajte Skontrolovať znova."))
-        intro.setWordWrap(True)
-        self.body.addWidget(intro)
-        for tool in tools:
-            ok = bool(tool["found"]) and not tool.get("warning")
-            mark, color = ("✓", "#2e9e4f") if ok else (("✗", "#e5484d") if not tool["found"] else ("!", "#e0a030"))
-            if tool["found"]:
-                state = html.escape(self.elide_middle(str(tool["found"]), 80) if tool.get("custom") else str(tool["found"])) + (
-                    f"<br>{html.escape(T('Verzia'))} {html.escape(tool['version_text'])}" if tool.get("version_text")
-                    else (f"<br><i>{html.escape(T('zisťujem verziu…'))}</i>" if tool.get("pending") else "")) + (
-                    f"<br>{html.escape(str(tool['warning']))}<br><code>{html.escape(str(tool['hint']))}</code>" if tool.get("warning") else "") + self.latest_line(tool)
-            else:
-                state = f"{T('chýba')} – <code>{html.escape(str(tool['hint']))}</code>"
-            state += self.custom_line(tool)
-            full_path = (tool.get("custom") or (None, None))[0] or (tool.get("found") if tool.get("custom") else None)
-            label = QLabel(f"<table><tr><td style='color:{color}; font-size:16pt; padding-right:10px'>{mark}</td>"
-                           f"<td><b>{html.escape(str(tool['name']))}</b><br><span style='color:gray'>{html.escape(str(tool['purpose']))}</span><br>{state}</td></tr></table>")
-            label.setTextFormat(Qt.TextFormat.RichText)
-            label.setWordWrap(True)
-            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.LinksAccessibleByMouse)
-            label.setOpenExternalLinks(False)
-            label.linkActivated.connect(lambda url: open_external(url) if rsc_toolupdates.https_only(url) else None)
-            if isinstance(full_path, str) and full_path:
-                label.setToolTip("<p>" + html.escape(full_path) + "</p>")   # celá cesta ako obyčajný (escapovaný) text
-            if tool.get("update_label") or tool.get("tool_id"):
-                holder = QWidget()
-                column = QVBoxLayout(holder)
-                column.setContentsMargins(0, 0, 0, 0)
-                column.addWidget(label)
-                row = QHBoxLayout()
-                row.setContentsMargins(30, 0, 0, 0)
-                if tool.get("update_label"):
-                    button = QPushButton(tool["update_label"])
-                    button.setAutoDefault(False)
-                    button.setEnabled(not self.update_busy())
-                    button.clicked.connect(lambda _=False, t=tool: self.update_tool(t))
-                    row.addWidget(button)
-                if tool.get("tool_id"):
-                    pick = QPushButton(T("Vybrať cestu…"))
-                    pick.setAutoDefault(False)
-                    pick.clicked.connect(lambda _=False, t=tool: self.choose_tool_path(t))
-                    row.addWidget(pick)
-                    if (tool.get("custom") or (None, None))[0] or (tool.get("custom") or (None, None))[1]:
-                        reset = QPushButton(T("Vrátiť predvolené"))
-                        reset.setAutoDefault(False)
-                        reset.clicked.connect(lambda _=False, t=tool: self.reset_tool_path(t))
-                        row.addWidget(reset)
-                row.addStretch(1)
-                column.addLayout(row)
-                self.body.addWidget(holder)
-            else:
-                self.body.addWidget(label)
+        self.intro.setText(T("Všetko, čo appka vie využiť, je nainštalované.") if fine else
+                           T("Appka funguje aj bez označených nástrojov, len niektoré funkcie budú obmedzené. Príkazy spustite v Termináli a potom dajte Skontrolovať znova."))
+        note = ""
         if self.latest_checked_at:
             when = time.strftime("%Y-%m-%d %H:%M", time.localtime(self.latest_checked_at))
-            note = QLabel(T("Posledná kontrola novších verzií: %s. Pýta sa len správca balíkov, ktorým bol nástroj nainštalovaný; nič sa nesťahuje ani neinštaluje.") % when)
-            note.setWordWrap(True)
-            note.setTextFormat(Qt.TextFormat.PlainText)
-            note.setStyleSheet("color: gray")
-            self.body.addWidget(note)
-        more = QLabel(T("Chcete viac? Samostatný program %s prekladá bez internetu.") % '<a href="https://offlinetranslator.app">Perfect Offline Translator</a>')
-        more.setTextFormat(Qt.TextFormat.RichText)
-        more.setWordWrap(True)
-        more.setOpenExternalLinks(False)
-        more.linkActivated.connect(lambda url: open_external("https://offlinetranslator.app") if url == "https://offlinetranslator.app" else None)
-        self.more_label = more
-        self.body.addWidget(more)
+            note = T("Posledná kontrola novších verzií: %s. Pýta sa len správca balíkov, ktorým bol nástroj nainštalovaný; nič sa nesťahuje ani neinštaluje.") % when
+        self.latest_note.setText(note)
+        self.latest_note.setVisible(bool(note))
+        aliases = features_data().get("aliases", {})
+        for index, tab_id in enumerate(self.TAB_IDS):
+            rows, bar = self.lists[tab_id], self.scrolls[tab_id].verticalScrollBar()
+            position = bar.value()
+            while rows.count():
+                item = rows.takeAt(0)
+                if item.widget():
+                    item.widget().hide()   # deleteLater zmaže až neskôr: dovtedy sa starý riadok nesmie kresliť cez nový
+                    item.widget().deleteLater()
+            mine = [t for t in tools if self.tab_of(rsc_features.row_id(t, aliases)) == tab_id]
+            for number, tool in enumerate(mine):
+                if number:
+                    line = QFrame()
+                    line.setFrameShape(QFrame.Shape.HLine)
+                    line.setStyleSheet("color: rgba(128, 128, 128, 90)")
+                    rows.addWidget(line)
+                    line.show()
+                row = self._row(tool, rsc_features.row_id(tool, aliases))
+                rows.addWidget(row)
+                row.show()   # hneď: skrytý riadok by sa do výšky nezarátal a posunutie by skočilo na začiatok
+            problems = sum(1 for t in mine if not t["found"] or t.get("warning"))
+            self.tabs.setTabText(index, self.tab_title(tab_id) + (f" ({problems})" if problems else ""))
+            if position:
+                self.scrolls[tab_id].widget().layout().activate()
+                bar.setValue(position)
+                QTimer.singleShot(0, lambda b=bar, p=position: b.setValue(p))
+
+    def rows_of(self, tab_id: str) -> list[QWidget]:
+        """Riadky nástrojov na karte (bez oddeľovačov)."""
+        layout = self.lists[tab_id]
+        widgets = [layout.itemAt(i).widget() for i in range(layout.count())]
+        return [w for w in widgets if w.property("toolId")]
+
+    @staticmethod
+    def detail_line(tool: dict) -> str:
+        """Verzia a cesta na jednom riadku (verzia sa nevypisuje dvakrát)."""
+        found = str(tool.get("found") or "")
+        version = tool.get("version_text")
+        if not found:
+            return ""
+        if not version:
+            return f"{T('zisťujem verziu…')} · {found}" if tool.get("pending") else found
+        if tool.get("name") == "rsync" and tool.get("real_path"):
+            location = str(tool["real_path"])   # „found“ rsyncu je „verzia – cesta“
+        else:
+            location = " · ".join(p for p in found.split(" · ") if p not in (version, "v" + version))
+        return f"{T('Verzia')} {version}" + (f" · {location}" if location else "")
+
+    def _row(self, tool: dict, row_id: str) -> QWidget:
+        holder = QWidget()
+        holder.setProperty("toolId", row_id)
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        detecting = tool["found"] == T("zisťujem…")
+        ok = bool(tool["found"]) and not tool.get("warning")
+        mark, color = ("…", "gray") if detecting else ("✓", "#2e9e4f") if ok else (("✗", "#e5484d") if not tool["found"] else ("!", "#e0a030"))
+        icon = QLabel(mark)
+        icon.setStyleSheet(f"color: {color}; font-size: 16pt; font-weight: bold")
+        icon.setFixedWidth(22)
+        row.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        column = QVBoxLayout()
+        column.setSpacing(2)
+        row.addLayout(column, 1)
+
+        def text(value: str, style: str = "", rich: bool = False) -> QLabel:
+            label = QLabel(value)
+            label.setWordWrap(True)
+            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            label.setMinimumWidth(1)
+            flags = Qt.TextInteractionFlag.TextSelectableByMouse
+            if rich:
+                label.setTextFormat(Qt.TextFormat.RichText)
+                label.setOpenExternalLinks(False)
+                label.linkActivated.connect(lambda url: open_external(url) if rsc_toolupdates.https_only(url) else None)
+                flags |= Qt.TextInteractionFlag.LinksAccessibleByMouse
+            label.setTextInteractionFlags(flags)
+            if style:
+                label.setStyleSheet(style)
+            column.addWidget(label)
+            return label
+
+        text(str(tool["name"]), "font-weight: bold")
+        if tool["purpose"]:
+            text(str(tool["purpose"]), "color: gray")
+        detail = self.detail_line(tool)
+        if detail:
+            column.addWidget(ElidedPathLabel(detail))
+        if not tool["found"]:
+            state = f"{html.escape(T('chýba'))} – <code>{html.escape(str(tool['hint']))}</code>"
+        else:
+            state = (f"<br>{html.escape(str(tool['warning']))}<br><code>{html.escape(str(tool['hint']))}</code>" if tool.get("warning") else "") + self.latest_line(tool)
+        state = (state + self.custom_line(tool)).removeprefix("<br>")
+        if state:
+            label = text(state, rich=True)
+            full_path = (tool.get("custom") or (None, None))[0] or (tool.get("found") if tool.get("custom") else None)
+            if isinstance(full_path, str) and full_path:
+                label.setToolTip("<p>" + html.escape(full_path) + "</p>")   # celá cesta ako obyčajný (escapovaný) text
+        if tool.get("update_label") or tool.get("tool_id"):
+            buttons = QHBoxLayout()
+            if tool.get("update_label"):
+                button = QPushButton(tool["update_label"])
+                button.setAutoDefault(False)
+                button.setEnabled(not self.update_busy())
+                button.clicked.connect(lambda _=False, t=tool: self.update_tool(t))
+                buttons.addWidget(button)
+            if tool.get("tool_id"):
+                pick = QPushButton(T("Vybrať cestu…"))
+                pick.setAutoDefault(False)
+                pick.clicked.connect(lambda _=False, t=tool: self.choose_tool_path(t))
+                buttons.addWidget(pick)
+                if (tool.get("custom") or (None, None))[0] or (tool.get("custom") or (None, None))[1]:
+                    reset = QPushButton(T("Vrátiť predvolené"))
+                    reset.setAutoDefault(False)
+                    reset.clicked.connect(lambda _=False, t=tool: self.reset_tool_path(t))
+                    buttons.addWidget(reset)
+            buttons.addStretch(1)
+            column.addLayout(buttons)
+        return holder
 
 
 def features_states(rows: list[dict]) -> dict[str, dict]:
@@ -28119,7 +28272,7 @@ class MainWindow(QMainWindow):
         box.addButton(T("Zavrieť"), QMessageBox.ButtonRole.RejectRole)
         box.exec()
         if box.clickedButton() is tools:
-            DependenciesDialog(self).exec()
+            DependenciesDialog(self, "net").exec()
 
     def cloud_open(self, name: str) -> None:
         """Otvorí úložisko v aktívnom paneli (cloud://MENO/)."""
@@ -28138,7 +28291,7 @@ class MainWindow(QMainWindow):
         if box.clickedButton() is retry:
             pane.navigate(path)
         elif box.clickedButton() is tools:
-            DependenciesDialog(self).exec()
+            DependenciesDialog(self, "net").exec()
 
     def _cloud_async(self, work, then) -> None:
         """Práca s cloudom vo vlákne (okno nečaká); `then(chyba)` sa zavolá v hlavnom vlákne, chyba je "" pri úspechu."""
