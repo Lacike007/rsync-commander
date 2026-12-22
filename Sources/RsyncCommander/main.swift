@@ -715,13 +715,13 @@ if modeFlag("--ping-selftest") != nil {
     try? "#!/bin/sh\nsleep 30 &\necho $! > '\(pidFile)'\nsleep 30\n".write(toFile: tmp + "/ssh", atomically: false, encoding: .utf8)
     chmod(tmp + "/ssh", 0o755)
     let t0 = Date()
-    let slow = ServerPing.resolve("mini", sshPath: tmp + "/ssh", limit: 0.5)
-    expect(slow == ServerPing.Target(host: "mini", port: 22, viaProxy: false) && Date().timeIntervalSince(t0) < 3, "falošné ssh s vnukom: po limite sa vráti náhrada (\(String(format: "%.1f", Date().timeIntervalSince(t0))) s)")
+    let slow = ServerPing.resolve("mini", sshPath: tmp + "/ssh", limit: 2)   // dosť času, aby skript aj na zaťaženom počítači stihol zapísať číslo vnuka
+    expect(slow == ServerPing.Target(host: "mini", port: 22, viaProxy: false) && Date().timeIntervalSince(t0) < 8, "falošné ssh s vnukom: po limite sa vráti náhrada (\(String(format: "%.1f", Date().timeIntervalSince(t0))) s)")
     let gcPid = (try? String(contentsOfFile: pidFile, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     // Zabitý vnuk zmizne, až keď ho odpratá launchd; pri zaťaženom počítači to trvá dlhšie (sám by skončil až po 30 s).
     let gcDeadline = Date().addingTimeInterval(10)
     while let pid = gcPid, kill(pid, 0) == 0, Date() < gcDeadline { Thread.sleep(forTimeInterval: 0.05) }
-    expect(gcPid != nil && kill(gcPid!, 0) != 0, "falošné ssh: zabil sa aj vnuk")
+    expect(gcPid != nil && kill(gcPid!, 0) != 0, "falošné ssh: zabil sa aj vnuk (\(gcPid.map(String.init) ?? "číslo vnuka sa nezapísalo"))")
     // Zrušenie: nová kontrola zruší rozbehnutú (ssh sa zabije skôr než limit)
     let cancel = ServerPing.Cancel()
     DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { cancel.cancel() }

@@ -3579,7 +3579,9 @@ try:
     check(set_fake(mport)["deletes"] == ["translategemma:12b"] and host.refs == 0 and host.shared is None, "mazanie: presne vybraná značka")
     found = rt.status(client)
     row = next(c for c in found["catalog"] if c["id"] == "translategemma:12b")
-    check(row["installed_as"] == "translategemma:12b-q8" and row["size"] == 8_000_000_000 and found["free"], "stav: skutočná veľkosť a voľné miesto")
+    check(row["installed_as"] == "translategemma:12b-q8" and row["size"] == 8_000_000_000, "stav: skutočná veľkosť")
+    # V Linuxe sa priečinok servera, ktorý nespustila appka, nedá určiť s istotou: o mieste sa nič netvrdí.
+    check(found["free"] is None if sys.platform.startswith("linux") else bool(found["free"]), f"stav: voľné miesto ({found['free']})")
 
     rt.T = real_T
     # rscc translate --models / --pull / --remove (bez terminálu sa nič nespraví bez --yes)
