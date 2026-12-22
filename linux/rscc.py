@@ -3583,7 +3583,7 @@ je TEXTOVÝ súbor „zmluva (en).txt“ so stranami oddelenými riadkom „--- 
   --to JAZYK        cieľový jazyk: kód (sk, en, de, pt-br…) alebo anglický názov (povinné)
   --from JAZYK      zdrojový jazyk (inak sa určí sám)
   --tone formal|informal   oslovenie
-  --glossary SÚBOR  slovník výrazov (UTF-8, riadky „zdroj = cieľ“, # komentár, najviac 200 položiek po 100 znakov); posielajú sa len výrazy, ktoré sa v úseku nachádzajú
+  --glossary SÚBOR  slovník výrazov (UTF-8, riadky „zdroj = cieľ“ alebo dva stĺpce s tabulátorom, aj .csv; # komentár, najviac 200 položiek po 100 znakov); posielajú sa len výrazy, ktoré sa v úseku nachádzajú
   --model NÁZOV     model Ollamy (inak najlepší nainštalovaný z odporúčaných: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
   --track ČÍSLO     film: číslo stopy s titulkami (zoznam: --tracks); inak predvolená
   --tracks          vypíše titulkové stopy filmov (textové sa dajú preložiť, obrazové s dôvodom) a skončí
@@ -3847,7 +3847,7 @@ tesseract) and the result is a TEXT file "contract (en).txt" with the pages sepa
   --to LANGUAGE     target language: a code (sk, en, de, pt-br…) or the English name (required)
   --from LANGUAGE   source language (detected automatically otherwise)
   --tone formal|informal   register
-  --glossary FILE   glossary of terms (UTF-8, lines “source = target”, # comments, at most 200 entries of 100 characters); only terms found in a segment are sent
+  --glossary FILE   glossary of terms (UTF-8, lines “source = target” or two tab-separated columns, or a .csv file; # comments, at most 200 entries of 100 characters); only terms found in a segment are sent
   --model NAME      Ollama model (otherwise the best installed of the recommended: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
   --track NUMBER    film: the number of the subtitle track (list: --tracks); otherwise the default one
   --tracks          lists the subtitle tracks of films (text ones can be translated, picture ones with the reason) and exits
@@ -6191,6 +6191,12 @@ class TranslateServe(CastServe):
             # Slovník vybraný v okne sa overí tým istým čítačom ako pri preklade; odpoveď „glossary“ nesie počet položiek alebo chybu.
             self.request_glossary(request.get("path"))
             return False
+        if cmd == "glossary_read":
+            self.glossary_read(request)
+            return False
+        if cmd == "glossary_write":
+            self.glossary_write(request)
+            return False
         if cmd == "partial":
             try:
                 path, base = self.source_file(request.get("path")), self.base_dir(request)
@@ -6247,6 +6253,41 @@ class TranslateServe(CastServe):
         except Exception as problem:   # noqa: BLE001 – overenie nesmie zhodiť jadro
             message = f"{type(problem).__name__}: {problem}"[:300]
         self.emit({"event": "glossary", "path": path if isinstance(path, str) else "", "entries": entries, "message": message})
+
+    def glossary_source(self, value) -> str:
+        """Ako `source_file`, ale odkaz sa nasleduje: editor slovníka číta a prepisuje jeho cieľ, odkaz ostane."""
+        return self.source_file(os.path.realpath(value) if isinstance(value, str) and os.path.isabs(value) and "\0" not in value else value)
+
+    def glossary_read(self, request: dict) -> None:
+        """Pre editor slovníka v appke: riadky súboru a dvojice (alebo chyba s číslom riadku). Odpovedá hneď, pred ďalším príkazom."""
+        answer = {"event": "glossary_file", "lines": [], "rows": [], "table": False, "message": ""}
+        try:
+            answer["lines"], answer["rows"], answer["table"] = self.engine.read_glossary(self.glossary_source(request.get("path")))
+        except (ValueError, TypeError, self.engine.TranslateError) as problem:
+            answer["message"] = str(problem)[:300]
+        self.emit(answer)
+
+    def glossary_write(self, request: dict) -> None:
+        """Uloží slovník z editora: do `path`, alebo ako nový súbor `name` v priečinku `folder` (nič existujúce neprepíše)."""
+        path, message = "", ""
+        try:
+            lines, rows = request.get("lines"), request.get("rows")
+            if not (isinstance(lines, list) and all(isinstance(x, str) for x in lines) and isinstance(rows, list)
+                    and all(isinstance(r, list) and len(r) == 3 and (r[0] is None or isinstance(r[0], int))
+                            and isinstance(r[1], str) and isinstance(r[2], str) for r in rows)):
+                raise ValueError("rows")
+            if request.get("path") is not None:
+                path = self.engine.write_glossary(self.glossary_source(request["path"]), lines, rows)
+            else:
+                folder, name = request.get("folder"), request.get("name")
+                if not (isinstance(folder, str) and os.path.isabs(folder) and isinstance(name, str) and name):
+                    raise ValueError("folder")
+                path = self.engine.write_new_glossary(folder, name, lines, rows)
+        except OSError as problem:
+            message = problem.strerror or type(problem).__name__
+        except (ValueError, TypeError) as problem:
+            message = str(problem)[:300]
+        self.emit({"event": "glossary_written", "path": "" if message else path, "message": message})
 
     def send_status(self, model) -> None:
         try:

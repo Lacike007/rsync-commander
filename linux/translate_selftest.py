@@ -720,6 +720,16 @@ def gloss_error(text: str) -> bool:
         return True
 
 
+check(rt.parse_glossary("zmluva\tcontract\nDeň\tday\t\n") == {"zmluva": "contract", "Deň": "day"}, "slovník: dva stĺpce oddelené tabulátorom")
+check(rt.parse_glossary("a,b = c,d\n") == {"a,b": "c,d"} and rt.parse_glossary("\ufeffa;b\r\n\"c, d\";e;;\n;;\n", True) == {"a": "b", "c, d": "e"}
+      and rt.parse_glossary('a,"b, c"\n', True) == {"a": "b, c"} and rt.parse_glossary("x = y, z\n", True) == {"x": "y, z"},
+      "slovník: CSV s čiarkami, bodkočiarkami a úvodzovkami; riadok s „ = “ ostáva ako doteraz")
+for _text, _table in (("a;b\n", False), ("a\tb\tc\n", False), ("a;b;c\n", True), ("a;b\nc\n", True), ('a;b\n"c;d\n', True), ("a;b\n" + "x" * 101 + ";y\n", True)):
+    try:
+        rt.parse_glossary(_text, _table)
+        check(False, f"slovník: odmietne {_text!r}")
+    except rt.TranslateError:
+        check(True, f"slovník: odmietne {_text!r}")
 check(rt.parse_glossary("# komentár\n\nzmluva = contract\n  Deň=day \n") == {"zmluva": "contract", "Deň": "day"}, "slovník: riadky, komentáre, medzery")
 check(gloss_error("bez rovnítka") and gloss_error(" = x") and gloss_error("x = ") and gloss_error("a = b\x07c"), "slovník: zlý tvar riadku sa odmietne")
 check(gloss_error("a" * 101 + " = b") and gloss_error("a = " + "b" * 101) and not gloss_error("a" * 100 + " = " + "b" * 100), "slovník: strana najviac 100 znakov")

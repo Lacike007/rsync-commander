@@ -1,5 +1,5 @@
 // Slovníky prekladu: pre každý cieľový jazyk najviac jeden súbor. Ukladá sa len cesta; odobratie slovníka súbor nemaže.
-// Šablóna nového slovníka a „Upraviť“ sú spoločné pre okno Preložiť… a Nastavenia → AI → Preklad.
+// „Nový…“ a „Upraviť“ (editor v GlossaryEditor.swift) sú spoločné pre okno Preložiť… a Nastavenia → AI → Preklad.
 // Len macOS: okno pre Linux a Windows má to isté v linux/rsync_commander.py.
 #if canImport(AppKit)
 import AppKit
@@ -33,29 +33,31 @@ enum TranslateGlossary {
         return "\(base.deletingPathExtension)-\(code).\(base.pathExtension)"
     }
 
-    /// Obsah nového slovníka: samé komentáre, takže kým sa v ňom nič neupraví, je to to isté ako bez slovníka.
-    static func template(_ code: String) -> String {
-        let language = Translate.languageLabel(code, ui: Lang.current)
-        return L("# Slovník pre preklad do jazyka: \(language)\n#\n# Na čo je: mená, odborné výrazy a slová, ktoré sa majú vždy preložiť rovnako.\n# Väčšinou ho netreba.\n#\n# Ako sa píše: na každý riadok jedna dvojica\n#     zdroj = cieľ\n# Najviac 200 položiek, každá strana najviac 100 znakov.\n# Riadky začínajúce # sú poznámky a nepoužijú sa.\n#\n# Príklady, ukazujú len zápis (ak chcete riadok použiť, zmažte na jeho začiatku #):\n# printer = tlačiareň\n# Mr. Smith = pán Smith\n# Green Valley = Green Valley\n#\n# Svoje riadky napíšte pod tento text, súbor uložte a potom spustite preklad.\n")
-    }
-
-    /// Kam uložiť nový slovník (v teste sa nahradí; na prepísanie sa pýta samotné okno uloženia).
-    static var askNewPath: (String) -> URL? = { name in
-        let panel = NSSavePanel()
-        panel.message = L("Nový slovník")
-        panel.nameFieldStringValue = name
-        panel.directoryURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-        return panel.runModal() == .OK ? panel.url : nil
-    }
+    /// Priečinok slovníkov vytvorených v appke (vedľa ostatných údajov prekladu; práva len pre používateľa).
+    static var folder = Translate.stateBase + "/glossaries"
     /// Otvorenie v textovom editore (v teste sa nahradí).
     static var openEditor: (URL) -> Void = { Editors.open([$0]) }
 
-    /// Vytvorí šablónu a otvorí ju v editore; nil = zrušené. Zapisuje sa atomicky, takže pri chybe ostane pôvodný súbor celý.
-    static func create(_ code: String) throws -> URL? {
-        guard let url = askNewPath(fileName(code))?.resolvingSymlinksInPath() else { return nil }   // odkaz ostane odkazom
-        try template(code).write(to: url, atomically: true, encoding: .utf8)
-        openEditor(url)
-        return url
+    /// „Nový…“: miesto vyberá appka. Keď už slovník toho jazyka v jej priečinku je, upraví sa ten – nič sa neprepíše.
+    /// Vráti uložený súbor, nil = zrušené (vtedy nič nevznikne).
+    static func new(_ code: String) -> URL? {
+        let path = folder + "/" + fileName(code)
+        return FileManager.default.fileExists(atPath: path) ? edit(path, code: code) : GlossaryEditor(code: code).run()
+    }
+
+    /// „Upraviť“: tabuľka nad súborom. Súbor, ktorý sa nedá prečítať, sa neprepisuje – ponúkne sa textový editor.
+    static func edit(_ path: String, code: String) -> URL? {
+        let answer = GlossaryCore.ask(["cmd": "glossary_read", "path": path])
+        let message = (answer?["message"] as? String) ?? L("Slovník sa nepodarilo prečítať.")
+        guard message.isEmpty, let lines = answer?["lines"] as? [String], let rows = answer?["rows"] as? [[Any]] else {
+            if GlossaryEditor.askBroken(message) { openEditor(URL(fileURLWithPath: path)) }
+            return nil
+        }
+        let read = rows.compactMap { row -> GlossaryEditor.Row? in
+            guard row.count == 3, let line = row[0] as? Int, let source = row[1] as? String, let target = row[2] as? String else { return nil }
+            return GlossaryEditor.Row(line: line, source: source, target: target)
+        }
+        return GlossaryEditor(code: code, path: path, lines: lines, rows: read, table: (answer?["table"] as? Bool) ?? false).run()
     }
 }
 #endif

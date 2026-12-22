@@ -29,6 +29,7 @@ final class TranslateSettingsPane: NSObject {
     private var glossaryHeight: NSLayoutConstraint?
     let glossaryLanguage = NSPopUpButton()
     private var glossaryActions: [ButtonAction] = []
+    let glossaryHelp = GlossaryHelpView(width: 410)
     private(set) var lastStatus: TranslateStatus?
 
     override init() {
@@ -63,8 +64,9 @@ final class TranslateSettingsPane: NSObject {
             popup.action = #selector(changed(_:))
         }
         func row(_ title: String, _ popup: NSPopUpButton) -> NSView {
-            let label = NSTextField(labelWithString: title)
+            let label = NSTextField(wrappingLabelWithString: title)   // „Idioma de destino predeterminado“ ide na dva riadky
             label.alignment = .right
+            label.preferredMaxLayoutWidth = 150
             label.widthAnchor.constraint(equalToConstant: 150).isActive = true
             popup.widthAnchor.constraint(equalToConstant: 250).isActive = true
             let line = NSStackView(views: [label, popup])
@@ -121,12 +123,14 @@ final class TranslateSettingsPane: NSObject {
             self.refresh()
         })
         let glossaries = makeGlossarySection()
-        let glossaryNote = NSTextField(wrappingLabelWithString: L("Slovník určí, ako sa majú prekladať mená a odborné výrazy; väčšinou ho netreba. Okno Preložiť… ho vyberie podľa cieľového jazyka. Pridaním sa doterajší slovník toho jazyka nahradí (súbor ostane)."))
+        let glossaryNote = NSTextField(wrappingLabelWithString: L("Okno Preložiť… vyberie slovník podľa cieľového jazyka. Pridaním sa doterajší slovník toho jazyka nahradí (súbor ostane)."))
         small(glossaryNote)
         glossaryNote.textColor = .secondaryLabelColor
+        glossaryHelp.isHidden = true
+        let helpLink = GlossaryHelpView.link(target: self, action: #selector(toggleGlossaryHelp))
         for item in [heading(L("Preklad súborov (offline)")), note, state, install, autoCheck, autoNote, models, hardware,
                      row(L("Predvolený model"), modelPopup), row(L("Predvolený cieľový jazyk"), targetPopup),
-                     row(L("Predvolený tón"), tonePopup), defaultsNote, heading(L("Slovníky"))] + glossaries + [glossaryNote, heading(L("Katalóg modelov")), catalog, downloadNote, buttons] as [NSView] {
+                     row(L("Predvolený tón"), tonePopup), defaultsNote, heading(L("Slovníky"))] + glossaries + [glossaryNote, helpLink, glossaryHelp, heading(L("Katalóg modelov")), catalog, downloadNote, buttons] as [NSView] {
             view.addArrangedSubview(item)
         }
         refresh()
@@ -187,7 +191,7 @@ final class TranslateSettingsPane: NSObject {
             label.toolTip = path
             label.widthAnchor.constraint(equalToConstant: 240).isActive = true
             var views: [NSView] = [label]
-            for (title, action) in [(L("Upraviť"), { TranslateGlossary.openEditor(URL(fileURLWithPath: path)) }),
+            for (title, action) in [(L("Upraviť"), { [weak self] in _ = self?.editGlossary(path, code: code) }),
                                     (L("Odobrať"), { [weak self] in TranslateGlossary.set(code, nil); self?.fillGlossaries() })] {
                 let handler = ButtonAction(action)
                 glossaryActions.append(handler)
@@ -226,20 +230,32 @@ final class TranslateSettingsPane: NSObject {
         open.canChooseDirectories = false
         open.message = L("Vyberte súbor so slovníkom")
         guard open.runModal() == .OK, let url = open.url else { return }
-        addGlossary(url, code: addCode)
+        usePicked(url, code: addCode)
+    }
+
+    /// Vybraný súbor sa hneď prečíta: zlý sa jazyku nepriradí a povie sa, na ktorom riadku.
+    func usePicked(_ url: URL, code: String) {
+        let answer = GlossaryCore.ask(["cmd": "glossary_read", "path": url.path])
+        let message = (answer?["message"] as? String) ?? L("Slovník sa nepodarilo prečítať.")
+        guard message.isEmpty else {
+            if GlossaryEditor.askBroken(message) { TranslateGlossary.openEditor(url) }
+            return
+        }
+        addGlossary(url, code: code)
     }
 
     @objc func newGlossary() {
-        do {
-            let code = addCode
-            if let url = try TranslateGlossary.create(code) { addGlossary(url, code: code) }
-        } catch {
-            let alert = NSAlert()
-            alert.messageText = L("Slovník sa nepodarilo vytvoriť.")
-            alert.informativeText = error.localizedDescription
-            alert.addButton(withTitle: "OK")
-            _ = alert.runKeyed()
-        }
+        let code = addCode
+        if let url = TranslateGlossary.new(code) { addGlossary(url, code: code) }
+    }
+
+    func editGlossary(_ path: String, code: String) {
+        if let url = TranslateGlossary.edit(path, code: code) { addGlossary(url, code: code) }
+    }
+
+    @objc private func toggleGlossaryHelp() {
+        glossaryHelp.isHidden.toggle()
+        NotificationCenter.default.post(name: CollapsibleNote.changed, object: self)
     }
 
     private func selectStored() {
