@@ -1866,8 +1866,8 @@ if sys.platform != "win32":   # dvojbodka v názve priečinka vo Windowse nejde 
 _calls, _volumes = [], []
 _pane.eject_volume = lambda title, root: _calls.append(("eject", title, root))
 _pane.navigate = lambda path, *args, **kwargs: _calls.append(("go", path))
-rc.volume_roots = lambda: [(v.rootPath(), b"ext4") for v in _volumes]
-rc.query_volume = lambda root, kind: next(v for v in _volumes if v.rootPath() == root)
+rc.volume_roots = lambda: [(v.rootPath(), b"ext4", "") for v in _volumes]
+rc.query_volume = lambda root, kind, device="": next(v for v in _volumes if v.rootPath() == root)
 rc.disk_present = lambda root, gvfs: True
 rc.shutil.which = lambda name, *args, **kwargs: "/usr/bin/gio" if name == "gio" else _real[2](name, *args, **kwargs)
 rc.Pane.refresh_windows_eject = staticmethod(lambda: None)
@@ -9466,16 +9466,17 @@ _frz_real = (rc.volume_roots, rc.query_volume, rc.disk_present, rc.cloud_places)
 _frz_gate = threading.Event()
 _frz_mounted = ["/media/t/zdravy", "/media/t/mrtvy"]
 _frz_queries: list = []
+_frz_device = ["/dev/sdx1"]
 
 
-def _frz_query(root, kind):
+def _frz_query(root, kind, device=""):
     _frz_queries.append(root)
     if root.endswith("mrtvy"):
         _frz_gate.wait(30)
     return rc.Volume(root, "Meno " + os.path.basename(root), fstype=b"ext4")
 
 
-rc.volume_roots = lambda: [(r, b"ext4") for r in _frz_mounted]
+rc.volume_roots = lambda: [(r, b"ext4", _frz_device[0]) for r in _frz_mounted]
 rc.query_volume = _frz_query
 rc.cloud_places = lambda: []
 rc.DISKS.known.clear()
@@ -9494,6 +9495,32 @@ _frz_titles()
 check(_frz_queries.count("/media/t/mrtvy") == 1, "ponuka diskov: na neodpovedajúci disk čaká najviac jedno vlákno")
 _frz_gate.set()
 check(wait(lambda: "Meno mrtvy" in _frz_titles(), 10), "ponuka diskov: neskorá odpoveď sa ukáže pri ďalšom otvorení")
+# iný disk na tom istom mieste nezdedí meno predošlého; disk pomalší než lehota sa doplní z neskorej odpovede
+_frz_gate.clear()
+_frz_device[0] = "/dev/sdy1"
+_frz_shown = _frz_titles()
+check("Meno mrtvy" not in _frz_shown and "mrtvy" in _frz_shown, f"ponuka diskov: nový disk na tom istom mieste nemá staré meno ({_frz_shown})")
+check(not rc.DISKS.get(rc.MainWindow.gvfs_folder())[1], "ponuka diskov: kým disk neodpovedal, zoznam nie je čerstvý")
+_frz_gate.set()
+check(wait(lambda: ("v", "/media/t/mrtvy", "/dev/sdy1") in rc.DISKS.known, 5), "ponuka diskov: neskorá odpoveď sa uloží sama")
+
+
+# QStorageInfo drží GIL aj vo vlákne: okno ho nesmie mať ani importovaný
+check(not hasattr(rc, "QStorageInfo"), "ponuka diskov: zisťovanie nepoužíva QStorageInfo")
+_frz_volume = _frz_real[1](str(base), b"ext4", "")
+check(_frz_volume.isReady() and _frz_volume.rootPath() == str(base) and isinstance(_frz_real[0](), list), "ponuka diskov: skutočné zisťovanie disku")
+# os.statvfs na mŕtvom disku slučku nezastaví
+_frz_statvfs = getattr(os, "statvfs", None)
+if _frz_statvfs:
+    os.statvfs = lambda path: time.sleep(3) or _frz_statvfs(path)
+    _frz_thread = threading.Thread(target=_frz_real[1], args=(str(base), b"ext4", ""), daemon=True)
+    _frz_thread.start()
+    check(_frz_loop_runs() and _frz_thread.is_alive(), "ponuka diskov: visiaci statvfs okno nezdrží")
+    os.statvfs = _frz_statvfs
+    _labels = base / "frz-labels"
+    _labels.mkdir()
+    os.symlink(os.devnull, _labels / "M\\xc3\\xb4j\\x20disk")
+    check(rc.linux_disk_label("/dev/null", str(_labels)) == "Môj disk", "ponuka diskov: menovka z by-label aj s medzerou")
 # disk medzitým zmizol: klik ho ani neotvorí, ani nevysunie
 _frz_calls, _frz_warned = [], []
 window.left.navigate = lambda path, *a, **k: _frz_calls.append(("go", path))

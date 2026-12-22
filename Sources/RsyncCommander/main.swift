@@ -1111,6 +1111,7 @@ func volumeMenuSelftest(_ check: (Bool, String) -> Void) {
     list.forget()
     var started = Date()
     var names = (list.forMenu() ?? []).map(\.name)
+    check(list.forMenu()?.last?.external == false, "ponuka diskov: neodpovedajúci disk nemá ⏏")
     check(Date().timeIntervalSince(started) < 1.5 && names == ["Meno rsc-zdravy", "rsc-mrtvy"], "ponuka diskov: mŕtvy disk ju nezastaví \(names)")
     started = Date()
     _ = list.forMenu()
