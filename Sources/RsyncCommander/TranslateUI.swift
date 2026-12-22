@@ -37,6 +37,7 @@ enum TranslateUI {
                 func open(_ listings: [String: TranslateController.TrackListing]) {
                     present(paths: files, status: status, listings: listings) { options in
                         guard let options else { return abort() }
+                        TranslateController.shared.showWindow = { TranslateWindowController.show($0, $1) }
                         TranslateController.shared.enqueue(paths: files, options: options, holdsLease: leased, done: done)
                     }
                 }

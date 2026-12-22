@@ -3212,6 +3212,48 @@ class Job:
                 os.remove(temp)
 
 
+# ---------------------------------------------------------------- text pre okno s prekladom naživo
+
+PREVIEW_PIECE = 16_000      # znakov v jednom kuse (riadok JSON pre appku ostane hlboko pod stropom 1 MiB)
+PREVIEW_MOST = 100_000      # viac naraz (pokračovanie v knihe) sa neposiela: len koniec
+
+
+class Preview:
+    """Hotové úseky úlohy po poradí, ako obyčajný text bez značiek a riadiacich znakov (každý úsek končí novým riadkom)."""
+
+    def __init__(self, job) -> None:
+        self.job = job
+        self.next = 0
+
+    def take(self) -> tuple[list[str], bool]:
+        """(kusy textu od posledného volania, True = začiatok sa vynechal, lebo je toho priveľa). Pri pokračovaní prvé volanie
+        vráti aj to, čo je už preložené v uloženom stave."""
+        ready = self.job.state["translations"]
+        end = self.next
+        while end < len(ready) and ready[end] is not None:
+            end += 1
+        subtitles = getattr(self.job, "doc_multiline", False)
+        items: list[str] = []
+        size, cut = 0, False
+        for i in range(end - 1, self.next - 1, -1):   # od konca: pri priveľkom množstve ostanú najnovšie
+            text = clean(str(ready[i])[-PREVIEW_MOST - 1:], True)
+            if subtitles:
+                text = _strip_formatting(text)
+            if not text:
+                continue
+            text += "\n"
+            if size + len(text) > PREVIEW_MOST:
+                cut = True
+                if not items:
+                    items.append(text[-PREVIEW_MOST:])
+                break
+            items.append(text)
+            size += len(text)
+        self.next = end
+        whole = "".join(reversed(items))
+        return [whole[i:i + PREVIEW_PIECE] for i in range(0, len(whole), PREVIEW_PIECE)], cut
+
+
 # ---------------------------------------------------------------- uloženie a obnovenie stavu
 
 def _state_ok(state: object) -> bool:

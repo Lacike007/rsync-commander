@@ -2113,6 +2113,186 @@ if (modeFlag("--translate-selftest") != nil) {
     let starts = requests.filter { ($0["cmd"] as? String) == "start" }
     check(starts.count == 2 && (starts[0]["path"] as? String) == base + "/quick.txt" && (starts[1]["path"] as? String) == base + "/slow.txt"
           && starts.allSatisfy { ($0["model"] as? String) == "translategemma:4b" && ($0["target"] as? String) == "sk" && ($0["resume"] as? Bool) == false }, "motor dostal požiadavky start len pre 2 súbory (tretí sa nikdy nespustil)")
+    // Okno s prekladom naživo: celý text po poradí, ohraničený, Zastaviť, Pokračovať, doterajší preklad, zavretie, držby Ollamy.
+    liveWindow: do {
+        let liveScript = base + "/fake-live.py", liveLog = base + "/live.log", gate = base + "/live.gate"
+        try? """
+        import sys, json, os, threading, time
+        def out(o):
+            sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+        log = open(sys.argv[1], "a")
+        path = ""
+        def progress(p, done, text="", **more):
+            out(dict({"event": "progress", "path": p, "done": done, "total": 4, "percent": done * 25, "eta": 130, "last": text.strip(), "text": text}, **more))
+        def rest(p):
+            while not os.path.exists(sys.argv[2]):
+                time.sleep(0.02)
+            progress(p, 3, "tretia\\n")
+            progress(p, 4, "<b>štvrtá</b>\\u202e\\u0007\\n")
+            out({"event": "finished", "path": p, "output": p + ".out", "warning": ""})
+        for line in sys.stdin:
+            log.write(line); log.flush()
+            r = json.loads(line)
+            cmd = r.get("cmd")
+            if cmd == "start":
+                path = r["path"]
+                if r.get("resume"):
+                    progress(path, 2, "prvá\\ndruhá\\n")
+                else:
+                    progress(path, 0)
+                    progress(path, 1, "prvá\\n")
+                    progress(path, 2, "druhá\\n")
+                if r.get("resume") or path.endswith("live2.txt"):
+                    threading.Thread(target=rest, args=(path,), daemon=True).start()
+            elif cmd == "stop":
+                out({"event": "failed", "path": path, "cancelled": True, "message": "Zrušené.", "saved": {"done": 2, "total": 4}})
+            elif cmd == "partial":
+                open(r["path"] + ".partial", "w").write("x")
+                out({"event": "partial", "path": r["path"], "output": r["path"] + ".partial", "done": 2, "total": 4})
+            elif cmd == "ollama_acquire":
+                out({"event": "ollama", "state": "external"})
+            elif cmd == "quit":
+                break
+        """.write(toFile: liveScript, atomically: true, encoding: .utf8)
+        let previous = TranslateConnection.testCommand
+        TranslateConnection.testCommand = (python, ["-I", liveScript, liveLog, gate])
+        // Hlásenia (uložený doterajší preklad) sa zavrú samy.
+        let closer = Timer(timeInterval: 0.3, repeats: true) { _ in if NSApp.modalWindow != nil { NSApp.abortModal() } }
+        RunLoop.main.add(closer, forMode: .common)
+        defer { closer.invalidate(); TranslateConnection.testCommand = previous }
+        var windows: [TranslateWindowController] = []
+        controller.showWindow = { group, picked in
+            TranslateWindowController.show(group, picked)
+            if let window = group.window as? TranslateWindowController, !windows.contains(where: { $0 === window }) { windows.append(window) }
+        }
+        defer { controller.showWindow = nil }
+        for name in ["live1.txt", "live2.txt"] { fm.createFile(atPath: base + "/" + name, contents: Data("x".utf8)) }
+        var made: [String] = []
+        let rows = ShredTasks.all.count
+        let sessions = controller.enqueue(paths: [base + "/live1.txt", base + "/live2.txt"],
+                                          options: TranslateOptions(target: "sk", source: nil, tone: nil, model: "translategemma:4b")) { made += $0 }
+        let first = Array(ShredTasks.all.dropFirst(rows))
+        check(windows.count == 1 && windows[0].window.isVisible && first.count == 2 && first.allSatisfy { $0.openAction?.title == L("Zobraziť preklad") },
+              "okno prekladu: otvorí sa pri spustení, jedno na dávku, riadky majú „Zobraziť preklad“")
+        guard let view = windows.first else { check(false, "okno prekladu sa neotvorilo"); break liveWindow }
+        spin(15) { view.testText == "prvá\ndruhá\n" }
+        check(view.testText == "prvá\ndruhá\n", "okno prekladu: preložený text pribúda naživo (\(view.testText.debugDescription))")
+        check(view.testStatus.contains(L("Súbor \(1) z \(2)")) && view.testStatus.contains(L("\(2) z \(4)")) && view.testStatus.contains("50 %")
+              && view.testStatus.contains(L("zostáva ~\("2 min")")) && view.testHeading.name == "live1.txt" && view.testHeading.target.contains("translategemma:4b")
+              && view.testButtons.stop && !view.testButtons.resume && !view.testButtons.partial && view.testProgress == 50,
+              "okno prekladu: súbor, poradie, počet úsekov, percentá, odhad a model (\(view.testStatus))")
+        view.testClose()
+        check(!view.window.isVisible && first[0].isActive, "okno prekladu: Zavrieť zavrie len okno, preklad ide ďalej")
+        first[0].openAction?.run()
+        check(view.window.isVisible && sessions[0].batch?.window === view && view.testText == "prvá\ndruhá\n" && windows.count == 1,
+              "okno prekladu: riadok ho otvorí znova s textom")
+        view.testStop()
+        spin(10) { sessions[0].state == .stopped && sessions[1].state == .running && sessions[1].done == 2 }
+        check(sessions[0].state == .stopped && sessions[1].state == .running && view.testSession === sessions[0] && view.testButtons.resume && view.testButtons.partial
+              && !view.testButtons.stop && view.testStatus.contains("2") && view.testText == "prvá\ndruhá\n",
+              "okno prekladu: po Zastaviť ostane na súbore s Pokračovať, ďalší súbor beží (\(view.testStatus))")
+        view.testPartial()
+        spin(10) { !sessions[0].savedFiles.isEmpty && NSApp.modalWindow == nil }
+        check(sessions[0].savedFiles == [base + "/live1.txt.partial"] && !view.testSaved.hidden && view.testSaved.lines == [L("Uložené: \("live1.txt.partial")")]
+              && made == [base + "/live1.txt.partial"], "okno prekladu: Uložiť doterajší preklad… vytvorí súbor a okno ho ukáže")
+        view.testContinue()
+        check(sessions[0].state == .waiting && view.testSession === sessions[0] && view.testStatus.contains(L("Čaká na rad…")) && !view.testButtons.resume
+              && view.testSaved.hidden && OllamaKeeper.shared.isHeld && ShredTasks.all.count == rows + 3,
+              "okno prekladu: Pokračovať zaradí ten istý súbor bez okna Preložiť… a drží Ollamu")
+        fm.createFile(atPath: gate, contents: Data())
+        spin(20) { sessions[0].state == .finished && sessions[1].state == .finished }
+        let whole = "prvá\ndruhá\ntretia\n<b>štvrtá</b>\n"
+        check(sessions[0].state == .finished && sessions[1].state == .finished && view.testText == whole,
+              "okno prekladu: pokračovanie, celý text po poradí bez opakovania, obyčajný a bez riadiacich znakov (\(view.testText.debugDescription))")
+        check(!view.testSaved.hidden && view.testSaved.lines == [L("Uložené: \("live1.txt.out")")] && !view.testButtons.resume && view.testButtons.copy
+              && view.testProgress == 100 && view.testStatus.contains(L("\(4) z \(4)")), "okno prekladu: po dokončení „Uložené: …“ a Ukázať v paneli (\(view.testStatus))")
+        view.testCopy()
+        check(NSPasteboard.general.string(forType: .string) == "prvá\ndruhá\ntretia\n<b>štvrtá</b>", "okno prekladu: Kopírovať text")
+        first[1].openAction?.run()
+        check(view.testSession === sessions[1] && view.testHeading.name == "live2.txt" && view.testText == whole && view.testStatus.contains(L("Súbor \(2) z \(2)")),
+              "okno prekladu: riadok druhého súboru ukáže jeho preklad v tom istom okne")
+        spin(3) { !OllamaKeeper.shared.isHeld }
+        check(!OllamaKeeper.shared.isHeld, "okno prekladu: po poslednom preklade sa držba Ollamy uvoľní")
+        let starts = ((try? String(contentsOfFile: liveLog, encoding: .utf8)) ?? "").split(separator: "\n")
+            .compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }.filter { ($0["cmd"] as? String) == "start" }
+        check(starts.map { $0["resume"] as? Bool } == [false, false, true] && starts.last?["model"] as? String == "translategemma:4b"
+              && starts.last?["target"] as? String == "sk", "okno prekladu: pokračovanie ide s pôvodnými voľbami a s resume")
+        // Zastaviť čakajúce pokračovanie a držba Ollamy.
+        try? fm.removeItem(atPath: gate)
+        sessions[0].hasSaved = true
+        controller.resume(sessions[0])
+        controller.resume(sessions[0])   // druhé stlačenie nič nepridá
+        check(ShredTasks.all.count == rows + 4, "okno prekladu: Pokračovať sa nezdvojí")
+        controller.stop(sessions[0])
+        spin(10) { !sessions[0].isRunning && !OllamaKeeper.shared.isHeld }
+        check(sessions[0].state == .stopped && !OllamaKeeper.shared.isHeld, "okno prekladu: po zastavení sa držba Ollamy uvoľní")
+        // Dlhá kniha: v pamäti aj v okne ostáva len koniec; kto si odroloval hore, ostane tam.
+        let long = sessions[1]
+        long.restart(long.options)
+        long.batch?.picked = long
+        let lines = (0..<5000).map { "riadok \($0) " + String(repeating: "x", count: 90) + "\n" }
+        var appends = 0
+        let began = Date()
+        for index in stride(from: 0, to: lines.count, by: 25) {
+            long.progress(done: index + 25, total: lines.count, eta: nil, note: "", text: lines[index..<index + 25].joined(), cut: false)
+            appends += 1
+        }
+        check(long.text.cut && view.testNotes.cut && view.testText == long.text.value as String && view.testText.utf16.count <= LiveText.most
+              && view.testText.utf16.count >= LiveText.keep / 2 && view.testText.hasSuffix(lines[4999]) && view.testText.hasPrefix("riadok "),
+              "okno prekladu: pri dlhom texte sa drží len koniec (\(view.testText.utf16.count) znakov, \(appends) prírastkov za \(String(format: "%.1f", Date().timeIntervalSince(began))) s)")
+        view.window.layoutIfNeeded()
+        view.testScroll.contentView.scroll(to: .zero)
+        long.progress(done: 4999, total: 5000, eta: nil, note: "", text: "nový riadok\n", cut: false)
+        check(view.testScroll.contentView.bounds.minY < 1 && view.testText.hasSuffix("nový riadok\n"), "okno prekladu: kto si odroloval hore, ostane tam")
+        view.testClose()
+        // Obrázky okna v šiestich jazykoch (zastavený s uloženým súborom = najviac tlačidiel, a bežiaci); nič sa nesmie orezať.
+        let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        var cut: [String] = []
+        for code in Lang.codes {
+            UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+            UserDefaults.standard.setVolatileDomain(arguments.merging(["language": code]) { _, new in new }, forName: UserDefaults.argumentDomain)
+            for state in ["stopped", "running"] {
+                let group = TranslateBatch { _ in }
+                let options = TranslateOptions(target: "sk", source: nil, tone: nil, model: "translategemma:12b")
+                group.sessions = ["Zmluva o dielo – príloha č. 2 (konečné znenie po pripomienkach).docx", "b.txt"].map { TranslateSession(path: base + "/" + $0, options: options, batch: group) }
+                let shown = group.sessions[0]
+                shown.text.add((1...30).map { "\($0). Zmluvné strany sa dohodli na týchto podmienkach dodania a platby." }.joined(separator: "\n") + "\n", cut: true)
+                (shown.done, shown.total, shown.eta) = (120, 340, 4000)
+                shown.state = state == "stopped" ? .stopped : .running
+                shown.startedByUs = true
+                if state == "stopped" {
+                    shown.hasSaved = true
+                    shown.message = L("Zrušené – rozpracovaný preklad sa uložil (\(120) z \(340)). Môžete v ňom pokračovať.")
+                    shown.savedFiles = [base + "/Zmluva (sk, čiastočný).docx"]
+                }
+                let picture = TranslateWindowController(batch: group)
+                picture.window.layoutIfNeeded()
+                guard let content = picture.window.contentView else { continue }
+                if content.frame.width > 641 || content.frame.height > 461 { cut.append("\(code) \(state): okno \(content.frame.size)") }
+                func walk(_ view: NSView) {
+                    if view.isHidden { return }
+                    if let button = view as? NSButton, !button.title.isEmpty {
+                        let frame = button.convert(button.bounds, to: content)
+                        if button.frame.width + 1 < button.intrinsicContentSize.width || frame.minX < 0 || frame.maxX > content.bounds.width { cut.append("\(code): \(button.title)") }
+                    }
+                    if !(view is NSScrollView) { view.subviews.forEach(walk) }
+                }
+                walk(content)
+                if let folder = ProcessInfo.processInfo.environment["RSC_SHOT"], let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
+                    picture.window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                        content.wantsLayer = true
+                        content.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+                    }
+                    content.cacheDisplay(in: content.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder + "/live-\(code)-\(state).png"))
+                }
+            }
+        }
+        UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        check(cut.isEmpty, "okno prekladu: v šiestich jazykoch sa nič neoreže \(cut)")
+        for task in ShredTasks.all.dropFirst(rows) { ShredTasks.remove(task) }
+    }
     // Okno otvorené z odpovede jadra (appka práve spustila Ollamu): odpoveď o uloženom preklade musí doraziť, kým je okno otvorené.
     do {
         let savedScript = base + "/fake-saved.py"
@@ -2294,9 +2474,10 @@ if (modeFlag("--translate-selftest") != nil) {
     let docTask = ShredTasks.all.dropFirst(docTasksBefore).first
     spin(15) { (try? String(contentsOfFile: log, encoding: .utf8))?.contains("pages_file") == true }
     let docRequests = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
-    let pagesPath = docRequests.first?["pages_file"] as? String ?? ""
+    let docStart = docRequests.first { ($0["cmd"] as? String) == "start" }   // pred ním môže byť obnovenie stavu („status“)
+    let pagesPath = docStart?["pages_file"] as? String ?? ""
     let pagesText = (try? String(contentsOfFile: pagesPath, encoding: .utf8)) ?? ""
-    check((docRequests.first?["path"] as? String) == pdfPath && pagesPath.contains("/translate/extract-") && pagesText.contains("Hello there") && pagesText.hasSuffix("\u{0C}"),
+    check((docStart?["path"] as? String) == pdfPath && pagesPath.contains("/translate/extract-") && pagesText.contains("Hello there") && pagesText.hasSuffix("\u{0C}"),
           "PDF: motor dostane pages_file s textom strán (appka ho prečítala sama)")
     docTask?.cancel()
     spin(10) { !(docTask?.isActive ?? false) }

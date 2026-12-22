@@ -29,6 +29,123 @@ enum TranscribeUI {
     }
 }
 
+/// Spoločné časti okien s textom naživo (prepis reči, preklad súborov).
+enum LiveWindow {
+    /// Text len na čítanie v posuvnom okne: vždy obyčajný (nikdy HTML ani odkazy), dá sa označiť a skopírovať.
+    static func textArea() -> (scroll: NSScrollView, text: NSTextView) {
+        let textView = NSTextView()
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.isRichText = false
+        textView.allowsUndo = false
+        textView.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        textView.textContainerInset = NSSize(width: 6, height: 6)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        scroll.documentView = textView
+        return (scroll, textView)
+    }
+
+    /// Meno je cudzie: jeden riadok obyčajného textu, skrátený uprostred, celý v bublinovej nápovede, dá sa označiť.
+    static func oneLine(_ field: NSTextField) {
+        field.isSelectable = true
+        field.lineBreakMode = .byTruncatingMiddle
+        field.cell?.usesSingleLineMode = true
+        field.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    }
+}
+
+/// Čo sa uložilo a kam: riadky s menami, pod nimi priečinok a „Ukázať v paneli“ (skryté, kým sa nič neuložilo).
+final class SavedFilesBox: NSStackView {
+    private let names = NSStackView()
+    private let folder = NSTextField(labelWithString: "")
+    private let revealButton = NSButton(title: L("Ukázať v paneli"), target: nil, action: nil)
+    private let missingNote = NSTextField(wrappingLabelWithString: "")
+    private(set) var files: [String] = []
+
+    init() {
+        super.init(frame: .zero)
+        names.orientation = .vertical
+        names.alignment = .leading
+        names.spacing = 2
+        LiveWindow.oneLine(folder)
+        folder.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        folder.textColor = .secondaryLabelColor
+        revealButton.bezelStyle = .rounded
+        revealButton.controlSize = .small
+        revealButton.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        revealButton.target = self
+        revealButton.action = #selector(reveal)
+        missingNote.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        missingNote.textColor = .systemOrange
+        missingNote.isHidden = true
+        missingNote.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let revealRow = NSStackView(views: [revealButton, missingNote])
+        revealRow.spacing = 8
+        orientation = .vertical
+        alignment = .leading
+        spacing = 4
+        for view in [names, folder, revealRow] as [NSView] {
+            addArrangedSubview(view)
+            view.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor).isActive = true
+        }
+        names.widthAnchor.constraint(equalTo: widthAnchor).isActive = true   // inak by šírku určil najkratší názov
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func show(_ saved: [String]) {
+        guard saved != files else { return }
+        files = saved
+        isHidden = files.isEmpty
+        missingNote.isHidden = true
+        for view in names.arrangedSubviews { view.removeFromSuperview() }
+        guard let first = files.first else { return }
+        for (index, path) in files.enumerated() {
+            let name = AIAPI.visibleOnly((path as NSString).lastPathComponent)
+            let field = NSTextField(labelWithString: index == 0 ? L("Uložené: \(name)") : name)
+            LiveWindow.oneLine(field)
+            field.toolTip = name
+            names.addArrangedSubview(field)
+            field.widthAnchor.constraint(lessThanOrEqualTo: names.widthAnchor).isActive = true
+        }
+        let parent = AIAPI.visibleOnly((first as NSString).deletingLastPathComponent)
+        folder.stringValue = parent
+        folder.toolTip = parent
+    }
+
+    @objc private func reveal() {
+        revealButton.isEnabled = false   // odpojený sieťový disk by okno zmrazil, preto sa zisťuje na pozadí
+        missingNote.isHidden = true
+        let files = self.files
+        let exists = TranscribeUI.fileExists
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let existing = files.filter(exists)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.revealButton.isEnabled = true
+                self.missingNote.stringValue = L("Vytvorený súbor sa v priečinku už nenašiel.")
+                self.missingNote.isHidden = !existing.isEmpty
+                if !existing.isEmpty { TranscribeUI.showInPane(existing) }
+            }
+        }
+    }
+
+    /// Len pre testy: čo okno ukazuje o uložených súboroch.
+    var testSaved: (hidden: Bool, lines: [String], folder: String, tooltip: String, missing: String?) {
+        (isHidden, names.arrangedSubviews.compactMap { ($0 as? NSTextField)?.stringValue }, folder.stringValue,
+         folder.toolTip ?? "", missingNote.isHidden ? nil : missingNote.stringValue)
+    }
+    func testReveal() { revealButton.performClick(nil) }
+    var testRevealEnabled: Bool { revealButton.isEnabled }
+}
+
 final class TranscribeDialog: NSObject {
     private let paths: [String]
     private let alert = NSAlert()
@@ -267,15 +384,10 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
     let session: TranscribeSession
     let window: NSWindow
     private let status = NSTextField(wrappingLabelWithString: "")
-    /// Čo sa uložilo a kam: riadky s menami, pod nimi priečinok a „Ukázať v paneli“ (skryté, kým sa nič neuložilo).
-    private let savedBox = NSStackView()
-    private let savedNames = NSStackView()
-    private let savedFolder = NSTextField(labelWithString: "")
-    private let revealButton = NSButton(title: L("Ukázať v paneli"), target: nil, action: nil)
-    private let missingNote = NSTextField(wrappingLabelWithString: "")
-    private var listed: [String] = []
+    private let savedBox = SavedFilesBox()
     private let progress = NSProgressIndicator()
-    private let textView = NSTextView()
+    private let area = LiveWindow.textArea()
+    private var textView: NSTextView { area.text }
     private let copyButton = NSButton(title: L("Kopírovať text"), target: nil, action: nil)
     private let stopButton = NSButton(title: L("Zastaviť"), target: nil, action: nil)
     private let continueButton = NSButton(title: L("Pokračovať"), target: nil, action: nil)
@@ -300,22 +412,9 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
         progress.style = .bar
         progress.minValue = 0
         progress.maxValue = 100
-        textView.isEditable = false
-        textView.isSelectable = true
-        textView.isRichText = false
-        textView.allowsUndo = false
-        textView.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        textView.textContainerInset = NSSize(width: 6, height: 6)
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
-        textView.textContainer?.widthTracksTextView = true
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
-        scroll.documentView = textView
+        let scroll = area.scroll
         for (button, action) in [(copyButton, #selector(copyText)), (stopButton, #selector(stop)), (continueButton, #selector(resume)),
-                                 (partialButton, #selector(savePartial)), (revealButton, #selector(reveal)), (closeButton, #selector(closeWindow))] {
+                                 (partialButton, #selector(savePartial)), (closeButton, #selector(closeWindow))] {
             button.target = self
             button.action = action
             button.bezelStyle = .rounded
@@ -325,29 +424,6 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
         let buttons = NSStackView(views: [copyButton, stopButton, continueButton, partialButton, spacer, closeButton])
         buttons.orientation = .horizontal
         buttons.spacing = 8
-        savedNames.orientation = .vertical
-        savedNames.alignment = .leading
-        savedNames.spacing = 2
-        oneLine(savedFolder)
-        savedFolder.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        savedFolder.textColor = .secondaryLabelColor
-        revealButton.controlSize = .small
-        revealButton.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        missingNote.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        missingNote.textColor = .systemOrange
-        missingNote.isHidden = true
-        missingNote.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let revealRow = NSStackView(views: [revealButton, missingNote])
-        revealRow.spacing = 8
-        savedBox.orientation = .vertical
-        savedBox.alignment = .leading
-        savedBox.spacing = 4
-        for view in [savedNames, savedFolder, revealRow] as [NSView] {
-            savedBox.addArrangedSubview(view)
-            view.widthAnchor.constraint(lessThanOrEqualTo: savedBox.widthAnchor).isActive = true
-        }
-        savedNames.widthAnchor.constraint(equalTo: savedBox.widthAnchor).isActive = true   // inak by šírku určil najkratší názov
-        savedBox.isHidden = true
         let column = NSStackView(views: [title, status, savedBox, progress, scroll, buttons])
         column.orientation = .vertical
         column.alignment = .leading
@@ -374,51 +450,6 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
         NSPasteboard.general.setString(session.text, forType: .string)
     }
 
-    /// Meno je cudzie: jeden riadok obyčajného textu, skrátený uprostred, celý v bublinovej nápovede, dá sa označiť.
-    private func oneLine(_ field: NSTextField) {
-        field.isSelectable = true
-        field.lineBreakMode = .byTruncatingMiddle
-        field.cell?.usesSingleLineMode = true
-        field.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-    }
-
-    private func showSavedFiles() {
-        guard session.savedFiles != listed else { return }
-        listed = session.savedFiles
-        savedBox.isHidden = listed.isEmpty
-        missingNote.isHidden = true
-        for view in savedNames.arrangedSubviews { view.removeFromSuperview() }
-        guard let first = listed.first else { return }
-        for (index, path) in listed.enumerated() {
-            let name = AIAPI.visibleOnly((path as NSString).lastPathComponent)
-            let field = NSTextField(labelWithString: index == 0 ? L("Uložené: \(name)") : name)
-            oneLine(field)
-            field.toolTip = name
-            savedNames.addArrangedSubview(field)
-            field.widthAnchor.constraint(lessThanOrEqualTo: savedNames.widthAnchor).isActive = true
-        }
-        let folder = AIAPI.visibleOnly((first as NSString).deletingLastPathComponent)
-        savedFolder.stringValue = folder
-        savedFolder.toolTip = folder
-    }
-
-    @objc private func reveal() {
-        revealButton.isEnabled = false   // odpojený sieťový disk by okno zmrazil, preto sa zisťuje na pozadí
-        missingNote.isHidden = true
-        let files = session.savedFiles
-        let exists = TranscribeUI.fileExists
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let existing = files.filter(exists)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.revealButton.isEnabled = true
-                self.missingNote.stringValue = L("Vytvorený súbor sa v priečinku už nenašiel.")
-                self.missingNote.isHidden = !existing.isEmpty
-                if !existing.isEmpty { TranscribeUI.showInPane(existing) }
-            }
-        }
-    }
-
     @objc private func stop() { TranscribeController.shared.stop(session) }
 
     @objc private func resume() {
@@ -438,13 +469,10 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
     @objc private func closeWindow() { window.orderOut(nil) }
 
     /// Len pre --transcribe-selftest: čo okno ukazuje o uložených súboroch.
-    var testSaved: (hidden: Bool, lines: [String], folder: String, tooltip: String, missing: String?) {
-        (savedBox.isHidden, savedNames.arrangedSubviews.compactMap { ($0 as? NSTextField)?.stringValue }, savedFolder.stringValue,
-         savedFolder.toolTip ?? "", missingNote.isHidden ? nil : missingNote.stringValue)
-    }
+    var testSaved: (hidden: Bool, lines: [String], folder: String, tooltip: String, missing: String?) { savedBox.testSaved }
     var testCopyTitle: String { copyButton.title }
-    func testReveal() { revealButton.performClick(nil) }
-    var testRevealEnabled: Bool { revealButton.isEnabled }
+    func testReveal() { savedBox.testReveal() }
+    var testRevealEnabled: Bool { savedBox.testRevealEnabled }
 
     func refresh() {
         // Nové segmenty sa pripájajú na koniec; ak je okno dole, ostane dole. Text je vždy obyčajný (nikdy HTML ani odkazy).
@@ -470,7 +498,7 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
         else { line = session.state == .finished ? "" : session.message }   // po dokončení to hovorí riadok „Uložené: …“
         if let duration = session.durationMs { line += " · \(Transcribe.clock(session.doneMs)) / \(Transcribe.clock(duration))" }
         if line.hasPrefix(" · ") { line.removeFirst(3) }
-        showSavedFiles()
+        savedBox.show(session.savedFiles)
         status.stringValue = (line.isEmpty ? "" : line + " · ") + L("Segmentov: \(segments.count)")
         if running, session.percent == nil {
             progress.isIndeterminate = true

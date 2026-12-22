@@ -18,12 +18,16 @@ final class TransferRow: NSView {
     private let stopWait = NSButton(title: "", target: nil, action: nil)
     /// Dodatočná akcia úlohy po jej skončení (`ShredTask.extraAction`).
     private let extra = NSButton(title: "", target: nil, action: nil)
+    /// „Zobraziť preklad“ (`ShredTask.openAction`); spolu s `extra` v jednom rade.
+    private let opener = NSButton(title: "", target: nil, action: nil)
+    private let actions = NSStackView()
 
     var onPause: (() -> Void)?
     var onMore: ((NSButton) -> Void)?
     var onStop: (() -> Void)?
     var onStopWait: (() -> Void)?
     var onExtra: (() -> Void)?
+    var onOpen: (() -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -67,13 +71,22 @@ final class TransferRow: NSView {
         extra.target = self
         extra.action = #selector(extraTapped)
         extra.isHidden = true
+        opener.bezelStyle = .rounded
+        opener.controlSize = .small
+        opener.font = extra.font
+        opener.target = self
+        opener.action = #selector(openTapped)
+        opener.isHidden = true
+        actions.setViews([opener, extra], in: .leading)
+        actions.spacing = 8
+        actions.isHidden = true
 
         let top = NSStackView(views: [title, pause, more, stop])
         top.orientation = .horizontal
         top.spacing = 8
         let separator = NSBox()
         separator.boxType = .separator
-        let column = NSStackView(views: [top, progress, status, stopWait, extra, separator])
+        let column = NSStackView(views: [top, progress, status, stopWait, actions, separator])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 5
@@ -128,6 +141,9 @@ final class TransferRow: NSView {
         stopWait.isHidden = !offerStopWait
         extra.isHidden = (task.isActive && !task.extraWhileActive) || task.extraAction == nil
         extra.title = task.extraAction?.title ?? ""
+        opener.isHidden = task.openAction == nil
+        opener.title = task.openAction?.title ?? ""
+        actions.isHidden = opener.isHidden && extra.isHidden
         stopWait.isEnabled = !task.isStopWaitRequested
         progress.isHidden = !task.isActive && !settling
         if settling {
@@ -219,6 +235,7 @@ final class TransferRow: NSView {
     @objc private func moreTapped() { onMore?(more) }
     @objc private func stopTapped() { onStop?() }
     @objc private func stopWaitTapped() { onStopWait?() }
+    @objc private func openTapped() { onOpen?() }
     @objc private func extraTapped() { onExtra?() }
 }
 
@@ -474,6 +491,7 @@ final class TransfersWindowController: NSObject, NSWindowDelegate {
                 } else { ShredTasks.remove(task) }
             }
             row.onExtra = { [weak task] in task?.extraAction?.run() }
+            row.onOpen = { [weak task] in task?.openAction?.run() }
             row.onStopWait = { [weak task] in
                 guard let task, task.isActive else { return }
                 task.stopWaitingNow()

@@ -7320,6 +7320,13 @@ class _FakeJob:
     def eta(self):
         return 125.0
 
+    def save_partial(self):
+        folder, stem, ext = _rt.output_name(self.path, self.state["target"], True)
+        handle, temp = tempfile.mkstemp(dir=folder, prefix=".rsc-fake-")
+        os.write(handle, "\n".join(t or s for s, t in zip(self.state["segments"], self.state["translations"])).encode())
+        os.close(handle)
+        return rc.place_free(temp, folder, stem, ext)
+
     def run(self, progress=None, cancel=None):
         for i in range(self.total):
             if self.state["translations"][i] is not None:
@@ -7715,6 +7722,77 @@ try:
           and len(_warned_tr) == 1 and _warned_tr[0][0] == rc.T("Preklad súborov"), "preklad: po chybe sa zvyšok dávky preskočí a chyba sa ukáže raz")
     check(rc.translate_saved(str(_tr_dir / "b.txt"), "de") is not None, "preklad: po chybe s hotovým úsekom sa stav uloží")
     rc.plain_warning = _real_pw
+    # --- okno s prekladom naživo: celý text po poradí, Zastaviť, Pokračovať, doterajší preklad, zavretie a znovuotvorenie
+    _rt.Job = _FakeJob
+    _FakeJob.gate.clear()
+    _FakeJob.created.clear()
+    for _name in ("live1.txt", "live2.txt"):
+        (_tr_dir / _name).write_text(f"Text for {_name}.\n")
+    _n_before = len(window.transfers.media_tasks)
+    _leases = _FakeHost.leases
+    _pane.run_translate([str(_tr_dir / "live1.txt"), str(_tr_dir / "live2.txt")], {**_opts, "target": "sk"})
+    _l1, _l2 = window.transfers.media_tasks[_n_before:_n_before + 2]
+    _s1 = _l1.open_action[1].__defaults__[0]
+    _s2 = _l2.open_action[1].__defaults__[0]
+    _w = _s1.batch.window
+    check(_l1.open_action[0] == rc.T("Zobraziť preklad") and _s2.batch is _s1.batch and isinstance(_w, rc.TranslateWindow) and _w.isVisible(),
+          "okno prekladu: otvorí sa pri spustení, jedno na dávku, riadok má „Zobraziť preklad“")
+    check(wait(lambda: _w.text.toPlainText() == "prvý\npreklad 2\n", 20), f"okno prekladu: preložený text pribúda naživo ({_w.text.toPlainText()!r})")
+    check(wait(lambda: rc.T("%d z %d") % (2, 4) in _w.status.text(), 5) and rc.T("Súbor %d z %d") % (1, 2) in _w.status.text() and "50 %" in _w.status.text()
+          and rc.T("zostáva ~%s") % "2 min" in _w.status.text() and _w.name_label.full == "live1.txt" and "translategemma:12b" in _w.target_label.text()
+          and _w.stop_button.isVisibleTo(_w) and not _w.continue_button.isVisibleTo(_w) and _w.progress.value() == 50,
+          f"okno prekladu: súbor, poradie, počet úsekov, percentá, odhad a model ({_w.status.text()})")
+    _w.close()
+    check(not _w.isVisible() and _l1.active, "okno prekladu: Zavrieť zavrie len okno, preklad ide ďalej")
+    _l1.open_action[1]()
+    check(_w.isVisible() and _s1.batch.window is _w and _s1.batch.picked is None and _w.text.toPlainText() == "prvý\npreklad 2\n",
+          "okno prekladu: riadok ho otvorí znova s textom (bežiaci súbor: okno sleduje beh)")
+    _w.stop_button.click()
+    check(wait(lambda: not _l1.active and _s1.state == "stopped", 20) and wait(lambda: len(_FakeJob.created) == 2, 20),
+          "okno prekladu: Zastaviť zastaví tento súbor, ďalší pokračuje")
+    _w.refresh()
+    check(_w.session is _s1 and _w.continue_button.isVisibleTo(_w) and _w.partial_button.isVisibleTo(_w) and not _w.stop_button.isVisibleTo(_w)
+          and "(2 z 4)" in _w.status.text() and _w.text.toPlainText() == "prvý\npreklad 2\n", f"okno prekladu: po Zastaviť ostane na súbore s Pokračovať ({_w.status.text()})")
+    _w.partial_button.click()
+    check(wait(lambda: bool(_s1.saved_files), 20) and _w.saved_box.isVisibleTo(_w) and os.path.exists(_s1.saved_files[0]),
+          f"okno prekladu: Uložiť doterajší preklad… vytvorí súbor a okno ho ukáže ({_s1.saved_files})")
+    _w.continue_button.click()
+    _l3 = window.transfers.media_tasks[_n_before + 2]
+    _w.refresh()
+    check(_s1.task is _l3 and _w.session is _s1 and rc.T("Čaká na rad…") in _w.status.text() and not _w.continue_button.isVisibleTo(_w)
+          and not _w.saved_box.isVisibleTo(_w), "okno prekladu: Pokračovať zaradí ten istý súbor bez okna Preložiť…")
+    _FakeJob.gate.set()
+    check(wait(lambda: not _l2.active and not _l3.active and _s1.state == "finished", 30) and len(_FakeJob.created) >= 3
+          and any(j.resumed and j.path.endswith("live1.txt") for j in _FakeJob.created), "okno prekladu: pokračovanie nadviaže na uložený stav")
+    _w.refresh()
+    check(_w.text.toPlainText() == "prvý\npreklad 2\npreklad 3\npreklad 4\n", f"okno prekladu: celý text po poradí a bez opakovania ({_w.text.toPlainText()!r})")
+    check(_w.saved_box.isVisibleTo(_w) and "live1 (sk)" in _w.saved_names.full and not _w.continue_button.isVisibleTo(_w) and _w.copy_button.isEnabled()
+          and _w.progress.value() == 100 and "4 z 4" in _w.status.text(), f"okno prekladu: po dokončení „Uložené: …“ a Ukázať v paneli ({_w.status.text()})")
+    _w.copy_button.click()
+    check(app.clipboard().text() == "prvý\npreklad 2\npreklad 3\npreklad 4", "okno prekladu: Kopírovať text")
+    _l2.open_action[1]()
+    _w.refresh()
+    check(_w.session is _s2 and _w.name_label.full == "live2.txt" and _w.text.toPlainText().endswith("preklad 4\n") and rc.T("Súbor %d z %d") % (2, 2) in _w.status.text(),
+          "okno prekladu: riadok druhého súboru ukáže jeho preklad v tom istom okne")
+    check(_FakeHost.leases == _leases, f"okno prekladu: držby Ollamy sú vyvážené ({_leases} → {_FakeHost.leases})")
+    # dlhá kniha: text v okne ostáva ohraničený a koniec sedí
+    _s2.live = rc.LiveText()
+    _lines = [f"riadok {i} " + "x" * 90 + "\n" for i in range(5000)]
+    for _i in range(0, 5000, 50):
+        _s2.live.add("".join(_lines[_i:_i + 50]))
+        _w.refresh()
+    _shown = _w.text.toPlainText()
+    check(_s2.live.cut and _w.cut_label.isVisibleTo(_w) and len(_shown) <= rc.TRANSLATE_TEXT_MAX and len(_shown) >= rc.TRANSLATE_TEXT_KEEP // 2
+          and _shown == _s2.live.value and _shown.endswith(_lines[-1]) and _shown.startswith("riadok "),
+          f"okno prekladu: pri dlhom texte sa drží len koniec ({len(_shown)} znakov)")
+    _w.text.verticalScrollBar().setValue(0)
+    _s2.live.add("nový riadok\n")
+    _w.refresh()
+    check(_w.text.verticalScrollBar().value() == 0 and _w.text.toPlainText().endswith("nový riadok\n"), "okno prekladu: kto si odroloval hore, ostane tam")
+    _s2.live.add("<b>nie je HTML</b>\n")
+    _w.refresh()
+    check("<b>nie je HTML</b>" in _w.text.toPlainText(), "okno prekladu: text modelu je vždy obyčajný")
+    _w.close()
     # --- AI → Preložiť…, karta Nastavenia → AI → Preklad, jazyky a upozornenie na jazyk modelu
     rc.TRANSLATE_CACHE.update(time=rc.time.monotonic(), status=_tr_down, busy=False)
     window.update_ai_menu()
