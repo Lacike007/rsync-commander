@@ -943,6 +943,14 @@ if not rc.ON_WINDOWS:
 # Okno Pomocné nástroje: karty, jeden zoznam na karte aj po opakovanom naplnení, veľkosť na malej obrazovke, obnova
 from PySide6.QtCore import Qt, QRect as _QRect  # noqa: E402
 
+_status_dialog = rc.DependenciesDialog(window)
+_base_tool = dict(next(iter(rc.DependenciesDialog.tools())), warning=None, version_text=None, pending=False, real_path=None, name="Ollama")
+_sentence = "nebeží – appka ju spustí na čas prekladu a potom ju zastaví"
+_row_text = _status_dialog._row(dict(_base_tool, found=_sentence), "Ollama")
+_row_path = _status_dialog._row(dict(_base_tool, found="/usr/bin/ollama"), "Ollama")
+check(any(l.text() == _sentence and l.wordWrap() for l in _row_text.findChildren(rc.QLabel)) and not _row_text.findChildren(rc.ElidedPathLabel)
+      and len(_row_path.findChildren(rc.ElidedPathLabel)) == 1, "pomocné nástroje: stav bez cesty sa zalomí celý, skracuje sa len cesta")
+_status_dialog.close()
 check(rc.DependenciesDialog.tab_of("rsync") == "base" and rc.DependenciesDialog.tab_of("bsdtar") == "base"
       and all(rc.DependenciesDialog.tab_of(i) == "docs" for i in ("LibreOffice", "Ghostscript", "qpdf", "tesseract"))
       and all(rc.DependenciesDialog.tab_of(i) == "media" for i in ("whisper.cpp", "ffmpeg", "MKVToolNix"))

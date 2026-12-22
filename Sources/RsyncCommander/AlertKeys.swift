@@ -102,6 +102,15 @@ final class AlertKeys {
     }
 }
 
+/// Okno otvorené priamo z bloku `DispatchQueue.main` drží celý hlavný rad: kým je otvorené, nepríde doň žiadna ďalšia odpoveď
+/// jadra ani časovač z toho radu. Blok sa preto spustí až z hlavnej slučky, keď sa rad uvoľní.
+enum ModalLater {
+    static func run(_ block: @escaping () -> Void) {
+        RunLoop.main.perform(inModes: [.common], block: block)
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+}
+
 extension NSAlert {
     /// Poistka: prvok vložený do okna bez rozmeru (len s obmedzeniami) by NSAlert vykreslil s nulovou výškou, teda neviditeľný.
     func sizeAccessory() {

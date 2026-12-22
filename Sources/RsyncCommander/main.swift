@@ -2009,6 +2009,50 @@ if (modeFlag("--translate-selftest") != nil) {
     let starts = requests.filter { ($0["cmd"] as? String) == "start" }
     check(starts.count == 2 && (starts[0]["path"] as? String) == base + "/quick.txt" && (starts[1]["path"] as? String) == base + "/slow.txt"
           && starts.allSatisfy { ($0["model"] as? String) == "translategemma:4b" && ($0["target"] as? String) == "sk" && ($0["resume"] as? Bool) == false }, "motor dostal požiadavky start len pre 2 súbory (tretí sa nikdy nespustil)")
+    // Okno otvorené z odpovede jadra (appka práve spustila Ollamu): odpoveď o uloženom preklade musí doraziť, kým je okno otvorené.
+    do {
+        let savedScript = base + "/fake-saved.py"
+        try? """
+        import sys, json
+        for line in sys.stdin:
+            r = json.loads(line)
+            if r.get("cmd") == "saved":
+                print(json.dumps({"event": "saved", "path": r["path"], "target": r["target"], "done": 0, "total": 0, "tag": r["tag"]}), flush=True)
+            elif r.get("cmd") == "quit":
+                break
+        """.write(toFile: savedScript, atomically: true, encoding: .utf8)
+        let previous = TranslateConnection.testCommand
+        TranslateConnection.testCommand = (python, ["-I", savedScript])
+        let small = TranslateStatus.from(["state": "ready", "installed": ["translategemma:4b"], "model": "translategemma:4b", "recommended": "tg-4b",
+                                          "catalog": [["id": "tg-4b", "label": "TranslateGemma 4B", "name": "translategemma:4b", "installed_as": "translategemma:4b",
+                                                       "disk": 3_300_000_000, "ram": 8_589_934_592, "note": "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody)."]]])
+        var opened = false, enabled = false, finished = false, cut: [String] = []
+        TranslateDialog.testRun = { alert in
+            opened = true
+            spin(15) { alert.buttons.first?.isEnabled == true }
+            enabled = alert.buttons.first?.isEnabled == true
+            // Žiadna viditeľná poznámka nesmie byť nižšia, než potrebuje jej text pri svojej šírke.
+            func walk(_ view: NSView) {
+                if view.isHidden { return }
+                if let field = view as? NSTextField, let cell = field.cell, cell.wraps, !field.stringValue.isEmpty {
+                    let need = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: field.frame.width, height: 10_000)).height
+                    if field.frame.height + 1 < need { cut.append(field.stringValue) }
+                }
+                view.subviews.forEach(walk)
+            }
+            alert.accessoryView?.layoutSubtreeIfNeeded()
+            if let view = alert.accessoryView { walk(view) }
+            return .alertSecondButtonReturn
+        }
+        DispatchQueue.main.async {
+            TranslateUI.present(paths: [base + "/quick.txt"], status: small, listings: [:]) { _ in finished = true }
+        }
+        spin(25) { finished }
+        check(opened && enabled && finished, "okno Preložiť otvorené z odpovede jadra: kontrola uloženého prekladu dobehne a „Preložiť“ sa zapne")
+        check(small.catalog.count == 1 && cut.isEmpty, "okno Preložiť: poznámky sa zalomia celé \(cut)")
+        TranslateDialog.testRun = nil
+        TranslateConnection.testCommand = previous
+    }
     // Sťahovanie a mazanie modelov z katalógu (falošné jadro: nič sa nesťahuje) a inštalácia Ollamy.
     let modelScript = base + "/fake-models.py", modelLog = base + "/models.log"
     try? """

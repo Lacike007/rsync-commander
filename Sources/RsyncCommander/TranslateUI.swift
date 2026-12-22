@@ -35,9 +35,10 @@ enum TranslateUI {
                     return
                 }
                 func open(_ listings: [String: TranslateController.TrackListing]) {
-                    let dialog = TranslateDialog(paths: files, status: status, listings: listings)
-                    guard let options = dialog.run() else { return abort() }
-                    TranslateController.shared.enqueue(paths: files, options: options, holdsLease: leased, done: done)
+                    present(paths: files, status: status, listings: listings) { options in
+                        guard let options else { return abort() }
+                        TranslateController.shared.enqueue(paths: files, options: options, holdsLease: leased, done: done)
+                    }
                 }
                 guard !films.isEmpty else { return open([:]) }
                 // Titulky filmu sa najprv zistia (mkvmerge -J); bez MKVToolNix sa ponúkne doplnenie v Pomocných nástrojoch.
@@ -70,6 +71,13 @@ enum TranslateUI {
         }
     }
 
+    /// Otvorí okno voľby. Volá sa aj z odpovede jadra (po spustení Ollamy, po zistení stôp), preto cez `ModalLater`:
+    /// inak by okno na odpoveď o uloženom preklade čakalo donekonečna a „Preložiť“ by ostalo sivé.
+    static func present(paths: [String], status: TranslateStatus, listings: [String: TranslateController.TrackListing],
+                        then: @escaping (TranslateOptions?) -> Void) {
+        ModalLater.run { then(TranslateDialog(paths: paths, status: status, listings: listings).run()) }
+    }
+
     private static func notice(_ title: String, _ text: String, offerTools: Bool = false) {
         let alert = NSAlert()
         alert.messageText = title
@@ -78,7 +86,7 @@ enum TranslateUI {
         if offerTools { alert.addButton(withTitle: L("Pomocné nástroje…")) }
         alert.alertStyle = .warning
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runKeyed() == .alertSecondButtonReturn { Dependencies.show(selecting: "media") }
+        ModalLater.run { if alert.runKeyed() == .alertSecondButtonReturn { Dependencies.show(selecting: "media") } }
     }
 
     /// „Ako nainštalovať prekladač…“: Pomocné nástroje s čerstvým stavom Ollamy a modelu.
@@ -90,7 +98,7 @@ enum TranslateUI {
                 alert.informativeText = fresh.message
                 alert.addButton(withTitle: "OK")
                 NSApp.activate(ignoringOtherApps: true)
-                _ = alert.runKeyed()
+                ModalLater.run { _ = alert.runKeyed() }
                 return
             }
             Dependencies.show(selecting: "net")
@@ -139,6 +147,10 @@ final class TranslateDialog: NSObject {
     private let resumeNo = NSButton(radioButtonWithTitle: L("Začať odznova"), target: nil, action: nil)
     private let resumeBox = NSStackView()
     private let areaWidth: CGFloat = 440
+    /// Šírka pravého stĺpca; poznámky v ňom sa musia zalomiť na ňu, inak sa z nich ukáže len prvý riadok.
+    private let columnWidth: CGFloat = 300
+    /// Len pre --translate-selftest: namiesto modálneho okna.
+    static var testRun: ((NSAlert) -> NSApplication.ModalResponse)?
     private var connection: TranslateConnection?
     private var saved: [String: (done: Int, total: Int)] = [:]
     private var pending = 0
@@ -311,7 +323,7 @@ final class TranslateDialog: NSObject {
         grid.rowSpacing = 8
         grid.columnSpacing = 10
         grid.column(at: 0).xPlacement = .trailing
-        grid.column(at: 1).width = 300
+        grid.column(at: 1).width = columnWidth
         // Pre „Kontrolujem…“ a pre voľbu pokračovania je vyhradené pevné miesto, aby sa okno po ukázaní nemuselo meniť.
         let resumeArea = NSView()
         resumeArea.translatesAutoresizingMaskIntoConstraints = false
@@ -333,12 +345,15 @@ final class TranslateDialog: NSObject {
         alert.accessoryView = area
         alert.addButton(withTitle: L("Preložiť"))
         alert.addButton(withTitle: L("Zrušiť"))
+        for note in [sourceNote, modelNote, ollamaNote, languageNote, glossaryError] { note.preferredMaxLayoutWidth = columnWidth }
         showModelNote()
         showLanguageNote()
         refreshDefaultTracks()
         findSaved()
+        area.layoutSubtreeIfNeeded()
+        area.setFrameSize(NSSize(width: areaWidth, height: area.fittingSize.height))
         NSApp.activate(ignoringOtherApps: true)
-        let response = alert.runKeyed()
+        let response = Self.testRun?(alert) ?? alert.runKeyed()
         connection?.close()
         connection = nil
         guard response == .alertFirstButtonReturn, let chosen = model.titleOfSelectedItem else { return nil }

@@ -883,7 +883,7 @@ final class TranslateController {
         if offerTools { alert.addButton(withTitle: L("Pomocné nástroje…")) }
         alert.alertStyle = .warning
         NSApp.activate(ignoringOtherApps: true)
-        DispatchQueue.main.async { if alert.runKeyed() == .alertSecondButtonReturn { Dependencies.show(selecting: "media") } }
+        ModalLater.run { if alert.runKeyed() == .alertSecondButtonReturn { Dependencies.show(selecting: "media") } }
         startNext()
     }
 
@@ -905,7 +905,7 @@ final class TranslateController {
             alert.alertStyle = warning ? .warning : .informational
             alert.addButton(withTitle: "OK")
             NSApp.activate(ignoringOtherApps: true)
-            DispatchQueue.main.async { _ = alert.runKeyed() }
+            ModalLater.run { _ = alert.runKeyed() }
         }
         guard let connection = TranslateConnection() else { return report(L("Jadro prekladu sa nepodarilo spustiť: "), warning: true) }
         var finished = false

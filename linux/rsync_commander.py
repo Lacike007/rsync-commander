@@ -25331,7 +25331,10 @@ class DependenciesDialog(QDialog):
             text(str(tool["purpose"]), "color: gray")
         detail = self.detail_line(tool)
         if detail:
-            column.addWidget(ElidedPathLabel(detail))
+            if "/" in detail or "\\" in detail:
+                column.addWidget(ElidedPathLabel(detail))
+            else:   # veta bez cesty (napr. stav Ollamy) sa zalomí, skrátená uprostred by stratila zmysel
+                text(detail).setTextFormat(Qt.TextFormat.PlainText)
         if not tool["found"]:
             state = f"{html.escape(T('chýba'))} – <code>{html.escape(str(tool['hint']))}</code>"
         else:

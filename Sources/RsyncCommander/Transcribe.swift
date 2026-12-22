@@ -489,7 +489,7 @@ final class TranscribeController {
         alert.addButton(withTitle: "OK")
         alert.alertStyle = .warning
         NSApp.activate(ignoringOtherApps: true)
-        DispatchQueue.main.async { _ = alert.runKeyed() }
+        ModalLater.run { _ = alert.runKeyed() }
         startNext()
     }
 
@@ -503,7 +503,7 @@ final class TranscribeController {
             alert.alertStyle = warning ? .warning : .informational
             alert.addButton(withTitle: "OK")
             NSApp.activate(ignoringOtherApps: true)
-            DispatchQueue.main.async { _ = alert.runKeyed() }
+            ModalLater.run { _ = alert.runKeyed() }
         }
         guard let connection = TranscribeConnection() else { return report(L("Jadro prepisu sa nepodarilo spustiť: "), warning: true) }
         var finished = false
