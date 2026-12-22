@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var aiSettingsItemRef: NSMenuItem?
     private var glossaryItemRef: NSMenuItem?
     private let menu = NSMenu()
-    private var jobs: [RsyncJob] = []
+    private(set) var jobs: [RsyncJob] = []
     private var jobItems: [UUID: NSMenuItem] = [:]
     private var commander: CommanderWindowController?
     private var flashText: String?
@@ -544,12 +544,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             }
             // K odlišným súborom ešte zistíme veľkosti na oboch stranách, aby bolo vidno, čo sa čím prepíše.
             OverwriteCheck.details(result, options: options) { [weak self] target, source in
+                // Stav súborov hneď po zistení údajov, ktoré otázka ukáže – tá môže na rad prísť až oveľa neskôr.
+                let seen = OverwriteRecheck.Snapshot(result: result, target: target, source: source)
+                    .stamped(options.destination).shown
                 // Po jednom a mimo hlavnej fronty; odpoveď platí pre tento prenos (options), bez nej sa nič nespustí.
                 self?.askInTurn(options.shortTitle) { [weak self] in
                     guard let self else { return }
-                    // Stav súborov pred otázkou – to, čo ukazuje.
-                    let seen = OverwriteRecheck.Snapshot(result: result, target: target, source: source)
-                        .stamped(options.destination).shown
                     guard let skipped = OverwriteCheck.askEach(result, options: options, target: target, source: source) else {
                         self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
                         return
@@ -606,18 +606,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                     self.startChecked(options, choice: nil, shown: seen, skipped: skipped, since: checked)
                     return
                 }
-                var final = options
-                // Preskočené súbory sa z prenosu (aj z overenia) vynechajú.
-                if !skipped.isEmpty {
-                    // Bez zoznamu by sa preskočené súbory prepísali – vtedy radšej prenos nespustiť.
-                    guard OverwriteCheck.canExclude(skipped), let list = OverwriteCheck.writeExcludes(skipped) else {
-                        self.commander?.showStatus(L("Preskočené súbory sa nedajú z prenosu vynechať – prenos sa nespustil."))
-                        NSSound.beep()
-                        return
-                    }
-                    final.skipListPath = list
-                }
-                self.start(final, choice: choice)
+                self.start(options, choice: choice, check: QueuedCheck(since: checked, shown: seen, skipped: skipped))
             })
     }
 
@@ -661,10 +650,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// Prenosy spustené z fronty: kým beží jeden z nich, ďalší z fronty čaká (fronta ide po jednom).
     private var fromQueue: Set<UUID> = []
 
+    /// Výsledok kontroly prepísania, s ktorým prenos išiel do fronty: kedy sa zisťovalo, čo používateľ videl a čo
+    /// z toho preskočil. Prenosy bez nej (naplánované, bez kontroly) sa z fronty spúšťajú bez otázok.
+    struct QueuedCheck {
+        var since: Date
+        var shown: [String: String]
+        var skipped: [String]
+    }
+    private var queueChecks: [UUID: QueuedCheck] = [:]
+    /// Prenosy z fronty, ktorých cieľ sa práve kontroluje znova alebo čakajú na odpoveď. Kým tu nejaký je, fronta stojí.
+    private var queueAsking: Set<UUID> = []
+    /// Len pre test: kontrola cieľa, otázka a hlásenie o zlyhaní bez skutočných okien.
+    var queueRecheck: ((JobOptions, @escaping (OverwriteRecheck.Snapshot?) -> Void) -> Void)?
+    var queueAsk: ((OverwriteRecheck.Snapshot, @escaping ([String]?) -> Void) -> Void)?
+    var queueFailure: ((RsyncJob, String) -> Void)?
+
     /// `choice` nil = podľa nastavenia „Keď už beží iný prenos“ (pri „Opýtať sa“ otázka). Vráti nil, keď
     /// používateľ prenos zrušil.
     @discardableResult
-    private func start(_ options: JobOptions, choice: StartChoice? = nil) -> RsyncJob? {
+    func start(_ options: JobOptions, choice: StartChoice? = nil, check: QueuedCheck? = nil) -> RsyncJob? {
         let busy = jobs.contains { $0.state.isActive }
         var how = StartChoice.now
         if busy {
@@ -674,6 +678,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             }
             how = decided
         }
+        var options = options
+        // Preskočené súbory sa z prenosu (aj z overenia) vynechajú. Do fronty ide prenos ešte bez zoznamu: ten sa
+        // zostaví až pri spustení, aj s tým, na čo sa dovtedy ešte opýta.
+        if let skipped = check?.skipped, !skipped.isEmpty {
+            // Bez zoznamu by sa preskočené súbory prepísali – vtedy radšej prenos nespustiť.
+            guard OverwriteCheck.canExclude(skipped),
+                  let list = how == .queue ? "" : OverwriteCheck.writeExcludes(skipped) else {
+                commander?.showStatus(L("Preskočené súbory sa nedajú z prenosu vynechať – prenos sa nespustil."))
+                NSSound.beep()
+                return nil
+            }
+            if how == .now { options.skipListPath = list }
+        }
         let job = RsyncJob(options: options, tool: tool)
         job.onUpdate = { [weak self] job in self?.jobUpdated(job) }
         job.onFinish = { [weak self] job in self?.jobFinished(job) }
@@ -682,6 +699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if how == .queue {
             queueWaits[job.id] = Set(jobs.filter { $0.state == .running || $0.state == .paused }.map(\.id))
             queueOrder.append(job.id)
+            queueChecks[job.id] = check
             job.markQueued()
             startNextQueued()
         } else {
@@ -734,23 +752,97 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// Spustí prvý prenos z fronty, keď skončilo všetko, na čo čaká, a nebeží iný prenos z fronty.
     private func startNextQueued() {
         queueOrder.removeAll { id in !jobs.contains { $0.id == id && $0.state == .queued } }
-        guard let id = queueOrder.first, let next = jobs.first(where: { $0.id == id }) else { return }
+        guard !queueOrder.contains(where: queueAsking.contains),
+              let id = queueOrder.first, let next = jobs.first(where: { $0.id == id }) else { return }
         let waits = queueWaits[id] ?? []
         let blocked = jobs.contains { ($0.state == .running || $0.state == .paused)
             && (fromQueue.contains($0.id) || waits.contains($0.id)) }
         guard !blocked else { return }
-        queueOrder.removeFirst()
-        queueWaits[id] = nil
-        fromQueue.insert(id)
-        launch(next)
-        updateStatus()
-        transfers?.reload()
+        beginQueued(next, inTurn: true)
     }
 
     @objc private func startNow(_ sender: NSMenuItem) {
-        guard let job = sender.representedObject as? RsyncJob, job.state == .queued else { return }
+        if let job = sender.representedObject as? RsyncJob { startQueuedNow(job) }
+    }
+
+    func startQueuedNow(_ job: RsyncJob) {
+        guard job.state == .queued, !queueAsking.contains(job.id) else { return }
+        beginQueued(job, inTurn: false)
+    }
+
+    /// Prenos z fronty je na rade. Keď od jeho kontroly do cieľa nikto iný nepísal, spustí sa; inak sa cieľ
+    /// skontroluje znova a opýta sa len na to, čo používateľ ešte nevidel. Spustí sa najviac raz.
+    private func beginQueued(_ job: RsyncJob, inTurn: Bool) {
+        let destination = job.options.destination
+        let touched: (Date) -> Bool = { [weak self] since in
+            guard let self else { return false }
+            return self.writes.touched(destination, since: since,
+                                       running: self.jobs.filter { $0.state == .running || $0.state == .paused }.map(\.options))
+        }
+        guard let check = queueChecks[job.id], touched(check.since) else {
+            runQueued(job, skipped: queueChecks[job.id]?.skipped ?? [], inTurn: inTurn)
+            return
+        }
+        queueAsking.insert(job.id)
+        job.setAwaitingAnswer(true)
+        transfers?.reload()
+        // Medzitým zrušený prenos (aj pri ukončení appky): nič sa už nekontroluje, nepýta ani nespúšťa.
+        let waiting: () -> Bool = { [weak self, weak job] in
+            guard let self, let job else { return false }
+            return job.state == .queued && self.queueAsking.contains(job.id)
+        }
+        var failed = false
+        OverwriteRecheck.settle(
+            destination: destination, since: check.since, shown: check.shown, skipped: check.skipped,
+            touched: touched,
+            ended: { [weak self] in self?.writes.ended(destination, since: $0) ?? false },
+            check: { [weak self] done in
+                guard let self, waiting() else { return }
+                let options = job.options
+                let finish: (OverwriteRecheck.Snapshot?) -> Void = { failed = $0 == nil; done($0) }
+                if let recheck = self.queueRecheck { return recheck(options, finish) }
+                OverwriteCheck.run(options) { result in
+                    guard let result else { return finish(nil) }
+                    OverwriteCheck.details(result, options: options) { finish(.init(result: result, target: $0, source: $1)) }
+                }
+            },
+            ask: { [weak self] fresh, answer in
+                guard let self, waiting() else { return }
+                if let ask = self.queueAsk { return ask(fresh, answer) }
+                self.askInTurn(job.options.shortTitle) {
+                    guard waiting() else { return }
+                    answer(OverwriteCheck.askEach(fresh.result, options: job.options, target: fresh.target,
+                                                  source: fresh.source, transfer: job.options.shortTitle))
+                }
+            },
+            done: { [weak self] skipped, _, _ in
+                guard let self, waiting() else { return }
+                self.queueAsking.remove(job.id)
+                job.setAwaitingAnswer(false)
+                if let skipped {
+                    self.runQueued(job, skipped: skipped, inTurn: inTurn)
+                } else if failed {
+                    job.refuse(L("Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo."))
+                } else {
+                    job.cancel()
+                }
+                self.startNextQueued()
+            })
+    }
+
+    private func runQueued(_ job: RsyncJob, skipped: [String], inTurn: Bool) {
+        guard job.state == .queued else { return }
+        if !skipped.isEmpty {
+            guard OverwriteCheck.canExclude(skipped), let list = OverwriteCheck.writeExcludes(skipped) else {
+                job.refuse(L("Preskočené súbory sa nedajú z prenosu vynechať – prenos sa nespustil."))
+                return
+            }
+            job.setSkipList(list)
+        }
         queueOrder.removeAll { $0 == job.id }
         queueWaits[job.id] = nil
+        queueChecks[job.id] = nil
+        if inTurn { fromQueue.insert(job.id) }
         launch(job)
         updateStatus()
         transfers?.reload()
@@ -788,7 +880,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private func jobFinished(_ job: RsyncJob) {
-        writes.finished(job.options)
+        // Zrušený alebo odmietnutý čakajúci prenos do cieľa nič nezapísal.
+        if job.launches > 0 { writes.finished(job.options) }
+        queueAsking.remove(job.id)
+        queueChecks[job.id] = nil
         transfers?.update(job)
         updateStatus()
         commander?.jobChanged(job)
@@ -825,6 +920,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 break
             }
             notify(title: L("rsync zlyhal"), body: message)
+            if let queueFailure { queueFailure(job, message); break }
             ModalQueue.run { [weak self] in self?.showFailure(job, message: message) }
         default:
             break
@@ -952,7 +1048,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     private func submenu(for job: RsyncJob) -> NSMenu {
         let sub = NSMenu()
-        if job.state == .queued {
+        if job.state == .queued && !job.awaitingAnswer {
             sub.addItem(item(L("Spustiť hneď"), #selector(startNow(_:)), job))
             if let index = queueOrder.firstIndex(of: job.id) {
                 if index > 0 {
@@ -1292,6 +1388,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private func notify(title: String, body: String) {
+        // Mimo appky (testy) centrum oznámení nie je a jeho použitie by program ukončilo.
+        guard Bundle.main.bundleIdentifier != nil else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

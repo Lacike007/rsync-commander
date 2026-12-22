@@ -90,6 +90,7 @@ if (( SMOKE )); then
     if [[ $failed == 0 ]]; then print "Rýchla kontrola prešla."; exit 0; else print "Zlyhalo: $failed"; exit 1; fi
 fi
 [[ $MAC == 1 ]] && check "virtuálny panel (--pane-selftest)" "$BIN" --pane-selftest
+[[ $MAC == 1 ]] && check "fronta: kontrola cieľa na rade (--queue-selftest)" "$BIN" --queue-selftest
 # Vymazanie celého kľúča (macOS): pravidlá výberu a skutočné vymazanie RAM disku (obraz disku len v testovacom režime).
 if [[ $MAC == 1 ]]; then
     check "vymazanie celého kľúča: výber zariadení (--wipe-selftest)" "$BIN" --wipe-selftest

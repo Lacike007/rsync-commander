@@ -1,4 +1,7 @@
 {
+ "Čaká na vašu odpoveď": "Esperando su respuesta",
+ "čaká na vašu odpoveď": "esperando su respuesta",
+ "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "No se pudo volver a comprobar lo que ya hay en el destino: la transferencia no se inició y no se sobrescribió nada.",
  "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
  "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nEn el servidor no hay Papelera; la eliminación no se puede deshacer.",
  "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nLas carpetas se eliminan junto con todo su contenido.",
