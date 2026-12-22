@@ -58,15 +58,6 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private static let minimumPanesHeight: CGFloat = 220
     private var expandedConstraints: [NSLayoutConstraint] = []
 
-    private var keyField: NSTextField?
-    /// Polia okna „Pripojiť sa k serveru“, ktoré vyplní hľadanie v sieti.
-    private var discoveryFields: (kind: NSPopUpButton, server: NSTextField, port: NSTextField, button: NSButton)?
-    private var discovery: Discovery?
-    /// Číslo kontroly dostupnosti servera v okne „Pripojiť sa k serveru“; zavretie okna ho zvýši, takže neskorý výsledok sa zahodí.
-    private var pingGeneration = 0
-    private var pingCancel: ServerPing.Cancel?
-    private var pingRecheck: (() -> Void)?
-    private var pingObservers: [NSObjectProtocol] = []
     private var compare: CompareController?
     /// Počet rozbaľovaní z archívu, ktoré práve bežia (stráž vymazania a premenovania zariadenia).
     private var extracting = 0
@@ -323,6 +314,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 case .aiAgent: self.perform(.aiAgent)
                 case .spaceUsage: self.perform(.spaceUsage)
                 case .connect: self.connectDialog()
+                case .cloudStorages: self.connectDialog(tab: .cloud)
                 case .edit: self.editSelection()
                 case .refreshBoth: self.refreshPanes()
                 }
@@ -852,7 +844,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         switch command {
         case .filter: active.toggleFilter()
         case .connect: connectDialog()
-        case .cloud: cloudDialog()
+        case .cloud: connectDialog(tab: .cloud)
         case .openList: openFileList()
         case .forgetPair: forgetPairDialog()
         case .preview: active.togglePreview()
@@ -2012,174 +2004,29 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     // MARK: - Pripojenie k serveru
 
-    private func connectDialog() {
+    /// Okno „Pripojiť sa k serveru“ (karty Server a Cloud). Úložisko aj server sa otvoria v paneli, z ktorého sa okno otvorilo.
+    private func connectDialog(tab: ConnectWindow.Tab = .server) {
         let pane = active
-        let alert = NSAlert()
-        alert.messageText = L("Pripojiť sa k serveru")
-        alert.informativeText = L("SSH / SFTP: prehliadanie a prenos cez rsync. Použite tie isté údaje ako pre SFTP; server musí mať nainštalovaný rsync. SMB, AFP a NFS pripojí Finder ako disk a nájdete ho potom v ponuke Disky.")
-
-        let kind = NSPopUpButton()
-        kind.addItems(withTitles: ["SSH / SFTP", L("SMB (Windows, NAS)"), "AFP", "NFS"])
-        let server = NSTextField(string: "")
-        server.placeholderString = "server.example.com"
-        let user = NSTextField(string: "")
-        user.placeholderString = NSUserName()
-        let port = NSTextField(string: "")
-        port.placeholderString = "22"
-        let folder = NSTextField(string: "")
-        folder.placeholderString = L("/var/www  (prázdne = domovský priečinok)")
-        let favorite = NSButton(checkboxWithTitle: L("Pridať do obľúbených (len SSH)"), target: nil, action: nil)
-        favorite.state = .on
-        let name = NSTextField(string: "")
-        name.placeholderString = L("Názov v obľúbených (nepovinné)")
-        let key = NSTextField(string: "")
-        key.placeholderString = L("nepovinné – napr. ~/.ssh/id_ed25519")
-        keyField = key
-        let chooseKey = NSButton(title: L("Vybrať…"), target: self, action: #selector(chooseKeyFile))
-        chooseKey.bezelStyle = .rounded
-        let keyRow = NSStackView(views: [key, chooseKey])
-        keyRow.orientation = .horizontal
-        keyRow.spacing = 6
-        // Počítače v sieti ohlásené cez Bonjour (SSH, SMB) – výber vyplní server, port a typ.
-        let nearby = NSButton(title: L("V sieti…"), target: self, action: #selector(findNearby(_:)))
-        nearby.bezelStyle = .rounded
-        nearby.toolTip = L("Nájde počítače v miestnej sieti, ktoré ohlasujú SSH alebo zdieľanie súborov (Bonjour / mDNS)")
-        let serverRow = NSStackView(views: [server, nearby])
-        serverRow.orientation = .horizontal
-        serverRow.spacing = 6
-        discoveryFields = (kind, server, port, nearby)
-        // Odpovedá SSH port servera? Obyčajné TCP spojenie na pozadí, nič sa neprihlasuje.
-        let pingLabel = NSTextField(labelWithString: "")
-        pingLabel.lineBreakMode = .byTruncatingTail
-        let pingButton = NSButton(title: L("Overiť znova"), target: self, action: #selector(recheckPing))
-        pingButton.bezelStyle = .rounded
-        pingButton.controlSize = .small
-        pingButton.toolTip = L("Skúsi obyčajné TCP spojenie na port SSH servera: preloží meno (DNS dotaz) a krátko sa pripojí; neprihlasuje sa a nič neposiela")
-        let pingRow = NSStackView(views: [pingLabel, pingButton])
-        pingRow.orientation = .horizontal
-        pingRow.spacing = 8
-        pingGeneration += 1
-        // Kontrola beží `ssh -G` (vyhodnocuje aj `Match exec` z konfigurácie), preto sa nespúšťa pri každom opustení poľa:
-        // pri otvorení okna, po výbere z „V sieti…“ a na „Overiť znova“ hneď; pri ručnom písaní až 1 s po skončení úprav
-        // a len keď sa hodnota od poslednej kontroly zmenila.
-        var lastKey: String?
-        var debounce: DispatchWorkItem?
-        func recheck(manual: Bool = true) {
-            debounce?.cancel()
-            var host = server.stringValue.trimmingCharacters(in: .whitespaces)
-            let login = user.stringValue.trimmingCharacters(in: .whitespaces)
-            if kind.indexOfSelectedItem != 0 || host.isEmpty || !ServerPing.isValidAlias(host) {
-                pingGeneration += 1
-                pingCancel?.cancel()
-                lastKey = nil
-                pingLabel.stringValue = ""
-                pingButton.isEnabled = kind.indexOfSelectedItem == 0
-                return
-            }
-            if !login.isEmpty && !host.contains("@") && SSH.isValidHost("\(login)@\(host)") { host = "\(login)@\(host)" }
-            let number = Int(port.stringValue.trimmingCharacters(in: .whitespaces))
-            let key = ServerPing.checkKey(alias: host, port: number)
-            if !manual && !ServerPing.needsCheck(key: key, last: lastKey) { return }
-            lastKey = key
-            pingGeneration += 1
-            pingCancel?.cancel()
-            let cancel = ServerPing.Cancel()
-            pingCancel = cancel
-            let generation = pingGeneration
-            func show(_ status: ServerPing.Status) {
-                let look = ServerPing.description(status)
-                let text = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: look.color])
-                text.append(NSAttributedString(string: look.text, attributes: [.foregroundColor: NSColor.secondaryLabelColor]))
-                pingLabel.attributedStringValue = text
-            }
-            show(.checking)
-            pingButton.isEnabled = false
-            // Mimo hlavného vlákna (preklad mena a spojenie trvajú až 8 s); výsledok sa vráti na hlavné vlákno.
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                ServerPing.checkAll([(host, number)], cancel: cancel) { _, status in
-                    DispatchQueue.main.async {
-                        guard let self, self.pingGeneration == generation, self.discoveryFields != nil else { return }
-                        show(status)
-                        pingButton.isEnabled = true
-                    }
-                }
-            }
-        }
-        pingRecheck = { recheck(manual: true) }
-        // Po úprave servera, portu či používateľa sa overí znova po 1 s (Enter v poli ostáva na „Pripojiť“).
-        for field in [server, port, user] {
-            pingObservers.append(NotificationCenter.default.addObserver(forName: NSControl.textDidEndEditingNotification, object: field, queue: .main) { _ in
-                debounce?.cancel()
-                let item = DispatchWorkItem { [weak self] in
-                    guard let self, self.pingRecheck != nil, self.discoveryFields != nil else { return }
-                    recheck(manual: false)
-                }
-                debounce = item
-                DispatchQueue.main.asyncAfter(deadline: .now() + ServerPing.typingDebounce, execute: item)
-            })
-        }
-        kind.target = self
-        kind.action = #selector(recheckPing)
-
-        if let current = RemoteLocation(pane.path) {
-            let parts = current.host.split(separator: "@", maxSplits: 1).map(String.init)
-            server.stringValue = parts.last ?? current.host
-            if parts.count == 2 { user.stringValue = parts[0] }
-            folder.stringValue = current.path
-            if let saved = SSH.port(for: current.host) { port.stringValue = "\(saved)" }
-            if let savedKey = SSH.keyFile(for: current.host) { key.stringValue = savedKey }
-            name.stringValue = Preferences.favoriteNames[current.full] ?? ""
-        }
-
-        func label(_ text: String) -> NSTextField {
-            let field = NSTextField(labelWithString: text)
-            field.alignment = .right
-            return field
-        }
-        let grid = NSGridView(views: [
-            [label(L("Typ:")), kind],
-            [label("Server:"), serverRow],
-            [NSGridCell.emptyContentView, pingRow],
-            [label(L("Používateľ:")), user],
-            [label("Port:"), port],
-            [label(L("Kľúčový súbor:")), keyRow],
-            [label(L("Priečinok:")), folder],
-            [label(L("Názov:")), name],
-            [NSGridCell.emptyContentView, favorite],
-        ])
-        grid.rowSpacing = 8
-        grid.columnSpacing = 8
-        grid.column(at: 0).xPlacement = .trailing
-        server.widthAnchor.constraint(equalToConstant: 300).isActive = true
-        port.widthAnchor.constraint(equalToConstant: 70).isActive = true
-        grid.cell(for: port)?.xPlacement = .leading
-        grid.cell(for: kind)?.xPlacement = .leading
-        grid.setFrameSize(grid.fittingSize)
-        alert.accessoryView = grid
-        alert.addButton(withTitle: L("Pripojiť"))
-        alert.addButton(withTitle: L("Zrušiť"))
-        if FileZillaImport.isAvailable {
-            alert.addButton(withTitle: L("Importovať z FileZilly…"))
-        }
-        alert.window.initialFirstResponder = server
-        recheck()
-
-        alert.beginKeyedSheet(for: window) { [weak self] response in
+        let dialog = ConnectWindow(panePath: pane.path, tab: tab)
+        dialog.begin(on: window) { [weak self] result in
             guard let self else { return }
-            self.keyField = nil
-            self.discoveryFields = nil
-            self.discovery = nil
-            self.pingGeneration += 1
-            self.pingCancel?.cancel()
-            self.pingCancel = nil
-            self.pingRecheck = nil
-            self.pingObservers.forEach { NotificationCenter.default.removeObserver($0) }
-            self.pingObservers = []
-            if response == .alertThirdButtonReturn {
+            let server = dialog.server, user = dialog.user, port = dialog.port, folder = dialog.folder, key = dialog.key, name = dialog.name
+            let kind = dialog.kind, favorite = dialog.favorite
+            switch result {
+            case .cancel: return
+            case .importFileZilla:
                 DispatchQueue.main.async { self.importFromFileZilla() }
                 return
+            case .tools:
+                DispatchQueue.main.async { Dependencies.show() }
+                return
+            case .cloud(let storage):
+                guard let address = CloudAddress.format(storage) else { return }
+                pane.navigate(to: address)
+                pane.focus()
+                return
+            case .connect: break
             }
-            guard response == .alertFirstButtonReturn else { return }
             var host = server.stringValue.trimmingCharacters(in: .whitespaces)
             var login = user.stringValue.trimmingCharacters(in: .whitespaces)
             // Server sa dá napísať aj ako user@server.
@@ -2258,57 +2105,6 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             files.forEach { editor.edit($0.path) }
         } else {
             Editors.open(files.map { $0.url })
-        }
-    }
-
-    @objc private func findNearby(_ sender: NSButton) {
-        guard discovery == nil else { return }
-        sender.isEnabled = false
-        sender.title = L("Hľadám…")
-        let search = Discovery()
-        discovery = search
-        search.search { [weak self, weak sender] found in
-            guard let self, let sender else { return }
-            self.discovery = nil
-            sender.isEnabled = true
-            sender.title = L("V sieti…")
-            let menu = NSMenu()
-            if found.isEmpty {
-                let none = NSMenuItem(title: L("V sieti sa nič nenašlo (SSH, SMB)"), action: nil, keyEquivalent: "")
-                none.isEnabled = false
-                menu.addItem(none)
-            }
-            for item in found {
-                let entry = NSMenuItem(title: "\(item.name) – \(item.host)\(item.port == 22 || item.port == 445 ? "" : ":\(item.port)") (\(item.kind == "smb" ? "SMB" : "SSH"))",
-                                       action: #selector(self.nearbyChosen(_:)), keyEquivalent: "")
-                entry.target = self
-                entry.representedObject = item
-                menu.addItem(entry)
-            }
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
-        }
-    }
-
-    @objc private func nearbyChosen(_ sender: NSMenuItem) {
-        guard let item = sender.representedObject as? Discovery.Found, let fields = discoveryFields else { return }
-        fields.server.stringValue = item.host
-        fields.kind.selectItem(at: item.kind == "smb" ? 1 : 0)
-        fields.port.stringValue = item.kind == "ssh" && item.port != 22 ? "\(item.port)" : ""
-        pingRecheck?()
-    }
-
-    @objc private func recheckPing() { pingRecheck?() }
-
-    @objc private func chooseKeyFile() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.showsHiddenFiles = true
-        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh")
-        panel.message = L("Vyberte súbor so súkromným kľúčom (nie .pub)")
-        panel.prompt = L("Vybrať")
-        if panel.runModal() == .OK, let url = panel.url {
-            keyField?.stringValue = (url.path as NSString).abbreviatingWithTildeInPath
         }
     }
 
@@ -2398,24 +2194,6 @@ extension CommanderWindowController {
         guard panes.contains(where: { $0.isCloud }) else { return false }
         warn(CloudRefusal.title, message ?? CloudRefusal.feature)
         return true
-    }
-
-    /// Panel → Cloudové úložisko…: stav rclone a zoznam úložísk sa zisťuje na pozadí (jadro, rclone).
-    fileprivate func cloudDialog() {
-        statusLabel.stringValue = L("Zisťujem cloud…")
-        CloudController.shared.refresh(force: true) { [weak self] status in
-            guard let self else { return }
-            self.statusLabel.stringValue = ""
-            guard status.isReady else {
-                CloudUI.showMissing(status, window: self.window)
-                return
-            }
-            CloudUI.showStorages(status: status, parent: self.window) { [weak self] name in
-                guard let self, let address = CloudAddress.format(name) else { return }
-                self.active.navigate(to: address)
-                self.active.focus()
-            }
-        }
     }
 
     fileprivate func cloudMessage(_ text: String) -> String { CloudAddress.display(text, limit: 600) }

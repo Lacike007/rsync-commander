@@ -13,6 +13,8 @@ Nič sa nesťahuje ani neinštaluje; bez rclone sa táto časť preskočí a vyp
 """
 from __future__ import annotations
 
+import contextlib
+import signal
 import io
 import json
 import os
@@ -518,6 +520,68 @@ for bad in ("a b", "x;rm", "a\nb", "$(x)", "x" * 400):
         check(False, f"client_id {bad[:8]!r} sa odmietne")
     except rc.CloudError:
         check(True, f"client_id {bad[:8]!r} sa odmietne")
+# spoločný kľúč rclone: na jedinú otázku `config_shared_client_id` sa pri Drive bez client_id odpovie „true“ samo
+SHARED = {"Name": "config_shared_client_id", "Help": "Continue using the shared client_id anyway?", "Default": False, "DefaultStr": "false",
+          "Type": "bool", "Exclusive": True, "Examples": [{"Value": "true", "Help": "Yes"}, {"Value": "false", "Help": "No"}]}
+OTHER = {"Name": "config_change_team_drive", "Help": "Shared Drive?", "Default": False, "DefaultStr": "false", "Type": "bool",
+         "Exclusive": True, "Examples": SHARED["Examples"]}
+
+
+def oauth_run(name: str, service: str, spec: dict, **kwargs) -> tuple[list, list, str]:
+    """Jedno pridanie proti falošnému rcd: (otázky do okna, odpovede poslané rclone, text chyby)."""
+    canned(folder, "oauth", spec)
+    (folder / "fake" / "answers.jsonl").write_text("")
+    seen: list[str] = []
+    error = ""
+    try:
+        cloud.add_oauth(name, service, ask=lambda q: (seen.append(q["name"]), "false")[1], **kwargs)
+    except rc.CloudError as problem:
+        error = str(problem)
+    return seen, [json.loads(l)["result"] for l in (folder / "fake" / "answers.jsonl").read_text().splitlines()], error
+
+
+HINT = "vlastným kľúčom"
+seen, sent, error = oauth_run("sk1", "drive", {"questions": [SHARED, OTHER]})
+check(seen == ["config_change_team_drive"] and sent == ["true", "true", "false"] and not error and cloud.exists("sk1"),
+      f"Drive bez client_id: otázka o spoločnom kľúči sa zodpovie „true“ sama, iná ide do okna ({seen}, {sent}, {error})")
+seen, sent, error = oauth_run("sk2", "drive", {"questions": [OTHER]})
+check(seen == ["config_change_team_drive"] and sent == ["true", "false"] and not error, "Drive: rclone bez otázky o spoločnom kľúči funguje tiež")
+seen, sent, error = oauth_run("sk3", "drive", {"questions": [SHARED]}, client_id="123-abc", client_secret="GOCSPX-x")
+check(seen == ["config_shared_client_id"] and sent == ["true", "false"], f"Drive s vlastným client_id: na otázku sa samo neodpovedá ({seen}, {sent})")
+seen, sent, error = oauth_run("sk4", "onedrive", {"questions": [SHARED]})
+check(seen == ["config_shared_client_id"] and sent == ["true", "false"], "iná služba: na otázku sa samo neodpovedá")
+seen, sent, error = oauth_run("sk5", "drive", {"fail_at": 0})
+check(HINT in error and "SECRET123" not in error and not cloud.exists("sk5"), f"Drive so spoločným kľúčom: chyba prihlásenia ukáže na vlastný kľúč ({error})")
+seen, sent, error = oauth_run("sk6", "drive", {"fail_at": 0}, client_id="123-abc", client_secret="GOCSPX-x")
+check(error and HINT not in error, f"Drive s vlastným kľúčom: chyba bez dodatku o spoločnom kľúči ({error})")
+seen, sent, error = oauth_run("sk7", "dropbox", {"fail_at": 0})
+check(error and HINT not in error, "Dropbox: chyba bez dodatku o spoločnom kľúči")
+canned(folder, "oauth", {})
+# krátky zoznam úložísk pre ponuku priečinkov: po výpise, pridaní a odstránení; len meno a typ
+cloud.add_s3("menu1", "Minio", "AKIAMENU", "SECRETMENU")
+cache = Path(cloud.dir) / rc.STORAGES_CACHE
+check("menu1" in [r["name"] for r in rc.cached_storages(cloud.dir)] and b"SECRETMENU" not in cache.read_bytes() and b"AKIAMENU" not in cache.read_bytes(),
+      "zoznam pre ponuku: po pridaní obsahuje nové úložisko a žiadne tajomstvo")
+check(sys.platform == "win32" or stat.S_IMODE(cache.stat().st_mode) == 0o600, "zoznam pre ponuku: práva 0600")
+cloud.remove("menu1")
+check("menu1" not in [r["name"] for r in rc.cached_storages(cloud.dir)], "zoznam pre ponuku: po odstránení zmizne")
+calls_before = len(log_of(folder))
+rc.cached_storages(cloud.dir)
+check(len(log_of(folder)) == calls_before, "zoznam pre ponuku: čítanie nespúšťa rclone")
+cache.write_text(json.dumps([{"name": "gone", "type": "s3"}, {"name": "../x", "type": "s3"}, 5, {"name": "ok_x", "type": 7}]))
+check(rc.cached_storages(cloud.dir) == [{"name": "gone", "type": "s3", "service": "s3"}], "zoznam pre ponuku: nepriateľské položky sa zahodia")
+canned(folder, "lsjson", {"rc": 1, "err": ["didn't find section in config file"]})
+try:
+    cloud.list_dir("gone", "")
+    check(False, "odstránené úložisko hlási chybu")
+except rc.CloudError as problem:
+    check("neexistuje" in str(problem) and "gone" not in [r["name"] for r in rc.cached_storages(cloud.dir)],
+          f"odstránené úložisko: jasná chyba a zmizne zo zoznamu ({problem})")
+canned(folder, "lsjson", {})
+for text in ("{zle", "\xff"):
+    cache.write_bytes(text.encode("latin-1"))
+    check(rc.cached_storages(cloud.dir) == [], "zoznam pre ponuku: poškodený súbor je prázdny zoznam")
+cloud.remotes()
 # ďalšie otázky (výber disku)
 canned(folder, "oauth", {"questions": [
     {"Name": "config_type", "Help": "Type of connection\x1b[31m", "Default": "onedrive", "DefaultStr": "onedrive", "Type": "string", "Exclusive": True,
@@ -1150,6 +1214,53 @@ for bad in (["cloud", "add", "s3", "x1", "--provider", "Minio", "--access-key", 
         check(False, f"CLI odmietne tajomstvo v argumente {bad[3:5]}")
     except rscc.UsageError:
         check(True, f"CLI odmietne tajomstvo v argumente ({bad[-2]})")
+# CLI: Google Drive bez --client-id vypíše poznámku o spoločnom kľúči a pokračuje; s vlastným kľúčom ani pri inej službe nie
+added: list[tuple] = []
+quiet_cloud = type("C", (), {"add_oauth": lambda self, *a, **k: added.append(a)})()
+for service, own_id, noted in (("drive", "", True), ("drive", "123-abc", False), ("onedrive", "", False)):
+    errors, before = io.StringIO(), len(added)
+    with contextlib.redirect_stderr(errors), contextlib.redirect_stdout(io.StringIO()):
+        rscc.cloud_add(quiet_cloud, rc, [service, "gd"], {}, lambda flag, value=own_id: value if flag == "--client-id" else "")
+    said = errors.getvalue().count(rscc.T("Bez prípravy, ale Google pre tento kľúč obmedzuje nové prihlásenia a počas roka 2026 ho ruší, takže vás môže odmietnuť."))
+    check(errors.getvalue().count(rscc.T("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč.")) == said, f"CLI: cloud add {service}: rada o limite prihlásení ide s poznámkou")
+    relies = errors.getvalue().count(rscc.T("Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame vlastný kľúč.") if sys.platform.startswith("linux") else rscc.T("Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame oficiálnu appku Google Drive; disk sa potom ukáže medzi cloudovými úložiskami."))
+    check(relies == (1 if service == "drive" else 0), f"CLI: cloud add {service}: že to cez rclone nemusí fungovať, sa povie pri Google Drive raz")
+    check(said == (1 if noted else 0) and len(added) == before + 1, f"CLI: cloud add {service}, client_id „{own_id}“: poznámka {noted}, pridanie pokračuje")
+# Ctrl+C počas čakania na prehliadač so spoločným kľúčom: nezostane polovičné úložisko ani bežiaci rclone
+if sys.platform != "win32":
+    ctrl, ctrl_folder = new_cloud("ctrlc")
+    ctrl.remotes()
+    canned(ctrl_folder, "oauth", {"sleep": 60})
+    runner_script = base / "ctrlc_run.py"
+    runner_script.write_text(f"""import signal, sys
+signal.signal(signal.SIGINT, signal.default_int_handler)   # test na pozadí shellu dedí ignorované Ctrl+C
+sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
+import rsc_cloud as rc, rscc
+class Keys:
+    def get(self, account): return {ctrl.keystore.data!r}.get(account)
+    def set(self, account, password): return True
+cloud = rc.Cloud({str(ctrl_folder / "cloud")!r}, Keys(), {str(ctrl_folder / "bin" / "rclone")!r}, test_override=True)
+rscc.cloud_instance = lambda: (cloud, rc)
+rscc.open_local_url = lambda url: None   # test neotvára prehliadač
+sys.exit(rscc.cmd_cloud(["add", "drive", "gdctrl"]))
+""")
+    child = subprocess.Popen([sys.executable, str(runner_script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             start_new_session=True, env={**{k: v for k, v in os.environ.items() if not k.startswith(("DYLD_", "LD_", "RCLONE_"))},   # skoršie testy nechávajú otrávené premenné
+                                 "FAKE_DIR": str(ctrl_folder / "fake"), "RSYNCCOMMANDER_LANG": "sk"})
+    answers_file = ctrl_folder / "fake" / "answers.jsonl"
+    for _ in range(300):
+        if answers_file.exists() or child.poll() is not None:
+            break
+        time.sleep(0.1)
+    time.sleep(0.5)
+    half = answers_file.exists() and "gdctrl" in (ctrl_folder / "fake" / "remotes.json").read_text()
+    if child.poll() is None:
+        os.killpg(child.pid, signal.SIGINT)
+    _out, said_text = child.communicate(timeout=60)
+    left = [line for line in subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout.splitlines() if str(ctrl_folder / "bin") in line]
+    check(half and "gdctrl" not in (ctrl_folder / "fake" / "remotes.json").read_text() and child.returncode == rscc.EXIT_INTERRUPTED and not left,
+          f"CLI: Ctrl+C počas prihlásenia nezanechá polovičné úložisko ani rclone (kód {child.returncode}, {left})")
+    check("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč." + " (Ctrl+C)" in said_text, "CLI: pred čakaním sa povie, čo robiť pri limite prihlásení")
 split = rscc.cloud_split
 check(split("mys3:a/b", {"mys3"}) == ("mys3", "a/b") and split("other:a", {"mys3"}) is None and split("./mys3:a", {"mys3"}) is None and split("/mys3:a", {"mys3"}) is None,
       "CLI: MENO:cesta je cloud len pri nastavenom zdroji; ./meno:x je miestne")

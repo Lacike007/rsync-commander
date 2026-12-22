@@ -91,6 +91,8 @@ EN_TEXTS = {
     "Neplatná hodnota: %s": "Invalid value: %s",
     "Táto služba tu nie je podporovaná: %s": "This service is not supported here: %s",
     "Prihlásenie v prehliadači nebolo dokončené.": "The sign-in in the browser was not completed.",
+    "Spoločný kľúč rclone už môže byť zrušený. Pridajte úložisko s vlastným kľúčom (vlastný client_id a client_secret, postup je v návode).":
+        "rclone's shared key may already be retired. Add the storage with your own key (your own client_id and client_secret, see the guide).",
     "Úložisko sa vytvorilo, ale nepodarilo sa ho nájsť v zozname.": "The storage was created but could not be found in the list.",
     "Služba nepodporuje voľné miesto.": "The service does not report free space.",
     "Úložisko sa nedá odstrániť: %s": "The storage cannot be removed: %s",
@@ -1132,6 +1134,24 @@ class RcSession:
 
 # --- hlavná trieda ---------------------------------------------------------------------------------------------------------
 
+# Krátky zoznam úložísk (len meno, typ, služba – žiadne tajomstvo) vedľa konfigurácie: ponuka priečinkov ho ukáže hneď, bez rclone
+# a bez kľúčenky. Zapisuje ho jadro po každom úspešnom výpise, pridaní a odstránení (aj z `rscc cloud`).
+STORAGES_CACHE = "storages.json"
+
+
+def cached_storages(config_dir) -> list[dict]:
+    """[{name, type, service}] z posledného známeho stavu; poškodený alebo chýbajúci súbor = prázdny zoznam (nikdy nevyhodí výnimku)."""
+    try:
+        with open(Path(config_dir) / STORAGES_CACHE, "rb") as handle:
+            data = json.loads(handle.read(1 << 16).decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [{"name": item["name"], "type": item["type"], "service": service_of_type(item["type"])} for item in data[:200]
+            if isinstance(item, dict) and valid_name(item.get("name")) and isinstance(item.get("type"), str) and len(item["type"]) <= 40]
+
+
 class Cloud:
     """Všetko okolo rclone pre jednu konfiguráciu. Vlákna: metódy sa dajú volať súbežne (zoznam počas prenosu)."""
 
@@ -1305,6 +1325,22 @@ class Cloud:
         return done
 
     # -- zdroje
+    def remember_storages(self, remotes: list[dict]) -> None:
+        """Uloží krátky zoznam úložísk (atomicky, 0600). Chyba zápisu nič nepokazí – ponuka len ostane pri staršom zozname."""
+        if not self.dir.is_dir():
+            return
+        data = json.dumps([{"name": r["name"], "type": r["type"]} for r in remotes]).encode("utf-8")
+        temp = None
+        try:
+            handle, temp = tempfile.mkstemp(prefix=".storages-", dir=self.dir)   # vzniká s právami 0600
+            with os.fdopen(handle, "wb") as out:
+                out.write(data)
+            os.replace(temp, self.dir / STORAGES_CACHE)
+        except OSError:
+            if temp:
+                with contextlib.suppress(OSError):
+                    os.unlink(temp)
+
     def remotes(self) -> list[dict]:
         """[{name, type, service}] (zdroj s menom, ktoré nespĺňa pravidlá, sa zahodí; tajomstvá sa nikdy nevypisujú)."""
         done = self.run_ok(["listremotes", "--long"], cap=1 << 20)
@@ -1313,6 +1349,7 @@ class Cloud:
             match = re.fullmatch(r"([^\s:]+):\s+(\S+)", line.strip())
             if match and valid_name(match.group(1)):
                 out.append({"name": match.group(1), "type": match.group(2), "service": service_of_type(match.group(2))})
+        self.remember_storages(out)
         return out
 
     def exists(self, name: str) -> bool:
@@ -1396,6 +1433,9 @@ class Cloud:
 
     OAUTH_AUTO = {"config_is_local": "true"}   # odpovede, ktoré appka dá sama (prihlasuje sa vždy v prehliadači na tomto počítači)
     OAUTH_MAX_STEPS = 30
+    # Google Drive bez vlastného client_id: rclone (od 1.7x, staršie sa nepýtajú) sa spýta, či pokračovať so spoločným kľúčom, a predvolí
+    # „nie“. Používateľ si jednoduchú cestu zvolil v okne (kde je o kľúči povedané), preto sa na TÚTO jednu otázku odpovie „áno“.
+    SHARED_KEY_QUESTION = "config_shared_client_id"
 
     @staticmethod
     def question_of(option: dict) -> dict:
@@ -1430,6 +1470,8 @@ class Cloud:
             raise CloudError(T("Táto služba tu nie je podporovaná: %s") % service)
         if self.exists(name):
             raise CloudError(T("Úložisko „%s“ už existuje.") % name)
+        shared_key = service == "drive" and not client_id
+        signin_failed = False   # zlyhalo samotné prihlásenie (rclone), nie odpoveď z okna
         parameters: dict = {}
         hidden_answers: list[str] = []   # odpovede na otázky o hesle alebo kóde: nikdy v texte chyby
         for key, value in (("client_id", client_id), ("client_secret", client_secret)):
@@ -1446,10 +1488,19 @@ class Cloud:
                 on_url(match.group(0))
         try:
             with self.rcd_session(no_browser=True, on_line=line, cancel=cancel) as rcd:
-                status, reply = rcd.call("config/create", {"name": name, "type": info["type"], "parameters": parameters,
-                                                            "opt": {"nonInteractive": True}}, AUTH_TIMEOUT, cancel)
+                def request(method: str, body: dict) -> tuple[int, dict]:
+                    nonlocal signin_failed
+                    try:
+                        return rcd.call(method, body, AUTH_TIMEOUT, cancel)
+                    except CloudError:
+                        signin_failed = True
+                        raise
+
+                status, reply = request("config/create", {"name": name, "type": info["type"], "parameters": parameters,
+                                                          "opt": {"nonInteractive": True}})
                 for _step in range(self.OAUTH_MAX_STEPS + 1):
                     if status != 200 or reply.get("Error"):
+                        signin_failed = True
                         raise CloudError(clean_text(mask_values(str(reply.get("error") or reply.get("Error") or "rclone"), [client_id, client_secret, *hidden_answers]), 300))
                     state = reply.get("State")
                     if not state:
@@ -1460,6 +1511,8 @@ class Cloud:
                     if not isinstance(option, dict):
                         raise CloudError(T("rclone sa spýtal na niečo, čo tu nie je podporované."))
                     answer = self.OAUTH_AUTO.get(option.get("Name")) if isinstance(option.get("Name"), str) else None
+                    if shared_key and option.get("Name") == self.SHARED_KEY_QUESTION:
+                        answer = "true"
                     if answer is None:
                         question = self.question_of(option)
                         answer = ask(question) if ask is not None else question["default"]
@@ -1470,15 +1523,18 @@ class Cloud:
                             raise CloudError(T("Neplatná hodnota: %s") % question["name"])
                         if question["secret"]:
                             hidden_answers.append(answer)
-                    status, reply = rcd.call("config/update", {"name": name, "parameters": {}, "opt": {"nonInteractive": True, "continue": True,
-                                                                "state": state, "result": answer}}, AUTH_TIMEOUT, cancel)
+                    status, reply = request("config/update", {"name": name, "parameters": {}, "opt": {"nonInteractive": True, "continue": True,
+                                                              "state": state, "result": answer}})
         except BaseException as problem:
             # rclone zapíše zdroj už pri prvom kroku; nezanechať polovičný (zdroj pred začiatkom neexistoval, to sme overili)
             with contextlib.suppress(CloudError):
                 self.remove(name, quiet=True)
             if isinstance(problem, CloudError) and not isinstance(problem, Cancelled):
                 text = str(problem)
-                raise CloudError(text if text and not re.search(r"(?i)timed out|connection|EOF", text) else T("Prihlásenie v prehliadači nebolo dokončené.")) from None
+                message = text if text and not re.search(r"(?i)timed out|connection|EOF", text) else T("Prihlásenie v prehliadači nebolo dokončené.")
+                if shared_key and signin_failed:
+                    message += " " + T("Spoločný kľúč rclone už môže byť zrušený. Pridajte úložisko s vlastným kľúčom (vlastný client_id a client_secret, postup je v návode).")
+                raise CloudError(message) from None
             raise
         self._created(name)
 
@@ -1492,11 +1548,17 @@ class Cloud:
         done = self.run(["config", "delete", name])
         if done.rc != 0 and not quiet:
             raise CloudError(T("Úložisko sa nedá odstrániť: %s") % error_text(done.err_lines))
+        if done.rc == 0:
+            self.remember_storages([r for r in cached_storages(self.dir) if r["name"] != name])
 
     # -- práca v zdroji
     def list_dir(self, name: str, path: str = "", cancel=None) -> dict:
         spec = remote_spec(name, path)
-        done = self.run_ok(["lsjson", "--no-mimetype", "--", spec], timeout=SHORT_TIMEOUT, cap=LIST_CAP, cancel=cancel)
+        done = self.run(["lsjson", "--no-mimetype", "--", spec], timeout=SHORT_TIMEOUT, cap=LIST_CAP, cancel=cancel)
+        if done.rc != 0:
+            if not self.exists(name):   # odstránené inde: povedať to jasne (výpis úložísk ho zároveň vyradí z ponuky)
+                raise CloudError(T("Úložisko „%s“ neexistuje.") % name)
+            raise CloudError(error_text(done.err_lines, (self._password or "",)) or T("rclone zlyhal (kód %d).") % done.rc)
         entries, skipped, truncated = parse_lsjson(done.out.decode("utf-8", "replace"))
         return {"entries": entries, "skipped": skipped, "truncated": truncated}
 

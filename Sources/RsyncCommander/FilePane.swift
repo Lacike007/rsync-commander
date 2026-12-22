@@ -21,7 +21,7 @@ import Quartz
 import UniformTypeIdentifiers
 
 enum PaneCommand {
-    case switchPane, copy, move, newFolder, delete, rename, connect, edit, checksums, askAI, aiAgent, diffFiles, attributes, spaceUsage, refreshBoth
+    case switchPane, copy, move, newFolder, delete, rename, connect, edit, checksums, askAI, aiAgent, diffFiles, attributes, spaceUsage, refreshBoth, cloudStorages
 }
 
 final class PaneTableView: NSTableView {
@@ -209,7 +209,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         connect.bezelStyle = .rounded
         connect.target = self
         connect.action = #selector(connectTapped)
-        connect.toolTip = L("Pripojiť sa k serveru alebo sieťovému priečinku")
+        connect.toolTip = L("Pripojiť sa k serveru, sieťovému priečinku alebo cloudu")
 
         pathField.delegate = self
         pathField.placeholderString = L("/cesta alebo user@server:/cesta")
@@ -1037,6 +1037,17 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 }
             }
         }
+    }
+
+    @objc private func storageChosen(_ sender: NSMenuItem) {
+        guard let address = sender.representedObject as? String else { return }
+        focus()
+        navigate(to: address)
+    }
+
+    @objc private func cloudStoragesChosen() {
+        focus()
+        onCommand?(.cloudStorages)
     }
 
     @objc private func connectTapped() {
@@ -2135,13 +2146,24 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         }
 
         let clouds = Self.cloudPlaces()
-        if !clouds.isEmpty {
-            menu.addItem(.separator())
-            header(L("Cloudové úložiská"))
-            for cloud in clouds {
-                menu.addItem(place(cloud.title, cloud.path, #selector(placeChosen(_:))))
-            }
+        menu.addItem(.separator())
+        header(L("Cloudové úložiská"))
+        for cloud in clouds {
+            menu.addItem(place(cloud.title, cloud.path, #selector(placeChosen(_:))))
         }
+        // Nastavené úložiská rclone z posledného známeho zoznamu (súbor): bez rclone a bez Kľúčenky.
+        for storage in Cloud.cachedStorages() {
+            guard let address = CloudAddress.format(storage.name) else { continue }
+            let item = NSMenuItem(title: storage.label, action: #selector(storageChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = address
+            item.image = NSImage(systemSymbolName: "cloud", accessibilityDescription: nil)
+            menu.addItem(item)
+        }
+        let storages = NSMenuItem(title: L("Cloudové úložisko…"), action: #selector(cloudStoragesChosen), keyEquivalent: "")
+        storages.target = self
+        storages.image = NSImage(systemSymbolName: "cloud", accessibilityDescription: nil)
+        menu.addItem(storages)
 
         let recents = Preferences.recentDestinations
         if !recents.isEmpty {

@@ -211,12 +211,36 @@ enum Cloud {
     /// Len pre --cloud-selftest.
     nonisolated(unsafe) static var lastPrepareOnMainThread: Bool?
     /// Pevný odkaz na Google Cloud Console (len https).
-    static let googleConsole = "https://console.cloud.google.com/apis/credentials"
+    /// Stránky Google Cloud Console k štyrom krokom vlastného kľúča (pevné odkazy, len https).
+    static let googleDriveDownload = "https://www.google.com/drive/download/"
+    static let googleSteps = [
+        "https://console.cloud.google.com/projectcreate",
+        "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+        "https://console.cloud.google.com/auth/overview",
+        "https://console.cloud.google.com/auth/clients/create",
+    ]
 
     /// Odkaz na prihlásenie, ktorý sa smie otvoriť: len http(s)://127.0.0.1 alebo localhost s cestou /auth (rclone počúva lokálne).
     static func isLocalAuthURL(_ url: String) -> Bool {
         url.count <= 600 && !CloudAddress.hasControl(url)
             && url.range(of: #"^https?://(127\.0\.0\.1|localhost)(:\d{2,5})?/auth[^\s"']*$"#, options: .regularExpression) != nil
+    }
+
+    /// Len pre --cloud-selftest: iný súbor so zoznamom úložísk.
+    nonisolated(unsafe) static var testStoragesFile: String?
+
+    /// Posledný známy zoznam úložísk (meno a typ, žiadne tajomstvo), ktorý zapisuje jadro (rsc_cloud.STORAGES_CACHE) po každom výpise,
+    /// pridaní a odstránení. Ponuka priečinkov ho číta hneď: bez rclone a bez Kľúčenky.
+    static func cachedStorages() -> [(name: String, label: String)] {
+        let path = testStoragesFile ?? FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Application Support/RsyncCommander/cloud/storages.json"
+        guard let handle = FileHandle(forReadingAtPath: path) else { return [] }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 1 << 16), let list = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return [] }
+        let services = ["s3": "S3", "onedrive": "OneDrive", "dropbox": "Dropbox", "drive": "Google Drive", "protondrive": "Proton Drive"]
+        return list.prefix(200).compactMap { entry in
+            guard let item = entry as? [String: Any], let name = item["name"] as? String, CloudAddress.validName(name), let type = item["type"] as? String, type.count <= 40 else { return nil }
+            return (name, "\(name) (\(services[type] ?? CloudAddress.display(type, limit: 40)), rclone)")
+        }
     }
 
     static func serviceTitle(_ id: String) -> String {

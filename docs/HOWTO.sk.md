@@ -1556,18 +1556,18 @@ Appka má **vlastnú konfiguráciu rclone**, oddelenú od vášho `rclone.conf`.
 
 ### V okne (Linux, Windows a macOS)
 
-Na Macu je to isté okno v ponuke **Panel → Cloudové úložisko…** (vedľa *Pripojiť sa k serveru…*); na Linuxe a vo Windows je to **Súbor → Cloudové úložisko…**. V appke pre Mac má panel v cloude aj vlastnú ponuku pravého tlačidla (Otvoriť, Kopírovať do druhého panela (F5), Nový priečinok, Premenovať, Zmazať, Obnoviť), polia s tajomstvom sú zakryté a po odoslaní sa vyprázdnia a ukončenie appky počas prenosu do cloudu sa najprv opýta a potom rclone čisto zastaví. Ak rclone chýba, **Panel → Cloudové úložisko…** to vysvetlí a okno **Pomocné nástroje** ukazuje rclone s verziou a tlačidlom **Aktualizovať**.
+Úložiská sú na karte **Cloud** okna **Pripojiť sa k serveru**: sieťové tlačidlo panela (alebo `⌘K` / `Ctrl+K`) a karta **Cloud**. Otvorí sa aj priamo cez **Panel → Cloudové úložisko…** (Mac), **Súbor → Cloudové úložisko…** (Linux, Windows) alebo **Cloudové úložisko…** v ponuke priečinkového tlačidla panela. rclone sa spúšťa až po zobrazení karty Cloud. Úložisko sa otvorí v paneli, z ktorého sa okno otvorilo. Ponuka priečinkového tlačidla ukazuje aj vaše nastavené úložiská (napríklad *onedrive (OneDrive, rclone)*) vedľa cloudových priečinkov systému; klik ho otvorí v tom paneli. Ponuka ukazuje posledný známy zoznam a nič nespúšťa, preto sa úložiská nastavené staršou verziou objavia až po prvom otvorení karty Cloud. V appke pre Mac má panel v cloude aj vlastnú ponuku pravého tlačidla (Otvoriť, Kopírovať do druhého panela (F5), Nový priečinok, Premenovať, Zmazať, Obnoviť), polia s tajomstvom sú zakryté a po odoslaní sa vyprázdnia a ukončenie appky počas prenosu do cloudu sa najprv opýta a potom rclone čisto zastaví. Ak rclone chýba, karta Cloud to povie a okno **Pomocné nástroje** ukazuje rclone s verziou a tlačidlom **Aktualizovať**.
 
-**Súbor → Cloudové úložisko…** ukáže nastavené úložiská (názov a služba). **Pridať…** sa opýta na službu (S3, OneDrive, Dropbox, Google Drive, Proton Drive – posledná je označená ako *experimentálne*), na **názov** úložiska a na údaje služby:
+Karta **Cloud** ukáže nastavené úložiská (názov a služba). **Pridať…** sa opýta na službu (S3, OneDrive, Dropbox, Google Drive, Proton Drive – posledná je označená ako *experimentálne*), na **názov** úložiska a na údaje služby:
 
 - **S3:** poskytovateľ, adresa servera (endpoint), región, prístupový a tajný kľúč (tajný kľúč je zakrytý a pole sa po odoslaní vyprázdni).
 - **OneDrive, Dropbox:** netreba nič (voliteľne vlastný client_id a client_secret). Appka ukáže *Prihláste sa v prehliadači…* a odkaz na prihlásenie otvorí vo vašom prehliadači; **Zastaviť** ho zruší a nič polovičné nezostane. Otvorí sa vždy len odkaz na tento počítač (`127.0.0.1` / `localhost`). Ak sa rclone opýta ešte niečo (napríklad ktorý disk OneDrivu), objaví sa okno s výberom.
-- **Google Drive:** treba vlastný client_id a client_secret (pozri nižšie); v okne je tlačidlo, ktoré otvorí Google Cloud Console.
+- **Google Drive:** cez rclone nemusí fungovať (pozri [nižšie](#google-drive-tri-cesty)); na macOS a Windows odporúčame appku od Googlu.
 - **Proton Drive (experimentálne):** používateľ, heslo a prípadne kód dvojfázového overenia. rclone má tento modul v beta verzii; jediné kópie dôležitých súborov tam nedržte.
 
-Názov si volíte sami (písmená, číslice, `_` a `-`, 2 až 32 znakov); okno navrhne `onedrive`, `s3-2` a pod. a vetou povie, keď názov nie je platný alebo už existuje. **Odstrániť…** sa opýta na potvrdenie; súbory v cloude ostanú, odstráni sa len prístup appky. **Otvoriť v paneli** (alebo dvojklik) ukáže úložisko v aktívnom paneli.
+Názov si volíte sami (písmená, číslice, `_` a `-`, 2 až 32 znakov); okno navrhne `onedrive`, `s3-2` a pod. a vetou povie, keď názov nie je platný alebo už existuje. **Odstrániť…** sa opýta na potvrdenie; súbory v cloude ostanú, odstráni sa len prístup appky. **Otvoriť v paneli** (alebo dvojklik) ukáže úložisko v paneli. Keď sa prihlásenie v prehliadači skončí alebo zlyhá, alebo sa rclone na niečo opýta, appka sa vráti dopredu; po úspechu je nové úložisko vybrané a `Enter` ho otvorí. Ak systém appke nedovolí vziať popredie, o pozornosť požiada jej ikona v Docku alebo na paneli úloh.
 
-Ak rclone chýba, je príliš starý alebo nie je dôveryhodný, položka menu to vysvetlí, ukáže ako ho nainštalovať a má tlačidlo do **Pomocných nástrojov**, kde je rclone s verziou a tlačidlom **Aktualizovať**.
+Ak rclone chýba, je príliš starý alebo nie je dôveryhodný, karta Cloud to vysvetlí, ukáže ako ho nainštalovať a má tlačidlo do **Pomocných nástrojov**, kde je rclone s verziou a tlačidlom **Aktualizovať**.
 
 **Ktorému rclone appka verí.** Appka spustí len taký rclone, ktorý nemohol nikto iný podhodiť. Na macOS a Linuxe musí súbor, každý priečinok nad ním (až po `/`) a každý odkaz na ceste patriť vám alebo rootovi a nikto iný nesmie môcť zapisovať do súboru ani do jeho priečinka (spoločný priečinok ako `/tmp` sa prijme len ako vyššia úroveň, nikdy ako priečinok, v ktorom rclone leží). Vo Windowse appka práva k súborom nevie prečítať, preto prijíma len miesta chránené predvolene: `%ProgramFiles%`, `%ProgramFiles(x86)%` a váš vlastný profil (`%LOCALAPPDATA%`, `%USERPROFILE%`, kam rclone dáva winget a Scoop). rclone v priečinku ako `C:\tools` sa neprijme; presuňte ho na jedno z týchto miest.
 
@@ -1594,15 +1594,22 @@ Toto appka odmietne vetou (nikdy potichu): presun (F6), zrkadlenie a overenie, p
 
 Po kopírovaní sa porovnajú kontrolné súčty, kde ich služba má. Kde ich nemá (alebo len pri niektorých súboroch), appka otvorene povie, že sa overila len veľkosť. Zatiaľ nie je: presun, zrkadlenie, kopírovanie medzi dvoma cloudmi a plánované cloudové prenosy.
 
-### Google Drive potrebuje vlastný client ID
+### Google Drive: tri cesty
 
-Spoločný client_id rclone od Googlu sa v roku 2026 ruší, takže každý používateľ potrebuje vlastný:
+**Pripojenie Google Drive cez rclone nemusí fungovať.** O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Na macOS a Windows odporúčame oficiálnu appku od Googlu (prvá cesta), na Linuxe vlastný kľúč.
 
-1. Otvorte [Google Cloud Console](https://console.cloud.google.com/), vytvorte projekt (ľubovoľné meno).
-2. *APIs & Services → Library*: nájdite **Google Drive API** a zapnite ju.
-3. *APIs & Services → OAuth consent screen*: zvoľte *External*, vyplňte názov appky a svoj e-mail, pridajte seba ako *test user* (alebo appku publikujte, inak prihlásenie vyprší každých 7 dní).
-4. *Credentials → Create credentials → OAuth client ID*, typ **Desktop app**. Skopírujte client ID a client secret.
-5. V appke: *Súbor → Cloudové úložisko… → Pridať…* → Google Drive a vložte tie dve hodnoty. V termináli: `rscc cloud add drive gd --client-id … --client-secret …`.
+**1. Aplikácia od Googlu (macOS a Windows, odporúčané).** Nainštalujte [Google Drive for desktop](https://www.google.com/drive/download/) (v okne je tlačidlo **Stiahnuť Google Drive…**) a prihláste sa v nej. Disk sa potom v Rsync Commanderi objaví sám medzi **Cloudové úložiská** v ponuke priečinkového tlačidla (vo Windows je to aj samostatný disk, napríklad `G:`). rclone sa nepoužíva. Pre Linux taká aplikácia nie je.
+
+**2. Vlastný kľúč (odporúčaná cesta cez rclone).** *Pridať…* → Google Drive → **Vlastný kľúč (odporúčané)**. V okne je tlačidlo na každú stránku:
+
+1. [Vytvorte projekt](https://console.cloud.google.com/projectcreate) (ľubovoľný názov). Na ďalších stránkach skontrolujte, že je vybraný práve on.
+2. [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com): kliknite **Enable**.
+3. [Súhlas OAuth](https://console.cloud.google.com/auth/overview): **Get started**, názov aplikácie, váš e-mail, Audience **External**, **Create**. Potom v **Audience** kliknite **Publish app**. Kým je aplikácia v testovacom režime, musíte sa pridať ako testovací používateľ a prihlásenie vyprší po 7 dňoch. Ak je tlačidlo sivé, Google chce najprv v **Branding** adresu domovskej stránky a zásad ochrany súkromia.
+4. [Vytvorte klienta](https://console.cloud.google.com/auth/clients/create): Application type **Desktop app**, **Create**. Hneď skopírujte Client ID a Client secret a vložte ich do appky.
+
+Pri prihlásení Google upozorní, že aplikácia nie je overená: zvoľte **Advanced** a pokračujte (je to vaša aplikácia). Návod rclone uvádza aj oprávnenia na pridanie v *Data Access*; ak ich Google bude chcieť, pozrite [Making your own client_id](https://rclone.org/drive/#making-your-own-client-id). V termináli: `rscc cloud add drive gd --client-id … --client-secret …`.
+
+**3. Spoločný kľúč rclone.** Bez prípravy: zvoľte **Spoločný kľúč rclone** (v termináli: `rscc cloud add drive gd`). Google preň obmedzuje nové prihlásenia, takže vás môže odmietnuť stránkou, že aplikácia dosiahla limit nových prihlásení; rclone sa to nedozvie a ďalej čaká. Vtedy stlačte **Zastaviť** (v termináli `Ctrl+C`) a použite vlastný kľúč; polovičné úložisko po tom nezostane. Kľúč sa navyše [ruší a počas roka 2026 prestane fungovať](https://rclone.org/drive/#making-your-own-client-id); presný deň nie je uvedený. Keď prestane fungovať, úložisko odstráňte a pridajte znova s vlastným kľúčom.
 
 Client secret desktopovej aplikácie podľa Googlu nie je dôverný. Appka ho odovzdá rclone cez jeho overené ovládacie rozhranie, takže nie je v príkazovom riadku rclone; vidno ho len vtedy, ak ho napíšete do príkazu `rscc`, a to v riadku tohto príkazu.
 

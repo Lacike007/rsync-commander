@@ -126,7 +126,10 @@ def status() -> dict:
     message = ""
     if info["found"] and not info["too_old"]:
         try:
-            remotes = cloud.remotes() if cloud.config_state() != "missing" else []
+            if cloud.config_state() != "missing":
+                remotes = cloud.remotes()
+            else:
+                cloud.remember_storages([])
         except rc.CloudError as problem:
             message = str(problem)
     return {"info": info, "remotes": remotes, "message": message}

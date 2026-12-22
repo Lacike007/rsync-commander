@@ -1584,18 +1584,18 @@ The app keeps **its own rclone configuration**, separate from your own `rclone.c
 
 ### In the window (Linux, Windows and macOS)
 
-On the Mac the same window is **Panel → Cloud Storage…** (next to *Connect to Server…*); on Linux and Windows it is **File → Cloud Storage…**. In the Mac app a pane in the cloud also has its own right-click menu (Open, Copy to the other pane (F5), New folder, Rename, Delete, Refresh), secret fields are masked and emptied after sending, and quitting the app while a cloud transfer runs asks first and then stops rclone cleanly. If rclone is missing, **Panel → Cloud Storage…** explains it and the **Helper Tools** window lists rclone with its version and an **Update** button.
+The storages are on the **Cloud** tab of the **Connect to Server** window: the network button of a pane (or `⌘K` / `Ctrl+K`) and then the **Cloud** tab. It also opens directly with **Panel → Cloud Storage…** (Mac), **File → Cloud Storage…** (Linux, Windows) or **Cloud Storage…** in the folder button menu of a pane. rclone is asked only when the Cloud tab is shown. A storage opens in the pane the window was opened from. The folder button menu also lists your set-up storages (for example *onedrive (OneDrive, rclone)*) next to the cloud folders of the system; a click opens it in that pane. The menu shows the last known list and starts nothing, so storages set up with an older version appear after the Cloud tab has been opened once. In the Mac app a pane in the cloud also has its own right-click menu (Open, Copy to the other pane (F5), New folder, Rename, Delete, Refresh), secret fields are masked and emptied after sending, and quitting the app while a cloud transfer runs asks first and then stops rclone cleanly. If rclone is missing, **Panel → Cloud Storage…** says so on the Cloud tab and the **Helper Tools** window lists rclone with its version and an **Update** button.
 
-**File → Cloud Storage…** lists the storages that are set up (name and service). **Add…** asks for the service (S3, OneDrive, Dropbox, Google Drive, Proton Drive – the last one is marked *experimental*), a **name** for the storage and the details of the service:
+The **Cloud** tab lists the storages that are set up (name and service). **Add…** asks for the service (S3, OneDrive, Dropbox, Google Drive, Proton Drive – the last one is marked *experimental*), a **name** for the storage and the details of the service:
 
 - **S3:** provider, server address (endpoint), region, access key and secret key (the secret key is masked and the field is emptied as soon as it is sent).
 - **OneDrive, Dropbox:** nothing is needed (optionally your own client_id and client_secret). The app shows *Sign in in the browser…* and opens the sign-in link in your browser; **Stop** cancels it and leaves nothing half-created. Only a link to this computer (`127.0.0.1` / `localhost`) is ever opened. If rclone asks a further question (for example which OneDrive drive to use), it appears as a choice window.
-- **Google Drive:** needs your own client_id and client_secret (see below); the window has a button that opens the Google Cloud Console.
+- **Google Drive:** through rclone it may not work (see [below](#google-drive-three-ways)); on macOS and Windows we recommend Google's own app.
 - **Proton Drive (experimental):** user name, password and, if you use it, the two-factor code. rclone has this backend in beta; do not keep the only copy of important files there.
 
-The name is yours to choose (letters, digits, `_` and `-`, 2 to 32 characters); the window proposes `onedrive`, `s3-2` and so on and tells you in a sentence when a name is not valid or already taken. **Remove…** asks for confirmation; the files in the cloud stay, only the app's access is removed. **Open in pane** (or a double click) shows the storage in the active pane.
+The name is yours to choose (letters, digits, `_` and `-`, 2 to 32 characters); the window proposes `onedrive`, `s3-2` and so on and tells you in a sentence when a name is not valid or already taken. **Remove…** asks for confirmation; the files in the cloud stay, only the app's access is removed. **Open in pane** (or a double click) shows the storage in the pane. When a sign-in in the browser finishes or fails, or rclone asks a question, the app comes back to the front; after a success the new storage is selected and `Enter` opens it. If the system does not let the app take the focus, its Dock or taskbar icon asks for attention.
 
-If rclone is missing, too old or not trustworthy, the menu item explains it, shows how to install it and has a button for **Helper Tools**, where rclone is listed with its version and an **Update** button.
+If rclone is missing, too old or not trustworthy, the Cloud tab explains it, shows how to install it and has a button for **Helper Tools**, where rclone is listed with its version and an **Update** button.
 
 **Which rclone is trusted.** The app only runs an rclone that nobody else could have swapped. On macOS and Linux the file, every folder above it (up to `/`) and every link on the way must belong to you or to root, and nobody else may be able to write to the file or to its folder (a shared folder such as `/tmp` is accepted only as a higher level, never as the folder that holds rclone). On Windows the app cannot read file permissions, so it accepts only the places that are protected by default: `%ProgramFiles%`, `%ProgramFiles(x86)%` and your own profile (`%LOCALAPPDATA%`, `%USERPROFILE%`, which is where winget and Scoop put it). An rclone in a folder such as `C:\tools` is not accepted; move it to one of those places.
 
@@ -1622,15 +1622,22 @@ The app refuses these with an explanatory sentence (never silently): move (F6), 
 
 After copying, the checksums are compared where the service has them. Where it has none (or only for some files), the app says openly that only the size was verified. Not available yet: move, mirror, cloud-to-cloud copies and scheduled cloud transfers.
 
-### Google Drive needs your own client ID
+### Google Drive: three ways
 
-rclone's shared Google client_id is being retired in 2026, so every user needs an own one:
+**Connecting Google Drive through rclone may not work.** The sign-in is decided by Google and rclone; Rsync Commander has no influence on it. On macOS and Windows we recommend Google's official app (the first way); on Linux your own key.
 
-1. Open the [Google Cloud Console](https://console.cloud.google.com/), create a project (any name).
-2. *APIs & Services → Library*: find **Google Drive API** and enable it.
-3. *APIs & Services → OAuth consent screen*: choose *External*, fill in the app name and your e-mail, add yourself as a *test user* (or publish the app, otherwise the sign-in expires every 7 days).
-4. *Credentials → Create credentials → OAuth client ID*, type **Desktop app**. Copy the client ID and the client secret.
-5. In the app: *File → Cloud Storage… → Add…* → Google Drive, and paste the two values. In the terminal: `rscc cloud add drive gd --client-id … --client-secret …`.
+**1. Google's own app (macOS and Windows, recommended).** Install [Google Drive for desktop](https://www.google.com/drive/download/) (the window has the button **Download Google Drive…**) and sign in there. The disk then appears in Rsync Commander by itself among **Cloud storage** in the folder button menu (on Windows it is also a drive of its own, such as `G:`). rclone is not used. There is no such app for Linux.
+
+**2. Your own key (the recommended way through rclone).** *Add…* → Google Drive → **Own key (recommended)**. The window has a button for every page:
+
+1. [Create a project](https://console.cloud.google.com/projectcreate) (any name). Check that it is the selected project on the following pages.
+2. [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com): click **Enable**.
+3. [OAuth consent](https://console.cloud.google.com/auth/overview): **Get started**, app name, your e-mail, Audience **External**, **Create**. Then under **Audience** click **Publish app**. While the app is in testing mode you must add yourself as a test user and the sign-in expires after 7 days. If the button is greyed out, Google wants a home page and a privacy policy address under **Branding** first.
+4. [Create the client](https://console.cloud.google.com/auth/clients/create): Application type **Desktop app**, **Create**. Copy the Client ID and Client secret right away and paste them into the app.
+
+At sign-in Google warns that the app is not verified: choose **Advanced** and continue (it is your own app). rclone's guide also lists scopes to add under *Data Access*; see [Making your own client_id](https://rclone.org/drive/#making-your-own-client-id) if Google asks for them. In the terminal: `rscc cloud add drive gd --client-id … --client-secret …`.
+
+**3. rclone's shared key.** No preparation: choose **rclone's shared key** (in the terminal: `rscc cloud add drive gd`). Google limits new sign-ins for it, so it may refuse you with a page saying the app has reached its limit of new sign-ins; rclone does not learn about that and keeps waiting. Then press **Stop** (`Ctrl+C` in the terminal) and use your own key; no half-created storage stays behind. The key is also [being retired and will stop working during 2026](https://rclone.org/drive/#making-your-own-client-id); no exact day is given. When it stops, remove the storage and add it again with your own key.
 
 The client secret of a desktop application is not confidential in Google's own terms. The app passes it to rclone through rclone's authenticated control interface, so it does not appear in rclone's command line; only if you type it into an `rscc` command is it visible in that command's line.
 
