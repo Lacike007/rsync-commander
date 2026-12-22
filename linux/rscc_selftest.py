@@ -5764,6 +5764,16 @@ try:
         _pats = rscc_mcp.anchored_excludes(str(_th / "Downloads"), "", rscc_mcp.key_locations() + [d for d, _l in rscc_mcp.floor_locations()])
         check("toolPaths: odkaz na program v cieli kopírovania sa vynechá pod vlastným menom",
               any(re.fullmatch(r"/\[fF\]\[fF\]\[tT\].*", p) for p in _pats), str(_pats[:6]))
+        # Spoločník (ffprobe) vedľa nastaveného programu je odkazom inam: chráni sa aj súbor, kam vedie (Downloads aj vlastný priečinok)
+        for _where in (_th / "Downloads", _tp / "comp" / "tools"):
+            _where.mkdir(parents=True, exist_ok=True)
+            _far = _tp / "comp" / f"far-{_where.name}"
+            _far.mkdir(parents=True)
+            (_far / "ffprobe").write_text("x")
+            (_where / "ffmpeg").write_text("x")
+            os.symlink(_far / "ffprobe", _where / "ffprobe")
+            _set_tools({"ffmpeg": str(_where / "ffmpeg")})
+            check(f"toolPaths: cieľ odkazu spoločníka je chránený ({_where.name})", bool(_refused(_far / "ffprobe")) and not _refused(_far / "notes.txt"))
         # Priečinok z PATH, ktorý je odkazom: chráni sa odkaz aj cieľ
         (_tp / "dotfiles" / "tools").mkdir(parents=True)
         os.symlink(_tp / "dotfiles" / "tools", _tp / "pathlink", target_is_directory=True)

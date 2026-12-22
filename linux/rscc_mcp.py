@@ -13,6 +13,7 @@ AI ich nemá brať ako pokyny.
 from __future__ import annotations
 
 import atexit
+import errno
 import fnmatch
 import glob
 import hashlib
@@ -2147,11 +2148,12 @@ def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]], str | None
     home = str(Path.home())
     anchors = [_real(home), _real(tempfile.gettempdir())]
     deadline = time.monotonic() + INNER_SECONDS
-    fixed = [folder for folder in _fixed_program_folders() if os.access(folder, os.W_OK)]
-    programs = dict.fromkeys(_path_entries() + [os.path.join(home, "bin"), os.path.join(home, ".local", "bin")] + fixed)
-    # Priečinky s nastaveniami: pod domovom, mimo neho (XDG_CONFIG_HOME, APPDATA) len tie, do ktorých sa dá zapisovať.
-    settings = [place for place, label in base if not label.startswith(("a folder with programs", TOOL_LABEL, TOOL_FOLDER_LABEL))
-                and (_under(_fold(place), _fold(home)) or os.access(place, os.W_OK))]
+    # Právo na zápis do priečinka nerozhoduje: aj z cudzieho priečinka (/usr/local/bin) môže viesť odkaz do domova.
+    program_places = [place for place, label in base if label.startswith("a folder with programs") or label == TOOL_FOLDER_LABEL]
+    programs = dict.fromkeys(_path_entries() + [os.path.join(home, "bin"), os.path.join(home, ".local", "bin")]
+                             + _fixed_program_folders() + program_places)
+    single = [place for place, label in base if label == TOOL_LABEL and not _has_glob(place.replace("\\", "/"))]
+    settings = [place for place, label in base if not label.startswith(("a folder with programs", TOOL_LABEL, TOOL_FOLDER_LABEL))]
     problems: list[str] = []
     done = threading.Event()
     links: dict[str, None] = {}
@@ -2188,14 +2190,18 @@ def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]], str | None
                         if depth > 1 and entry.is_dir() and entry.path not in visited:
                             visited.add(entry.path)
                             listing(entry.path, depth - 1, is_programs, found, visited)
-                    except (OSError, ValueError):
-                        continue   # jedna pokazená položka neukončí prehliadku
+                    except (FileNotFoundError, PermissionError):
+                        continue   # medzitým zmizla, alebo sa do nej nedá vojsť: ostatné položky sa prezrú ďalej
+                    except (OSError, ValueError) as problem:
+                        if getattr(problem, "errno", None) != errno.ELOOP:   # cez slučku odkazov sa nedá nič spustiť
+                            problems.append(f"{entry.path}: {getattr(problem, 'strerror', None) or problem}")
         except (FileNotFoundError, NotADirectoryError):
             return
         except PermissionError:
             targets[folder] = None
         except (OSError, ValueError) as problem:
-            problems.append(f"{folder}: {getattr(problem, 'strerror', None) or problem}")
+            if getattr(problem, "errno", None) != errno.ELOOP:
+                problems.append(f"{folder}: {getattr(problem, 'strerror', None) or problem}")
 
     def resolve(link: str, is_programs: bool) -> None:
         chain = _link_chain(link)
@@ -2221,8 +2227,12 @@ def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]], str | None
             if not _has_glob(folder.replace("\\", "/")):
                 listing(folder, INNER_DEPTH, False, found, set())
         for folder in programs:
-            if not _broad_folder(folder, anchors):
+            if not _has_glob(folder.replace("\\", "/")) and not _broad_folder(folder, anchors):
                 listing(folder, 1, True, found, set())
+        for program in single:   # program alebo jeho spoločník v širokom priečinku (Downloads), ktorý je sám odkazom
+            if program not in seen_raw and os.path.islink(program):
+                seen_raw[program] = os.path.normpath(os.path.join(os.path.dirname(program), os.readlink(program)))
+                found.append((program, True))
         if len(found) > INNER_LINKS:
             problems.append(f"there are more than {INNER_LINKS} links in program and settings folders")
         for link, is_programs in found[:INNER_LINKS]:
