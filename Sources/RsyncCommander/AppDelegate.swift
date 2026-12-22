@@ -266,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard GlossaryEditor.confirmQuit() else { return .terminateCancel }   // rozpísaný slovník
         // Prepisovanie uprostred súboru by ho nechalo poškodený: najprv sa opýtať. Spýtame sa na všetko (vymazanie zariadenia,
         // ukladanie stôp, prepisovanie) a až keď je každá odpoveď „ukončiť“, zruší sa čokoľvek. „Počkať“ v ktoromkoľvek
         // dialógu nezruší nič.
