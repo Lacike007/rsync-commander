@@ -578,3 +578,21 @@ struct StartQueue<Item: Equatable> {
         return current
     }
 }
+
+/// Zoznam zdrojov pre jadro (--sources-file): cesty v UTF-8, každá ukončená NUL.
+enum SourcesFile {
+    /// Cesty zo súboru, alebo nil, keď zoznam nie je celý a v poriadku (chýba, je prázdny, useknutý, má prázdnu
+    /// položku, cestu s pomlčkou na začiatku alebo neplatné UTF-8). Vlastný dočasný súbor okna po prečítaní zmaže.
+    static func read(_ path: String) -> [String]? {
+        guard let data = FileManager.default.contents(atPath: path), data.last == 0 else { return nil }
+        var sources: [String] = []
+        for part in data.dropLast().split(separator: 0, omittingEmptySubsequences: false) {
+            guard let text = String(bytes: part, encoding: .utf8), !text.isEmpty, !text.hasPrefix("-") else { return nil }
+            sources.append(text)
+        }
+        if (path as NSString).lastPathComponent.hasPrefix("rsc-sources-") {
+            try? FileManager.default.removeItem(atPath: path)
+        }
+        return sources
+    }
+}

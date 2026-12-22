@@ -210,11 +210,20 @@ enum Shred {
         }
     }
 
-    /// Prázdne súbory nemajú na FAT/exFAT (a niektorých diskoch cez FUSE) stále číslo (inode): pri prázdnom bežnom súbore
-    /// v tom istom, už overenom priečinku preto iné číslo nevadí – nie je v ňom obsah, o ktorý by sa prišlo.
+    /// FAT, exFAT a FUSE: prázdny súbor tam nemá stále číslo (inode). Neznámy systém sa za taký nepovažuje.
+    static func unstableInodes(_ folder: String) -> Bool {
+        var fs = statfs()
+        guard statfs(folder, &fs) == 0 else { return false }
+        let kind = withUnsafePointer(to: &fs.f_fstypename) { $0.withMemoryRebound(to: CChar.self, capacity: Int(MFSTYPENAMELEN)) { String(cString: $0) } }.lowercased()
+        return kind == "msdos" || kind == "exfat" || kind.hasPrefix("fuse") || kind.hasPrefix("macfuse") || kind.hasPrefix("osxfuse")
+    }
+
+    /// Prázdne súbory nemajú na FAT/exFAT a diskoch cez FUSE stále číslo (inode): pri prázdnom bežnom súbore (len na
+    /// takom systéme) v tom istom, už overenom priečinku preto iné číslo nevadí – nie je v ňom obsah, o ktorý by sa prišlo.
     private static func same(_ st: stat, _ item: Item) -> Bool {
         st.st_dev == item.dev && (st.st_ino == item.ino
-            || (item.kind == .file && item.size == 0 && st.st_mode & S_IFMT == S_IFREG && st.st_size == 0))
+            || (item.kind == .file && item.size == 0 && st.st_mode & S_IFMT == S_IFREG && st.st_size == 0
+                && unstableInodes((item.path as NSString).deletingLastPathComponent)))
     }
 
     private static func overwrite(_ parent: Parent, _ item: Item, progress: (Int64) -> Void, cancelled: () -> Bool) throws {

@@ -302,7 +302,7 @@ final class GlossaryEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     private func finish(_ url: URL?) {
         result = url
-        if running { NSApp.stopModal() }
+        if running { ModalStop.stop(window) }
     }
 
     // MARK: tabuľka

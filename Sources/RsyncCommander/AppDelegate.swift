@@ -513,36 +513,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         // Najprv zistíme, čo by sa v cieli prepísalo; prenos sa spustí až po odpovedi.
         commander?.showStatus(L("Kontrolujem, čo už v cieli je…"))
+        let checked = Date()
         OverwriteCheck.run(options) { [weak self] result in
             guard let self else { return }
             // Pri kopírovaní, kde už v cieli všetko je, to povieme rovno – inak by to vyzeralo, že sa nič nestalo.
             if let result, result.nothingToDo, options.mode == .copy {
                 self.commander?.showStatus(L("V cieli už všetko je – nebolo čo kopírovať."))
-                NSApp.activate(ignoringOtherApps: true)
-                let alert = NSAlert()
-                alert.messageText = L("V cieli už všetko je")
-                alert.informativeText = L("Všetky súbory z výberu sú v cieli „\(options.destination)“ s rovnakou veľkosťou aj časom zmeny, preto sa nič nekopíruje a nie je ani čo prepísať.\n\nAk chcete istotu, že sa zhoduje aj obsah, dajte ho overiť kontrolnými súčtami.")
-                alert.addButton(withTitle: "OK")
-                alert.addButton(withTitle: L("Overiť obsah"))
-                if alert.runKeyed() == .alertSecondButtonReturn {
-                    var verify = options
-                    verify.mode = .verify
-                    self.start(verify, choice: choice)
+                self.askInTurn(options.shortTitle) {
+                    NSApp.activate(ignoringOtherApps: true)
+                    let alert = NSAlert()
+                    alert.messageText = L("V cieli už všetko je")
+                    alert.informativeText = L("Všetky súbory z výberu sú v cieli „\(options.destination)“ s rovnakou veľkosťou aj časom zmeny, preto sa nič nekopíruje a nie je ani čo prepísať.\n\nAk chcete istotu, že sa zhoduje aj obsah, dajte ho overiť kontrolnými súčtami.")
+                    alert.addButton(withTitle: "OK")
+                    alert.addButton(withTitle: L("Overiť obsah"))
+                    if alert.runKeyed() == .alertSecondButtonReturn {
+                        var verify = options
+                        verify.mode = .verify
+                        self.start(verify, choice: choice)
+                }
                 }
                 return
             }
-            guard let result, !result.conflicts.isEmpty else {
+            guard let result else {
                 self.start(options, choice: choice)
+                return
+            }
+            guard !result.conflicts.isEmpty else {
+                self.startChecked(options, choice: choice, shown: [:], skipped: [], since: checked)
                 return
             }
             // K odlišným súborom ešte zistíme veľkosti na oboch stranách, aby bolo vidno, čo sa čím prepíše.
             OverwriteCheck.details(result, options: options) { [weak self] target, source in
+                // Po jednom a mimo hlavnej fronty; odpoveď platí pre tento prenos (options), bez nej sa nič nespustí.
+                self?.askInTurn(options.shortTitle) { [weak self] in
+                    guard let self else { return }
+                    // Stav súborov pred otázkou – to, čo ukazuje.
+                    let seen = OverwriteRecheck.Snapshot(result: result, target: target, source: source)
+                        .stamped(options.destination).shown
+                    guard let skipped = OverwriteCheck.askEach(result, options: options, target: target, source: source) else {
+                        self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
+                        return
+                    }
+                    self.startChecked(options, choice: choice, shown: seen, skipped: skipped, since: checked)
+                }
+            }
+        }
+        return true
+    }
+
+    /// Spustí skontrolovaný prenos. Ak od kontroly do cieľa písal iný prenos (fronta beží aj počas otázok),
+    /// skontroluje sa znova a opýta sa na to, čo pribudlo.
+    private func startChecked(_ options: JobOptions, choice: StartChoice?, shown: [String: String], skipped: [String], since: Date) {
+        // Otázka „hneď alebo do fronty“ ešte pred kontrolou: aj počas nej sa do cieľa zapisuje.
+        if choice == nil, Preferences.whenBusy == .ask, jobs.contains(where: { $0.state.isActive }) {
+            askInTurn(options.shortTitle) { [weak self] in
                 guard let self else { return }
-                var final = options
-                guard let skipped = OverwriteCheck.askEach(result, options: options, target: target, source: source) else {
+                guard let decided = self.askWhenBusy(options) else {
                     self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
                     return
                 }
+                self.startChecked(options, choice: decided, shown: shown, skipped: skipped, since: since)
+            }
+            return
+        }
+        OverwriteRecheck.settle(
+            destination: options.destination, since: since, shown: shown, skipped: skipped,
+            touched: { [weak self] since in
+                guard let self else { return false }
+                return self.writes.touched(options.destination, since: since,
+                                           running: self.jobs.filter { $0.state == .running || $0.state == .paused }.map(\.options))
+            },
+            ended: { [weak self] in self?.writes.ended(options.destination, since: $0) ?? false },
+            check: { done in
+                OverwriteCheck.run(options) { result in
+                    guard let result else { return done(nil) }
+                    OverwriteCheck.details(result, options: options) { done(.init(result: result, target: $0, source: $1)) }
+                }
+            },
+            ask: { [weak self] fresh, answer in
+                self?.askInTurn(options.shortTitle) {
+                    answer(OverwriteCheck.askEach(fresh.result, options: options, target: fresh.target, source: fresh.source))
+                }
+            },
+            done: { [weak self] skipped, checked, seen in
+                guard let self else { return }
+                guard let skipped else {
+                    self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
+                    return
+                }
+                // Medzitým sa rozbehol iný prenos a treba sa opýtať, ako tento spustiť – a potom znova skontrolovať.
+                if choice == nil, Preferences.whenBusy == .ask, self.jobs.contains(where: { $0.state.isActive }) {
+                    self.startChecked(options, choice: nil, shown: seen, skipped: skipped, since: checked)
+                    return
+                }
+                var final = options
                 // Preskočené súbory sa z prenosu (aj z overenia) vynechajú.
                 if !skipped.isEmpty {
                     // Bez zoznamu by sa preskočené súbory prepísali – vtedy radšej prenos nespustiť.
@@ -554,9 +618,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                     final.skipListPath = list
                 }
                 self.start(final, choice: choice)
-            }
+            })
+    }
+
+    /// Cieľe, do ktorých prenosy tohto behu už zapísali.
+    private var writes = DestinationWrites()
+
+    /// Otázka k prenosu cez `ModalQueue`: kým sa nedá ukázať (otvorené je iné okno), stavový riadok a výpis povedia,
+    /// ktorý prenos čaká na odpoveď.
+    private func askInTurn(_ title: String, _ block: @escaping () -> Void) {
+        var noted = false
+        ModalQueue.run(onWait: { [weak self] in
+            noted = true
+            self?.commander?.showWaiting(L("„\(title)“ čaká na vašu odpoveď – zatvorte najprv otvorené okno."))
+        }) { [weak self] in
+            if noted { self?.commander?.showStatus("") }
+            block()
         }
-        return true
     }
 
     enum StartChoice { case now, queue }
@@ -710,6 +788,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private func jobFinished(_ job: RsyncJob) {
+        writes.finished(job.options)
         transfers?.update(job)
         updateStatus()
         commander?.jobChanged(job)
@@ -728,7 +807,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         switch job.state {
         case .succeeded:
             if job.options.mode == .verify {
-                showVerifyResult(job)
+                ModalQueue.run { [weak self] in self?.showVerifyResult(job) }
             } else {
                 flash("✓")
                 notify(title: job.options.shortTitle, body: job.statusText)
@@ -739,12 +818,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             if job.options.viaSSH != true, SSHFallback.failedForMissingRsync(job),
                let host = SSHFallback.remoteHost(job.options) {
                 RemoteLister.hostsWithoutRsync.insert(host)
-                NSApp.activate(ignoringOtherApps: true)
-                _ = SSHFallback.offer(job.options, host: host) { [weak self] ssh in self?.start(ssh) }
+                askInTurn(job.options.shortTitle) {
+                    NSApp.activate(ignoringOtherApps: true)
+                    _ = SSHFallback.offer(job.options, host: host) { [weak self] ssh in self?.start(ssh) }
+                }
                 break
             }
             notify(title: L("rsync zlyhal"), body: message)
-            showFailure(job, message: message)
+            ModalQueue.run { [weak self] in self?.showFailure(job, message: message) }
         default:
             break
         }

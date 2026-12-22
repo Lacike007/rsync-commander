@@ -3125,5 +3125,11 @@
  "AI": "IA",
  "MB/s": "Mo/s",
  "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Le programme d’installation téléchargé a changé entre-temps – rien n’est installé.",
- "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "%@ est introuvable, le mot de passe administrateur ne peut donc pas être demandé. Exécutez dans le Terminal :\n\n%@"
+ "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "%@ est introuvable, le mot de passe administrateur ne peut donc pas être demandé. Exécutez dans le Terminal :\n\n%@",
+ "„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "« %@ » : le nom contient des caractères qui ne peuvent pas être traités ici. Renommez-le.",
+ "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Le nom contient des caractères qui empêchent la mise à la corbeille : l’outil gio est absent.",
+ "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Le nom contient des caractères qui empêchent la mise à la corbeille.",
+ "Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Un autre programme (par exemple un antivirus) utilise le programme d’installation – réessayez dans un instant.",
+ "Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Éléments non exportés : %@. Leur nom contient des caractères hors UTF-8 qui empêcheraient l’app Mac de lire le fichier.",
+ "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "« %@ » attend votre réponse : fermez d’abord la fenêtre ouverte."
 }

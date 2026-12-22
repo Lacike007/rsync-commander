@@ -274,6 +274,11 @@ enum DeletionsTests {
         }
         check(identity(5, true).matches(identity(9, true)) && !identity(5, false).matches(identity(9, false))
               && !identity(5, true).matches(identity(9, false)), "prázdny súbor: iné číslo nevadí, pri neprázdnom áno")
+        // Na bežnom disku (APFS) má aj prázdny súbor stále číslo: úľava tam neplatí
+        let stableEmpty = base + "/stable empty"
+        fm.createFile(atPath: stableEmpty, contents: Data())
+        check(!Shred.unstableInodes(base) && DeleteIdentity.of(stableEmpty)?.empty == false,
+              "prázdny súbor na bežnom disku: iné číslo znamená iný súbor")
 
         // Otázka za iným listom: ukáže sa (a začne odpočítavať) až po ňom; naraz je len jedna
         Deletions.armDelay = 0.3
@@ -465,6 +470,21 @@ enum DeletionsTests {
         check(Deletions.jobs.count == 1, "duplicity: druhé mazanie z okna sa nespustí")
         check(spin(5) { !duplicates.deleting }, "duplicity: mazanie skončilo")
         check(((try? fm.contentsOfDirectory(atPath: doubles)) ?? []).count == 1, "duplicity: z trojice ostal jeden")
+
+        // Overenie pred prepisovaním beží na pozadí: kým beží, je výber zamknutý; po zavretí panela sa nič nezačne.
+        for name in ["one.txt", "two.txt", "three.txt"] { fm.createFile(atPath: doubles + "/" + name, contents: Data("same content".utf8)) }
+        for closeMeanwhile in [false, true] {
+            let checked = DuplicatesController(folder: doubles)
+            check(spin(10) { !checked.groups.isEmpty }, "duplicity/prepísať: skupina nájdená")
+            checked.markTapped()
+            var started = 0
+            checked.verifyBeforeShred { started += 1 }
+            check(checked.deleting && !checked.canMark && !checked.canTrash && started == 0, "duplicity/prepísať: počas overenia je výber zamknutý")
+            if closeMeanwhile { checked.closeTapped() }
+            check(spin(5) { !checked.deleting }, "duplicity/prepísať: overenie skončilo")
+            spin(0.2, until: { false })
+            check(started == (closeMeanwhile ? 0 : 1), "duplicity/prepísať: po zavretí panela sa nezačne nič (\(started))")
+        }
         spin(5, until: idle)
         return failed == 0 ? 0 : 1
     }

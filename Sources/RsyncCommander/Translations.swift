@@ -3979,6 +3979,7 @@ enum Translations {
         "Kôš nie je k dispozícii": "The trash is not available",
         "Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?": "These items cannot be moved to the trash. Delete them permanently?",
         "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Stopped. The folder “%@” was only partly deleted. Items deleted completely: %@ of %@",
+        "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "“%@” is waiting for your answer – close the open window first.",
     ]
     static let fr: [String: String] = [
         "AI": "IA",
@@ -6447,6 +6448,7 @@ enum Translations {
         "Kôš nie je k dispozícii": "La Corbeille n’est pas disponible",
         "Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?": "Ces éléments ne peuvent pas être placés dans la Corbeille. Les supprimer définitivement ?",
         "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Arrêté. Le dossier « %@ » n’a été supprimé qu’en partie. Éléments entièrement supprimés : %@ sur %@",
+        "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "« %@ » attend votre réponse : fermez d’abord la fenêtre ouverte.",
     ]
     static let es: [String: String] = [
         "AI": "IA",
@@ -8915,6 +8917,7 @@ enum Translations {
         "Kôš nie je k dispozícii": "La papelera no está disponible",
         "Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?": "Estos ítems no se pueden mover a la papelera. ¿Eliminarlos permanentemente?",
         "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Detenido. La carpeta «%@» solo se eliminó en parte. Elementos eliminados por completo: %@ de %@",
+        "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "«%@» espera su respuesta: cierre primero la ventana abierta.",
     ]
     static let cs: [String: String] = [
         "AI": "AI",
@@ -11383,6 +11386,7 @@ enum Translations {
         "Kôš nie je k dispozícii": "Koš není k dispozici",
         "Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?": "Tyto položky nelze přesunout do koše. Smazat je natrvalo?",
         "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Zastaveno. Složka „%@“ je smazána jen částečně. Úplně smazané položky: %@ z %@",
+        "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "„%@“ čeká na vaši odpověď – nejdřív zavřete otevřené okno.",
     ]
     static let pl: [String: String] = [
         "AI": "AI",
@@ -13851,6 +13855,7 @@ enum Translations {
         "Kôš nie je k dispozícii": "Kosz jest niedostępny",
         "Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?": "Tych elementów nie można przenieść do kosza. Usunąć je trwale?",
         "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Zatrzymano. Folder „%@” usunięto tylko częściowo. Elementy usunięte w całości: %@ z %@",
+        "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "„%@” czeka na Twoją odpowiedź – najpierw zamknij otwarte okno.",
     ]
 
     static func table(_ language: String) -> [String: String] {

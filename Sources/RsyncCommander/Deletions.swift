@@ -27,7 +27,8 @@ struct DeleteIdentity: Equatable {
         }
         return DeleteIdentity(device: st.st_dev, inode: st.st_ino, type: st.st_mode & S_IFMT,
                               parentDevice: parent!.0, parentInode: parent!.1,
-                              empty: st.st_mode & S_IFMT == S_IFREG && st.st_size == 0)
+                              // Prázdny súbor tam, kde jeho číslo nie je stále; inde platí číslo aj pri prázdnom.
+                              empty: st.st_mode & S_IFMT == S_IFREG && st.st_size == 0 && Shred.unstableInodes(folder))
     }
 
     static func of(_ path: String) -> DeleteIdentity? {
@@ -693,7 +694,7 @@ enum Deletions {
         quitting = true
         waiting = []
         if let window = question?.window {
-            if let parent = window.sheetParent { parent.endSheet(window, returnCode: .cancel) } else { NSApp.stopModal(withCode: .cancel) }
+            if let parent = window.sheetParent { parent.endSheet(window, returnCode: .cancel) } else { ModalStop.stop(window, code: .cancel) }
         }
         jobs.forEach { $0.cancel() }
         entries.forEach { $0.panel?.hide() }

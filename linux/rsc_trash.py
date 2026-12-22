@@ -4,7 +4,7 @@ PySide6 pri QFile.moveToTrash drží zámok interpretra (GIL), takže ani samost
 priečinok, stojí celé okno. Appka preto spustí samu seba v skrytom režime (FLAG) a cestu po ceste mu ju pošle na vstup.
 
 Protokol (riadky JSON): pomocník najprv pošle {"ready": true}; požiadavka {"path", "check", "expect"} dostane práve jednu
-odpoveď {"ok", "changed"?, "error"?}. Ďalšia sa posiela až po odpovedi: Zastaviť teda dokončí len rozrobenú položku a keď
+odpoveď {"ok", "changed"?, "error"?, "code"?}. Ďalšia sa posiela až po odpovedi: Zastaviť teda dokončí len rozrobenú položku a keď
 appka skončí či spadne, vstup sa zavrie, pomocník dokončí najviac tú jednu a skončí. Pomocník neberie cesty z príkazového
 riadka ani z prostredia, nevytvára okná, nesiaha na nastavenia a bez FLAG nerobí nič."""
 from __future__ import annotations
@@ -13,6 +13,7 @@ import contextlib
 import json
 import os
 import queue
+import shutil
 import stat
 import subprocess
 import sys
@@ -21,6 +22,42 @@ import threading
 FLAG = "--rsc-trash-worker"
 ON_WINDOWS = sys.platform == "win32"
 NO_WINDOW: dict = {"creationflags": 0x08000000} if ON_WINDOWS else {}
+
+
+def filesystem_type(folder: str) -> str:
+    """Druh súborového systému priečinka ("vfat", "exfat", "msdos", "FAT32", "ext4", "apfs"…); "" = nezistil sa."""
+    try:
+        if ON_WINDOWS:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            root, name = ctypes.create_unicode_buffer(32768), ctypes.create_unicode_buffer(64)
+            if kernel32.GetVolumePathNameW(os.path.abspath(folder), root, len(root)) \
+                    and kernel32.GetVolumeInformationW(root.value, None, 0, None, None, None, name, len(name)):
+                return name.value
+        elif sys.platform == "darwin":
+            import ctypes
+            libc = ctypes.CDLL(None)
+            call = getattr(libc, "statfs$INODE64", None) or libc.statfs
+            info = ctypes.create_string_buffer(4096)
+            if call(os.fsencode(folder), info) == 0:
+                return info.raw[72:88].split(b"\0")[0].decode("ascii", "replace")   # f_fstypename
+        else:
+            device = os.stat(folder).st_dev
+            number = f"{os.major(device)}:{os.minor(device)}"
+            with open("/proc/self/mountinfo", "rb") as table:
+                for line in table:
+                    fields = line.split()
+                    if len(fields) > 6 and fields[2].decode() == number and b"-" in fields[6:]:
+                        return fields[fields.index(b"-", 6) + 1].decode("ascii", "replace")
+    except (OSError, ValueError, AttributeError, IndexError):
+        pass
+    return ""
+
+
+def unstable_inodes(folder: str) -> bool:
+    """FAT, exFAT a FUSE: prázdny súbor tam nemá stále číslo (inode). Neznámy systém sa za taký nepovažuje."""
+    kind = filesystem_type(folder).lower()
+    return kind in ("vfat", "msdos", "exfat", "fat", "fat32") or kind.startswith(("fuse", "macfuse", "osxfuse"))
 
 
 def item_identity(path: str, parents: dict | None = None) -> tuple | None:
@@ -37,13 +74,14 @@ def item_identity(path: str, parents: dict | None = None) -> tuple | None:
                 parents[folder] = parent
     except (OSError, ValueError):
         return None
-    empty = stat.S_ISREG(info.st_mode) and info.st_size == 0
+    # Posledný údaj: prázdny súbor na systéme, kde jeho číslo nie je stále (len vtedy smie same_identity číslo prehliadnuť).
+    empty = stat.S_ISREG(info.st_mode) and info.st_size == 0 and unstable_inodes(folder)
     return (info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode), getattr(info, "st_reparse_tag", 0), *parent, empty)
 
 
 def same_identity(approved: tuple | None, now: tuple) -> bool:
-    """Je to stále to, čo sa schválilo? Prázdne súbory nemajú na FAT/exFAT (a niektorých diskoch cez FUSE) stále číslo
-    (inode), preto pri nich iné číslo v tom istom priečinku nevadí."""
+    """Je to stále to, čo sa schválilo? Prázdne súbory nemajú na FAT/exFAT a diskoch cez FUSE stále číslo (inode),
+    preto pri nich (a len tam) iné číslo v tom istom priečinku nevadí."""
     if approved is None:
         return False
     return approved == now or (approved[6] and now[6] and approved[0] == now[0] and approved[4:6] == now[4:6])
@@ -64,6 +102,45 @@ def com_apartment():
     finally:
         if result >= 0:
             ctypes.windll.ole32.CoUninitialize()
+
+
+# MARK: - Mená, ktoré Qt neprenesie
+
+def qt_safe(path: str) -> bool:
+    """Prejde cesta cez str → QString → str bez zmeny? PySide potichu zahodí osamelé náhradné znaky (mená mimo UTF-8, ktoré
+    Python drží ako U+DC80–DCFF), a z „report\\udcff.txt“ by sa stal iný, existujúci „report.txt“. Takú cestu Qt nikdy
+    nedostane. Pri inom kódovaní súborového systému ako UTF-8 by Qt zapísalo iné bajty, aj to je nie."""
+    if path[:1] in ("\ufeff", "\ufffe"):
+        return False   # začiatok mena, ktorý Qt berie ako značku poradia bajtov (zahodí ju alebo prehodí bajty)
+    try:
+        data = path.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return ON_WINDOWS or os.fsencode(path) == data
+
+
+class Unsafe(OSError):
+    """Takéto meno sa do Koša presunúť nedá. code: "windows" alebo "no-gio" (text prekladá appka)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def to_trash(path: str, qt_trash) -> bool:
+    """Jediná cesta k presunu do Koša (pomocník aj appka). `qt_trash(cesta)` dostane len meno, ktoré Qt neskomolí; iné
+    presunie na Linuxe „gio trash“ s menom v bajtoch a úspech platí, len keď položka naozaj zmizla."""
+    if qt_safe(path):
+        return qt_trash(path)
+    if ON_WINDOWS:
+        raise Unsafe("windows")
+    gio = shutil.which("gio")
+    if not gio:
+        raise Unsafe("no-gio")
+    full = os.path.abspath(path)
+    done = subprocess.run([os.fsencode(gio), b"trash", os.fsencode(full)], stdin=subprocess.DEVNULL,  # console-ok: not on Windows (gio)
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return done.returncode == 0 and not os.path.lexists(full)
 
 
 # MARK: - Pomocník
@@ -91,7 +168,9 @@ def serve(incoming, outgoing, trash) -> None:
                     if not say({"ok": False, "changed": True}):
                         return
                     continue
-            answer = {"ok": bool(trash(path))}
+            answer = {"ok": bool(to_trash(path, trash))}
+        except Unsafe as error:
+            answer = {"ok": False, "code": error.code}
         except Exception as error:  # noqa: BLE001 – chyba jednej položky sa ohlási, pomocník beží ďalej
             answer = {"ok": False, "error": str(error)}
         if not say(answer):

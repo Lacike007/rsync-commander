@@ -1090,6 +1090,210 @@ if (modeFlag("--pane-selftest") != nil) {
         check(q.submit(o1) == .runNow, "fronta štartov: po skončení sa rovnaký štart dá spustiť znova")
     }
     volumeMenuSelftest(check)
+    // Zoradenie a filter: označenie ostáva na tých istých súboroch (aj s riadkom „..“ navrchu).
+    do {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-sort-\(Platform.pid)").path
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        for (i, name) in ["a.txt", "b.txt", "c.txt", "d.txt"].enumerated() {
+            FileManager.default.createFile(atPath: dir + "/" + name, contents: Data(repeating: 1, count: [3, 1, 4, 2][i]))
+        }
+        let sorted = FilePane(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        sorted.navigate(to: dir)
+        func row(_ name: String) -> Int {
+            (0..<sorted.table.numberOfRows).first { sorted.tableView(sorted.table, typeSelectStringFor: nil, row: $0) == name } ?? -1
+        }
+        let saved = sorted.table.sortDescriptors
+        for chosen in [["b.txt"], ["a.txt", "c.txt"]] {
+            sorted.table.selectRowIndexes(IndexSet(chosen.map(row)), byExtendingSelection: false)
+            var kept = true
+            for key in ["size", "date", "name"] {
+                for ascending in [false, true] {
+                    sorted.table.sortDescriptors = [NSSortDescriptor(key: key, ascending: ascending)]
+                    sorted.tableView(sorted.table, sortDescriptorsDidChange: [])
+                    kept = kept && sorted.selectedEntries.map { $0.name }.sorted() == chosen
+                }
+            }
+            check(kept, "zoradenie podľa každého stĺpca oboma smermi: označené ostáva \(chosen)")
+        }
+        sorted.table.sortDescriptors = saved
+        try? FileManager.default.removeItem(atPath: dir)
+    }
+    // Hlásenia a otázky prenosov: po jednom, v poradí, žiadne sa nestratí a hlavná fronta pri nich beží ďalej.
+    do {
+        var log: [String] = []
+        var mainRan = false, ranInside = false
+        DispatchQueue.main.async {
+            ModalQueue.run {
+                log.append("1 začiatok")
+                DispatchQueue.main.async {
+                    ModalQueue.run { log.append("2") }
+                    ModalQueue.run { log.append("3") }
+                    mainRan = true
+                }
+                // Ako otvorené okno: vnorená slučka udalostí.
+                let end = Date().addingTimeInterval(5)
+                while !mainRan && Date() < end { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.1))
+                ranInside = mainRan
+                log.append("1 koniec")
+            }
+        }
+        let end = Date().addingTimeInterval(15)
+        while log.count < 4 && Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+        check(ranInside, "hlásenia: hlavná fronta počas otvoreného okna beží ďalej")
+        check(log == ["1 začiatok", "1 koniec", "2", "3"], "hlásenia: po jednom, v poradí, žiadne sa nestratí \(log)")
+    }
+    // Cudzie modálne okno (napr. „Preložiť“) a otázka prenosu nad ním: nič ju nesmie „zodpovedať“ za používateľa.
+    do {
+        let saved = (ModalState.modalWindow, ModalState.sheetOpen, ModalState.visible, ModalState.stopModal)
+        defer { (ModalState.modalWindow, ModalState.sheetOpen, ModalState.visible, ModalState.stopModal) = saved }
+        func window() -> NSWindow { NSWindow(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled], backing: .buffered, defer: true) }
+        let translate = window(), question = window(), gone = window()
+        var stack = [translate, question]
+        var sheet = false
+        var answered: [(NSWindow, NSApplication.ModalResponse)] = []
+        ModalState.modalWindow = { stack.last }
+        ModalState.sheetOpen = { sheet }
+        ModalState.visible = { $0 !== gone }
+        ModalState.stopModal = { code in answered.append((stack.removeLast(), code)) }
+        func spin(_ seconds: Double = 0.3) {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+        }
+        ModalStop.stop(translate, code: .alertFirstButtonReturn)
+        ModalStop.stop(gone, code: .alertFirstButtonReturn)
+        spin()
+        check(answered.isEmpty && stack.count == 2, "cudzia odpoveď na pozadí nezodpovie otázku navrchu")
+        stack.removeLast()   // používateľ zodpovedal otázku
+        spin()
+        check(answered.count == 1 && answered.first?.0 === translate && answered.first?.1 == .alertFirstButtonReturn && stack.isEmpty,
+              "po zatvorení otázky sa zavrie presne okno, ktorému odpoveď patrí (\(answered.count))")
+        var shown: [Int] = [], notes: [Int] = []
+        stack = [translate]
+        for n in 1...3 { ModalQueue.run(onWait: { notes.append(n) }) { shown.append(n) } }
+        spin()
+        check(shown.isEmpty && notes == [1, 2, 3], "nad cudzím modálnym oknom sa otázka neotvorí a každý prenos ohlási, že čaká \(shown) \(notes)")
+        stack = []
+        sheet = true
+        spin()
+        check(shown.isEmpty, "ani nad listom, ktorý čaká na odpoveď")
+        sheet = false
+        spin()
+        check(shown == [1, 2, 3] && notes == [1, 2, 3], "po zatvorení sa ukážu v poradí, žiadna sa nestratí \(shown) \(notes)")
+    }
+    // Kontrola prepísania a druhý prenos, ktorý do toho istého cieľa zapíše, kým je otvorená otázka.
+    do {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("rsc-stale-\(Platform.pid)").path
+        for sub in ["/src", "/other", "/dst"] { try? fm.createDirectory(atPath: dir + sub, withIntermediateDirectories: true) }
+        defer { try? fm.removeItem(atPath: dir) }
+        func put(_ path: String, _ text: String) { fm.createFile(atPath: dir + path, contents: Data(text.utf8)) }
+        put("/src/a.txt", "zdroj a"); put("/src/b.txt", "zdroj b"); put("/dst/a.txt", "staré a, iné"); put("/other/b.txt", "z druhého prenosu")
+        let first = JobOptions(sources: [dir + "/src"], destination: dir + "/dst", contentsOnly: true)
+        let second = JobOptions(sources: [dir + "/other"], destination: dir + "/dst", contentsOnly: true)
+        func wait(_ condition: () -> Bool) {
+            let end = Date().addingTimeInterval(30)
+            while !condition() && Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+        }
+        func look(_ done: @escaping (OverwriteRecheck.Snapshot?) -> Void) {
+            OverwriteCheck.run(first) { result in
+                guard let result else { return done(nil) }
+                OverwriteCheck.details(result, options: first) {
+                    done(OverwriteRecheck.Snapshot(result: result, target: $0, source: $1).stamped(first.destination))
+                }
+            }
+        }
+        var writes = DestinationWrites()
+        let since = Date()
+        var seen: OverwriteRecheck.Snapshot?
+        look { seen = $0 }
+        wait { seen != nil }
+        check(seen?.result.conflicts.map { $0.path } == ["a.txt"], "zostarnutá kontrola: pred druhým prenosom jeden konflikt")
+        var asked: [[String]] = [], checks = 0
+        var outcome: [[String]?] = []
+        func settle(since: Date, answer: [String]?) {
+            outcome = []
+            OverwriteRecheck.settle(destination: first.destination, since: since, shown: seen?.shown ?? [:], skipped: [],
+                                    touched: { writes.touched(first.destination, since: $0, running: []) },
+                                    ended: { writes.ended(first.destination, since: $0) },
+                                    check: { done in checks += 1; look(done) },
+                                    ask: { fresh, reply in asked.append(fresh.result.conflicts.map { $0.path }); reply(answer) },
+                                    done: { skipped, _, _ in outcome.append(skipped) })
+            wait { !outcome.isEmpty }
+        }
+        settle(since: since, answer: [])
+        check(checks == 0 && asked.isEmpty && outcome == [[]], "zostarnutá kontrola: bez cudzieho zápisu sa nekontroluje znova")
+        writes.finished(JobOptions(sources: ["/x"], destination: dir + "/inde"))
+        settle(since: since, answer: [])
+        check(checks == 0 && outcome == [[]], "zostarnutá kontrola: zápis inde nevadí")
+        // Súbor datovaný do budúcnosti, a ten istý s rovnakou veľkosťou zapísaný nanovo.
+        try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(1e7)], ofItemAtPath: dir + "/dst/a.txt")
+        seen = nil
+        look { seen = $0 }
+        wait { seen != nil }
+        var again: OverwriteRecheck.Snapshot?
+        look { again = $0 }
+        wait { again != nil }
+        check(again!.unshown(seen!.shown, skipped: [], destination: first.destination).result.conflicts.isEmpty,
+              "zostarnutá kontrola: nezmenený súbor (aj datovaný do budúcnosti) sa nepýta znova")
+        put("/dst/a.txt", "staré a, INÉ")
+        again = nil
+        look { again = $0 }
+        wait { again != nil }
+        check(again!.unshown(seen!.shown, skipped: [], destination: first.destination).result.conflicts.map { $0.path } == ["a.txt"],
+              "zostarnutá kontrola: prepísaný ukázaný súbor sa pýta znova")
+        put("/dst/a.txt", "staré a, iné")
+        seen = nil
+        look { seen = $0 }
+        wait { seen != nil }
+        // Druhý prenos naozaj zapíše do cieľa.
+        let job = RsyncJob(options: second, tool: .current)
+        var finished = false
+        job.onFinish = { writes.finished($0.options); finished = true }
+        job.start()
+        wait { finished }
+        settle(since: since, answer: ["b.txt"])
+        check(checks >= 1 && asked == [["b.txt"]] && outcome == [["b.txt"]],
+              "zostarnutá kontrola: opýta sa len na to, čo pribudlo \(asked) \(outcome)")
+        asked = []
+        settle(since: since, answer: nil)
+        check(outcome == [nil], "zostarnutá kontrola: bez odpovede sa prenos nespustí")
+        check(DestinationWrites.overlap(dir + "/dst", dir + "/dst/pod") && DestinationWrites.overlap(dir + "/dst/", dir)
+                && !DestinationWrites.overlap(dir + "/dst", dir + "/dst2") && DestinationWrites.overlap("srv:/a/b", "srv:/a")
+                && !DestinationWrites.overlap("srv:/a", "iny:/a") && !DestinationWrites.overlap("srv:/a", "/a"),
+              "zostarnutá kontrola: rovnaké a vnorené ciele")
+        check(DestinationWrites.overlap("srv:/data", "me@srv:/data/x") && !DestinationWrites.overlap("me@srv:/data", "me@iny:/data"),
+              "zostarnutá kontrola: server s menom a bez neho je ten istý")
+        // Zápis, ktorý začne aj skončí počas opakovanej kontroly, ktorá nič nové nenašla: skontroluje sa ešte raz.
+        func snapshot(_ files: [(String, String)]) -> OverwriteRecheck.Snapshot {
+            var result = OverwriteCheck.Result()
+            result.conflicts = files.map { OverwriteCheck.Conflict(path: $0.0, reason: "r") }
+            let infos = files.map { $0.1.isEmpty ? nil : OverwriteCheck.Info(size: Int64($0.1.count), date: nil) }
+            return .init(result: result, target: infos, source: infos.map { _ in nil })
+        }
+        func run(_ destination: String, shown: [String: String], rounds: [OverwriteRecheck.Snapshot], ends: [Bool], running: Bool)
+            -> (checks: Int, asked: [[String]], done: Int) {
+            var checks = 0, asked: [[String]] = [], finished = 0, clock = 0
+            OverwriteRecheck.settle(destination: destination, since: Date(), shown: shown, skipped: [],
+                                    touched: { _ in running || (clock < ends.count && ends[clock]) },
+                                    ended: { _ in clock < ends.count && ends[clock] },
+                                    check: { done in checks += 1; clock += 1; done(rounds[min(checks, rounds.count) - 1]) },
+                                    ask: { fresh, reply in asked.append(fresh.result.conflicts.map { $0.path }); reply([]) },
+                                    done: { _, _, _ in finished += 1 })
+            return (checks, asked, finished)
+        }
+        let seenA = snapshot([("a", "1")]), withB = snapshot([("a", "1"), ("b", "22")])
+        var outcome2 = run("/nikde", shown: seenA.stamped("/nikde").shown, rounds: [seenA, withB], ends: [true, true, false], running: false)
+        check(outcome2.checks == 2 && outcome2.asked == [["b"]] && outcome2.done == 1,
+              "zostarnutá kontrola: zápis skončený počas kontroly ju zopakuje \(outcome2)")
+        outcome2 = run("/nikde", shown: seenA.stamped("/nikde").shown, rounds: [seenA], ends: [], running: true)
+        check(outcome2.checks == 1 && outcome2.asked.isEmpty && outcome2.done == 1,
+              "zostarnutá kontrola: stále bežiaci prenos nezacyklí \(outcome2)")
+        // Server, súbor bez údajov (nad limit alebo zlyhaný stat): po cudzom zápise sa pýta znova, a to raz.
+        let unknown = snapshot([("c", "")])
+        outcome2 = run("srv:/x", shown: unknown.shown, rounds: [unknown], ends: [true], running: true)
+        check(outcome2.asked == [["c"]] && outcome2.done == 1, "zostarnutá kontrola: súbor na serveri bez údajov platí za neukázaný \(outcome2)")
+    }
     exit(failed == 0 ? 0 : 1)
 }
 
@@ -1111,6 +1315,7 @@ func volumeMenuSelftest(_ check: (Bool, String) -> Void) {
     list.forget()
     var started = Date()
     var names = (list.forMenu() ?? []).map(\.name)
+    check(list.forMenu()?.last?.external == false, "ponuka diskov: neodpovedajúci disk nemá ⏏")
     check(Date().timeIntervalSince(started) < 1.5 && names == ["Meno rsc-zdravy", "rsc-mrtvy"], "ponuka diskov: mŕtvy disk ju nezastaví \(names)")
     started = Date()
     _ = list.forMenu()
@@ -1175,6 +1380,36 @@ func slowDiskSelftest(base: String, _ check: (Bool, String) -> Void) {
     for _ in 0..<10 { gate.signal() }
     spin(2) { pane.path == here }
     check(pane.path == here, "pomalý disk: neexistujúci priečinok po odpovedi vráti späť \(pane.path)")
+    check(!pane.selftestBack.contains { $0.hasSuffix("/nie-je") }, "pomalý disk: neexistujúca cesta neostane v histórii")
+    // výsledky hľadania sa po neskorom „neexistuje“ vrátia
+    pane.showVirtual(title: "test", folder: here, paths: [base + "/x.txt"])
+    let back = pane.selftestBack
+    while gate.wait(timeout: .now()) == .success {}
+    pane.enterPath(slow + "/nie-je")
+    for _ in 0..<10 { gate.signal() }
+    spin(2) { pane.isVirtual }
+    check(pane.isVirtual && pane.path == here && pane.selftestBack == back, "pomalý disk: vrátia sa aj výsledky hľadania a história")
+    pane.navigate(to: here)
+    // priečinok s medzerou na konci: po neskorej odpovedi sa otvorí správny
+    try? FileManager.default.createDirectory(atPath: slow + "/medzera ", withIntermediateDirectories: true)
+    while gate.wait(timeout: .now()) == .success {}
+    pane.navigate(to: slow + "/medzera ")
+    for _ in 0..<10 { gate.signal() }
+    spin(2) { pane.path.hasSuffix("/medzera ") }
+    check(pane.path.hasSuffix("/medzera "), "pomalý disk: názov s medzerou na konci [\(pane.path)]")
+    // sledovanie: odchod a návrat, kým sa priečinok otváral
+    pane.navigate(to: here)
+    while gate.wait(timeout: .now()) == .success {}
+    pane.navigate(to: slow + "/d")
+    pane.navigate(to: here)
+    for _ in 0..<20 { gate.signal() }
+    spin(0.5) { false }
+    PathProbe.beforeAnswer = nil
+    pane.navigate(to: slow + "/d")
+    spin(1) { pane.selftestWatchedPath == pane.path }
+    check(pane.selftestWatchedPath == pane.path, "pomalý disk: po návrate sa priečinok sleduje")
+    PathProbe.beforeAnswer = { _ in gate.wait() }
+    pane.navigate(to: here)
     PathProbe.beforeAnswer = nil
     pane.enterPath(slow + "/nie-je")
     check(pane.path == here, "pomalý disk: keď disk odpovie, neexistujúci priečinok sa neotvorí")
@@ -2071,7 +2306,7 @@ if (modeFlag("--translate-selftest") != nil) {
             // „Preložiť“ slovník overí znova: zlý nechá okno otvorené s chybou, po oprave súboru sa pokračuje.
             let realFinish = TranslateDialog.finish
             var pressed = 0
-            TranslateDialog.finish = { pressed += 1 }
+            TranslateDialog.finish = { _ in pressed += 1 }
             write(newFile, "bez oddelovaca\n")
             window.translateClicked()
             spin(20) { !window.glossaryShown.checking }
@@ -4402,6 +4637,9 @@ if (modeFlag("--tools-selftest") != nil) {
         spin(0.3) { false }
         started = Date()
         slow.selftestClose()
+        slow.selftestClose()   // dvojklik na „Zastaviť“
+        check(["\(slow.selftestState.running)"], ["true"], "atribúty: dvojklik na Zastaviť okno nezavrie")
+        spin(0.6) { false }
         slow.selftestClose()   // disk neodpovedá: okno sa zavrie
         check([Date().timeIntervalSince(started) < 1 ? "hneď" : "čaká"], ["hneď"], "atribúty: okno sa dá zavrieť, keď disk neodpovedá")
         for _ in 0..<4 { gate.signal() }
@@ -6459,13 +6697,20 @@ if let flag = modeFlag("--overwrite-check"), flag + 2 < CommandLine.arguments.co
     if let i = rest.firstIndex(of: "--excludes"), i + 1 < rest.count { options.excludes = rest[i + 1]; rest.removeSubrange(i...(i + 1)) }
     if let i = rest.firstIndex(of: "--extra-args"), i + 1 < rest.count { options.extraArgs = rest[i + 1]; rest.removeSubrange(i...(i + 1)) }
     if let i = rest.firstIndex(of: "--files-from"), i + 1 < rest.count { options.filesFromPath = rest[i + 1]; rest.removeSubrange(i...(i + 1)) }
+    // Dlhý zoznam zdrojov zo súboru (príkazový riadok Windowsu); neúplný či nečitateľný = koniec, nič sa neporovná.
+    var listed: [String] = []
+    if let i = rest.firstIndex(of: "--sources-file"), i + 1 < rest.count {
+        guard let sources = SourcesFile.read(rest[i + 1]) else { print("chyba"); exit(1) }
+        listed = sources
+        rest.removeSubrange(i...(i + 1))
+    }
     if let i = rest.firstIndex(of: "--contents") { options.contentsOnly = true; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--no-archive") { options.archive = false; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--checksum-compare") { options.checksumCompare = true; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--keep-ds-store") { options.excludeDSStore = false; rest.remove(at: i) }
-    guard rest.count >= 2 else { print("chyba"); exit(1) }
+    guard rest.count >= (listed.isEmpty ? 2 : 1) else { print("chyba"); exit(1) }
     options.destination = rest[0]
-    options.sources = Array(rest[1...])
+    options.sources = Array(rest[1...]) + listed
     OverwriteCheck.run(options) { result in
         guard let result else { print("chyba"); exit(1) }
         print("new=\(result.newFiles) conflicts=\(result.conflicts.count) other=\(result.otherChanges)")
@@ -6552,6 +6797,17 @@ if let flag = modeFlag("--headless") {
         options.skipListPath = rest[i + 1]
         rest.removeSubrange(i...(i + 1))
     }
+    // Zdroje zo súboru namiesto argumentov: okno vo Windowse ich tak posiela, keď by sa nezmestili do príkazového
+    // riadka (32 767 znakov). Súbor, ktorý sa nedá celý prečítať, prenos zastaví ešte pred prvým krokom.
+    var listed: [String] = []
+    if let i = rest.firstIndex(of: "--sources-file"), i + 1 < rest.count {
+        guard let sources = SourcesFile.read(rest[i + 1]) else {
+            FileHandle.standardError.write(Data("--sources-file: zoznam sa nedá prečítať\n".utf8))
+            exit(2)
+        }
+        listed = sources
+        rest.removeSubrange(i...(i + 1))
+    }
     // Korene sieťových diskov z okna (Linux, Windows): {"koreň": "server|zdieľanie", …}; jadro ich overí samo pred
     // štartom aj medzi fázami (zlúčia sa s tým, čo nájde samo).
     if let i = rest.firstIndex(of: "--network-roots"), i + 1 < rest.count {
@@ -6608,7 +6864,7 @@ if let flag = modeFlag("--headless") {
     if let i = rest.firstIndex(of: "--skip-existing") { options.ignoreExisting = true; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--no-links") { options.noLinks = true; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--update-only") { options.updateOnly = true; rest.remove(at: i) }
-    guard rest.count >= 3, let mode = JobMode(rawValue: rest[0]) else {
+    guard rest.count >= (listed.isEmpty ? 3 : 2), let mode = JobMode(rawValue: rest[0]) else {
         FileHandle.standardError.write(Data("použitie: --headless <mode> <cieľ> <zdroj>...\n".utf8))
         exit(2)
     }
@@ -6617,7 +6873,7 @@ if let flag = modeFlag("--headless") {
     if let i = rest.firstIndex(of: "--print-command") { printCommand = true; rest.remove(at: i) }
     options.mode = mode
     options.destination = rest[1]
-    options.sources = Array(rest[2...])
+    options.sources = Array(rest[2...]) + listed
     if printCommand {
         print(RsyncCommand.display(phase: .transfer(removeSources: false), options: options, tool: .current))
         exit(0)

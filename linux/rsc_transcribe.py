@@ -600,7 +600,7 @@ def save_state(state: dict, path: str, sync: bool = False) -> None:
     handle, temp = tempfile.mkstemp(prefix=".rsc-transcribe-state-", dir=folder)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as out:
-            json.dump(state, out, ensure_ascii=False, separators=(",", ":"))
+            json.dump(state, out, separators=(",", ":"))   # ASCII: cesta mimo UTF-8 sa dá zapísať
             out.flush()
             if sync:
                 os.fsync(out.fileno())

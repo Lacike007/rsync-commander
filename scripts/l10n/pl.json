@@ -3125,5 +3125,11 @@
  "AI": "AI",
  "MB/s": "MB/s",
  "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Pobrany instalator w międzyczasie się zmienił – nic nie zostanie zainstalowane.",
- "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Brakuje %@, dlatego nie można poprosić o hasło administratora. Uruchom w Terminalu:\n\n%@"
+ "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Brakuje %@, dlatego nie można poprosić o hasło administratora. Uruchom w Terminalu:\n\n%@",
+ "„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "„%@”: nazwa zawiera znaki, których nie można tu obsłużyć. Zmień ją.",
+ "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Nazwa zawiera znaki, z którymi nie można przenieść do kosza – brakuje narzędzia gio.",
+ "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Nazwa zawiera znaki, z którymi nie można przenieść do kosza.",
+ "Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Instalator jest teraz zajęty przez inny program (na przykład antywirus) – spróbuj ponownie za chwilę.",
+ "Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Pominięte pozycje: %@. Ich nazwy zawierają znaki spoza UTF-8, przez które aplikacja na Macu nie odczytałaby pliku.",
+ "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "„%@” czeka na Twoją odpowiedź – najpierw zamknij otwarte okno."
 }

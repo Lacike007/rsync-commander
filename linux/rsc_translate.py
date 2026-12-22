@@ -3419,7 +3419,7 @@ def save_state(state: dict, path: str) -> None:
     handle, temp = tempfile.mkstemp(prefix=".rsc-translate-state-", dir=folder)   # mkstemp: práva 0600
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as out:
-            json.dump(state, out, ensure_ascii=False)
+            json.dump(state, out)   # ASCII: cesta mimo UTF-8 sa dá zapísať
             out.flush()
             os.fsync(out.fileno())
         os.replace(temp, path)

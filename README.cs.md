@@ -63,6 +63,12 @@ svazků disku, filmy 4K na Chromecastu převedené na 1080p, nativní verze pro 
 
 | | |
 |---|---|
+| ![Nabídka po pravém kliknutí na dokument s Rychlými akcemi: zabalit, vytvořit PDF, přeložit](docs/screenshots/cs/context-menu.png) | ![Rychlé akce pro tři fotky: zabalit, převést, PDF, rozpoznat text, otočit, přeložit](docs/screenshots/cs/context-image.png) |
+| **Pravý klik na dokument** | **Pravý klik na fotky** |
+| ![Rychlé akce pro nahrávku přednášky: přepis řeči, zvukové stopy a titulky, překlad](docs/screenshots/cs/context-media.png) | ![Pravý klik s podnabídkou AI: zeptat se na označené soubory nebo otevřít AI agenta ve složce](docs/screenshots/cs/context-ai.png) |
+| **Pravý klik na video** | **AI z pravého kliknutí** |
+| ![Pomocné nástroje pro zvuk a video: jeden chybí a je u něj příkaz k instalaci, jeden má vlastní cestu](docs/screenshots/cs/helper-media.png) | ![Návrh roztřídit osm souborů do čtyř složek, každý řádek lze odznačit](docs/screenshots/cs/ai-tidy.png) |
+| **Kontroluje pomocné nástroje** | **Roztřídit složku** |
 | ![Nabídka AI](docs/screenshots/cs/ai-menu.png) | ![Nastavení – AI s klíčem](docs/screenshots/cs/settings-ai.png) |
 | **Nabídka AI** vedle Nástrojů | **Nastavení → AI** – Claude, OpenAI, Gemini nebo místní model |
 | ![Nabídka Nástroje](docs/screenshots/cs/tools.png) | ![Porovnání složek](docs/screenshots/cs/compare.png) |

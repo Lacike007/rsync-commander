@@ -164,12 +164,35 @@ with zipfile.ZipFile(work / "archív.zip", "w") as archive:
     archive.writestr("vnútri/dokument.txt", "z archívu\n")
     archive.writestr("koreň.txt", "koreň\n")
 
-QSettings("rsync-commander", "rsync-commander-selftest").clear()
+# Vlastné meno pre každý beh: na Windowse a macOS sú nastavenia spoločné a súbežný test by ich zmazal.
+SETTINGS_NAME = f"rsync-commander-selftest-{os.getpid()}"
+QSettings("rsync-commander", SETTINGS_NAME).clear()
 # Celý test si nastavenia (obľúbené, porty, voľby) píše do vlastného súboru, nie do používateľovho.
-rc.QSettings = lambda *a, **k: QSettings("rsync-commander", "rsync-commander-selftest")
+rc.QSettings = lambda *a, **k: QSettings("rsync-commander", SETTINGS_NAME)
 # Kôš vysýpa okno samo: nástroj systému by siahol aj na koše na iných diskoch.
 rc.TRASH_TOOLS = ()
 app = QApplication(sys.argv)
+# Upratovanie pamäte: kruh s oknom sa smie zrušiť len v hlavnom vlákne, aj keď odpad robí vlákno na pozadí.
+import gc  # noqa: E402
+rc.collect_garbage_in_gui_thread(app)
+_freed: list = []
+
+
+def _make_cycle() -> None:
+    class Cycle:
+        def __del__(self) -> None:
+            _freed.append(threading.current_thread() is threading.main_thread())
+    first = Cycle()
+    first.me = first
+
+
+for _ in range(3):
+    _make_cycle()
+_worker = threading.Thread(target=lambda: [[].append([{}]) or (lambda c: c.append(c))([]) for _ in range(20000)])
+_worker.start()
+_worker.join()
+check(not gc.isenabled() and not _freed, f"pamäť: vlákno na pozadí neupratuje ({_freed})")
+check(wait(lambda: len(_freed) == 3, 20) and all(_freed), f"pamäť: upratuje hlavné vlákno ({_freed})")
 window = rc.MainWindow()
 window.show()
 check(rc.ENGINE is not None, f"jadro nájdené: {rc.ENGINE}")
@@ -778,6 +801,7 @@ check(window.trash_count() == 0 and not any((base / "data" / "Trash" / "info").i
 # --- Mazanie na pozadí: okno priebehu, Zastaviť, Skryť, otázka po neúspechu, ukončenie, duplicity -------------------------
 # Kôš sa tu nepoužíva: presun doň nahrádza pomalý presun do priečinka testu.
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QImage  # noqa: E402
 
 del_base = base / "mazanie"
 del_bin = del_base / "bin"
@@ -1350,6 +1374,207 @@ rc.TRASH_HELPER, rc.TRASH_HELPER_COMMAND = sys.platform != "darwin", None
 
 rc.move_to_trash_one = _real_to_trash
 window.set_active(window.right)
+
+# Mená, ktoré Qt neprenesie (mimo UTF-8): „ab.txt“ vedľa „a\\udcffb.txt“ sa nikdy nesmie zameniť
+_bad, _good = "a\udcffb.txt", "ab.txt"
+check(rsc_trash.qt_safe("žltý ✓ 😀.txt") and not rsc_trash.qt_safe(_bad) and not rsc_trash.qt_safe("a\ud800b"),
+      "mená: čo Qt neprenesie, sa pozná")
+check(rc.shown_name(_bad) == "a\ufffdb.txt" and rc.shown_name(_good) == _good, "mená: na zobrazenie s náhradným znakom")
+_names_dir, _ = made_up("odd names", 0)
+_bad_path, _good_path = str(_names_dir / _bad), str(_names_dir / _good)
+Path(_good_path).write_bytes(b"keep me")
+try:
+    Path(_bad_path).write_bytes(b"trash me")
+    _real_names = True
+except (OSError, ValueError):
+    _real_names = False   # macOS také meno nevytvorí: beží náhrada
+_qt_got: list = []
+_gio_got: list = []
+_gio_code = [0]
+
+
+def _fake_gio(argv, **_kw):
+    _gio_got.append(argv)
+    if _real_names and _gio_code[0] == 0:
+        os.replace(argv[2], os.fsencode(del_bin / f"gio-{time.monotonic_ns()}"))
+    return _sp.CompletedProcess(argv, _gio_code[0])
+
+
+_saved = (rsc_trash.subprocess.run, rsc_trash.shutil.which, rsc_trash.ON_WINDOWS)
+rsc_trash.subprocess.run, rsc_trash.shutil.which, rsc_trash.ON_WINDOWS = _fake_gio, lambda _n: "/usr/bin/gio", False
+try:
+    _moved = rsc_trash.to_trash(_bad_path, _qt_got.append)
+    check(_moved and not _qt_got and _gio_got == [[b"/usr/bin/gio", b"trash", os.fsencode(_bad_path)]],
+          "mená: do Koša cez gio s menom v bajtoch, Qt ho nedostane")
+    check(Path(_good_path).read_bytes() == b"keep me" and (not _real_names or not os.path.lexists(_bad_path)),
+          "mená: presunul sa správny súbor, „ab.txt“ ostal")
+    _gio_code[0] = 1
+    check(rsc_trash.to_trash(_bad_path, _qt_got.append) is False and not _qt_got, "mená: chyba gio nie je úspech")
+    for _which, _win, _code in ((lambda _n: None, False, "no-gio"), (lambda _n: "/usr/bin/gio", True, "windows")):
+        rsc_trash.shutil.which, rsc_trash.ON_WINDOWS = _which, _win
+        try:
+            rsc_trash.to_trash(_bad_path, _qt_got.append)
+            _got = None
+        except rsc_trash.Unsafe as _error:
+            _got = _error.code
+        check(_got == _code and not _qt_got and rc.unsafe_trash_text(_code), f"mená: jasná chyba ({_code})")
+finally:
+    rsc_trash.subprocess.run, rsc_trash.shutil.which, rsc_trash.ON_WINDOWS = _saved
+
+# Mazanie cez appku (aj skutočný pomocník) so skutočnými menami: len Linux, „gio“ je náhrada v PATH
+if _real_names and not WIN:
+    Path(_bad_path).write_bytes(b"trash me")
+    _tools = del_base / "tools"
+    _tools.mkdir()
+    (_tools / "gio").write_text(f'#!/bin/sh\nmv -- "$2" "{del_bin}/gio-real"\n')
+    (_tools / "gio").chmod(0o755)
+    _old_path = os.environ.get("PATH", "")
+    os.environ["PATH"] = f"{_tools}{os.pathsep}{_old_path}"
+    try:
+        for _with_helper in (False, True):
+            Path(_bad_path).write_bytes(b"trash me")
+            rc.TRASH_HELPER, rc.TRASH_HELPER_COMMAND = _with_helper, None
+            rc.move_to_trash_one = _real_to_trash
+            _job = run_job(rc.DeleteJob("trash", [_bad_path]))
+            check(_job.succeeded == [_bad_path] and not os.path.lexists(_bad_path) and Path(_good_path).read_bytes() == b"keep me",
+                  f"mená: mazanie {'s pomocníkom' if _with_helper else 'v appke'} zmaže správny súbor ({_job.failed!r})")
+    finally:
+        os.environ["PATH"] = _old_path
+        rc.TRASH_HELPER, rc.TRASH_HELPER_COMMAND = sys.platform != "darwin", None
+
+# Ťahanie, signály, čítanie a zápis cez Qt, jadro cez QProcess
+_entries = [rc.Entry(_bad, _bad_path, False), rc.Entry(_good, _good_path, False)]
+_model = rc.FileModel()
+_model.set_entries(list(_entries), None, True)
+_data = _model.mimeData([_model.index(0, 0), _model.index(1, 0)])
+check(sorted(rc.dragged_paths(_data)) == sorted([_bad_path, _good_path]) and not _data.urls(),
+      "mená: ťahanie medzi panelmi zachová bajty, adresy pre iné appky sa vtedy nedajú")
+check(_model.index(0, 0).data() in (_good, "a\ufffdb.txt") and {_model.index(r, 0).data() for r in (0, 1)} == {_good, "a\ufffdb.txt"},
+      "mená: v paneli sú rozlíšiteľné")
+if not WIN:
+    from PySide6.QtCore import QByteArray, QMimeData, QUrl  # noqa: E402
+    _external = QMimeData()
+    _external.setUrls([QUrl.fromEncoded(QByteArray(b"file:///tmp/a%FFb.txt"))])
+    check(rc.dragged_paths(_external) == ["/tmp/a\udcffb.txt"], f"mená: pustenie z inej appky ({rc.dragged_paths(_external)!r})")
+_view = rc.PaneTable()
+_seen: list = []
+_view.dropped.connect(lambda paths, row, move: _seen.append(paths))
+_view.dropped.emit([_bad_path], -1, False)
+check(_seen == [[_bad_path]], f"mená: signál nesie cestu nezmenenú ({_seen!r})")
+import re as _re  # noqa: E402
+check(not _re.search(r"Signal\([^)]*\b(str|list|dict)\b", Path(rc.__file__).read_text(encoding="utf-8")),
+      "mená: žiadny signál nedeklaruje str, list ani dict (prevádzajú sa)")
+for _what, _call in (("čítanie obrázka", lambda: rc.read_image(_bad_path)),
+                     ("zápis obrázka", lambda: rc.write_image(QImage(2, 2, QImage.Format.Format_RGB32), _bad_path, "png", 0)),
+                     ("zápis PDF", lambda: rc.images_to_pdf([QImage(2, 2, QImage.Format.Format_RGB32)], _bad_path + ".pdf"))):
+    try:
+        _call()
+        _refused = False
+    except RuntimeError:
+        _refused = True
+    check(_refused and Path(_good_path).read_bytes() == b"keep me" and not os.path.exists(_good_path + ".pdf"), f"mená: {_what} sa odmietne")
+check(rc.risky_to_open(_bad_path) and rc.open_with_apps([_bad_path]) == ([], ""), "mená: neznámy typ sa sám neotvorí")
+_answers: list = []
+rc.run_engine_json(window, ["--pair-check", _bad_path, _good_path], _answers.append)
+check(wait(lambda: _answers, 10) and _answers[0]["ok"] is False and "a\ufffdb.txt" in _answers[0]["error"],
+      f"mená: jadro sa s takým menom nespustí ({_answers!r})")
+check(rc.safe_folder(str(_names_dir / "x\udcff" / "y")) == str(_names_dir), "mená: do nastavení ide nadradený priečinok")
+_pane, _was = window.left, window.left.path
+_pane.path = str(_names_dir / "folder\udcff")
+_pane.load()
+check(_pane.process is None and "folder\ufffd" in (_pane.error or "") and not _pane.loading and not _pane.model.entries,
+      f"mená: priečinok s takým menom sa nevypíše ako iný ({_pane.error!r})")
+_pane.path = _was
+_pane.load()
+wait(lambda: not _pane.loading, 15)
+
+# Predvyplnené polia: nezmenené znamená pôvodnú hodnotu; „data\\udcff“ sa nesmie zmeniť na existujúce „data“
+from PySide6.QtWidgets import QInputDialog, QLineEdit  # noqa: E402
+_bom = "\ufeffnote.txt"
+check(not rsc_trash.qt_safe(_bom) and not rsc_trash.qt_safe("\ufffea") and rsc_trash.qt_safe(str(_names_dir / _bom)),
+      "mená: značku poradia bajtov na začiatku holého mena Qt zmení")
+check(rc.unchanged_or(QLineEdit(rc.shown_name(_bom)).text(), _bom) == _bom and rc.unchanged_or("other", _bom) == "other",
+      "polia: nezmenené pole = pôvodná hodnota")
+(_names_dir / "data").mkdir()
+_real_isdir = os.path.isdir
+os.path.isdir = lambda p: True if "\udcff" in str(p) else _real_isdir(p)
+try:
+    for _old in (str(_names_dir / "data\udcff"), str(_names_dir / "data\ufffd"), "user@host:/srv/data\udcff", "user@host:/srv/data\ufffd "):
+        if _old.endswith("\ufffd"):
+            Path(_old).mkdir(exist_ok=True)
+        _edit = rc.FavoriteEditDialog(window, {"path": _old, "name": ""})
+        _edit.name.setText("renamed")
+        _edit.color.setCurrentIndex(2)
+        _edit.save()
+        check(bool(_edit.result_item) and _edit.result_item["path"] == _old and _edit.result_item["name"] == "renamed",
+              f"obľúbené: zmena názvu a farby cestu nemení ({_old[-12:]!a})")
+        _edit.deleteLater()
+    _edit = rc.FavoriteEditDialog(window, {"path": str(_names_dir / "data\udcff"), "name": "n\udcff"})
+    _edit.save()
+    check(_edit.result_item["name"] == "n\udcff", "obľúbené: nezmenený názov ostane")
+    _edit = rc.FavoriteEditDialog(window, {"path": str(_names_dir / "data\udcff"), "name": ""})
+    _edit.folder.setText(str(_names_dir / "data"))
+    _edit.save()
+    check(_edit.result_item["path"] == str(_names_dir / "data"), "obľúbené: prepísané pole platí")
+finally:
+    os.path.isdir = _real_isdir
+
+# Premenovanie potvrdené bez úpravy nespraví nič (panel, cloud, uložená úloha)
+_real_get, _real_rename, _renamed = QInputDialog.getText, os.rename, []
+QInputDialog.getText = staticmethod(lambda *a, text="", **k: (QLineEdit(text).text(), True))
+os.rename = lambda *a, **k: _renamed.append(a)
+_pane = window.left
+_was_active = window.active
+try:
+    window.set_active(_pane)
+    for _name in (_bom, "a\udcffb.txt", "\ufffea"):
+        _entry = rc.Entry(_name, str(_names_dir / _name), False)
+        _pane.selected_entries = lambda _entry=_entry: [_entry]
+        window.rename()
+        window.cloud_rename(None, _entry)   # keby pokračovalo, bez panela by spadlo
+    check(not _renamed, f"premenovanie: OK bez úpravy nič nespraví ({_renamed!a})")
+    rc.SavedJobs.save([{"id": "1", "name": "\ufeffjob", "mode": "copy", "sources": ["/a"], "destination": "/b"}])
+    _jobs = rc.JobsDialog(window)
+    _jobs.list.setCurrentRow(0)
+    _jobs.rename()
+    check(_jobs.jobs[0]["name"] == "\ufeffjob", "úlohy: OK bez úpravy názov nezmení")
+    _jobs.deleteLater()
+finally:
+    QInputDialog.getText, os.rename = _real_get, _real_rename
+    _pane.__dict__.pop("selected_entries", None)
+    window.set_active(_was_active)
+    rc.SavedJobs.save([])
+
+# Export obľúbených: meno mimo UTF-8 by appke na Macu pokazilo celý súbor
+_payload, _left_out = rc.Favorites.exportable({"items": [{"path": "/a/ok"}, {"path": "/a/x\udcff"}, {"path": "u@h:/s", "name": "n\ud800"}]})
+check(_payload["items"] == [{"path": "/a/ok"}] and _left_out == 2 and "\\ud" not in json.dumps(_payload), "export: také položky sa vynechajú a spočítajú")
+
+# Obľúbené zapísané oknom prečíta a znova zapíše rscc (a naopak)
+import rsc_transcribe  # noqa: E402
+import rsc_translate  # noqa: E402
+_window_reader = rc.rsc_paths._reader[0]
+import rscc  # noqa: E402
+rc.rsc_paths.set_settings_reader(_window_reader)   # rscc si čítanie nastavení presmeruje na seba (okno ho nikdy nenačíta)
+from PySide6.QtCore import QSettings as _QSettings  # noqa: E402
+_ini = del_base / "favorites.conf"
+_ini_settings = lambda: _QSettings(str(_ini), _QSettings.Format.IniFormat)
+_kept = (rc.Favorites.settings, rscc.ON_MAC, rscc.ON_WINDOWS, rscc.qt_ini_path)
+rc.Favorites.settings = staticmethod(_ini_settings)
+rscc.ON_MAC, rscc.ON_WINDOWS, rscc.qt_ini_path = False, False, lambda *a, **k: _ini
+try:
+    rc.Favorites.save([{"path": str(_names_dir / "data\udcff"), "name": "odd"}])
+    rscc.Settings._cache = None
+    check([i["path"] for i in rscc.Favorites.load()] == [str(_names_dir / "data\udcff")], "rscc prečíta obľúbenú z okna")
+    check(rscc.Favorites.add(str(_names_dir / "data"), "plain"), "rscc pridá ďalšiu obľúbenú")
+    check([i["path"] for i in rc.Favorites.load()] == [str(_names_dir / "data\udcff"), str(_names_dir / "data")], "okno prečíta, čo zapísalo rscc")
+finally:
+    rc.Favorites.settings = staticmethod(_kept[0])
+    rscc.ON_MAC, rscc.ON_WINDOWS, rscc.qt_ini_path = _kept[1:]
+    rscc.Settings._cache = None
+for _module in (rsc_transcribe, rsc_translate):
+    _state = str(del_base / f"{_module.__name__}.state")
+    _module.save_state({"input": "/a/x\udcff"}, _state)
+    check(json.loads(Path(_state).read_text(encoding="utf-8"))["input"] == "/a/x\udcff", f"{_module.__name__}: stav s takou cestou sa uloží")
 
 # Obľúbené
 rc.Favorites.save([])
@@ -2201,8 +2426,8 @@ if sys.platform != "win32":   # dvojbodka v názve priečinka vo Windowse nejde 
 _calls, _volumes = [], []
 _pane.eject_volume = lambda title, root: _calls.append(("eject", title, root))
 _pane.navigate = lambda path, *args, **kwargs: _calls.append(("go", path))
-rc.volume_roots = lambda: [(v.rootPath(), b"ext4") for v in _volumes]
-rc.query_volume = lambda root, kind: next(v for v in _volumes if v.rootPath() == root)
+rc.volume_roots = lambda: [(v.rootPath(), b"ext4", "") for v in _volumes]
+rc.query_volume = lambda root, kind, device="": next(v for v in _volumes if v.rootPath() == root)
 rc.disk_present = lambda root, gvfs: True
 rc.shutil.which = lambda name, *args, **kwargs: "/usr/bin/gio" if name == "gio" else _real[2](name, *args, **kwargs)
 rc.Pane.refresh_windows_eject = staticmethod(lambda: None)
@@ -4562,6 +4787,8 @@ try:
         dialog.trash()
         has_shred = any(b.text() == rc.T("Prepísať a zmazať…") for b in dialog.trash_box.buttons())
         check(has_shred == offered, f"duplicity/prepísať: ponuka {'je' if offered else 'nie je'} v otázke")
+        # Pred prepisovaním sa súbory overujú na pozadí: ShredDialog.start príde až potom (a nič nesmie dobiehať neskôr).
+        check(wait(lambda: (_started or not offered) and not dialog.deleting, 15), f"duplicity/prepísať ({offered}): overenie dobehlo")
         if offered:
             check(_started == [expected] and all(os.path.exists(p) for p in expected),
                   f"duplicity/prepísať: ShredDialog.start dostal presne označené cesty {_started}")
@@ -7157,7 +7384,10 @@ _s.on_status({"state": "playing", "index": 1, "count": 4, "title": "Fotky z dovo
 check(wait(lambda: cw.clock.text() == "1:05 / 10:00", 10), f"TV: čas a dĺžka zo stavu ({cw.clock.text()})")
 check("Fotky z dovolenky" in cw.title.text() and "(2/4)" in cw.title.text() and cw.volume.value() == 30 and cw.mute.isChecked()
       and cw.position.maximum() == 600 and cw.position.value() == 65, "TV: názov, n/m, hlasitosť, ticho a poloha podľa stavu")
-check(cw.playlist.count() == 4 and cw.playlist.currentRow() == 1, "TV: zoznam položiek ukazuje aktuálnu")
+check(wait(lambda: cw.playlist.count() == 4 and cw.playlist.currentRow() == 1, 10),
+      f"TV: zoznam položiek ukazuje aktuálnu ({cw.playlist.count()}, {cw.playlist.currentRow()})")
+cw._prepared(list(cw.labels))
+check(cw.playlist.currentRow() == 1, "TV: aktuálna položka sa označí, aj keď stav príde skôr než zoznam")
 check(cw.status_line.text() == "Prehráva sa", f"TV: stavový riadok ({cw.status_line.text()})")
 
 
@@ -9801,6 +10031,9 @@ check(wait(lambda: _frz.running is None, 10) and _frz_changed() == 1 and _frz.st
 _frz.apply()
 _frz.reject()
 _frz.reject()
+check(_frz.isVisible(), "atribúty: dvojklik na Zastaviť okno nezavrie")
+wait(lambda: False, 0.6)
+_frz.reject()
 check(not _frz.isVisible() and _frz.changed_any, "atribúty: keď disk neodpovedá, druhé zavretie okno zavrie")
 for _ in range(8):
     _frz_gate.release()
@@ -9851,16 +10084,17 @@ _frz_real = (rc.volume_roots, rc.query_volume, rc.disk_present, rc.cloud_places)
 _frz_gate = threading.Event()
 _frz_mounted = ["/media/t/zdravy", "/media/t/mrtvy"]
 _frz_queries: list = []
+_frz_device = ["/dev/sdx1"]
 
 
-def _frz_query(root, kind):
+def _frz_query(root, kind, device=""):
     _frz_queries.append(root)
     if root.endswith("mrtvy"):
         _frz_gate.wait(30)
     return rc.Volume(root, "Meno " + os.path.basename(root), fstype=b"ext4")
 
 
-rc.volume_roots = lambda: [(r, b"ext4") for r in _frz_mounted]
+rc.volume_roots = lambda: [(r, b"ext4", _frz_device[0]) for r in _frz_mounted]
 rc.query_volume = _frz_query
 rc.cloud_places = lambda: []
 rc.DISKS.known.clear()
@@ -9870,7 +10104,8 @@ def _frz_titles() -> list:
     _started = time.monotonic()
     window.left._fill_favorites()
     check(time.monotonic() - _started < 1.5, "ponuka diskov: mŕtvy disk ju nezastaví")
-    return [a.text().split("\t")[0] for a in window.left.favorites_menu.actions()]
+    # Windows pridáva za menovku písmeno disku v zátvorke, tu je to začiatok vymyslenej cesty „ (/m)“
+    return [re.sub(r" \(/m\)$", "", a.text().split("\t")[0], flags=re.I) for a in window.left.favorites_menu.actions()]
 
 
 _frz_shown = _frz_titles()
@@ -9879,6 +10114,32 @@ _frz_titles()
 check(_frz_queries.count("/media/t/mrtvy") == 1, "ponuka diskov: na neodpovedajúci disk čaká najviac jedno vlákno")
 _frz_gate.set()
 check(wait(lambda: "Meno mrtvy" in _frz_titles(), 10), "ponuka diskov: neskorá odpoveď sa ukáže pri ďalšom otvorení")
+# iný disk na tom istom mieste nezdedí meno predošlého; disk pomalší než lehota sa doplní z neskorej odpovede
+_frz_gate.clear()
+_frz_device[0] = "/dev/sdy1"
+_frz_shown = _frz_titles()
+check("Meno mrtvy" not in _frz_shown and "mrtvy" in _frz_shown, f"ponuka diskov: nový disk na tom istom mieste nemá staré meno ({_frz_shown})")
+check(not rc.DISKS.get(rc.MainWindow.gvfs_folder())[1], "ponuka diskov: kým disk neodpovedal, zoznam nie je čerstvý")
+_frz_gate.set()
+check(wait(lambda: ("v", "/media/t/mrtvy", "/dev/sdy1") in rc.DISKS.known, 5), "ponuka diskov: neskorá odpoveď sa uloží sama")
+
+
+# QStorageInfo drží GIL aj vo vlákne: okno ho nesmie mať ani importovaný
+check(not hasattr(rc, "QStorageInfo"), "ponuka diskov: zisťovanie nepoužíva QStorageInfo")
+_frz_volume = _frz_real[1](str(base), b"ext4", "")
+check(_frz_volume.isReady() and _frz_volume.rootPath() == str(base) and isinstance(_frz_real[0](), list), "ponuka diskov: skutočné zisťovanie disku")
+# os.statvfs na mŕtvom disku slučku nezastaví
+_frz_statvfs = getattr(os, "statvfs", None)
+if _frz_statvfs:
+    os.statvfs = lambda path: time.sleep(3) or _frz_statvfs(path)
+    _frz_thread = threading.Thread(target=_frz_real[1], args=(str(base), b"ext4", ""), daemon=True)
+    _frz_thread.start()
+    check(_frz_loop_runs() and _frz_thread.is_alive(), "ponuka diskov: visiaci statvfs okno nezdrží")
+    os.statvfs = _frz_statvfs
+    _labels = base / "frz-labels"
+    _labels.mkdir()
+    os.symlink(os.devnull, _labels / "M\\xc3\\xb4j\\x20disk")
+    check(rc.linux_disk_label("/dev/null", str(_labels)) == "Môj disk", "ponuka diskov: menovka z by-label aj s medzerou")
 # disk medzitým zmizol: klik ho ani neotvorí, ani nevysunie
 _frz_calls, _frz_warned = [], []
 window.left.navigate = lambda path, *a, **k: _frz_calls.append(("go", path))
@@ -10016,6 +10277,236 @@ _frz_gate.set()
 check(wait(lambda: bool(_frz_cancelled), 10) and _frz_cancelled == [True] and not wait(lambda: bool(_frz.rows), 0.4),
       "súčty: zatvorenie zruší prechádzanie a neskorá odpoveď sa ignoruje")
 rc.ChecksumDialog.expand = _frz_real
+# >>> veľké priečinky a zoraďovanie
+from PySide6.QtCore import Qt as _Qt  # noqa: E402
+
+_big = base / "zoradenie"
+(_big / "p1").mkdir(parents=True)
+(_big / "p2").mkdir()
+for _i, (_name, _size) in enumerate((("A.txt", 30), ("B.txt", 10), ("C.txt", 40), ("D.txt", 20))):
+    (_big / _name).write_bytes(b"x" * _size)
+    os.utime(_big / _name, (1000 + (7 * _i) % 5, 1000 + (7 * _i) % 5))
+_pane = window.left
+window.set_active(_pane)
+_pane.navigate(str(_big))
+wait(lambda: not _pane.loading and len(_pane.model.entries) == 6)
+_model, _table = _pane.model, _pane.table
+
+
+def _row(name):
+    return next(i for i, e in enumerate(_model.rows) if e.name == name)
+
+
+def _put_cursor(name):
+    _sel = _table.selectionModel()
+    _sel.setCurrentIndex(_model.index(_row(name), 0), _sel.SelectionFlag.NoUpdate)
+
+
+def _state():
+    _current = _pane.current_entry()
+    return sorted(e.name for e in _pane.selected_entries()), _current.name if _current else None
+
+
+def _sorting_keeps(chosen, cursor) -> list:
+    _pane._select(set(chosen))
+    _put_cursor(cursor)
+    _bad = []
+    for _column in (0, 1, 2):
+        for _order in (_Qt.SortOrder.AscendingOrder, _Qt.SortOrder.DescendingOrder, _Qt.SortOrder.AscendingOrder):
+            _table.sortByColumn(_column, _order)
+            if _state() != (sorted(chosen), cursor):
+                _bad.append((_column, _order.name, _state()))
+    return _bad
+
+
+for _chosen, _cursor in ((["B.txt"], "B.txt"), (["A.txt", "C.txt", "p2"], "C.txt"), (["D.txt"], "p1")):
+    _bad = _sorting_keeps(_chosen, _cursor)
+    check(not _bad, f"zoradenie s „..“: označenie {_chosen} aj kurzor {_cursor} ostávajú na tých istých súboroch {_bad[:2]}")
+_table.selectAll()
+check(".." not in [e.name for e in _pane.selected_entries()] and len(_pane.selected_entries()) == 6,
+      "Ctrl+A: „..“ nie je súčasťou výberu pre akcie")
+_table.sortByColumn(0, _Qt.SortOrder.DescendingOrder)
+check(len(_pane.selected_entries()) == 6 and ".." not in [e.name for e in _pane.selected_entries()], "Ctrl+A a zoradenie: stále všetko bez „..“")
+# Veľkosti priečinkov prídu, keď je zoradené podľa veľkosti: poradie sa zmení, označenie a kurzor nie.
+_table.sortByColumn(1, _Qt.SortOrder.AscendingOrder)
+for _direct in (True, False):
+    _model.folder_sizes.clear()
+    _model.sizes_changed()
+    _pane._select({"B.txt", "p1"})
+    _put_cursor("B.txt")
+    _before, _path = _row("p1"), _model.rows[_row("p1")].path
+    if _direct:
+        _model.folder_sizes[_path] = 10 ** 9   # len model: nič potom výber neobnovuje podľa mien
+        _model.sizes_changed()
+    else:
+        _pane._sizes_ready(_pane.size_run, {_path: 10 ** 9}, "")
+    check(_row("p1") != _before and _state() == (["B.txt", "p1"], "B.txt"),
+          f"veľkosti priečinkov počas zoradenia podľa veľkosti ({'model' if _direct else 'panel'}): {_state()}")
+_model.folder_sizes.clear()
+_table.sortByColumn(0, _Qt.SortOrder.AscendingOrder)
+# Filter: kurzor ostane na tom istom súbore.
+_pane._select({"A.txt"})
+_put_cursor("C.txt")
+_pane._filter_changed("txt")
+check(_state() == (["A.txt"], "C.txt"), f"filter: označenie aj kurzor ostávajú {_state()}")
+_pane._filter_changed("")
+check(_state() == (["A.txt"], "C.txt"), f"filter zrušený: označenie aj kurzor ostávajú {_state()}")
+# Bez „..“ (koreň disku, server v domovskom priečinku).
+_entries = [rc.Entry(n, str(_big / n), False, s, 1) for n, s in (("A", 3), ("B", 1), ("C", 4), ("D", 2))]
+_model.set_entries(list(_entries), None, True)
+for _chosen, _cursor in ((["B"], "B"), (["A", "C"], "C")):
+    _bad = _sorting_keeps(_chosen, _cursor)
+    check(not _bad, f"zoradenie bez „..“: {_chosen} {_bad[:2]}")
+check(_model.rows is _model.rows, "riadky tabuľky sa neskladajú pri každom čítaní")
+
+# Veľký priečinok: časové stráže sú veľmi voľné (pred opravou išlo o minúty).
+_many = [rc.Entry(f"f{i:05}.txt", f"/x/f{i:05}.txt", False, 1, 1) for i in range(20000)]
+_table.sortByColumn(0, _Qt.SortOrder.AscendingOrder)
+_model.set_entries(list(_many), "/", True)
+_changes = []
+_table.selectionModel().selectionChanged.connect(lambda *_: _changes.append(1))
+for _title, _names, _count in (("všetko", {e.name for e in _many}, 20000), ("5 000 súvislých", {e.name for e in _many[:5000]}, 5000),
+                               ("každý druhý z 5 000", {e.name for e in _many[:5000:2]}, 2500)):
+    _changes.clear()
+    _start = time.monotonic()
+    _pane._select(_names)
+    _got = len(_pane.selected_entries())
+    _took = time.monotonic() - _start
+    check(_got == _count and _took < 10 and len(_changes) <= 2, f"20 000 riadkov, {_title}: {_took:.2f} s, signálov {len(_changes)}, označených {_got}")
+_table.selectionModel().clearSelection()
+_start = time.monotonic()
+_table.selectAll()
+_got = len(_pane.selected_entries())
+_took = time.monotonic() - _start
+check(_got == 20000 and _took < 10, f"Ctrl+A v 20 000 súboroch: {_took:.2f} s")
+_names = [f"n{i}" for i in range(20000)]
+_start = time.monotonic()
+_others = rc.MultiRenameDialog(window, str(_big), _names, _names).others
+_took = time.monotonic() - _start
+check(not _others and _took < 30, f"hromadné premenovanie 20 000 položiek: okno za {_took:.2f} s")
+
+# Príliš dlhý príkazový riadok (Windows): zdroje idú cez súbor, krátke zoznamy bez zmeny.
+_limit = rc.COMMAND_LINE_LIMIT
+try:
+    rc.COMMAND_LINE_LIMIT = 30000
+    _short = rc.engine_command(["--headless", "copy", "/c"], ["/a", "/b"], ["--json"])
+    check(_short == (["--headless", "copy", "/c", "/a", "/b", "--json"], None), f"krátky zoznam zdrojov ide v argumentoch {_short}")
+    _long = [f"/priečinok s medzerou/súbor č. {i}.txt" for i in range(2000)]
+    _arguments, _listing = rc.engine_command(["--headless", "copy", "/c"], _long, ["--json"])
+    check(_listing is not None and _arguments == ["--headless", "copy", "/c", "--sources-file", _listing, "--json"]
+          and Path(_listing).read_bytes() == b"".join(s.encode() + b"\0" for s in _long),
+          "dlhý zoznam zdrojov ide cez súbor, ukončený NUL")
+    Path(_listing).unlink()
+    # Naozajstné F5 a presun so zoznamom zo súboru (jadro ho prečíta a zmaže).
+    rc.COMMAND_LINE_LIMIT = 50
+    _lists = set(Path(tempfile.gettempdir()).glob("rsc-sources-*"))
+    (_big / "cieľ").mkdir()
+    _table.sortByColumn(0, _Qt.SortOrder.AscendingOrder)
+    window.right.navigate(str(_big / "cieľ"))
+    _pane.navigate(str(_big))
+    wait(lambda: idle(window) and len(_pane.model.entries) == 7)
+    _pane._select({"A.txt", "B.txt"})
+    window.run_command("copy")
+    wait(lambda: idle(window), 60)
+    check((_big / "cieľ" / "A.txt").exists() and (_big / "cieľ" / "B.txt").exists() and (_big / "A.txt").exists()
+          and not (_big / "cieľ" / "C.txt").exists(), "F5 so zoznamom zdrojov zo súboru")
+    window.transfers.add(rc.Job("move", str(_big / "p2"), [str(_big / "C.txt"), str(_big / "D.txt")], [], "presun"))
+    wait(lambda: idle(window), 60)
+    check((_big / "p2" / "C.txt").exists() and (_big / "p2" / "D.txt").exists() and not (_big / "C.txt").exists()
+          and not (_big / "D.txt").exists() and (_big / "A.txt").exists(), "presun so zoznamom zdrojov zo súboru")
+    check(set(Path(tempfile.gettempdir()).glob("rsc-sources-*")) <= _lists, "zoznamy zdrojov po prenose neostávajú")
+finally:
+    rc.COMMAND_LINE_LIMIT = _limit
+if not rc.ON_WINDOWS:
+    # Zoznam väčší než limit systému (Linux, macOS): jadro sa nespustí, presun skončí chybou a zdroj ostane.
+    _job = rc.Job("move", str(_big / "p2"), [str(_big / "A.txt")] + [f"{_big}/{'x' * 100}{i}" for i in range(30000)], [], "priveľa")
+    window.transfers.add(_job)
+    wait(lambda: idle(window), 60)
+    check(_job.state == "failed" and _job.text.startswith(rc.T("Nepodarilo sa")) and (_big / "A.txt").exists(),
+          f"priveľa zdrojov: zrozumiteľná chyba, nič sa nezmazalo ({_job.state}: {_job.text[:80]})")
+# Kontrola prepísania a druhý prenos, ktorý do toho istého cieľa zapíše, kým je otvorená otázka.
+_stale = base / "zostarnute"
+for _sub in ("zdroj", "iny", "ciel"):
+    (_stale / _sub).mkdir(parents=True)
+for _path, _text in (("zdroj/a.txt", "zdroj a"), ("zdroj/b.txt", "zdroj b"), ("ciel/a.txt", "staré a, iné"), ("iny/b.txt", "z druhého prenosu")):
+    (_stale / _path).write_text(_text)
+_asked, _ask_each = [], rc.OverwriteDialog.__dict__["ask_each"]
+
+
+def _answer(parent, conflicts, destination):
+    _asked.append([c[0] for c in conflicts])
+    if len(_asked) == 1:
+        window.transfers.add(rc.Job("copy", str(_stale / "ciel"), [str(_stale / "iny" / "b.txt")], [], "druhý"), "now")
+        wait(lambda: not window.transfers.busy, 60)
+        return []
+    return [c[0] for c in conflicts]
+
+
+rc.OverwriteDialog.ask_each = staticmethod(_answer)
+try:
+    _job = rc.Job("copy", str(_stale / "ciel"), [str(_stale / "zdroj")], ["--contents"], "prvý")
+    window.check_overwrite(_job)
+    wait(lambda: len(_asked) >= 2 and idle(window), 60)
+    check(_asked == [["a.txt"], ["b.txt"]], f"zostarnutá kontrola: opýta sa len na to, čo pribudlo {_asked}")
+    check((_stale / "ciel" / "b.txt").read_text() == "z druhého prenosu" and (_stale / "ciel" / "a.txt").read_text() == "zdroj a",
+          "zostarnutá kontrola: preskočený nový konflikt ostal, potvrdený sa prepísal")
+finally:
+    rc.OverwriteDialog.ask_each = _ask_each
+check(rc.destinations_overlap("/a/b", "/a") and not rc.destinations_overlap("/a/b", "/a/bc")
+      and rc.destinations_overlap("u@h:/x", "u@h:/x/y") and not rc.destinations_overlap("u@h:/x", "/x"),
+      "zostarnutá kontrola: rovnaké a vnorené ciele")
+check(rc.destinations_overlap("srv:/data", "me@srv:/data/x") and not rc.destinations_overlap("me@srv:/data", "me@iny:/data"),
+      "zostarnutá kontrola: server s menom a bez neho je ten istý")
+_O = rc.OverwriteCheck
+# Nezmenený súbor sa po odpovedi nepýta znova (ani datovaný do budúcnosti), prepísaný áno – s časmi súborov
+# ako na tomto systéme aj ako na Windowse (tam st_ctime nehovorí o zmene).
+_dest, _windows = str(_stale / "ciel"), rc.ON_WINDOWS
+for _as_windows in (_windows, True):
+    rc.ON_WINDOWS = _as_windows
+    try:
+        (_stale / "ciel" / "a.txt").write_text("buduci")
+        os.utime(_stale / "ciel" / "a.txt", (time.time() + 10 ** 7,) * 2)
+        _conflicts = [("a.txt", "r", "6 B", "?")]
+        _shown = _O.seen(_dest, _conflicts)
+        check(_O.unshown(_conflicts, _shown, [], _dest) == [],
+              f"zostarnutá kontrola: nezmenený súbor sa nepýta znova (Windows {_as_windows})")
+        (_stale / "ciel" / "a.txt").write_text("dlhsi obsah")
+        check(_O.unshown(_conflicts, _shown, [], _dest) == _conflicts,
+              f"zostarnutá kontrola: prepísaný ukázaný súbor sa pýta znova (Windows {_as_windows})")
+    finally:
+        rc.ON_WINDOWS = _windows
+# Server: súbor bez údajov je po cudzom zápise neukázaný; po odpovedi sa bez ďalšieho zápisu nepýta.
+_unknown = [("c", "r", "?", "?")]
+check(_O.unshown(_unknown, _O.seen("srv:/x", _unknown), [], "srv:/x", False) == _unknown
+      and _O.unshown(_unknown, _O.seen("srv:/x", _unknown, answered=True), [], "srv:/x", False) == []
+      and _O.unshown(_unknown, _O.seen("srv:/x", _unknown, answered=True), [], "srv:/x", True) == _unknown,
+      "zostarnutá kontrola: súbor na serveri bez údajov")
+# Zápis, ktorý začne aj skončí počas opakovanej kontroly bez nových konfliktov: skontroluje sa ešte raz;
+# nerozhodnuté „hneď alebo do fronty“ sa opýta pred poslednou kontrolou.
+_saved = window.check_overwrite, window.add_checked, window.transfers.ask_when_busy, window.transfers.touched, window.transfers.ended, list(window.transfers.queue)
+_events = []
+try:
+    _job = rc.Job("copy", _dest, [str(_stale / "zdroj")], ["--contents"], "p")
+    window.check_overwrite = lambda job, again=None: _events.append("check")
+    window.add_checked = lambda job, skipped, how: _events.append(f"add {how}")
+    window.transfers.ended = lambda d, s: True
+    window.transfers.touched = lambda d, s: False
+    window.overwrite_rechecked(_job, {"conflicts": []}, 1.0, {}, [], "now", 0.0)
+    check(_events == ["check"], f"zostarnutá kontrola: zápis skončený počas kontroly ju zopakuje {_events}")
+    _events.clear()
+    window.transfers.ended = lambda d, s: False
+    window.transfers.touched = lambda d, s: True
+    window.overwrite_rechecked(_job, {"conflicts": []}, 1.0, {}, [], "now", 0.0)
+    check(_events == ["add now"], f"zostarnutá kontrola: stále bežiaci prenos nezacyklí {_events}")
+    _events.clear()
+    window.transfers.queue.append(_job)
+    window.transfers.ask_when_busy = lambda job: _events.append("ask") or "queue"
+    window.overwrite_rechecked(_job, {"conflicts": []}, 1.0, {}, [], None, 0.0)
+    check(_events == ["ask", "check"], f"zostarnutá kontrola: „hneď alebo do fronty“ ešte pred poslednou kontrolou {_events}")
+finally:
+    window.check_overwrite, window.add_checked, window.transfers.ask_when_busy, window.transfers.touched, window.transfers.ended = _saved[:5]
+    window.transfers.queue[:] = _saved[5]
+# <<< veľké priečinky a zoraďovanie
 
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“
@@ -10028,6 +10519,15 @@ check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zat
 check(_stop_kwargs and all(k == (True, 5) for k in _stop_kwargs), f"TV: Stop relácie počká na zariadenie ({_stop_kwargs})")
 rc.release_clipboard()
 shutil.rmtree(base, ignore_errors=True)
-QSettings("rsync-commander", "rsync-commander-selftest").clear()
+_left = QSettings("rsync-commander", SETTINGS_NAME)
+_left.clear()
+_left.sync()
+if rc.ON_WINDOWS:
+    import winreg
+    with contextlib.suppress(OSError):
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, "Software\\rsync-commander\\" + SETTINGS_NAME)
+else:
+    with contextlib.suppress(OSError):
+        os.unlink(_left.fileName())
 print("Všetko prešlo." if failed == 0 else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

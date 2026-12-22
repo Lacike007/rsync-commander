@@ -5,6 +5,7 @@ import atexit
 import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -5743,6 +5744,87 @@ try:
     _set_tools({"git": str(_th / "apps" / "x" / ("git" + _exe)), "gs": "relative/gs", "7z": "/a\0b/7z"})
     check("toolPaths: vlastný priečinok v domove je chránený, zlé hodnoty nevadia",
           bool(_refused(_th / "apps" / "x" / "other")) and not _refused(_th / "apps" / "other"))
+    # Reťaz odkazov apps/ffmpeg → current/ffmpeg → v1/ffmpeg: chránený je každý článok aj jeho priečinok
+    if _linked:
+        for _d in ("chain/apps", "chain/current", "chain/v1", "chain/dir/real", "chain/dir/apps"):
+            (_tp / _d).mkdir(parents=True)
+        (_tp / "chain" / "v1" / "ffmpeg").write_text("x")
+        os.symlink("../v1/ffmpeg", _tp / "chain" / "current" / "ffmpeg")
+        os.symlink("../current/ffmpeg", _tp / "chain" / "apps" / "ffmpeg")
+        os.symlink("real", _tp / "chain" / "dir" / "current", target_is_directory=True)
+        (_tp / "chain" / "dir" / "real" / "qpdf").write_text("x")
+        _set_tools({"ffmpeg": str(_tp / "chain" / "apps" / "ffmpeg"), "qpdf": str(_tp / "chain" / "dir" / "current" / "qpdf")})
+        for _d in ("apps", "current", "v1"):
+            check(f"toolPaths: reťaz odkazov – {_d}", bool(_refused(_tp / "chain" / _d / "ffmpeg")) and bool(_refused(_tp / "chain" / _d / "new")))
+        check("toolPaths: odkaz na priečinok cestou – odkaz, jeho priečinok aj cieľ",
+              all(_refused(_tp / "chain" / "dir" / n) for n in ("current", "other", "real/new")), str(rscc_mcp._tool_path_locations([])))
+        # Kopírovanie do Downloads (napr. zo servera): program je tam odkaz, vynechá sa odkaz sám, nielen jeho cieľ inde
+        os.symlink(_tp / "chain" / "v1" / "ffmpeg", _th / "Downloads" / "fftool")
+        _set_tools({"ffmpeg": str(_th / "Downloads" / "fftool")})
+        _pats = rscc_mcp.anchored_excludes(str(_th / "Downloads"), "", rscc_mcp.key_locations() + [d for d, _l in rscc_mcp.floor_locations()])
+        check("toolPaths: odkaz na program v cieli kopírovania sa vynechá pod vlastným menom",
+              any(re.fullmatch(r"/\[fF\]\[fF\]\[tT\].*", p) for p in _pats), str(_pats[:6]))
+        # Priečinok z PATH, ktorý je odkazom: chráni sa odkaz aj cieľ
+        (_tp / "dotfiles" / "tools").mkdir(parents=True)
+        os.symlink(_tp / "dotfiles" / "tools", _tp / "pathlink", target_is_directory=True)
+        _path_before = os.environ.get("PATH", "")
+        os.environ["PATH"] = _path_before + os.pathsep + str(_tp / "pathlink")
+        try:
+            _dirs = rscc_mcp._path_dirs(raw=True)
+        finally:
+            os.environ["PATH"] = _path_before
+        check("PATH: priečinok, ktorý je odkazom, je chránený v oboch podobách",
+              any(d.endswith("/pathlink") for d in _dirs) and any(d.endswith("/dotfiles/tools") for d in _dirs), str(_dirs[-4:]))
+        # Slučka odkazov v nastavenej ceste nesmie zhodiť iné volania a v hlásení nie je uložená cesta
+        os.symlink("loop-b", _tp / "loop-a")
+        os.symlink("loop-a", _tp / "loop-b")
+        _set_tools({"ffmpeg": str(_tp / "loop-a" / "secretname" / "ffmpeg")})
+        try:
+            _ok = not _refused(_tp / "plain" / "x") and not _refused(_tp / "plain", write=False)
+            _srv_tp.check_path(str(_tp / "plain" / "y"), write=True)
+            rscc_mcp.anchored_excludes(str(_tp), "", [d for d, _l in rscc_mcp.floor_locations()])
+            _said = ""
+        except rscc_mcp.ToolError as problem:
+            _ok, _said = False, str(problem)
+        check("toolPaths: slučka odkazov v nastavení nezhodí iné volania", _ok, _said)
+    # Čiarka a zalomenie v ceste programu: vzor s „?“ namiesto odmietnutia kopírovania
+    _odd = _tp / "odd" / "ffmpeg 7,1\nx"
+    if os.name != "nt":
+        _odd.mkdir(parents=True)
+        (_odd / "ffmpeg").write_text("x")
+        _set_tools({"ffmpeg": str(_odd / "ffmpeg")})
+        try:
+            _pats = rscc_mcp.anchored_excludes(str(_tp / "odd"), "", [d for d, _l in rscc_mcp.floor_locations()])
+            _exact = rscc_mcp._exact_excludes(("a,b", "c\nd"))
+        except rscc_mcp.ToolError as problem:
+            _pats, _exact = [], [str(problem)]
+        check("toolPaths: čiarka a zalomenie = širší vzor, nie chyba",
+              bool(_pats) and not any("," in p or "\n" in p for p in _pats + _exact) and any("?" in p for p in _pats)
+              and "/a?b/c?d" in _exact, str((_pats[:3], _exact)))
+        # Meno so znakmi vzoru
+        _glob = _tp / "glob" / "a?[1]"
+        _glob.mkdir(parents=True)
+        (_glob / "ffmpeg").write_text("x")
+        _set_tools({"ffmpeg": str(_glob / "ffmpeg")})
+        check("toolPaths: meno so znakmi vzoru je chránené", bool(_refused(_glob / "ffmpeg")) and bool(_refused(_glob / "new"))
+              and not _refused(_tp / "glob" / "other"))
+    # Známe priečinky v OneDrive sú „široké“; priečinok s .git nie (program si z neho načíta knižnice)
+    (_th / "OneDrive - Firma" / "Documents").mkdir(parents=True)
+    (_tp / "repo" / ".git").mkdir(parents=True)
+    _set_tools({"ffmpeg": str(_th / "OneDrive - Firma" / "Documents" / ("ffmpeg" + _exe)), "qpdf": str(_tp / "repo" / ("qpdf" + _exe))})
+    check("toolPaths: Documents v OneDrive sa neblokuje celé", bool(_refused(_th / "OneDrive - Firma" / "Documents" / ("ffmpeg" + _exe)))
+          and not _refused(_th / "OneDrive - Firma" / "Documents" / "report.docx"))
+    check("toolPaths: priečinok s programom je chránený celý, aj keď je v ňom .git",
+          bool(_refused(_tp / "repo" / ("qpdf" + _exe))) and bool(_refused(_tp / "repo" / "libqpdf.so.30")))
+    # Pevné priečinky s programami sú v dne aj s minimálnym PATH
+    if os.name != "nt":
+        _old_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = "/nonexistent-rsc"
+        try:
+            check("dno: pevné priečinky s programami aj bez PATH",
+                  all(_refused(f"{d}/rsc-new-tool") for d in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin")))
+        finally:
+            os.environ["PATH"] = _old_path
 finally:
     rscc.Settings._cache, rscc.Settings._loaded = _tp_cache
     for _n, _v in _tp_env.items():

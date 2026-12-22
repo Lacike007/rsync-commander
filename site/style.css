@@ -274,3 +274,29 @@ section.ai code { background: rgba(255,255,255,.1); color: #fff; }
   .ai-row, .ai-more { grid-template-columns: 1fr; }
   .ai-row:nth-child(even) .ai-text { order: 0; }
 }
+
+/* ---------- thumbnail groups: menus, helper tools, AI, settings; a click enlarges ---------- */
+.thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.6rem 1.25rem; }
+.thumbs figure { margin: 0; }
+.thumbs a { display: block; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #1b1e20; cursor: zoom-in; }
+.thumbs img { width: 100%; height: 100%; object-fit: contain; object-position: center; }
+.thumbs a.tall img { object-fit: cover; object-position: top center; }
+/* menu pictures are whole windows: the thumbnail shows the part with the menu (percent of the box width) */
+#menus .thumbs a.crop { aspect-ratio: 1; }
+.thumbs a.crop img { width: 200%; max-width: none; height: auto; object-fit: fill; }
+.thumbs a.crop.menu img { margin: -5% 0 0 -33.3%; }
+.thumbs a.crop.tools img { margin-left: -25%; }
+.thumbs a.crop.panel img { margin-left: -15%; }
+.thumbs a.crop.pdf img { width: 142%; margin: -2% 0 0 -24%; }
+.thumbs figcaption { margin-top: .5rem; text-align: center; font-size: .92rem; line-height: 1.35; }
+section.ai .ai-shots { margin-top: clamp(2.5rem, 5vw, 3.5rem); padding-top: 2rem; border-top: 1px solid rgba(255,255,255,.18); }
+section.ai .ai-shots h3 { color: #fff; font-size: 1.3rem; }
+section.ai .ai-shots p { color: #b9c9f2; max-width: var(--measure); margin: 0 0 1.6rem; }
+section.ai .thumbs figcaption { color: #c9d6f5; }
+section.ai .thumbs a { border-color: rgba(255,255,255,.22); }
+dialog.zoom { padding: 0; border: 0; background: transparent; max-width: 96vw; max-height: 94vh; overflow: visible; }
+dialog.zoom::backdrop { background: rgba(0, 0, 0, .82); }
+dialog.zoom img { max-width: 96vw; max-height: calc(94vh - 3rem); width: auto; height: auto; border-radius: 6px; }
+dialog.zoom button { display: block; margin: 0 0 .5rem auto; font: 600 .9rem var(--sans); background: var(--nc-yellow); color: #13203a; border: 0; border-radius: 4px; padding: .35rem .8rem; cursor: pointer; }
+@media (max-width: 900px) { .thumbs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 420px) { .thumbs { gap: 1.2rem .75rem; } }

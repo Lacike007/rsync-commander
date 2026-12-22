@@ -998,11 +998,12 @@ class Favorites:
         elif ON_WINDOWS and not rsc_paths.portable():
             import winreg
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, WIN_SETTINGS_KEY) as key:
-                winreg.SetValueEx(key, "favorites", 0, winreg.REG_SZ, json.dumps(items, ensure_ascii=False))
+                winreg.SetValueEx(key, "favorites", 0, winreg.REG_SZ, json.dumps(items))
         else:
             # Prenosná verzia: cesty na jej disku s <portable>/… (rsc_paths.contract), mimo nej sa nemenia.
             stored = [dict(i, path=rsc_paths.contract(i["path"])) for i in items]
-            write_qt_ini_value(qt_ini_path(), "favorites", json.dumps(stored, ensure_ascii=False))
+            # ASCII ako v okne: meno mimo UTF-8 je v JSON ako \udcxx a dá sa zapísať aj prečítať.
+            write_qt_ini_value(qt_ini_path(), "favorites", json.dumps(stored))
         Settings._cache = None
 
     @staticmethod
@@ -1405,8 +1406,8 @@ def askpass_script() -> str | None:
     script = f"#!/bin/sh\nexec {' '.join(shlex.quote(part) for part in program)} --askpass \"$1\"\n"
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        if not path.exists() or path.read_text(encoding="utf-8") != script:
-            path.write_text(script, encoding="utf-8")
+        if not path.exists() or path.read_text(encoding="utf-8", errors="surrogateescape") != script:
+            path.write_text(script, encoding="utf-8", errors="surrogateescape")
         path.chmod(0o700)
     except OSError:
         return None
@@ -2314,19 +2315,26 @@ def cmd_rm(args: list[str]) -> int:
             state["crash"] = f"{type(problem).__name__}: {problem}"
         finally:
             finished.set()
-    worker = threading.Thread(target=work, daemon=True)
-    worker.start()
-    show = is_terminal(sys.stderr) and total > 0
-    running = True
-    while running:
-        # Ctrl+C (aj opakované) len požiada o zrušenie; čaká sa, kým vlákno dopíše blok a povie, čo stihlo.
-        try:
-            running = not finished.wait(0.2)
+    # Ctrl+C, SIGTERM, SIGHUP aj Ctrl+Break (aj opakované) len požiadajú o zrušenie; čaká sa, kým vlákno dopíše blok a povie, čo stihlo.
+    # Vlastná obsluha namiesto výnimky: tá by mohla padnúť medzi riadky slučky a program by skončil uprostred prepisovania.
+    before = {}
+    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
+        number = getattr(signal, name, None)
+        if number is not None and signal.getsignal(number) != signal.SIG_IGN:
+            with contextlib.suppress(ValueError, OSError):   # mimo hlavného vlákna sa obsluha nedá nastaviť
+                before[number] = signal.signal(number, lambda *_: state.__setitem__("cancel", True))
+    try:
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        show = is_terminal(sys.stderr) and total > 0
+        while not finished.wait(0.2):
             if show:
-                sys.stderr.write("\r" + T("Prepisujem: %s / %s") % (human_size(state["done"]), human_size(total)) + "   ")
-                sys.stderr.flush()
-        except KeyboardInterrupt:
-            state["cancel"] = True
+                with contextlib.suppress(OSError, ValueError):   # zatvorený terminál nesmie prerušiť čakanie
+                    sys.stderr.write("\r" + T("Prepisujem: %s / %s") % (human_size(state["done"]), human_size(total)) + "   ")
+                    sys.stderr.flush()
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler if handler is not None else signal.SIG_DFL)
     if show:
         sys.stderr.write("\r" + " " * 60 + "\r")
     if state.get("crash") or state["result"] is None:
@@ -7483,7 +7491,7 @@ def set_panes_by_default(enabled: bool, key: str = "default") -> None:
     # Atomicky (dočasný súbor + nahradenie), aby appka nikdy neprečítala napoly zapísaný súbor.
     temporary = tui_settings_file().with_name(tui_settings_file().name + f".{os.getpid()}.tmp")
     try:
-        temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        temporary.write_text(json.dumps(data), encoding="utf-8")   # ASCII: cesta mimo UTF-8 sa dá zapísať
         os.replace(temporary, tui_settings_file())
     except BaseException:
         try:

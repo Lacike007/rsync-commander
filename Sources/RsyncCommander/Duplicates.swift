@@ -110,6 +110,7 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
     private(set) var marked: Set<String> = []
     /// Beží presun do Koša: označovanie ani mazanie sa nedá.
     private(set) var deleting = false
+    private var closed = false
     private var run = SizeRun()
     private static let sizeFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -384,6 +385,30 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
         }
     }
 
+    /// Pred prepisovaním overí výber na pozadí (pomalý disk nezdrží okno). Zatiaľ sa označovať ani mazať nedá;
+    /// keď používateľ medzitým panel zavrie, nezačne sa nič.
+    func verifyBeforeShred(then start: @escaping () -> Void) {
+        guard !deleting else { return }
+        let snapshot = groups, chosen = marked, busy = Deletions.busyFilter()
+        deleting = true
+        table.reloadData()
+        updateButtons()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let changed = Self.stale(snapshot, marked: chosen, busy: busy)
+            DispatchQueue.main.async {
+                self.deleting = false
+                self.table.reloadData()
+                self.updateButtons()
+                if self.closed { return }
+                if changed {
+                    self.refuse(L("medzitým sa zmenil, nezmazaný"))
+                    return
+                }
+                start()
+            }
+        }
+    }
+
     @objc private func trashTapped() {
         guard !deleting else { return }
         // Nikdy nezmizne celá skupina: aspoň jeden súbor z každej musí ostať.
@@ -416,14 +441,7 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
                     busy.beginSheetModal(for: self.panel)
                     return
                 }
-                let snapshot = self.groups, chosen = self.marked, filter = Deletions.busyFilter()
-                DispatchQueue.global(qos: .userInitiated).async {
-                  let changed = Self.stale(snapshot, marked: chosen, busy: filter)
-                  DispatchQueue.main.async {
-                    if changed {
-                        self.refuse(L("medzitým sa zmenil, nezmazaný"))
-                        return
-                    }
+                self.verifyBeforeShred {
                     ShredFlow.start(paths: paths, window: self.panel,
                                     showTransfers: { NSApp.sendAction(Selector(("showTransfers")), to: nil, from: nil) }) { status in
                         // Zmazané súbory už neexistujú; ostatné ostávajú označené.
@@ -434,7 +452,6 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
                         self.onChange?()
                         if !status.isEmpty { self.status.stringValue = status }
                     }
-                  }
                 }
                 return
             }
@@ -443,24 +460,27 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
         }
     }
 
+    private func close() {
+        closed = true
+        run.cancel()
+        parent?.endSheet(panel)
+    }
+
     @objc private func panelTapped() {
         let paths = groups.flatMap { $0.map(\.path) }
         guard !paths.isEmpty else { return }
-        run.cancel()
-        parent?.endSheet(panel)
+        close()
         onPanel?(L("Duplicity (\(groups.count) skupín)"), folder, paths)
     }
 
     @objc private func showTapped() {
         guard let file = selectedFile() else { return }
-        run.cancel()
-        parent?.endSheet(panel)
+        close()
         onShow?((file.path as NSString).deletingLastPathComponent, (file.path as NSString).lastPathComponent)
     }
 
-    @objc private func closeTapped() {
-        run.cancel()
-        parent?.endSheet(panel)
+    @objc func closeTapped() {
+        close()
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }

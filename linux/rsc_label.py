@@ -201,7 +201,7 @@ def make_identity(volume: dict, device: dict) -> str:
     """Odtlačok zväzku: rozloženie zariadenia + id, cesta, veľkosť, súborový systém, meno a UUID oddielu."""
     parts = [_layout(device), volume["platform"], volume["id"], volume.get("path", ""), volume["size"], volume["fs"],
              volume["name"], volume.get("uuid", ""), volume.get("volumePath", "")]
-    return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def is_system_partition(part_type: str) -> bool:

@@ -246,7 +246,7 @@ enum OverwriteCheck {
         var answer = 0
         let handler = ButtonHandler { tag in
             answer = tag
-            NSApp.stopModal()
+            ModalStop.stop(panel)
         }
         func button(_ title: String, _ tag: Int) -> NSButton {
             let b = NSButton(title: title, target: handler, action: #selector(ButtonHandler.tapped(_:)))
@@ -340,3 +340,155 @@ private final class ButtonHandler: NSObject {
     }
 }
 #endif
+
+/// Ktoré prenosy písali do cieľov. Výsledok kontroly prepísania zostarne, keď do toho istého miesta (alebo nad či
+/// pod ním) medzitým zapísal iný prenos – fronta beží aj počas otázky.
+struct DestinationWrites {
+    private var finished: [(destination: String, at: Date)] = []
+
+    static func writes(_ options: JobOptions) -> Bool { options.mode != .verify && !options.dryRun }
+
+    mutating func finished(_ options: JobOptions, at: Date = Date()) {
+        if Self.writes(options) { finished.append((options.destination, at)) }
+    }
+
+    /// Písal od `since` (alebo ešte píše, `running`) niekto tam, kde sa stretáva s cieľom `destination`?
+    func touched(_ destination: String, since: Date, running: [JobOptions]) -> Bool {
+        running.contains { Self.writes($0) && Self.overlap($0.destination, destination) }
+            || ended(destination, since: since)
+    }
+
+    /// Skončil od `since` nejaký zápis, ktorý sa s cieľom stretáva?
+    func ended(_ destination: String, since: Date) -> Bool {
+        finished.contains { $0.at >= since && Self.overlap($0.destination, destination) }
+    }
+
+    /// Ten istý priečinok, alebo jeden leží v druhom. Pri pochybnosti áno (veľkosť písmen, relatívna cesta na
+    /// serveri): zbytočná je len ďalšia kontrola.
+    static func overlap(_ a: String, _ b: String) -> Bool {
+        func parts(_ path: String) -> (host: String, absolute: Bool, names: [String]) {
+            if let remote = RemoteLocation(path) {
+                // Bez mena používateľa: „srv:/data“ a „me@srv:/data“ sú to isté miesto (radšej kontrola navyše).
+                let host = remote.host.split(separator: "@").last.map(String.init) ?? remote.host
+                return (host.lowercased(), remote.path.hasPrefix("/"),
+                        remote.path.split(separator: "/").map { $0.lowercased() }.filter { $0 != "." && $0 != "~" })
+            }
+            let real = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath().standardizedFileURL.path
+            return ("", true, real.split(separator: "/").map { $0.lowercased() })
+        }
+        let x = parts(a), y = parts(b)
+        guard x.host == y.host else { return false }
+        if x.absolute != y.absolute { return true }
+        return zip(x.names, y.names).allSatisfy { $0 == $1 }
+    }
+}
+
+/// Po odpovedi na otázku o prepísaní: ak medzitým do cieľa písal iný prenos, kontrola sa zopakuje a opýta sa len na
+/// to, čo používateľ ešte nevidel. Nikdy sa neprepíše nič, čo mu nebolo ukázané.
+enum OverwriteRecheck {
+    struct Snapshot {
+        var result: OverwriteCheck.Result
+        var target: [OverwriteCheck.Info?] = []
+        var source: [OverwriteCheck.Info?] = []
+        /// Miestny cieľ: presný stav súborov (veľkosť a časy) v chvíli, keď sa ukazovali.
+        var stamps: [String: String] = [:]
+
+        /// Zapamätá stav súborov v miestnom cieli; volá sa pred otázkou.
+        func stamped(_ destination: String) -> Snapshot {
+            var copy = self
+            guard !RsyncCommand.isRemote(destination) else { return copy }
+            let root = (destination as NSString).expandingTildeInPath
+            for conflict in result.conflicts {
+                var info = stat()
+                let full = (root as NSString).appendingPathComponent(conflict.path)
+                copy.stamps[conflict.path] = lstat(full, &info) == 0 ? Self.stamp(info) : "-"
+            }
+            return copy
+        }
+
+        private static func stamp(_ info: stat) -> String {
+            #if canImport(Darwin)
+            let (m, c) = (info.st_mtimespec, info.st_ctimespec)
+            #else
+            let (m, c) = (info.st_mtim, info.st_ctim)
+            #endif
+            return "\(info.st_size) \(m.tv_sec).\(m.tv_nsec) \(c.tv_sec).\(c.tv_nsec)"
+        }
+
+        /// Čo videl používateľ: cesta → opis súboru v cieli (prázdny, keď sa nezisťoval) a jeho stav.
+        var shown: [String: String] {
+            var map: [String: String] = [:]
+            for (index, conflict) in result.conflicts.enumerated() {
+                map[conflict.path] = ((index < target.count ? target[index]?.text : nil) ?? "")
+                    + (stamps[conflict.path].map { "\u{2}" + $0 } ?? "")
+            }
+            return map
+        }
+
+        /// Značka v `shown`: na súbor bez údajov (server) sa už pýtalo pri opakovanej kontrole.
+        static let answeredUnknown = "\u{1}"
+
+        /// Len konflikty, ktoré nie sú v `shown` (alebo sa odvtedy zmenili) a nie sú už preskočené. Na serveri sa
+        /// súbor bez údajov o veľkosti a čase nedá porovnať, preto po cudzom zápise (`ended`: skončil od `since`)
+        /// platí za neukázaný.
+        func unshown(_ shown: [String: String], skipped: [String], destination: String, ended: Bool = true) -> Snapshot {
+            let now = self.shown
+            let skip = Set(skipped)
+            var fresh = Snapshot(result: result, stamps: stamps)
+            fresh.result.conflicts = []
+            for (index, conflict) in result.conflicts.enumerated() where !skip.contains(conflict.path) {
+                if let seen = shown[conflict.path] {
+                    if RsyncCommand.isRemote(destination), now[conflict.path] == "" || seen == "" || seen == Self.answeredUnknown {
+                        if seen == Self.answeredUnknown, now[conflict.path] == "", !ended { continue }
+                    } else if seen == now[conflict.path] {
+                        continue
+                    }
+                }
+                fresh.result.conflicts.append(conflict)
+                fresh.target.append(index < target.count ? target[index] : nil)
+                fresh.source.append(index < source.count ? source[index] : nil)
+            }
+            return fresh
+        }
+    }
+
+    /// `done(preskočené, čas poslednej kontroly, ukázané)`; nil namiesto preskočených = prenos nespustiť (zrušené
+    /// alebo sa nová kontrola nepodarila). `since`: kedy sa začala kontrola, na ktorú používateľ odpovedal.
+    static func settle(destination: String, since: Date, shown: [String: String], skipped: [String],
+                       touched: @escaping (Date) -> Bool,
+                       ended: @escaping (Date) -> Bool,
+                       endedOnly: Bool = false,
+                       check: @escaping (@escaping (Snapshot?) -> Void) -> Void,
+                       ask: @escaping (Snapshot, @escaping ([String]?) -> Void) -> Void,
+                       done: @escaping ([String]?, Date, [String: String]) -> Void) {
+        guard endedOnly ? ended(since) : touched(since) else {
+            done(skipped, since, shown)
+            return
+        }
+        let started = Date()
+        check { snapshot in
+            guard let snapshot else {
+                done(nil, started, shown)
+                return
+            }
+            let fresh = snapshot.stamped(destination).unshown(shown, skipped: skipped, destination: destination, ended: ended(since))
+            guard !fresh.result.conflicts.isEmpty else {
+                // Zápis, ktorý počas tejto kontroly skončil, mohla minúť: ešte raz. Stále bežiace sa tu nerátajú,
+                // inak by sa kontrolovalo donekonečna.
+                settle(destination: destination, since: started, shown: shown, skipped: skipped, touched: touched,
+                       ended: ended, endedOnly: true, check: check, ask: ask, done: done)
+                return
+            }
+            ask(fresh) { answer in
+                guard let answer else {
+                    done(nil, started, shown)
+                    return
+                }
+                // Kým sa pýtalo, mohlo pribudnúť ďalšie.
+                settle(destination: destination, since: started,
+                       shown: shown.merging(fresh.shown.mapValues { $0.isEmpty && RsyncCommand.isRemote(destination) ? Snapshot.answeredUnknown : $0 }) { _, new in new },
+                       skipped: skipped + answer, touched: touched, ended: ended, check: check, ask: ask, done: done)
+            }
+        }
+    }
+}

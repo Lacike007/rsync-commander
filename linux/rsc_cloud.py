@@ -1910,7 +1910,7 @@ class Cloud:
                 private_dir(self.dir)
                 handle, list_file = tempfile.mkstemp(prefix="check-", suffix=".txt", dir=self.dir)
                 with os.fdopen(handle, "wb") as out:
-                    out.write(item.encode("utf-8") + b"\n")
+                    out.write(item.encode("utf-8", "surrogateescape") + b"\n")
                 tail += ["--files-from-raw", list_file]
                 tail += ["--", src_parent, dst_parent]
             else:

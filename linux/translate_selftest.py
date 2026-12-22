@@ -2475,9 +2475,16 @@ if mode == "crash":
     sys.exit(1)
 if mode == "slow":
     time.sleep(30)
-if mode == "late":
-    time.sleep(0.5)
-    sys.exit(1)
+if mode == "late":   # port medzitým obsadil iný server: skutočná Ollama vtedy hneď skončí
+    import socket
+    end = time.monotonic() + 20
+    while time.monotonic() < end:
+        try:
+            socket.create_connection(("127.0.0.1", int(os.environ["OLLAMA_HOST"].rpartition(":")[2])), 1).close()
+            break
+        except OSError:
+            time.sleep(0.02)
+    os._exit(1)
 if mode == "noterm":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if mode == "spam":

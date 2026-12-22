@@ -797,8 +797,6 @@ class Server:
                                 f"folder or more than {TREE_HITS_LIMIT} protected names); copy a smaller folder or into another destination")
         if job:
             pre_hits, hard_hits = scan_state["hits"], scan_state["nlink"]
-            if any("," in part or "\n" in part or "\r" in part for rel in pre_hits + hard_hits for part in rel):
-                raise ToolError("a name that has to be left out contains a comma or a line break and cannot be excluded safely")
         if mode in ("move", "mirror"):
             # Presun a zrkadlenie do domovského priečinka, jeho nadradeného priečinka, koreňa alebo disku ako celku nie.
             if core.is_remote(destination):
@@ -934,7 +932,7 @@ class Server:
             SKIP_LISTS.add(skip_list)
             try:
                 try:
-                    stream = os.fdopen(handle, "w", encoding="utf-8", newline="\n")
+                    stream = os.fdopen(handle, "w", encoding="utf-8", errors="surrogateescape", newline="\n")
                 except BaseException:
                     os.close(handle)   # inak ostane súbor otvorený a Windows ho nedovolí zmazať
                     raise
@@ -1612,9 +1610,28 @@ def _rp(path) -> str:
     return os_canonical(path, True, keep_trailing=False)
 
 
+def _rp_place(path) -> str:
+    """_rp pre položky ZOZNAMOV chránených miest (nie pre cesty od AI): miesto, ktoré sa nedá rozvinúť (slučka odkazov,
+    mŕtve pripojenie), ostane chránené tak, ako je zapísané, a kvôli nemu nezlyhá ani jedno iné volanie."""
+    try:
+        return _rp(path)
+    except (ToolError, OSError, ValueError):
+        return os.path.abspath(path)
+
+
 def _nofollow(path: str) -> str:
     """Kanonický rodič + meno listu (listový odkaz sa nenasleduje): „odkaz sám“, nie jeho cieľ."""
     return os_canonical(os.path.abspath(path), False, keep_trailing=False) if OS_CANON else os.path.abspath(path)
+
+
+def _place_forms(path) -> list[str]:
+    """Položka ZOZNAMU miest v oboch podobách: skutočná cesta a odkaz sám (kanonický rodič + meno). Vymeniť odkaz znamená
+    to isté ako vymeniť jeho cieľ, preto sa chráni oboje."""
+    try:
+        own = _nofollow(str(path))
+    except (ToolError, OSError, ValueError):
+        own = os.path.abspath(path)
+    return list(dict.fromkeys((_rp_place(path), own)))
 
 
 def _real(path: str) -> str:
@@ -1649,7 +1666,8 @@ def _path_dirs(raw: bool = False) -> list[str]:
     for entry in os.environ.get("PATH", "").split(os.pathsep) + known:
         entry = os.path.expanduser(entry.strip().strip('"'))
         if entry and os.path.isabs(entry):
-            dirs.append((_rp(entry).replace("\\", "/") if core.ON_WINDOWS else _rp(entry)) if raw else _real(entry))
+            for form in _place_forms(entry):
+                dirs.append((form.replace("\\", "/") if core.ON_WINDOWS else form) if raw else _fold(form))
     return list(dict.fromkeys(dirs))
 
 
@@ -1934,6 +1952,13 @@ def _floor_locations() -> list[tuple[str, str]]:
         items += [(local / "whisper.cpp", "a folder with programs used by Rsync Commander"),
                   (local / "Microsoft" / "WinGet", "a folder with programs used by Rsync Commander"),
                   (local / "Programs" / "MKVToolNix", "a folder with programs used by Rsync Commander")]
+    # Pevné priečinky, v ktorých appka pomocné programy hľadá sama – aj keď ich PATH klienta MCP neobsahuje.
+    if core.ON_WINDOWS:
+        fixed = [os.path.join(os.environ[v], "MKVToolNix") for v in ("ProgramFiles", "ProgramFiles(x86)") if os.environ.get(v)]
+    else:
+        fixed = ["/opt/homebrew/bin", "/opt/homebrew/Cellar", "/usr/local/bin", "/usr/local/Cellar", "/opt/local/bin",
+                 "/usr/bin", "/bin", "/snap/bin", "/var/lib/flatpak/exports/bin"]
+    items += [(folder, "a folder with programs used by Rsync Commander") for folder in fixed]
     items += _tool_path_locations(anchors)
     # Priečinky z PATH: súbor v nich je príkaz. Nie tie, ktoré obsahujú domov alebo dočasný priečinok (napr. „/“).
     for folder in _path_dirs(raw=True):
@@ -1948,39 +1973,103 @@ TOOL_FOLDER_LABEL = "the folder of a program used by Rsync Commander (set in Hel
 
 def _broad_folder(folder: str, anchors: list[str]) -> bool:
     """Priečinok, ktorý sa kvôli jednému programu nechráni celý: koreň disku či zväzku, domov a dočasný priečinok
-    (aj všetko nad nimi), bežné priečinky používateľa priamo v domove (Downloads, Documents …) a Program Files."""
-    real = _real(folder)
+    (aj všetko nad nimi), bežné priečinky používateľa priamo v domove alebo v OneDrive (Downloads, Documents …)
+    a Program Files. Priečinok s repozitárom git medzi ne nepatrí: program si zo svojho priečinka načíta knižnice."""
+    resolved = _rp_place(folder)
+    real = _fold(resolved)
     if os.path.dirname(folder) == folder or os.path.ismount(folder) or any(_under(anchor, real) for anchor in anchors):
         return True
-    parent, name = os.path.split(os.path.realpath(folder))
+    parent, name = os.path.split(resolved)
+    names, prefixes = _user_folder_keys()
     if _fold(parent) in _home_forms():
-        names, prefixes = _user_folder_keys()
-        if _key(name) in names or _key(name).startswith(prefixes):
+        if _key(name) in names or _key(name).startswith(prefixes + ("onedrive",)):
             return True
-    return core.ON_WINDOWS and any(os.environ.get(v) and _real(os.environ[v]) == real
+    elif _fold(os.path.dirname(parent)) in _home_forms() and _key(os.path.basename(parent)).startswith("onedrive") \
+            and _key(name) in names:
+        return True
+    return core.ON_WINDOWS and any(os.environ.get(v) and _fold(_rp_place(os.environ[v])) == real
                                    for v in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "APPDATA"))
 
 
+TOOL_LINK_HOPS = 40   # najviac odkazov na ceste k jednému programu (slučka sa tým skončí)
+
+
+def _link_chain(path: str) -> list[str]:
+    """Každý symbolický odkaz (aj spojenie vo Windowse), cez ktorý sa ide k programu – na listovom mene aj v priečinkoch
+    cesty, i cez ďalšie odkazy v ich cieľoch – a nakoniec skutočný súbor. Výmena ktoréhokoľvek z nich zmení, čo sa spustí."""
+    def split(text: str) -> list[str]:
+        return [c for c in re.split(r"[/\\]" if core.ON_WINDOWS else "/", text) if c]
+    drive, rest = os.path.splitdrive(path)
+    current, pending = drive + os.sep, split(rest)[::-1]
+    found: list[str] = []
+    while pending:
+        part = pending.pop()
+        if part == ".":
+            continue
+        if part == "..":
+            current = os.path.dirname(current)
+            continue
+        candidate = os.path.join(current, part)
+        try:
+            target = os.readlink(candidate)
+        except (OSError, ValueError):
+            current = candidate
+            continue
+        found.append(candidate)
+        if len(found) >= TOOL_LINK_HOPS:
+            return found
+        if core.ON_WINDOWS and target.startswith("\\\\?\\"):
+            target = target[4:]
+        drive, rest = os.path.splitdrive(target)
+        if drive or rest.startswith(os.sep):
+            current = (drive or os.path.splitdrive(current)[0]) + os.sep
+        pending += split(rest)[::-1]
+    return found + [current]
+
+
+def _literal_place(path: str, force: bool = False) -> str:
+    """Cesta programu ako položka zoznamu miest: * a ? tam znamenajú vzor, preto sa v takej ceste (mimo domova, ten sa
+    porovnáva doslovne) znaky vzoru nahradia „?“ – zhoduje sa so samotným menom (aj „[“), vzor je nanajvýš širší."""
+    head = ""
+    for home in sorted({str(Path.home()), _rp_place(Path.home())}, key=len, reverse=True):
+        if path.startswith(home.rstrip("/\\") + os.sep):
+            head = home.rstrip("/\\")
+            break
+    tail = path[len(head):]
+    return head + re.sub(r"[*?\[\]]", "?", tail) if force or "*" in tail or "?" in tail else path
+
+
 def _tool_path_locations(anchors: list[str]) -> list[tuple[Path | str, str]]:
-    """Vlastné cesty k pomocným programom (z Pomocných nástrojov, tu sa len čítajú): appka ich neskôr spustí, preto sa chráni uložená aj
-    skutočná cesta a jej priečinok; pri širokom priečinku (_broad_folder) len samotný program, spoločník vedľa neho
-    a vo Windowse knižnice DLL (program ich načíta zo svojho priečinka). Číta sa pri každom zostavení zoznamu dna."""
+    """Vlastné cesty k pomocným programom (z Pomocných nástrojov, tu sa len čítajú): appka ich neskôr spustí, preto sa
+    chráni uložená cesta, každý odkaz na nej aj skutočný súbor, a ich priečinky; pri širokom priečinku (_broad_folder)
+    len samotný program, spoločník vedľa neho a vo Windowse knižnice DLL (program ich načíta zo svojho priečinka).
+    Číta sa pri každom zostavení zoznamu dna."""
     items: list[tuple[Path | str, str]] = []
     for tool, stored in rsc_paths.tool_paths().items():
         try:
-            if not os.path.isabs(stored):
+            if "\0" in stored or not os.path.isabs(stored):
                 continue
-            for program in dict.fromkeys((os.path.abspath(stored), os.path.realpath(stored))):
+            stored = os.path.abspath(stored)
+            items.append((_literal_place(stored), TOOL_LABEL))
+            for program in dict.fromkeys([stored, *_link_chain(stored)]):
                 folder = os.path.dirname(program)
-                items.append((program, TOOL_LABEL))
-                if not _broad_folder(folder, anchors):
-                    items.append((folder, TOOL_FOLDER_LABEL))
+                broad = _broad_folder(folder, anchors)
+                if not broad:
+                    items.append((_literal_place(folder), TOOL_FOLDER_LABEL))
+                if program != stored and os.path.isdir(program):
+                    # Odkaz na priečinok (current → v1): chráni sa odkaz aj to, kam vedie – nie široký cieľ a nie
+                    # systémové odkazy v koreni (/tmp, /bin).
+                    if os.path.dirname(folder) != folder and not _broad_folder(program, anchors):
+                        items.append((_literal_place(program), TOOL_FOLDER_LABEL))
                     continue
-                items += [(os.path.join(folder, other + (".exe" if core.ON_WINDOWS else "")), TOOL_LABEL)
+                items.append((_literal_place(program), TOOL_LABEL))
+                if not broad:
+                    continue
+                items += [(_literal_place(os.path.join(folder, other + (".exe" if core.ON_WINDOWS else ""))), TOOL_LABEL)
                           for other, main in rsc_paths.COMPANIONS.items() if main == tool]
                 if core.ON_WINDOWS:
-                    items.append((os.path.join(glob.escape(folder), "*.dll"), TOOL_LABEL))
-        except (OSError, ValueError):
+                    items.append((os.path.join(_literal_place(folder, force=True), "*.dll"), TOOL_LABEL))
+        except (ToolError, OSError, ValueError):
             continue   # nezmyselná cesta v nastavení (napr. nulový znak) sa ani nespustí
     return items
 
@@ -2311,7 +2400,7 @@ def _build_ident_table() -> _IdentTable:
                     break
                 kept.append(part)
             base = "/".join(kept) or "/"
-        real_base = _rp(base)
+        real_base = _rp_place(base)
         add_ancestors(real_base)
         if base != location:
             add_dir(real_base)   # najhlbší existujúci priečinok pred zástupným znakom (~/.local/lib pri python*/site-packages)
@@ -2323,7 +2412,7 @@ def _build_ident_table() -> _IdentTable:
             ident = _ident_of(info)
             if not ident:
                 continue
-            real = _rp(existing)
+            real = _rp_place(existing)
             add_ancestors(real)
             if stat.S_ISDIR(info.st_mode):
                 table.dirs.setdefault(ident, real)
@@ -2503,7 +2592,7 @@ def read_filter(path: str) -> tuple[str, ...] | None:
     for location, _label, allow, folder in credential_locations():
         if allow is None or not folder:
             continue
-        for base in {_fold(str(location)), _fold(_rp(location))}:
+        for base in {_fold(str(location)), _fold(_rp_place(location))}:
             if any(_match_base(form, base) == "" for form in forms):
                 return allow
     return None
@@ -2534,7 +2623,7 @@ def _floor_text(path: str, write: bool, tree: bool) -> str | None:
     real_raw = _rp(literal)
     pairs = [(literal, _fold(literal)), (real_raw, _fold(real_raw))]
     for bases, label, allow, folder in _scoped("credential-bases", lambda: [
-            ({_fold(str(location)), _fold(_rp(location))}, label, allow, folder)
+            ({_fold(str(location)), _fold(_rp_place(location))}, label, allow, folder)
             for location, label, allow, folder in credential_locations()]):
         for base in bases:
             for raw, form in pairs:
@@ -2550,7 +2639,7 @@ def _floor_text(path: str, write: bool, tree: bool) -> str | None:
     if not write:
         return None
     forms = {form for _raw, form in pairs}
-    for bases, label in _scoped("floor-bases", lambda: [({_fold(folder), _fold(_rp(folder))}, label)
+    for bases, label in _scoped("floor-bases", lambda: [({_fold(folder), _fold(_rp_place(folder))}, label)
                                                          for folder, label in floor_locations()]):
         for base in bases:
             if any(_match_base(form, base) is not None for form in forms):
@@ -2572,7 +2661,7 @@ def _move_refusal(source: str) -> str | None:
     targets = [(str(p), label) for p, label, _a, _f in credential_locations()] + floor_locations()
     for target, label in targets:
         for existing in _existing(target):
-            for place in {_fold(existing), _fold(_rp(existing))}:
+            for place in {_fold(existing), _fold(_rp_place(existing))}:
                 if any(_under(place, form) for form in forms):
                     return f"{label} ({existing})"
     return None
@@ -2770,9 +2859,10 @@ def anchored_excludes(folder: str, prefix: str, dirs: list[str] | None = None, w
     patterns: list[str] = []
     seen: set[str] = set()   # cieľ v koreni disku dá desaťtisíce vzorov: hľadanie v zozname by trvalo minúty
     if dirs is None:
-        dirs = _path_dirs(raw=True) + [slashes(_rp(str(Path.home() / "bin")))]
+        dirs = _path_dirs(raw=True) + [slashes(d) for d in _place_forms(Path.home() / "bin")]
     else:
-        dirs = [slashes(_rp(d)) for d in dirs]
+        dirs = [slashes(form) for d in dirs for form in _place_forms(d)]
+    dirs = list(dict.fromkeys(dirs))
 
     def add(new: list[str]) -> None:
         for pattern in new:
@@ -2798,8 +2888,6 @@ def anchored_excludes(folder: str, prefix: str, dirs: list[str] | None = None, w
                 rest = raw[len(f):]
                 for variant in dict.fromkeys((tuple(rest), tuple(unicodedata.normalize("NFC", c) for c in rest),
                                               tuple(unicodedata.normalize("NFD", c) for c in rest))):
-                    if any("," in c or "\n" in c for c in variant):
-                        raise ToolError(f"{folder}: contains a folder with programs that cannot be excluded")
                     add(_ci_paths(prefix, list(variant), True, widened))
                 continue
         if area != real and _under(area, real):
@@ -2817,10 +2905,13 @@ def anchored_excludes(folder: str, prefix: str, dirs: list[str] | None = None, w
             for tail_parts in tails:
                 tail = "/".join(tail_parts)
                 for form in dict.fromkeys((tail, unicodedata.normalize("NFC", tail), unicodedata.normalize("NFD", tail))):
-                    if "," in prefix + form or "\n" in prefix + form:
-                        raise ToolError(f"{folder}: contains a folder with programs that cannot be excluded")
                     add(_ci_paths(prefix, form.split("/"), is_glob, widened))
-    return patterns
+    return list(dict.fromkeys(_unseparated(pattern) for pattern in patterns))
+
+
+def _unseparated(pattern: str) -> str:
+    """Čiarka a zalomenie riadka oddeľujú vzory pre jadro: v mene ich nahradí „?“ (vzor je širší, nikdy užší)."""
+    return re.sub(r"[,\r\n]", "?", pattern)
 
 
 def _source_excludes(source: str, contents: bool, dirs: list[str] | None = None, widened: list[str] | None = None) -> list[str]:
@@ -3006,7 +3097,7 @@ def _without_credentials(folder: str, entries: list) -> list:
     forms = {_fold(os.path.abspath(folder)), _real(folder)}
     patterns = set()
     for location, _label, _allow, _folder in credential_locations():
-        for base in {_fold(str(location)), _fold(_rp(location))}:
+        for base in {_fold(str(location)), _fold(_rp_place(location))}:
             for form in forms:
                 prefix = form.rstrip("/") + "/"
                 if base.startswith(prefix):
@@ -3169,7 +3260,7 @@ def _dest_plan(destination: str, write: bool) -> _Node | None:
     bases: set[str] = set()
     targets = [str(p) for p, _l, _a, _f in credential_locations()] + ([d for d, _l in floor_locations()] if write else [])
     for target in targets:
-        bases |= {_fold(target), _fold(_rp(target))}
+        bases |= {_fold(target), _fold(_rp_place(target))}
     root = _Node()
     found = False
     for form in forms:
@@ -3808,12 +3899,12 @@ def _exact_excludes(parts: tuple[str, ...]) -> list[str]:
         # rsync berie vzor ako vzor so zástupnými znakmi, len keď je v ňom *, ? alebo [; inak ho porovná doslova a spätná
         # lomka (aj „]“) je obyčajný znak – „a\\b“ by sa na meno „a\b“ nezhodlo. Preto sa znaky zneplatnia iba vtedy,
         # keď vzor zástupným naozaj bude (aj pre [ ] za medzeru na konci).
-        if any(ch in c for c in converted for ch in "*?[") or any(c != c.rstrip(" ") for c in converted):
+        if any(ch in c for c in converted for ch in "*?[,\r\n") or any(c != c.rstrip(" ") for c in converted):
             escaped = [re.sub(r"([*?\[\]\\])", r"\\\1", c) for c in converted]
             escaped = [c[:len(c.rstrip(" "))] + "[ ]" * (len(c) - len(c.rstrip(" "))) for c in escaped]
         else:
             escaped = converted
-        out.append("/" + "/".join(escaped))
+        out.append(_unseparated("/" + "/".join(escaped)))
     return list(dict.fromkeys(out))
 
 
@@ -3927,7 +4018,7 @@ def _credential_marks() -> tuple[list[str], re.Pattern | None]:
     homes = {_fold(str(Path.home())), _fold(_rp(Path.home()))}
     absolute, relative = set(), set()
     for location, _label, _allow, _folder in credential_locations():
-        for base in {_fold(str(location)), _fold(_rp(location))}:
+        for base in {_fold(str(location)), _fold(_rp_place(location))}:
             base = re.split(r"[*?\[]", base)[0].rstrip("/")
             if len(base) < 3:
                 continue

@@ -17,6 +17,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -40,7 +41,7 @@ tree.body = [n for n in tree.body
              if getattr(n, "name", None) in WANTED
              or (isinstance(n, ast.Assign) and any(getattr(t, "id", None) in WANTED for t in n.targets))]
 rc: dict = {name: globals()[name] for name in ("base64", "contextlib", "hashlib", "json", "os", "platform", "re", "shlex", "shutil",
-                                               "subprocess", "sys", "sysconfig", "tempfile", "urllib", "Path")}
+                                               "subprocess", "sys", "sysconfig", "tempfile", "time", "urllib", "Path")}
 rc.update(T=lambda text: text, VERSION="1.0", ON_WINDOWS=False, HERE=HERE)
 exec(compile(tree, "rsync_commander.py", "exec"), rc)  # noqa: S102 – vlastný zdroják
 Update, Apt, Failed = rc["SelfUpdate"], rc["AptUpdate"], rc["UpdateFailed"]
@@ -88,6 +89,15 @@ try:
           "apt: chýbajúci pkexec má zrozumiteľné hlásenie s príkazom")
 finally:
     shutil.which = real_which
+
+answers = iter([(None, 32), (None, 32), (7, 0)])
+check(Update.wait_for_file(lambda: next(answers), seconds=5, pause=0.01) == 7, "zámok inštalátora: chvíľu obsadený súbor sa počká")
+for error, kind, what in ((32, Failed, "stále obsadený súbor"), (5, OSError, "iná chyba")):
+    try:
+        Update.wait_for_file(lambda: (None, error), seconds=0.05, pause=0.01)
+        check(False, f"zámok inštalátora: {what} prešiel")
+    except kind as problem:
+        check(kind is OSError or "antivírus" in str(problem), f"zámok inštalátora: {what} skončí chybou")
 
 with tempfile.TemporaryDirectory() as tmp:
     setup = Path(tmp) / "rsync-commander-9.9-windows-x64-setup.exe"
