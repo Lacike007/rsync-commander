@@ -7788,6 +7788,10 @@ try:
 
     def _read(path):
         return Path(path).read_bytes().decode("utf-8")
+    _real_assigned, _real_changed, _real_original = rc.ask_assigned_glossary, rc.ask_changed_glossary, rc.ask_open_original
+    _real_cells, _real_quit = rc.ask_overwrite_cells, rc.ask_quit_glossary
+    _assigned: list = []
+    rc.ask_assigned_glossary = lambda parent, path: (_assigned.append(path), "new")[1]
     try:
         _steps.append(lambda e: e.reject())
         _g.new_glossary()
@@ -7916,6 +7920,7 @@ try:
             check(len(e.rows) == 4 and e.rows[0][1] == "Green Valley", "editor slovníka: Nový… nad existujúcim súborom ho otvorí")
             e.reject()
         _steps.append(_existing)
+        rc.Prefs.set("translateGlossaries", "")
         check(rc.create_glossary(window, "de") == "" and _read(_new).startswith(_header + "Green Valley"), "editor slovníka: existujúci slovník ostal")
 
         def _as_text(e):
@@ -8018,7 +8023,96 @@ try:
         check(rc.translate_glossaries() == {"fr": str(_fr)}, "slovníky: pridanie nahradí priradenie jazyka")
         _st.remove_glossary("fr")
         check(rc.translate_glossaries() == {} and _fr.exists(), "slovníky: Odobrať zabudne priradenie, súbor nezmaže")
+        # Nový…, keď jazyk už slovník má: najprv sa ponúkne ten.
+        _assigned.clear()
+        rc.translate_set_glossary("it", str(_fr))
+        _steps.append(lambda e: e.reject())
+        rc.create_glossary(window, "it")
+        check(_assigned == [str(_fr)], "slovníky: Nový… najprv ponúkne slovník, ktorý jazyk už má")
+        rc.translate_set_glossary("it", "")
+        # Súbor zmenený na disku, kým bol otvorený.
+        _shared = _tr_dir / "zdielany.txt"
+        for _choice in ("cancel", "new", "reload"):
+            _shared.write_text("a = b\n", encoding="utf-8")
+            _asked: list = []
+            _seen: list = []
+            rc.ask_changed_glossary = lambda parent, choice=_choice: (_asked.append(1), choice)[1]
+
+            def _changed(e, choice=_choice):
+                e.set_cell(0, 1, "moje")
+                _shared.write_text("a = cudzie\nc = d\n", encoding="utf-8")
+                e.save()
+                _seen.append([row[2] for row in e.rows])
+                if choice != "new":
+                    _answers["discard"] = True
+                    e.reject()
+            _steps.append(_changed)
+            _made = rc.edit_glossary(window, str(_shared), "es")
+            check(len(_asked) == 1 and _read(_shared) == "a = cudzie\nc = d\n", f"editor slovníka: cudzie zmeny sa neprepíšu ({_choice})")
+            if _choice == "new":
+                check(bool(_made) and _made != str(_shared) and _read(_made) == "a = moje\n", "editor slovníka: uloženie ako nový súbor")
+            elif _choice == "reload":
+                check(_seen == [["cudzie", "d", ""]], f"editor slovníka: Načítať znova ukáže obsah z disku ({_seen})")
+            else:
+                check(_seen == [["moje", ""]] and not _made, "editor slovníka: po Zrušiť ostanú moje zmeny v okne")
+        # Otvoriť ako text s chybou v tabuľke.
+        _shared.write_text("a = b\n", encoding="utf-8")
+        _original = {"open": False, "asked": 0}
+        rc.ask_open_original = lambda parent, problem: (_original.update(asked=_original["asked"] + 1), _original["open"])[1]
+        _edited.clear()
+
+        def _broken_new(e):
+            e.set_cell(0, 0, "x")
+            e.open_as_text()
+            check(not _edited and rc.T("Riadok %d: doplňte obe strany.") % 1 in e.problem_label.text(), "editor slovníka: nový s chybou sa neotvorí a povie prečo")
+            e.reject()
+
+        def _broken_old(e):
+            e.set_cell(0, 1, "")
+            e.open_as_text()
+            check(_original["asked"] == 1 and not _edited, "editor slovníka: so zmenami a chybou sa najprv opýta")
+            _original["open"] = True
+            e.open_as_text()
+            check(_edited == [str(_shared)] and _read(_shared) == "a = b\n", "editor slovníka: otvorí pôvodný súbor a nič nezapíše")
+        _steps.append(_broken_new)
+        rc.create_glossary(window, "sv")
+        _steps.append(_broken_old)
+        rc.edit_glossary(window, str(_shared), "es")
+        # Nad limit: nepriradí sa, ako text sa otvorí pôvodný súbor.
+        _over = _tr_dir / "privela.txt"
+        _over.write_text("".join(f"s{i} = t\n" for i in range(201)), encoding="utf-8")
+        _broken.clear()
+        _st.use_picked("fr", str(_over))
+        check(rc.translate_glossaries() == {} and len(_broken) == 1 and "200" in _broken[0], "slovníky: nad limit sa nepriradí a povie sa prečo")
+        _edited.clear()
+        _steps.append(lambda e: e.open_as_text())
+        rc.edit_glossary(window, str(_over), "es")
+        check(_edited == [str(_over)], "editor slovníka: nad limit bez zmien otvorí pôvodný súbor")
+        # Vloženie jedného stĺpca cez vyplnené riadky, strop riadkov, ukončenie s neuloženými zmenami.
+        _shared.write_text("a = b\nc = d\n", encoding="utf-8")
+        _cells = {"yes": False, "count": 0}
+        rc.ask_overwrite_cells = lambda parent, count: (_cells.update(count=count), _cells["yes"])[1]
+
+        def _paste(e):
+            e.paste("x\ny", 0, 1, always=True)
+            check(_cells["count"] == 2 and [r[2] for r in e.rows] == ["b", "d", ""], "editor slovníka: vloženie cez vyplnené bunky sa bez súhlasu neurobí")
+            _cells["yes"] = True
+            e.paste("x\ny", 0, 1, always=True)
+            check([r[2] for r in e.rows] == ["x", "y", ""], "editor slovníka: po súhlase sa prepíšu")
+            e.paste("\n".join(f"s{i}" for i in range(1001)), 0, 0)
+            check(len(e.rows) == 3 and "1000" in e.problem_label.text(), "editor slovníka: priveľa vložených riadkov sa odmietne")
+            _quits: list = []
+            rc.ask_quit_glossary = lambda parent: (_quits.append(1), False)[1]
+            e.show()
+            check(window.confirm_quit() is False and _quits == [1], "editor slovníka: ukončenie s neuloženými zmenami sa pýta")
+            e.hide()
+            _answers["discard"] = True
+            e.reject()
+        _steps.append(_paste)
+        rc.edit_glossary(window, str(_shared), "es")
     finally:
+        rc.ask_assigned_glossary, rc.ask_changed_glossary, rc.ask_open_original = _real_assigned, _real_changed, _real_original
+        rc.ask_overwrite_cells, rc.ask_quit_glossary = _real_cells, _real_quit
         rc.GlossaryEditor.exec, rc.open_glossary_editor = _real_exec, _real_edit
         rc.ask_discard_glossary, rc.ask_broken_glossary, rc.glossary_folder = _real_discard, _real_broken, _real_folder
         rc.Prefs.set("translateGlossaries", "")
@@ -8210,7 +8304,35 @@ try:
     _s2.live.add("<b>nie je HTML</b>\n")
     _w.refresh()
     check("<b>nie je HTML</b>" in _w.text.toPlainText(), "okno prekladu: text modelu je vždy obyčajný")
+    _path_was, _s2.path = _s2.path, _s2.path.replace("live2", "li\u202eve2")
+    _w.session = None
+    _w.refresh()
+    check("\u202e" not in _w.windowTitle(), f"okno prekladu: meno súboru v názve okna je bez skrytých znakov ({_w.windowTitle()!r})")
+    _s2.path = _path_was
     _w.close()
+    check(_s1.batch.window is None, "okno prekladu: zavreté okno bez bežiacej úlohy sa uvoľní")
+    _l2.open_action[1]()
+    check(isinstance(_s1.batch.window, rc.TranslateWindow) and _s1.batch.window.isVisible(), "okno prekladu: riadok ho po uvoľnení otvorí znova")
+    _s1.batch.window.reject()   # kláves Esc
+    check(_s1.batch.window is None, "okno prekladu: uvoľní sa aj po Esc")
+    # Stop čakajúceho súboru nepustí ďalší popri bežiacom.
+    _FakeJob.gate.clear()
+    _FakeJob.created.clear()
+    for _name in ("w1.txt", "w2.txt", "w3.txt"):
+        (_tr_dir / _name).write_text(f"Text for {_name}.\n")
+    _n_before = len(window.transfers.media_tasks)
+    _pane.run_translate([str(_tr_dir / n) for n in ("w1.txt", "w2.txt", "w3.txt")], {**_opts, "target": "sk"})
+    _w1, _w2, _w3 = window.transfers.media_tasks[_n_before:_n_before + 3]
+    check(wait(lambda: len(_FakeJob.created) == 1, 20), "preklad: prvý z troch beží")
+    _w2.cancel()
+    check(wait(lambda: not _w2.active, 20), "preklad: čakajúci súbor sa zruší")
+    wait(lambda: len(_FakeJob.created) > 1, 2)
+    check(len(_FakeJob.created) == 1 and _w3.active, "preklad: po zrušení čakajúceho sa ďalší nespustí popri bežiacom")
+    _FakeJob.gate.set()
+    check(wait(lambda: not _w1.active and not _w3.active, 30) and len(_FakeJob.created) == 2 and _w3.state == "succeeded", "preklad: tretí sa spustí po prvom")
+    for _task in (_w1, _w2, _w3):
+        if _task.open_action and (_batch_window := _task.open_action[1].__defaults__[0].batch.window):
+            _batch_window.close()
     # --- AI → Preložiť…, karta Nastavenia → AI → Preklad, jazyky a upozornenie na jazyk modelu
     rc.TRANSLATE_CACHE.update(time=rc.time.monotonic(), status=_tr_down, busy=False)
     window.update_ai_menu()

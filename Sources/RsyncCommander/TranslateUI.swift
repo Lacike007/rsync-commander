@@ -141,6 +141,7 @@ final class TranslateDialog: NSObject {
     private let glossaryClear = NSButton(title: L("Zrušiť výber"), target: nil, action: nil)
     private let glossaryError = NSTextField(wrappingLabelWithString: "")
     private var glossaryPath: String?
+    private var glossaryMap: [String: String]?   // obsah z posledného overenia
     private var glossaryChecking = false
     private var confirming = false   // beží posledné overenie slovníka po stlačení „Preložiť“
     private var glossaryGeneration = 0
@@ -356,6 +357,7 @@ final class TranslateDialog: NSObject {
         var options = TranslateOptions(target: targetCode, source: source.selectedItem?.representedObject as? String,
                                        tone: (tone.selectedItem?.representedObject as? String).flatMap { $0.isEmpty ? nil : $0 },
                                        model: chosen, glossary: resuming && paths.allSatisfy({ saved[$0] != nil }) ? nil : glossaryPath, resume: resuming, resumable: Set(saved.keys))
+        if options.glossary != nil { options.glossaryEntries = glossaryMap }
         for path in films { if let track = chosenTrack(path) { options.tracks[path] = track.id } }
         return options
     }
@@ -399,8 +401,9 @@ final class TranslateDialog: NSObject {
             pending = pendingPaths.count
             if done > 0 { saved[path] = (done, total) }
             showSaved()
-        case .glossary(let path, _, let message):
+        case .glossary(let path, _, let message, let map):
             guard glossaryChecking, path == glossaryPath else { return }
+            glossaryMap = message.isEmpty ? map : nil
             glossaryChecking = false
             let confirming = self.confirming
             self.confirming = false
@@ -483,6 +486,7 @@ final class TranslateDialog: NSObject {
     private func useGlossary(_ path: String?, fromSettings: Bool) {
         glossaryFromSettings = fromSettings
         glossaryPath = path
+        glossaryMap = nil
         glossaryError.stringValue = ""
         glossaryBefore = nil
         glossaryChecking = false

@@ -987,6 +987,72 @@ mark = count()
 send({"cmd": "check_glossary", "path": "relative.txt"})
 event = wait_for("glossary", after=mark)
 check(bool(event) and event["message"] != "", "translate-serve: check_glossary odmietne relatívnu cestu")
+# Editor slovníka: cudzia zmena sa neprepíše, hlavička tabuľky nie je položka, strop riadkov, odkaz ostane odkazom.
+gl = d / "edit.txt"
+gl.write_text("a = b\n")
+mark = count()
+send({"cmd": "glossary_read", "path": str(gl)})
+read = wait_for("glossary_file", after=mark)
+check(bool(read) and read["hash"] == rt.glossary_hash(str(gl)) != "" and not read["missing"] and read["invalid"] == "", "slovník: čítanie dá odtlačok obsahu")
+gl.write_text("a = b\nc = d\n")
+mark = count()
+send({"cmd": "glossary_write", "path": str(gl), "hash": read["hash"], "lines": read["lines"], "rows": [[0, "a", "x"]]})
+event = wait_for("glossary_written", after=mark)
+check(bool(event) and event["changed"] and event["path"] == "" and gl.read_text() == "a = b\nc = d\n", "slovník: súbor zmenený na disku sa neprepíše")
+mark = count()
+send({"cmd": "glossary_write", "source": str(gl), "hash": read["hash"], "folder": str(d / "copies"), "name": "k.txt", "lines": [], "rows": [[None, "a", "x"]]})
+event = wait_for("glossary_written", after=mark)
+check(bool(event) and event["changed"] and not (d / "copies" / "k.txt").exists(), "slovník: kópia z tabuľky sa nerobí zo zastaraného obsahu")
+os.symlink(gl, d / "link.txt")
+mark = count()
+send({"cmd": "glossary_write", "path": str(d / "link.txt"), "hash": rt.glossary_hash(str(gl)), "lines": [], "rows": [[None, "e", "f"]]})
+event = wait_for("glossary_written", after=mark)
+check(bool(event) and event["path"] == str(d / "link.txt") and (d / "link.txt").is_symlink() and gl.read_text() == "e = f\n",
+      "slovník: odkaz ostane odkazom a vráti sa cesta, ktorú poslala appka")
+mark = count()
+send({"cmd": "check_glossary", "path": str(d / "link.txt")})
+event = wait_for("glossary", after=mark)
+check(bool(event) and event["message"] == "" and event["map"] == {"e": "f"}, "slovník: cez odkaz sa dá aj prekladať; overenie vráti obsah")
+mark = count()
+send({"cmd": "glossary_read", "path": str(d / "nic.txt")})
+event = wait_for("glossary_file", after=mark)
+check(bool(event) and event["missing"] and event["message"] != "", "slovník: chýbajúci súbor je označený ako chýbajúci")
+(d / "many.txt").write_text("".join(f"w{i} = x\n" for i in range(rt.GLOSSARY_MAX + 1)))
+mark = count()
+send({"cmd": "glossary_read", "path": str(d / "many.txt")})
+event = wait_for("glossary_file", after=mark)
+check(bool(event) and event["message"] == "" and len(event["rows"]) == rt.GLOSSARY_MAX + 1 and event["invalid"] != "",
+      "slovník: nad limit sa dá upraviť, ale je označený, že ho preklad odmietne")
+(d / "huge.txt").write_text("".join(f"w{i} = x\n" for i in range(rt.GLOSSARY_ROWS_MAX + 1)))
+try:
+    rt.read_glossary(str(d / "huge.txt"))
+    check(False, "slovník: príliš veľa riadkov sa do tabuľky nenačíta")
+except rt.TranslateError as problem:
+    check(str(rt.GLOSSARY_ROWS_MAX) in str(problem), "slovník: príliš veľa riadkov sa do tabuľky nenačíta")
+for header in ("source,target", "Zdroj;Cieľ", "originál,preklad", "zdroj;cíl", "Source;Cible", "origen,destino", "Źródło;Cel"):
+    sep = ";" if ";" in header else ","
+    (d / "head.csv").write_text(f"{header}\nprinter{sep}Drucker\n", encoding="utf-8")
+    check(rt.load_glossary(str(d / "head.csv")) == {"printer": "Drucker"}, f"slovník: hlavička „{header}“ nie je položka")
+(d / "head.csv").write_text("printer,Drucker\nsource,target\n")
+check(rt.load_glossary(str(d / "head.csv")) == {"printer": "Drucker", "source": "target"}, "slovník: hlavička sa pozná len v prvom riadku")
+real_T, rt.T = rt.T, lambda text: {"čiastočný": "partiel"}.get(text, text)
+check(rt.output_name("/m/a.txt", "fr", True)[1] == "a (fr, partiel)", "čiastočný výsledok sa volá v jazyku rozhrania")
+rt.T = real_T
+# Pokračovanie so stavom nečíta súbor slovníka (mohol zmiznúť); dávka prekladá s obsahom zo spustenia.
+(d / "s.txt").write_text("The printer is broken.\n\nThe invoice is here.\n")
+_sjob = rt.Job(str(d / "s.txt"), "de", model="translategemma:4b", client=server.client(), glossary={"printer": "Drucker"})
+_sjob.state["translations"][0] = "hotovo"
+_spath = rscc.translate_state_path(state_dir, str(d / "s.txt"), "de", None)
+rt.save_state(_sjob.state, str(_spath))
+mark = count()
+send({"cmd": "start", "path": str(d / "s.txt"), "target": "de", "model": "translategemma:4b", "resume": True, "state_dir": str(state_dir),
+      "glossary": str(d / "zmazany.txt")})
+check(bool(wait_for("finished", after=mark)), "translate-serve: pokračovanie nepotrebuje súbor slovníka, ktorý medzitým zmizol")
+(d / "e.txt").write_text("The printer is broken.\n")
+mark = count()
+send({"cmd": "start", "path": str(d / "e.txt"), "target": "de", "model": "translategemma:4b", "state_dir": str(state_dir),
+      "glossary": str(d / "zmazany.txt"), "glossary_entries": {"printer": "Drucker"}})
+check(bool(wait_for("finished", after=mark)), "translate-serve: obsah slovníka od appky má prednosť pred súborom")
 # Overovanie slovníka: jedno vlákno, najnovšia požiadavka vyhráva, zahltenie nevyrobí viac vlákien (priamo na triede, s pomalým falošným jadrom).
 class SlowGlossaryEngine:
     TranslateError = rt.TranslateError
@@ -1094,7 +1160,7 @@ event = wait_for("partial", after=mark)
 part_file = Path(event["output"]) if event else None
 part_lines = part_file.read_text().splitlines() if part_file and part_file.exists() else []
 done_n = event["done"] if event else 0
-check(bool(event) and part_file.name == "b (en, čiastočný).txt" and len(part_lines) == 12
+check(bool(event) and part_file.name == "b (en, partial).txt" and len(part_lines) == 12
       and part_lines[:done_n] == [f"T:Veta číslo {i} je tu." for i in range(done_n)]
       and part_lines[done_n:] == [f"Veta číslo {i} je tu." for i in range(done_n, 12)],
       f"translate-serve: čiastočný súbor má preložené úseky a zvyšok v origináli ({part_file and part_file.name}, {done_n}/12)")
@@ -1165,7 +1231,7 @@ check(oct(os.stat(os.path.dirname(sf)).st_mode & 0o777) == "0o700" and not [f fo
 job6 = rt.Job(str(d5 / "c.txt"), "en", client=server.client(), state=rt.load_state(sf, str(d5 / "c.txt")))
 partial_path = job6.save_partial()
 lines = Path(partial_path).read_text().splitlines()
-check(Path(partial_path).name == "c (en, čiastočný).txt" and lines[:4] == [f"T:Riadok {i} textu." for i in range(4)]
+check(Path(partial_path).name == "c (en, partial).txt" and lines[:4] == [f"T:Riadok {i} textu." for i in range(4)]
       and lines[4:] == [f"Riadok {i} textu." for i in range(4, 10)], "čiastočný výstup: preložené + pôvodné úseky")
 check(rt.load_state(sf, str(d5 / "c.txt"))["translations"].count(None) == 6, "čiastočný výstup: stav ostal nedotknutý")
 try:
@@ -1181,7 +1247,7 @@ jd = rt.Job(str(dd / "z.docx"), "en", client=server.client())
 jd.state["translations"][0] = "First paragraph"
 outd = jd.save_partial()
 xml = members_of(outd)["word/document.xml"].decode()
-check(Path(outd).name == "z (en, čiastočný).docx" and "First paragraph" in xml and "Druhy odsek" in xml and "Prvy odsek" not in xml, "čiastočný výstup docx: preložený a pôvodný odsek")
+check(Path(outd).name == "z (en, partial).docx" and "First paragraph" in xml and "Druhy odsek" in xml and "Prvy odsek" not in xml, "čiastočný výstup docx: preložený a pôvodný odsek")
 # zvyšky po zabitom jadre: len presný tvar mena, obyčajné súbory, staršie než lehota
 sdir = os.path.dirname(sf)
 old_part, new_part, odd = d5 / ".rsc-translate-abcd1234.part", d5 / ".rsc-translate-new00000.part", d5 / ".rsc-translate-nie.txt"
@@ -2066,7 +2132,7 @@ if real_merge and real_extract:
     mark = count()
     send({"cmd": "partial", "path": str(film), "target": "hu", "state_dir": str(sdir), "track": 0})
     event = wait_for("partial", after=mark)
-    check(bool(event) and os.path.basename(event["output"]) == "Môj film (2020) (hu, čiastočný).srt", "translate-serve: partial pre stopu")
+    check(bool(event) and os.path.basename(event["output"]) == "Môj film (2020) (hu, partial).srt", "translate-serve: partial pre stopu")
     server.answer = default_answer
     mark = count()
     send({"cmd": "start", "path": str(film), "target": "hu", "model": "translategemma:4b", "state_dir": str(sdir), "track": 0, "resume": True})

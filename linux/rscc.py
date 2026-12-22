@@ -173,6 +173,10 @@ EN = {
     "Rozdielov: %d": "Differences: %d",
     "Obľúbené": "Favorites", "Žiadne obľúbené položky.": "No favorites.",
     "Súbor neexistuje: %s": "File not found: %s",
+    "Súbor sa nedá otvoriť: %s": "The file cannot be opened: %s",
+    "čiastočný": "partial",
+    "Súbor slovníka sa medzitým zmenil na disku.": "The glossary file has changed on disk in the meantime.",
+    "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %d.": "The glossary has too many rows: the table shows at most %d.",
     "Súčty sa dajú počítať len zo súborov na tomto počítači: %s": "Checksums can only be computed for files on this computer: %s",
     "%s: v poriadku": "%s: OK", "%s: LÍŠI SA": "%s: DIFFERS", "%s: chýba": "%s: missing", "nie je obyčajný súbor": "not a regular file",
     "V súbore %s sa nenašiel žiadny súčet.": "No checksum was found in %s.",
@@ -488,7 +492,6 @@ EN = {
     "Príkaz zlyhal: %s": "The command failed: %s",
     "Riadok je príliš dlhý.": "The line is too long.",
     "Skok na čas (mm:ss alebo h:mm:ss, Enter): ": "Jump to time (mm:ss or h:mm:ss, Enter): ",
-    "Súbor neexistuje: %s": "The file does not exist: %s",
     "Zoznam súborov je neplatný.": "The file list is invalid.",
     "Heslo sa nikdy nezadáva ako argument príkazu (bolo by vidno v zozname procesov a v histórii shellu). Napíšte ho na výzvu, alebo ho pošlite na stdin s --password-stdin.": "A password is never given as a command argument (it would be visible in the process list and in the shell history). Type it at the prompt, or send it on stdin with --password-stdin.",
     "Heslo sa tu nedá opýtať (vstup nie je terminál). Pošlite ho na stdin s --password-stdin.": "The password cannot be asked for here (the input is not a terminal). Send it on stdin with --password-stdin.",
@@ -3859,7 +3862,7 @@ tesseract) and the result is a TEXT file "contract (en).txt" with the pages sepa
   --yes             do not ask (--pull, --remove)
   --no-start-ollama do not start or stop Ollama (by default the app starts it for the time of the translation and stops it afterwards, unless somebody else started it)
   --resume          continue the partial translation of the same file into the same language (film: of the same track)
-  --save-partial    translates nothing new: saves what has been translated so far as a file "contract (en, čiastočný).docx"
+  --save-partial    translates nothing new: saves what has been translated so far as a file "contract (en, partial).docx"
                     (segments not translated yet stay in the original language; the name uses the Slovak word for "partial");
                     the saved state stays, so --resume still works
   --json            one JSON object (for scripts)
@@ -6245,49 +6248,71 @@ class TranslateServe(CastServe):
         self.emit({"event": "removed", "model": model, "ok": not message, "message": message})
 
     def check_glossary(self, path) -> None:
-        entries, message = 0, ""
+        entries, message, found = 0, "", {}
         try:
-            entries = len(self.engine.load_glossary(self.source_file(path)))
+            found = self.engine.load_glossary(self.glossary_source(path))
+            entries = len(found)
         except (ValueError, TypeError, self.engine.TranslateError) as problem:
             message = str(problem)[:300]
         except Exception as problem:   # noqa: BLE001 – overenie nesmie zhodiť jadro
             message = f"{type(problem).__name__}: {problem}"[:300]
-        self.emit({"event": "glossary", "path": path if isinstance(path, str) else "", "entries": entries, "message": message})
+        # "map": obsah pre appku, aby celá dávka prekladala so slovníkom, aký bol pri spustení.
+        self.emit({"event": "glossary", "path": path if isinstance(path, str) else "", "entries": entries, "message": message, "map": found})
 
     def glossary_source(self, value) -> str:
         """Ako `source_file`, ale odkaz sa nasleduje: editor slovníka číta a prepisuje jeho cieľ, odkaz ostane."""
-        return self.source_file(os.path.realpath(value) if isinstance(value, str) and os.path.isabs(value) and "\0" not in value else value)
+        link = isinstance(value, str) and os.path.isabs(value) and "\0" not in value and os.path.islink(value)
+        return self.source_file(os.path.realpath(value) if link else value)
 
     def glossary_read(self, request: dict) -> None:
-        """Pre editor slovníka v appke: riadky súboru a dvojice (alebo chyba s číslom riadku). Odpovedá hneď, pred ďalším príkazom."""
-        answer = {"event": "glossary_file", "lines": [], "rows": [], "table": False, "message": ""}
+        """Pre editor slovníka v appke: riadky súboru, dvojice a odtlačok obsahu (alebo chyba s číslom riadku). `invalid` = prečo
+        by ho preklad odmietol (limity). Odpovedá hneď, pred ďalším príkazom."""
+        answer = {"event": "glossary_file", "lines": [], "rows": [], "table": False, "message": "", "hash": "", "missing": False, "invalid": ""}
         try:
-            answer["lines"], answer["rows"], answer["table"] = self.engine.read_glossary(self.glossary_source(request.get("path")))
+            given = request.get("path")
+            answer["missing"] = isinstance(given, str) and "\0" not in given and not os.path.exists(given)
+            path = self.glossary_source(given)
+            answer["hash"] = self.engine.glossary_hash(path)
+            answer["lines"], answer["rows"], answer["table"] = self.engine.read_glossary(path)
+            try:
+                self.engine.load_glossary(path)
+            except self.engine.TranslateError as problem:
+                answer["invalid"] = str(problem)[:300]
         except (ValueError, TypeError, self.engine.TranslateError) as problem:
             answer["message"] = str(problem)[:300]
         self.emit(answer)
 
     def glossary_write(self, request: dict) -> None:
-        """Uloží slovník z editora: do `path`, alebo ako nový súbor `name` v priečinku `folder` (nič existujúce neprepíše)."""
-        path, message = "", ""
+        """Uloží slovník z editora: do `path`, alebo ako nový súbor `name` v priečinku `folder` (nič existujúce neprepíše).
+        `hash` = odtlačok z čítania súboru `path` (pri kópii z tabuľky `source`): iný obsah sa neprepíše, odpoveď má `changed`."""
+        path, message, changed = "", "", False
         try:
             lines, rows = request.get("lines"), request.get("rows")
             if not (isinstance(lines, list) and all(isinstance(x, str) for x in lines) and isinstance(rows, list)
                     and all(isinstance(r, list) and len(r) == 3 and (r[0] is None or isinstance(r[0], int))
                             and isinstance(r[1], str) and isinstance(r[2], str) for r in rows)):
                 raise ValueError("rows")
+            expected = request.get("hash") if isinstance(request.get("hash"), str) else None
             if request.get("path") is not None:
-                path = self.engine.write_glossary(self.glossary_source(request["path"]), lines, rows)
+                self.engine.write_glossary(self.glossary_source(request["path"]), lines, rows, expected)
+                path = request["path"]   # odkaz ostane v nastaveniach odkazom: vracia sa cesta, ktorú appka poslala
             else:
                 folder, name = request.get("folder"), request.get("name")
                 if not (isinstance(folder, str) and os.path.isabs(folder) and isinstance(name, str) and name):
                     raise ValueError("folder")
+                if request.get("source") is not None:
+                    self.engine.check_unchanged(self.glossary_source(request["source"]), expected)
                 path = self.engine.write_new_glossary(folder, name, lines, rows)
+        except self.engine.GlossaryChanged as problem:
+            message, changed = str(problem), True
         except OSError as problem:
-            message = problem.strerror or type(problem).__name__
-        except (ValueError, TypeError) as problem:
+            message = problem.strerror or ""
+        except self.engine.TranslateError as problem:
             message = str(problem)[:300]
-        self.emit({"event": "glossary_written", "path": "" if message else path, "message": message})
+        except (ValueError, TypeError):
+            message = ""   # vnútorná chyba požiadavky: appka ukáže „Slovník sa nepodarilo uložiť.“
+        ok = bool(path) and not message and not changed
+        self.emit({"event": "glossary_written", "path": path if ok else "", "message": message, "changed": changed})
 
     def send_status(self, model) -> None:
         try:
@@ -6369,8 +6394,14 @@ class TranslateServe(CastServe):
             if not isinstance(resume, bool):
                 raise ValueError(T("Neplatná hodnota: %s") % "resume")
             glossary = None
-            if request.get("glossary") is not None:
-                glossary = engine.load_glossary(self.source_file(request["glossary"]))
+            # Pri pokračovaní s uloženým stavom platí slovník zo stavu: súbor sa nečíta (mohol byť presunutý alebo pokazený).
+            if not (resume and os.path.isfile(translate_state_path(base, path, code, track))):
+                if request.get("glossary_entries") is not None:   # obsah, aký mal slovník pri spustení dávky
+                    glossary = request["glossary_entries"]
+                    if not engine._glossary_ok(glossary):
+                        raise ValueError(T("Neplatná hodnota: %s") % "glossary")
+                elif request.get("glossary") is not None:
+                    glossary = engine.load_glossary(self.glossary_source(request["glossary"]))
         except (ValueError, TypeError, engine.TranslateError) as problem:
             return self.error(str(problem))
         self.cancel = threading.Event()

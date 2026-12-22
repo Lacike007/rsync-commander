@@ -378,7 +378,7 @@ enum TranslateEvent: Equatable {
     case progress(path: String, done: Int, total: Int, percent: Int, eta: Int?, last: String, text: String = "", cut: Bool = false)
     case finished(path: String, output: String, warning: String)
     case partial(path: String, output: String, done: Int, total: Int)
-    case glossary(path: String, entries: Int, message: String)
+    case glossary(path: String, entries: Int, message: String, map: [String: String] = [:])
     case tracks(path: String, tag: Int, tracks: [Translate.SubtitleTrack], missing: Bool, message: String)
     /// Chýba MKVToolNix (film sa nedá prečítať): appka ponúkne Pomocné nástroje.
     case missingTool(path: String, message: String)
@@ -418,7 +418,8 @@ enum TranslateEvent: Equatable {
         case "partial":
             return .partial(path: path, output: (body["output"] as? String) ?? "", done: int(body["done"]) ?? 0, total: int(body["total"]) ?? 0)
         case "glossary":
-            return .glossary(path: path, entries: int(body["entries"]) ?? 0, message: FileInfo.clean((body["message"] as? String) ?? "", limit: 300))
+            return .glossary(path: path, entries: int(body["entries"]) ?? 0, message: FileInfo.clean((body["message"] as? String) ?? "", limit: 300),
+                             map: (body["map"] as? [String: String]).flatMap { $0.count <= GlossaryEditor.maxEntries ? $0 : nil } ?? [:])
         case "tracks":
             var list: [Translate.SubtitleTrack] = []
             for case let item as [String: Any] in ((body["tracks"] as? [Any]) ?? []).prefix(500) {
@@ -470,6 +471,8 @@ struct TranslateOptions {
     var model: String
     /// Cesta k slovníku („zdroj = cieľ“ na riadok), nil = bez slovníka.
     var glossary: String?
+    /// Obsah slovníka pri spustení: celá dávka aj „Pokračovať“ prekladajú s ním, nie so súborom, aký je neskôr.
+    var glossaryEntries: [String: String]?
     var resume = false
     /// Súbory, ktoré majú rozpracovaný preklad (pokračuje sa len v nich).
     var resumable: Set<String> = []
@@ -483,7 +486,8 @@ struct TranslateOptions {
         if let source { r["source"] = source }
         if let track = tracks[path] { r["track"] = track }
         if let tone { r["tone"] = tone }
-        if let glossary { r["glossary"] = glossary }
+        if let glossaryEntries { r["glossary_entries"] = glossaryEntries }
+        else if let glossary { r["glossary"] = glossary }
         r["auto"] = Translate.autoOllama
         return r
     }
@@ -557,9 +561,10 @@ final class TranslateController {
     /// Fronta drží Ollamu (OllamaKeeper), kým sú v nej preklady; po poslednom sa uvoľní a naša Ollama sa o chvíľu zastaví.
     private var leaseHeld = false
     private var leaseToken = 0   // neúspech starého `acquire` nesmie zrušiť novšiu držbu
+    private var awaitingLease = false   // „Pokračovať“: úloha sa spustí, až keď Ollama odpovie
     /// Okno s prekladom naživo (nastavuje TranslateUI): dávka a súbor z riadka v Prenosoch (nil = sledovať beh).
     var showWindow: ((TranslateBatch, TranslateSession?) -> Void)?
-    private var lastTask: ShredTask?
+    private weak var lastTask: ShredTask?   // riadok drží zoznam Prenosov; po odobratí nič nedrží dávku
     private var ollamaRow: (task: ShredTask, text: String?)?
 
     init() {
@@ -572,6 +577,7 @@ final class TranslateController {
     private func endLeaseIfIdle() {
         guard leaseHeld, current == nil, queue.isEmpty else { return }
         leaseHeld = false
+        awaitingLease = false   // zrušené počas čakania: odpoveď už nemusí prísť
         OllamaKeeper.shared.release()
         if let task = lastTask, OllamaKeeper.shared.stopsSoon, ollamaRow == nil, case .succeeded = task.state, task.extraAction == nil {
             ollamaRow = (task, task.resultText)
@@ -735,7 +741,8 @@ final class TranslateController {
         task.note = L("Čaká na rad…")
         session.task = task
         let pending = Pending(path: session.path, options: session.options, task: task, batch: batch, session: session, done: group.done)
-        task.onCancel = { [weak self] in DispatchQueue.main.async { self?.cancel(pending) } }
+        let id = task.id
+        task.onCancel = { [weak self] in DispatchQueue.main.async { self?.cancel(id) } }
         task.openAction = (L("Zobraziť preklad"), { [weak self] in self?.showWindow?(group, session) })
         queue.append(pending)
         ShredTasks.add(task)
@@ -753,9 +760,16 @@ final class TranslateController {
             leaseHeld = true
             leaseToken += 1
             let token = leaseToken
+            awaitingLease = true
+            add(session, group: group, batch: Batch())
+            group.changed()
             OllamaKeeper.shared.acquire { [weak self] ok, _ in
-                if !ok, let self, self.leaseToken == token { self.leaseHeld = false }   // nepodarilo sa: nič sa nedrží
+                guard let self, self.leaseToken == token else { return }
+                if !ok { self.leaseHeld = false }   // nepodarilo sa: nič sa nedrží, chybu ohlási sama úloha
+                self.awaitingLease = false
+                self.startNext()
             }
+            return
         }
         add(session, group: group, batch: Batch())
         group.changed()
@@ -768,7 +782,8 @@ final class TranslateController {
         task.cancel()
     }
 
-    private func cancel(_ pending: Pending) {
+    private func cancel(_ id: UUID) {
+        guard let pending = queue.first(where: { $0.task.id == id }) ?? current.flatMap({ $0.pending.task.id == id ? $0.pending : nil }) else { return }
         if let index = queue.firstIndex(where: { $0.task === pending.task }) {
             queue.remove(at: index)
             pending.task.state = .cancelled
@@ -786,6 +801,7 @@ final class TranslateController {
     private func startNext() {
         guard current == nil else { return }
         guard !queue.isEmpty else { return endLeaseIfIdle() }
+        guard !awaitingLease else { return }
         let pending = queue.removeFirst()
         let task = pending.task
         if pending.batch.failed {
@@ -968,11 +984,13 @@ final class TranslateController {
     /// Riadok zastaveného alebo zlyhaného prekladu s uloženým stavom dostane tlačidlo „Uložiť doterajší preklad…“.
     private func offerPartial(_ pending: Pending) {
         let code = pending.options.target
+        // Bez odkazu na úlohu samotnú (riadok by inak nikdy nezanikol).
+        let (path, track, session, done) = (pending.path, pending.options.tracks[pending.path], pending.session, pending.done)
         pending.task.extraAction = (L("Uložiť doterajší preklad…"), { [weak self] in
-            self?.savePartial(path: pending.path, target: code, track: pending.options.tracks[pending.path]) { made in
-                pending.session.savedFiles = made
-                pending.session.batch?.changed()
-                pending.done(made)
+            self?.savePartial(path: path, target: code, track: track) { made in
+                session.savedFiles = made
+                session.batch?.changed()
+                done(made)
             }
         })
     }

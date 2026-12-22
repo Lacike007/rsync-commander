@@ -1732,7 +1732,7 @@ if (modeFlag("--translate-selftest") != nil) {
               "požiadavka pre jadro: \(src ?? "automaticky") → \(tgt) so slovníkom")
     }
     check(TranslateOptions(target: "de", model: "m").request(path: "/a")["glossary"] == nil, "požiadavka bez slovníka nemá pole glossary")
-    if case .glossary(let gp, let entries, let gm)? = TranslateEvent.from("glossary", ["path": "/g", "entries": 3, "message": "x\u{7}y"]) {
+    if case .glossary(let gp, let entries, let gm, _)? = TranslateEvent.from("glossary", ["path": "/g", "entries": 3, "message": "x\u{7}y"]) {
         check(gp == "/g" && entries == 3 && gm == "xy", "udalosť glossary: počet položiek a vyčistená správa")
     } else { check(false, "udalosť glossary sa nerozpoznala") }
     let savedDefaults = (Translate.defaultModel, Translate.defaultTarget, Translate.defaultTone)
@@ -1907,7 +1907,7 @@ if (modeFlag("--translate-selftest") != nil) {
             c.send(["cmd": "check_glossary", "path": base + "/gloss-bad.txt"])
             spin(10) { events.count >= 2 }
             var glossaryResults: [String: (Int, String)] = [:]
-            for case .glossary(let gp, let n, let m) in events { glossaryResults[gp] = (n, m) }
+            for case .glossary(let gp, let n, let m, _) in events { glossaryResults[gp] = (n, m) }
             check(glossaryResults[glossaryFile]?.0 == 1 && glossaryResults[glossaryFile]?.1 == "" && !(glossaryResults[base + "/gloss-bad.txt"]?.1 ?? "").isEmpty,
                   "rscc translate-serve: check_glossary spočíta položky a ohlási zlý slovník")
             events.removeAll()
@@ -1924,6 +1924,10 @@ if (modeFlag("--translate-selftest") != nil) {
             TranslateGlossary.openEditor = { edited.append($0.path) }
             GlossaryEditor.askDiscard = { discard }
             GlossaryEditor.askBroken = { broken.append($0); return asText }
+            let realAssigned = TranslateGlossary.askAssigned, realChanged = GlossaryEditor.askChanged
+            let realOriginal = GlossaryEditor.askOpenOriginal, realOverwrite = GlossaryEditor.askOverwrite, realQuit = GlossaryEditor.askQuit
+            var assignedAsked: [String] = []
+            TranslateGlossary.askAssigned = { assignedAsked.append($0); return .new }
             var opened: [GlossaryEditor] = []
             func drive(_ step: @escaping (GlossaryEditor) -> Void) { GlossaryEditor.testRun = { opened.append($0); step($0) } }
             func read(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
@@ -1945,6 +1949,7 @@ if (modeFlag("--translate-selftest") != nil) {
             // Nový… → zrušené: nič nevznikne a výber ostane.
             drive { $0.cancelClicked() }
             window.newGlossary()
+            check(assignedAsked == [deFile], "slovníky: Nový… najprv ponúkne slovník, ktorý jazyk už má")
             check(!fm.fileExists(atPath: TranslateGlossary.folder) && window.chosenGlossary == deFile, "editor slovníka: Zrušiť nič nevytvorí a výber ostane")
             drive { editor in
                 editor.set(0, 0, " Green Valley ")
@@ -2062,8 +2067,72 @@ if (modeFlag("--translate-selftest") != nil) {
                   && read(copy?.path ?? "") == header + "printer = l’imprimante\na; b = c \"d\"\n", "editor slovníka: úprava CSV uloží kópiu, pôvodný súbor nemení")
             // Nový slovník, keď už taký v appke je: upraví sa ten, nič sa nestratí.
             drive { editor in check(editor.rows.count == 2 && editor.rows[0].source == "x", "editor slovníka: Nový… nad existujúcim súborom ho otvorí"); editor.cancelClicked() }
+            UserDefaults.standard.removeObject(forKey: "translateGlossaries")
             _ = TranslateGlossary.new("de")
             check(read(newFile) == "x = y\n", "editor slovníka: existujúci slovník ostal")
+            // Súbor zmenený na disku, kým bol otvorený: Zrušiť (nič), Uložiť ako nový súbor, Načítať znova.
+            let shared = base + "/zdielany.txt"
+            for choice in [GlossaryEditor.ChangedChoice.cancel, .saveNew, .reload] {
+                write(shared, "a = b\n")
+                var asked = 0, shown: [String] = []
+                GlossaryEditor.askChanged = { asked += 1; return choice }
+                drive { editor in
+                    editor.set(0, 1, "moje"); write(shared, "a = cudzie\nc = d\n"); editor.saveClicked()
+                    shown = editor.rows.map(\.target)
+                    if choice != .saveNew { editor.cancelClicked() }
+                }
+                discard = true
+                let result = TranslateGlossary.edit(shared, code: "hu")
+                check(asked == 1 && read(shared) == "a = cudzie\nc = d\n", "editor slovníka: cudzie zmeny sa neprepíšu (\(choice))")
+                if choice == .saveNew { check(result != nil && result?.path != shared && read(result?.path ?? "") == "a = moje\n", "editor slovníka: uloženie ako nový súbor") }
+                if choice == .reload { check(shown == ["cudzie", "d", ""], "editor slovníka: Načítať znova ukáže obsah z disku (\(shown))") }
+                if choice == .cancel { check(shown == ["moje", ""] && result == nil, "editor slovníka: po Zrušiť ostanú moje zmeny v okne") }
+            }
+            // Otvoriť ako text s chybou v tabuľke.
+            write(shared, "a = b\n")
+            edited = []
+            drive { editor in
+                editor.set(0, 0, "x"); editor.asTextClicked()
+                check(edited.isEmpty && editor.problemShown.contains(L("Riadok \(1): doplňte obe strany.")), "editor slovníka: nový s chybou sa neotvorí a povie prečo")
+                editor.cancelClicked()
+            }
+            _ = TranslateGlossary.new("it")
+            var originalAsked = 0, openOriginal = false
+            GlossaryEditor.askOpenOriginal = { _ in originalAsked += 1; return openOriginal }
+            drive { editor in
+                editor.set(0, 1, ""); editor.asTextClicked()
+                check(originalAsked == 1 && edited.isEmpty, "editor slovníka: so zmenami a chybou sa najprv opýta")
+                openOriginal = true; editor.asTextClicked()
+                check(edited == [shared] && read(shared) == "a = b\n", "editor slovníka: otvorí pôvodný súbor a nič nezapíše")
+            }
+            _ = TranslateGlossary.edit(shared, code: "hu")
+            // Nad limit: Nastavenia nepriradia, „Otvoriť ako text“ otvorí pôvodný bez zápisu.
+            let over = base + "/privela.txt"
+            write(over, (0..<201).map { "s\($0) = t\n" }.joined())
+            edited = []
+            drive { $0.asTextClicked() }
+            _ = TranslateGlossary.edit(over, code: "hu")
+            check(edited == [over], "editor slovníka: nad limit bez zmien otvorí pôvodný súbor")
+            // Vloženie jedného stĺpca cez vyplnené riadky sa pýta.
+            write(shared, "a = b\nc = d\n")
+            var overwrite = false, cells = 0
+            GlossaryEditor.askOverwrite = { cells = $0; return overwrite }
+            drive { editor in
+                editor.paste("x\ny", at: 0, column: 1, always: true)
+                check(cells == 2 && editor.rows.map(\.target) == ["b", "d", ""], "editor slovníka: vloženie cez vyplnené bunky sa bez súhlasu neurobí")
+                overwrite = true; editor.paste("x\ny", at: 0, column: 1, always: true)
+                check(editor.rows.map(\.target) == ["x", "y", ""], "editor slovníka: po súhlase sa prepíšu")
+                editor.paste((0..<1001).map { "s\($0)" }.joined(separator: "\n"), at: 0, column: 0)
+                check(editor.rows.count == 3 && editor.problemShown.contains("1000"), "editor slovníka: priveľa vložených riadkov sa odmietne")
+                // Ukončenie appky s neuloženými zmenami.
+                var quitAsked = 0
+                GlossaryEditor.askQuit = { quitAsked += 1; return false }
+                check(!GlossaryEditor.confirmQuit() && quitAsked == 1, "editor slovníka: ukončenie s neuloženými zmenami sa pýta")
+                editor.cancelClicked()
+            }
+            _ = TranslateGlossary.edit(shared, code: "hu")
+            check(GlossaryEditor.confirmQuit(), "editor slovníka: zatvorený editor ukončeniu nebráni")
+            UserDefaults.standard.removeObject(forKey: "translateGlossaries")
             // Otvoriť ako text: nový slovník sa najprv uloží.
             edited = []
             drive { $0.set(0, 0, "a"); $0.set(0, 1, "b"); $0.asTextClicked() }
@@ -2092,6 +2161,9 @@ if (modeFlag("--translate-selftest") != nil) {
             broken = []
             settings.usePicked(URL(fileURLWithPath: badFile), code: "fr")
             check(TranslateGlossary.all == ["fr": frFile] && broken.count == 1, "slovníky: zlý vybraný súbor sa nepriradí a povie sa prečo")
+            settings.usePicked(URL(fileURLWithPath: base + "/privela.txt"), code: "fr")
+            check(TranslateGlossary.all == ["fr": frFile] && broken.count == 2 && broken.last?.contains("200") == true, "slovníky: nad limit sa nepriradí a povie sa prečo")
+            broken.removeLast()
             settings.usePicked(URL(fileURLWithPath: csv), code: "es")
             check(TranslateGlossary.path(for: "es") == csv && broken.count == 1, "slovníky: CSV z tabuľky sa dá vybrať rovno")
             drive { $0.set(0, 1, "upravené"); $0.saveClicked() }
@@ -2112,7 +2184,14 @@ if (modeFlag("--translate-selftest") != nil) {
             GlossaryEditor.askBroken = realBroken
             TranslateGlossary.folder = realFolder
             TranslateGlossary.openEditor = realEditor
+            TranslateGlossary.askAssigned = realAssigned
+            GlossaryEditor.askChanged = realChanged
+            GlossaryEditor.askOpenOriginal = realOriginal
+            GlossaryEditor.askOverwrite = realOverwrite
+            GlossaryEditor.askQuit = realQuit
             TranslateConnection.testCommand = nil
+            let snapshot = TranslateOptions(target: "de", source: nil, tone: nil, model: "m", glossary: "/g.txt", glossaryEntries: ["a": "b"]).request(path: "/x")
+            check(snapshot["glossary"] == nil && snapshot["glossary_entries"] as? [String: String] == ["a": "b"], "slovníky: dávka posiela obsah zo spustenia, nie súbor")
             events.removeAll()
             c.send(["cmd": "saved", "path": file, "target": "sk", "state_dir": base + "/state", "tag": 7])
             spin(10) { !events.isEmpty }
@@ -2485,6 +2564,38 @@ if (modeFlag("--translate-selftest") != nil) {
         UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
         check(cut.isEmpty, "okno prekladu: v šiestich jazykoch sa nič neoreže \(cut)")
         for task in ShredTasks.all.dropFirst(rows) { ShredTasks.remove(task) }
+        // Zavreté okno dávky, v ktorej nič nebeží, sa uvoľní; po odobratí riadka nezostane ani dávka. „Pokračovať“ čaká na Ollamu.
+        controller.showWindow = { group, picked in TranslateWindowController.show(group, picked) }
+        try? fm.removeItem(atPath: gate)
+        weak var freedBatch: TranslateBatch?
+        weak var freedWindow: TranslateWindowController?
+        let before = ShredTasks.all.count
+        autoreleasepool {
+            let session = controller.enqueue(paths: [base + "/live1.txt"], options: TranslateOptions(target: "sk", source: nil, tone: nil, model: "m")) { _ in }[0]
+            freedBatch = session.batch
+            freedWindow = session.batch?.window as? TranslateWindowController
+            spin(10) { session.done > 0 }
+            controller.stop(session)
+            spin(10) { !session.isRunning && !OllamaKeeper.shared.isHeld }
+            session.hasSaved = true
+            controller.resume(session)
+            check(session.state == .waiting && OllamaKeeper.shared.isHeld, "okno prekladu: Pokračovať počká, kým Ollama odpovie")
+            spin(10) { session.state == .running }
+            check(session.state == .running, "okno prekladu: po odpovedi Ollamy sa pokračuje")
+            controller.stop(session)
+            spin(10) { !session.isRunning && !OllamaKeeper.shared.isHeld }
+            freedWindow?.testClose()
+            spin(5) { freedBatch?.window == nil }
+            check(freedBatch != nil && freedBatch?.window == nil, "okno prekladu: zavreté okno bez bežiacej úlohy sa uvoľní, riadok ostáva")
+            ShredTasks.all.dropFirst(before).last?.openAction?.run()
+            check(freedBatch?.window != nil, "okno prekladu: riadok ho po uvoľnení otvorí znova")
+            freedWindow = freedBatch?.window as? TranslateWindowController
+            freedWindow?.testClose()
+            for task in ShredTasks.all.dropFirst(before) { ShredTasks.remove(task) }
+        }
+        spin(5) { freedBatch == nil && freedWindow == nil }
+        check(freedBatch == nil && freedWindow == nil, "okno prekladu: po zavretí a odobratí riadkov sa uvoľní dávka aj okno")
+        controller.showWindow = nil
     }
     // Okno otvorené z odpovede jadra (appka práve spustila Ollamu): odpoveď o uloženom preklade musí doraziť, kým je okno otvorené.
     do {

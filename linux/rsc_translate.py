@@ -62,6 +62,9 @@ T: Callable[[str], str] = lambda text: text  # noqa: E731
 human_size: Callable[[int], str] = rsc_pdf.human_size
 
 EN_TEXTS = {
+    "Súbor slovníka sa medzitým zmenil na disku.": "The glossary file has changed on disk in the meantime.",
+    "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %d.": "The glossary has too many rows: the table shows at most %d.",
+    "čiastočný": "partial",
     "Najmenší model; presný názov v Ollame si overte v jej knižnici.": "The smallest model; check its exact name in the Ollama library.",
     "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Fast, but the quality is clearly weaker (in our Slovak test: Czech words, wrong genders).",
     "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Recommended for documents and subtitles; nearly correct in our Slovak test.",
@@ -290,6 +293,10 @@ CHAT_TIMEOUT = 900.0
 
 class TranslateError(RuntimeError):
     """Chyba s textom pre používateľa."""
+
+
+class GlossaryChanged(TranslateError):
+    """Slovník sa na disku zmenil, kým bol otvorený v editore."""
 
 
 class Cancelled(TranslateError):
@@ -2733,20 +2740,37 @@ def _glossary_delimiter(lines: list[str]) -> str | None:
     return None
 
 
+# Hlavička tabuľky (prvý riadok súboru .csv): dvojica názvov stĺpcov v ktoromkoľvek jazyku rozhrania nie je položka slovníka.
+_GLOSSARY_HEADERS = frozenset({
+    ("source", "target"), ("original", "translation"), ("term in the original", "translation"),
+    ("zdroj", "cieľ"), ("originál", "preklad"), ("výraz v origináli", "preklad"),
+    ("zdroj", "cíl"), ("originál", "překlad"), ("výraz v originálu", "překlad"),
+    ("source", "cible"), ("original", "traduction"), ("terme original", "traduction"),
+    ("origen", "destino"), ("original", "traducción"), ("término original", "traducción"),
+    ("źródło", "cel"), ("oryginał", "tłumaczenie"), ("wyrażenie w oryginale", "tłumaczenie"),
+})
+GLOSSARY_ROWS_MAX = 1000   # viac riadkov sa do tabuľky nenačíta ani nevloží (platiť smie najviac GLOSSARY_MAX, zvyšok sa dá zmazať)
+
+
 def glossary_lines(text: str, table: bool = False):
     """Po riadkoch (číslo, pôvodný riadok, zdroj, cieľ); komentár a prázdny riadok majú zdroj aj cieľ None.
     Riadok s „=“ znamená vždy „zdroj = cieľ“, inak dva stĺpce oddelené tabulátorom (skopírované z tabuľky). `table` = súbor
     .csv: čiarky alebo bodkočiarky s úvodzovkami, ako ich ukladajú tabuľkové programy."""
     lines = text.lstrip("\ufeff").splitlines()
     delimiter = _glossary_delimiter(lines) if table else None
+    first = True
     for number, raw in enumerate(lines, 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             yield number, raw, None, None
             continue
+        header, first = first, False
         cells = None
         if delimiter:
             cells = _glossary_cells(line, delimiter)
+            if header and cells and len(cells) == 2 and tuple(c.casefold() for c in cells) in _GLOSSARY_HEADERS:
+                yield number, raw, None, None
+                continue
             if cells == []:   # prázdny riadok tabuľky (samé oddeľovače)
                 yield number, raw, None, None
                 continue
@@ -2811,7 +2835,25 @@ def read_glossary(path: str) -> tuple[list[str], list[list], bool]:
         lines.append(raw)
         if source is not None:
             rows.append([number - 1, source, target])
+            if len(rows) > GLOSSARY_ROWS_MAX:
+                raise TranslateError(T("Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %d.") % GLOSSARY_ROWS_MAX)
     return lines, rows, _is_table(path)
+
+
+def glossary_hash(path: str) -> str:
+    """Odtlačok obsahu slovníka (prázdny, keď sa súbor nedá prečítať): editor ním pozná, že sa súbor medzitým zmenil."""
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return ""
+        with open(path, "rb") as handle:
+            return hashlib.sha256(handle.read(GLOSSARY_FILE_MAX + 1)).hexdigest()
+    except OSError:
+        return ""
+
+
+def check_unchanged(path: str, expected: str | None) -> None:
+    if expected is not None and glossary_hash(path) != expected:
+        raise GlossaryChanged(T("Súbor slovníka sa medzitým zmenil na disku."))
 
 
 def glossary_row_ok(source: str, target: str) -> bool:
@@ -2843,7 +2885,7 @@ def compose_glossary(lines: list[str], rows: list) -> str:
     return "".join(line + "\n" for line in out)
 
 
-def _write_text_atomically(path: str, text: str) -> None:
+def _write_text_atomically(path: str, text: str, expected: str | None = None) -> None:
     """Cez dočasný súbor vedľa: pri chybe ostane pôvodný celý. Odkaz ostane odkazom, súbor len na čítanie sa neprepíše."""
     path = os.path.realpath(path)
     mode = 0o600
@@ -2856,15 +2898,16 @@ def _write_text_atomically(path: str, text: str) -> None:
         with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
             out.write(text)
         os.chmod(temporary, mode)
+        check_unchanged(path, expected)   # tesne pred výmenou: cudzie zmeny sa neprepíšu
         os.replace(temporary, path)
     finally:
         with contextlib.suppress(OSError):
             os.remove(temporary)
 
 
-def write_glossary(path: str, lines: list[str], rows: list) -> str:
-    """Uloží slovník na svoje miesto; vráti cestu."""
-    _write_text_atomically(path, compose_glossary(lines, rows))
+def write_glossary(path: str, lines: list[str], rows: list, expected: str | None = None) -> str:
+    """Uloží slovník na svoje miesto; vráti cestu. `expected` = odtlačok z čítania (iný obsah = GlossaryChanged)."""
+    _write_text_atomically(path, compose_glossary(lines, rows), expected)
     return path
 
 
@@ -2909,7 +2952,7 @@ def output_name(path: str, code: str, partial: bool = False, origin: str | None 
     if len(raw) > 150:   # na BAJTY (UTF-8), nie na znaky: „meno (sk, čiastočný) 2.docx“ sa tak vždy zmestí do 255 bajtov
         stem = raw[:150].decode("utf-8", "ignore").rstrip(" .")
     stem = stem or "preklad"
-    mark = f", {PARTIAL_WORD}" if partial else ""
+    mark = f", {T(PARTIAL_WORD)}" if partial else ""   # slovo v jazyku rozhrania; pokračovanie ide zo stavu, nie z mena
     safe = re.sub(r"[^a-z0-9-]", "", code)
     if origin == "mkv" and not partial:
         return folder, f"{stem}.{_display_code(safe)}", ext[1:]

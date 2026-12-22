@@ -235,10 +235,11 @@ final class TranslateSettingsPane: NSObject {
 
     /// Vybraný súbor sa hneď prečíta: zlý sa jazyku nepriradí a povie sa, na ktorom riadku.
     func usePicked(_ url: URL, code: String) {
-        let answer = GlossaryCore.ask(["cmd": "glossary_read", "path": url.path])
-        let message = (answer?["message"] as? String) ?? L("Slovník sa nepodarilo prečítať.")
+        let content = TranslateGlossary.read(url.path)
+        // `invalid` = čo by preklad odmietol (limity): taký súbor sa jazyku nepriradí.
+        let message = content.map { $0.message.isEmpty ? $0.invalid : $0.message } ?? L("Slovník sa nepodarilo prečítať.")
         guard message.isEmpty else {
-            if GlossaryEditor.askBroken(message) { TranslateGlossary.openEditor(url) }
+            TranslateGlossary.broken(url.path, message, missing: content?.missing ?? false)
             return
         }
         addGlossary(url, code: code)

@@ -3088,5 +3088,21 @@
  "Mazanie ešte beží": "Mazání ještě běží",
  "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Pokud appku ukončíte teď, dokončí se už jen právě zpracovávaná položka a ostatní zůstanou na místě.",
  "Zastaviť a ukončiť": "Zastavit a ukončit",
- "Počkajte, kým skončí mazanie.": "Počkejte, až skončí mazání."
+ "Počkajte, kým skončí mazanie.": "Počkejte, až skončí mazání.",
+ "Súbor slovníka sa medzitým zmenil na disku.": "Soubor slovníku se mezitím na disku změnil.",
+ "Uložiť ako nový súbor": "Uložit jako nový soubor",
+ "Načítať znova (moje zmeny sa stratia)": "Načíst znovu (moje změny se ztratí)",
+ "Tabuľka má chybu: %@": "Tabulka obsahuje chybu: %@",
+ "Otvoriť pôvodný súbor bez mojich zmien": "Otevřít původní soubor bez mých změn",
+ "Vloženie prepíše vyplnené bunky (%@).": "Vložení přepíše vyplněné buňky (%@).",
+ "Tento jazyk už má slovník „%@“.": "Tento jazyk už má slovník „%@“.",
+ "Nový slovník nahradí priradenie; doterajší súbor ostane.": "Nový slovník nahradí přiřazení; dosavadní soubor zůstane.",
+ "Upraviť ho": "Upravit ho",
+ "Vytvoriť nový": "Vytvořit nový",
+ "Slovník má neuložené zmeny.": "Slovník má neuložené změny.",
+ "Zahodiť a ukončiť": "Zahodit a ukončit",
+ "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Vkládaných řádků je příliš mnoho: tabulka jich zobrazí nejvýše %@.",
+ "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Slovník má příliš mnoho řádků: tabulka jich zobrazí nejvýše %@.",
+ "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Slovník neodpověděl včas. Zkontrolujte, zda je disk připojen.",
+ "čiastočný": "částečný"
 }

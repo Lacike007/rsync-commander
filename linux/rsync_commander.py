@@ -318,6 +318,23 @@ LANG_CODE = language_code(os.environ.get("RSYNCCOMMANDER_LANG") or os.environ.ge
 SLOVAK = LANG_CODE == "sk"
 
 EN = {
+    "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "The glossary did not answer in time. Check that the disk is connected.",
+    "Súbor slovníka sa medzitým zmenil na disku.": "The glossary file has changed on disk in the meantime.",
+    "Načítať znova (moje zmeny sa stratia)": "Reload (my changes are lost)",
+    "Uložiť ako nový súbor": "Save as a New File",
+    "Tabuľka má chybu: %s": "The table has an error: %s",
+    "Otvoriť pôvodný súbor bez mojich zmien": "Open the Original File Without My Changes",
+    "Vloženie prepíše vyplnené bunky (%d).": "Pasting will overwrite filled cells (%d).",
+    "Tento jazyk už má slovník „%s“.": "This language already has the glossary “%s”.",
+    "Nový slovník nahradí priradenie; doterajší súbor ostane.": "A new glossary replaces the assignment; the current file stays.",
+    "Upraviť ho": "Edit It",
+    "Vytvoriť nový": "Create a New One",
+    "Slovník má neuložené zmeny.": "The glossary has unsaved changes.",
+    "Zahodiť a ukončiť": "Discard and Quit",
+    "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %d.": "Too many rows to paste: the table shows at most %d.",
+    "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %d.": "The glossary has too many rows: the table shows at most %d.",
+    "čiastočný": "partial",
+    "Súbor sa nedá otvoriť: %s": "The file cannot be opened: %s",
     "Zvukové stopy a titulky…": "Audio Tracks and Subtitles…",
     "Hotový súbor sa nepodarilo uložiť: %s. Ostal ako „%s“.": "The finished file could not be saved: %s. It was kept as “%s”.",
     "Hotový súbor sa nepodarilo uložiť: %s. Ostal v priečinku „%s“.": "The finished file could not be saved: %s. It was left in the folder “%s”.",
@@ -8387,7 +8404,14 @@ class Pane(QWidget):
                 session = TranslateSession(path, own, group)
                 group.sessions.append(session)
 
-            def work(report, cancel, path=path, own=own, wait_for=wait_for, mine=mine, session=session) -> dict:
+            def hand_on(wait_for=wait_for, mine=mine) -> None:
+                """Ďalší v reťazci smie začať až po predchádzajúcom, aj keď sa tento (čakajúci) zrušil."""
+                if wait_for is None or wait_for.is_set():
+                    mine.set()
+                else:
+                    threading.Thread(target=lambda: (wait_for.wait(), mine.set()), daemon=True).start()
+
+            def work(report, cancel, path=path, own=own, wait_for=wait_for, hand_on=hand_on, session=session) -> dict:
                 try:
                     while wait_for is not None and not wait_for.wait(0.2):
                         if cancel.is_set():
@@ -8403,16 +8427,18 @@ class Pane(QWidget):
                         batch["failed"] = True
                     return result
                 finally:
-                    mine.set()
+                    hand_on()
 
-            def finish(task: MediaTask, result: dict, folder=folder, mine=mine, session=session) -> None:
-                mine.set()   # aj keď práca nikdy nebežala (zrušená/zlyhaná úloha), ďalší súbor sa nezasekne
+            def finish(task: MediaTask, result: dict, folder=folder, hand_on=hand_on, session=session) -> None:
+                hand_on()   # aj keď práca nikdy nebežala (zrušená/zlyhaná úloha), ďalší súbor sa nezasekne
                 if result.get("ok"):
                     session.state, session.has_saved = "finished", False
                     session.saved_files = list(result.get("paths") or [])
                 else:
                     session.state = "stopped" if result.get("cancelled") else "failed"
                     session.has_saved = session.has_saved or bool(result.get("resumable"))
+                if session.batch.window is not None:
+                    QTimer.singleShot(0, session.batch.window, session.batch.window.release_if_idle)
                 session.message = task.result_text if result.get("cancelled") or result.get("ok") else result.get("error") or "?"
                 session.warned = bool(result.get("warnings"))
                 if result.get("paths") and self.path == folder:
@@ -8435,7 +8461,7 @@ class Pane(QWidget):
             try:
                 task = start_media_task(self.window_ref, T("Prekladám: „%s“") % os.path.basename(path), work, finish, folder, show=False)
             except Exception:
-                mine.set()   # úloha sa nespustila: ďalšie súbory v reťazci nesmú čakať donekonečna
+                hand_on()   # úloha sa nespustila: ďalšie súbory v reťazci nesmú čakať donekonečna
                 raise
             session.task = task
             task.open_action = (T("Zobraziť preklad"), lambda s=session: self.show_translation(s.batch, s))
@@ -23848,6 +23874,106 @@ def ask_discard_glossary(parent: QWidget) -> bool:
     return box.clickedButton() is discard
 
 
+GLOSSARY_IO_TIMEOUT = 10.0
+
+
+def glossary_io(work: Callable):
+    """Čítanie a zápis slovníka z okna: beží vo vlákne a okno naň čaká najviac GLOSSARY_IO_TIMEOUT s (mŕtvy sieťový disk ho
+    nezmrazí navždy). Výnimky práce sa prenesú volajúcemu."""
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            box["value"] = work()
+        except BaseException as problem:  # noqa: BLE001 – prenesie sa volajúcemu
+            box["error"] = problem
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(GLOSSARY_IO_TIMEOUT)
+    if thread.is_alive():
+        raise rsc_translate.TranslateError(T("Slovník neodpovedal včas. Skontrolujte, či je disk pripojený."))
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
+def glossary_exists(path: str) -> bool:
+    try:
+        return glossary_io(lambda: os.path.isfile(path))
+    except rsc_translate.TranslateError:
+        return False
+
+
+def glossary_broken(parent: QWidget, path: str, message: str) -> None:
+    """Slovník sa nedá použiť: povie prečo; „Otvoriť ako text“ sa ponúkne len pre súbor, ktorý existuje."""
+    if not glossary_exists(path):
+        QMessageBox.warning(parent, "Rsync Commander", message)
+    elif ask_broken_glossary(parent, message):
+        open_glossary_editor(parent, path)
+
+
+def ask_changed_glossary(parent: QWidget) -> str:
+    """Súbor sa medzitým zmenil: „reload“, „new“ alebo „cancel“ (predvolené; v teste sa nahradí)."""
+    box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Súbor slovníka sa medzitým zmenil na disku."), parent=parent)
+    reload_button = box.addButton(T("Načítať znova (moje zmeny sa stratia)"), QMessageBox.ButtonRole.DestructiveRole)
+    new_button = box.addButton(T("Uložiť ako nový súbor"), QMessageBox.ButtonRole.AcceptRole)
+    cancel = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    box.exec()
+    return "reload" if box.clickedButton() is reload_button else "new" if box.clickedButton() is new_button else "cancel"
+
+
+def ask_open_original(parent: QWidget, problem: str) -> bool:
+    """Tabuľka má chybu a zmeny: True = otvoriť pôvodný súbor bez nich (v teste sa nahradí)."""
+    box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", "", parent=parent)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setText(T("Tabuľka má chybu: %s") % problem)
+    stay = box.addButton(T("Pokračovať v úprave"), QMessageBox.ButtonRole.RejectRole)
+    original = box.addButton(T("Otvoriť pôvodný súbor bez mojich zmien"), QMessageBox.ButtonRole.DestructiveRole)
+    box.setDefaultButton(stay)
+    box.setEscapeButton(stay)
+    box.exec()
+    return box.clickedButton() is original
+
+
+def ask_overwrite_cells(parent: QWidget, count: int) -> bool:
+    """Vloženie jedného stĺpca by prepísalo vyplnené bunky: True = prepísať (v teste sa nahradí)."""
+    box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Vloženie prepíše vyplnené bunky (%d).") % count, parent=parent)
+    cancel = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+    replace = box.addButton(T("Prepísať"), QMessageBox.ButtonRole.DestructiveRole)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    box.exec()
+    return box.clickedButton() is replace
+
+
+def ask_assigned_glossary(parent: QWidget, path: str) -> str:
+    """„Nový…“, keď jazyk už slovník má: „edit“ (predvolené), „new“ alebo „cancel“ (v teste sa nahradí)."""
+    box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", "", parent=parent)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setText(T("Tento jazyk už má slovník „%s“.") % AIAPI.visible_only(os.path.basename(path))[:60])
+    box.setInformativeText(T("Nový slovník nahradí priradenie; doterajší súbor ostane."))
+    edit = box.addButton(T("Upraviť ho"), QMessageBox.ButtonRole.AcceptRole)
+    new = box.addButton(T("Vytvoriť nový"), QMessageBox.ButtonRole.ActionRole)
+    cancel = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(edit)
+    box.setEscapeButton(cancel)
+    box.exec()
+    return "edit" if box.clickedButton() is edit else "new" if box.clickedButton() is new else "cancel"
+
+
+def ask_quit_glossary(parent: QWidget) -> bool:
+    """Ukončenie s neuloženým slovníkom: True = zahodiť a ukončiť (predvolené je ostať; v teste sa nahradí)."""
+    box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Slovník má neuložené zmeny."), parent=parent)
+    stay = box.addButton(T("Pokračovať v úprave"), QMessageBox.ButtonRole.RejectRole)
+    leave = box.addButton(T("Zahodiť a ukončiť"), QMessageBox.ButtonRole.DestructiveRole)
+    box.setDefaultButton(stay)
+    box.setEscapeButton(stay)
+    box.exec()
+    return box.clickedButton() is leave
+
+
 def ask_broken_glossary(parent: QWidget, message: str) -> bool:
     """Súbor, ktorý sa nedá prečítať: True = otvoriť ho ako text (v teste sa nahradí)."""
     box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", "", parent=parent)
@@ -23947,10 +24073,11 @@ class GlossaryEditor(QDialog):
     originál, preklad]; posledný je vždy prázdny, pripravený na písanie. Po prijatí je uložený súbor v `saved_path`."""
 
     def __init__(self, parent: QWidget, code: str, path: str = "", lines: list | None = None, rows: list | None = None,
-                 table: bool = False) -> None:
+                 table: bool = False, digest: str | None = None) -> None:
         super().__init__(parent)
         self.code = code
         self.path = path
+        self.digest = digest           # odtlačok súboru pri čítaní: cudzie zmeny sa pri uložení neprepíšu
         self.lines = [T("# Jedna dvojica na riadok: zdroj = cieľ")] if lines is None else list(lines)
         self.is_table = table          # .csv: do pôvodného súboru sa nepíše, uloží sa kópia v appke
         self.original = [list(row) for row in rows or []]
@@ -24067,6 +24194,9 @@ class GlossaryEditor(QDialog):
         structured = len(pieces) > 1 or bool(pieces) and ("\t" in pieces[0] or " = " in pieces[0])
         if not pieces or not (structured or always):
             return False
+        if len(pieces) + len(self.filled()) > rsc_translate.GLOSSARY_ROWS_MAX:
+            self.problem_label.setText(T("Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %d.") % rsc_translate.GLOSSARY_ROWS_MAX)
+            return True
         pairs: list[tuple[str, str | None]] = []
         for piece in pieces:
             if "\t" in piece:
@@ -24085,16 +24215,22 @@ class GlossaryEditor(QDialog):
         at = max(0, min(row, len(self.rows) - 1))
         if not self.empty(self.rows[at]) and pairs[0][1] is not None:
             at = len(self.rows) - 1   # hotová dvojica sa neprepíše
+        rows, over = [list(item) for item in self.rows], 0
         for first, second in pairs:
-            if at >= len(self.rows):
-                self.rows.append([None, "", ""])
+            if at >= len(rows):
+                rows.append([None, "", ""])
             if second is not None:
-                if not self.empty(self.rows[at]):
-                    self.rows.insert(at, [None, "", ""])
-                self.rows[at][1:] = [first, second]
+                if not self.empty(rows[at]):
+                    rows.insert(at, [None, "", ""])
+                rows[at][1:] = [first, second]
             else:
-                self.rows[at][2 if column == 1 else 1] = first
+                cell = 2 if column == 1 else 1
+                over += bool(rows[at][cell].strip()) and rows[at][cell].strip() != first
+                rows[at][cell] = first
             at += 1
+        if over and not ask_overwrite_cells(self, over):
+            return True
+        self.rows = rows
         if not self.empty(self.rows[-1]):
             self.rows.append([None, "", ""])
         self.fill()
@@ -24155,13 +24291,43 @@ class GlossaryEditor(QDialog):
         if self.is_table:
             lines = [T("# Jedna dvojica na riadok: zdroj = cieľ")] + [line for line in self.lines if line.strip().startswith("#")]
             rows = [[None, source, target] for _line, source, target in rows]
+        folder, name = str(glossary_folder()), glossary_file_name(self.code)
+        path, digest, table = self.path, self.digest, self.is_table
+
+        def save() -> str:
+            if not path:
+                return rsc_translate.write_new_glossary(folder, name, lines, rows)
+            if table:
+                rsc_translate.check_unchanged(path, digest)
+                return rsc_translate.write_new_glossary(folder, name, lines, rows)
+            return rsc_translate.write_glossary(path, lines, rows, digest)
         try:
-            if not self.path or self.is_table:
-                return rsc_translate.write_new_glossary(str(glossary_folder()), glossary_file_name(self.code), lines, rows)
-            return rsc_translate.write_glossary(self.path, lines, rows)
-        except (OSError, ValueError) as problem:
-            self.problem_label.setText(T("Slovník sa nepodarilo uložiť.") + " " + (getattr(problem, "strerror", "") or ""))
+            try:
+                return glossary_io(save)
+            except rsc_translate.GlossaryChanged:
+                choice = ask_changed_glossary(self)
+                if choice == "new":
+                    return glossary_io(lambda: rsc_translate.write_new_glossary(folder, name, lines, rows))
+                if choice == "reload":
+                    self.reload()
+                return ""
+        except (OSError, ValueError, rsc_translate.TranslateError) as problem:
+            detail = str(problem) if isinstance(problem, rsc_translate.TranslateError) else getattr(problem, "strerror", "") or ""
+            self.problem_label.setText(T("Slovník sa nepodarilo uložiť.") + " " + detail)
             return ""
+
+    def reload(self) -> None:
+        """Obsah z disku namiesto rozpísaných zmien; keď sa nedá prečítať, ostanú zmeny a povie sa prečo."""
+        path = self.path
+        try:
+            digest, (lines, rows, table) = glossary_io(lambda: (rsc_translate.glossary_hash(path), rsc_translate.read_glossary(path)))
+        except rsc_translate.TranslateError as problem:
+            self.problem_label.setText(str(problem))
+            return
+        self.digest, self.lines, self.is_table = digest, lines, table
+        self.original = [list(row) for row in rows]
+        self.rows = [list(row) for row in rows] + [[None, "", ""]]
+        self.fill()
 
     def save(self) -> None:
         path = self.write()
@@ -24170,7 +24336,20 @@ class GlossaryEditor(QDialog):
             self.accept()
 
     def open_as_text(self) -> None:
-        """Súbor z tabuľky bez úprav sa otvorí ten pôvodný; inak sa najprv uloží, aby v editore bolo to, čo vidno."""
+        """Súbor z tabuľky bez úprav sa otvorí ten pôvodný; inak sa najprv uloží, aby v editore bolo to, čo vidno. S chybou
+        v tabuľke sa nič nezapisuje: otvorí sa pôvodný súbor (pri zmenách po potvrdení)."""
+        problem = self.problem()
+        if problem and not self.path:
+            self.problem_label.setText(T("Tabuľka má chybu: %s") % problem)
+            return
+        if self.path and (problem or not self.changed()) and not glossary_exists(self.path):
+            self.problem_label.setText(T("Súbor sa nedá otvoriť: %s") % AIAPI.visible_only(os.path.basename(self.path))[:60])
+            return
+        if problem:
+            if not self.changed() or ask_open_original(self, problem):
+                open_glossary_editor(self.parentWidget(), self.path)
+                QDialog.reject(self)
+            return
         path = self.write()
         if path:
             self.saved_path = path
@@ -24183,10 +24362,17 @@ class GlossaryEditor(QDialog):
 
 
 def create_glossary(parent: QWidget, code: str) -> str:
-    """„Nový…“: miesto vyberá appka; keď tam slovník toho jazyka už je, upraví sa ten. Vráti cestu, prázdnu pri zrušení."""
-    path = glossary_folder() / glossary_file_name(code)
-    if path.exists():
-        return edit_glossary(parent, str(path), code)
+    """„Nový…“: keď jazyk už slovník má, najprv sa ponúkne ten. Inak miesto vyberá appka; keď tam slovník toho jazyka už je,
+    upraví sa. Vráti cestu, prázdnu pri zrušení."""
+    assigned = translate_glossaries().get(code, "")
+    if assigned:
+        choice = ask_assigned_glossary(parent, assigned)
+        if choice != "new":
+            return edit_glossary(parent, assigned, code) if choice == "edit" else ""
+    else:
+        path = glossary_folder() / glossary_file_name(code)
+        if path.exists():
+            return edit_glossary(parent, str(path), code)
     dialog = GlossaryEditor(parent, code)
     dialog.exec()
     return dialog.saved_path
@@ -24195,12 +24381,11 @@ def create_glossary(parent: QWidget, code: str) -> str:
 def edit_glossary(parent: QWidget, path: str, code: str) -> str:
     """„Upraviť“: tabuľka nad súborom. Súbor, ktorý sa nedá prečítať, sa neprepisuje – ponúkne sa textový editor."""
     try:
-        lines, rows, table = rsc_translate.read_glossary(path)
+        digest, (lines, rows, table) = glossary_io(lambda: (rsc_translate.glossary_hash(path), rsc_translate.read_glossary(path)))
     except rsc_translate.TranslateError as problem:
-        if ask_broken_glossary(parent, str(problem)):
-            open_glossary_editor(parent, path)
+        glossary_broken(parent, path, str(problem))
         return ""
-    dialog = GlossaryEditor(parent, code, path, lines, rows, table)
+    dialog = GlossaryEditor(parent, code, path, lines, rows, table, digest)
     dialog.exec()
     return dialog.saved_path
 
@@ -24866,6 +25051,18 @@ class TranslateWindow(LiveTextWindow):
         self.text.setMinimumSize(520, 160)   # nad textom je viac riadkov než pri prepise: nič sa nesmie prekryť
         self.finish_layout(layout, (self.stop_button, self.continue_button, self.partial_button))
 
+    def done(self, result: int) -> None:  # zavretie krížikom, tlačidlom aj klávesom Esc
+        super().done(result)
+        self.release_if_idle()
+
+    def release_if_idle(self) -> None:
+        """Zavreté okno dávky, v ktorej už nič nebeží, sa uvoľní (riadok v Prenosoch si otvorí nové)."""
+        if self.isVisible() or self.batch.window is not self or any(x.state in ("waiting", "running") for x in self.batch.sessions):
+            return
+        self.timer.stop()
+        self.batch.window = None
+        self.deleteLater()
+
     def copy_text(self) -> None:
         QApplication.clipboard().setText(self.text.toPlainText().rstrip("\n"))
 
@@ -24915,7 +25112,7 @@ class TranslateWindow(LiveTextWindow):
         if session is not self.session:
             self.session = session
             name = os.path.basename(session.path)
-            self.setWindowTitle(T("Preklad: %s") % name)
+            self.setWindowTitle(T("Preklad: %s") % AIAPI.visible_only(name))
             self.name_label.set_full(AIAPI.visible_only(name))
             model = session.options.get("model")
             self.target_label.setText(f"{T('Preložiť do')}: {rsc_translate.language_label(session.code, LANG_CODE)}"
@@ -25751,10 +25948,9 @@ class TranslateSettingsTab(QWidget):
         if not path:
             return
         try:
-            rsc_translate.read_glossary(path)
+            glossary_io(lambda: rsc_translate.load_glossary(path))   # s limitmi: čo by preklad odmietol, sa nepriradí
         except rsc_translate.TranslateError as problem:
-            if ask_broken_glossary(self.window(), str(problem)):
-                open_glossary_editor(self.window(), path)
+            glossary_broken(self.window(), path, str(problem))
             return
         self.add_glossary(code, path)
 
@@ -29692,6 +29888,9 @@ class MainWindow(QMainWindow):
         skontroluje, či sa medzitým nerozbehlo niečo, na čo sa ešte nepýtalo (modálne okno nezastaví časovače ani plánovač)."""
         answered: dict[str, dict] = {"delete": {}, "media": {}, "shred": {}, "transfer": {}}
         scheduled_asked = False
+        for editor in QApplication.topLevelWidgets():   # ukončenie z ikony v paneli úloh pri otvorenom slovníku
+            if isinstance(editor, GlossaryEditor) and editor.isVisible() and editor.changed() and not ask_quit_glossary(self):
+                return False
         for _round in range(5):
             work = self.quit_work()
             news = {kind: set(items) - set(answered[kind]) for kind, items in work.items()}

@@ -39,7 +39,7 @@ final class TranslateSession {
     let path: String
     var options: TranslateOptions
     weak var batch: TranslateBatch?
-    var task: ShredTask?
+    weak var task: ShredTask?   // drží ju zoznam Prenosov; silný odkaz by s „Zobraziť preklad“ tvoril kruh
     var text = LiveText()
     var done = 0
     var total = 0
@@ -99,7 +99,17 @@ final class TranslateBatch {
     init(done: @escaping ([String]) -> Void) { self.done = done }
 
     var shown: TranslateSession? { picked ?? sessions.first { $0.state == .running } ?? last ?? sessions.first }
-    func changed() { onChange?() }
+    func changed() {
+        onChange?()
+        releaseWindowIfIdle()
+    }
+
+    /// Zavreté okno dávky, v ktorej už nič nebeží, sa uvoľní (riadok v Prenosoch si otvorí nové).
+    func releaseWindowIfIdle() {
+        guard let controller = window as? TranslateWindowController, controller.dismissed, !sessions.contains(where: { $0.isRunning }) else { return }
+        window = nil
+        onChange = nil
+    }
 }
 
 /// Stavové okno prekladu: súbor, jazyk a model, priebeh, preložený text naživo, Zastaviť, Pokračovať, Uložiť doterajší preklad.
@@ -125,6 +135,8 @@ final class TranslateWindowController: NSObject, NSWindowDelegate {
     private var shownText: LiveText?
     private var shownStart = 0
     private var observer: NSObjectProtocol?
+    /// Používateľ okno zavrel (nie len ešte neukázal).
+    private(set) var dismissed = false
 
     /// `picked` = súbor z riadka v Prenosoch (bežiaci znamená: okno ďalej sleduje beh).
     static func show(_ batch: TranslateBatch, _ picked: TranslateSession? = nil) {
@@ -185,6 +197,7 @@ final class TranslateWindowController: NSObject, NSWindowDelegate {
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
 
     func present() {
+        dismissed = false
         refresh()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -208,7 +221,18 @@ final class TranslateWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    @objc private func closeWindow() { window.orderOut(nil) }
+    @objc private func closeWindow() {
+        window.orderOut(nil)
+        closed()
+    }
+
+    func windowWillClose(_ notification: Notification) { closed() }
+
+    private func closed() {
+        dismissed = true
+        // Až po dobehnutí udalosti okna: uvoľnenie radiča uprostred nej by bolo neskoro na jeho vlastné metódy.
+        DispatchQueue.main.async { [weak batch] in batch?.releaseWindowIfIdle() }
+    }
 
     /// Pridá len nový koniec textu a odoberie, čo z pamäte vypadlo (nikdy sa neprekresľuje celý); ak je okno dole, ostane dole.
     private func refreshText(_ text: LiveText) {

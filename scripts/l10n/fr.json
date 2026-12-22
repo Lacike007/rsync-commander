@@ -3088,5 +3088,21 @@
  "Mazanie ešte beží": "La suppression est encore en cours",
  "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Si vous quittez maintenant, seul l’élément en cours est terminé et les autres restent à leur place.",
  "Zastaviť a ukončiť": "Arrêter et quitter",
- "Počkajte, kým skončí mazanie.": "Attendez la fin de la suppression."
+ "Počkajte, kým skončí mazanie.": "Attendez la fin de la suppression.",
+ "Súbor slovníka sa medzitým zmenil na disku.": "Le fichier du glossaire a entre-temps été modifié sur le disque.",
+ "Uložiť ako nový súbor": "Enregistrer dans un nouveau fichier",
+ "Načítať znova (moje zmeny sa stratia)": "Recharger (mes modifications seront perdues)",
+ "Tabuľka má chybu: %@": "Le tableau contient une erreur : %@",
+ "Otvoriť pôvodný súbor bez mojich zmien": "Ouvrir le fichier d’origine sans mes modifications",
+ "Vloženie prepíše vyplnené bunky (%@).": "Le collage remplacera des cellules remplies (%@).",
+ "Tento jazyk už má slovník „%@“.": "Cette langue a déjà le glossaire « %@ ».",
+ "Nový slovník nahradí priradenie; doterajší súbor ostane.": "Un nouveau glossaire remplace l’attribution ; le fichier actuel est conservé.",
+ "Upraviť ho": "Le modifier",
+ "Vytvoriť nový": "En créer un nouveau",
+ "Slovník má neuložené zmeny.": "Le glossaire contient des modifications non enregistrées.",
+ "Zahodiť a ukončiť": "Abandonner et quitter",
+ "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Trop de lignes à coller : le tableau en affiche au maximum %@.",
+ "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Le glossaire a trop de lignes : le tableau en affiche au maximum %@.",
+ "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Le glossaire n’a pas répondu à temps. Vérifiez que le disque est connecté.",
+ "čiastočný": "partiel"
 }

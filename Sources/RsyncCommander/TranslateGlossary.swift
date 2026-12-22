@@ -41,23 +41,77 @@ enum TranslateGlossary {
     /// „Nový…“: miesto vyberá appka. Keď už slovník toho jazyka v jej priečinku je, upraví sa ten – nič sa neprepíše.
     /// Vráti uložený súbor, nil = zrušené (vtedy nič nevznikne).
     static func new(_ code: String) -> URL? {
+        if let assigned = self.path(for: code) {   // najprv sa ponúkne slovník, ktorý jazyk už má
+            switch askAssigned(assigned) {
+            case .edit: return edit(assigned, code: code)
+            case .new: return GlossaryEditor(code: code).run()
+            case .cancel: return nil
+            }
+        }
         let path = folder + "/" + fileName(code)
         return FileManager.default.fileExists(atPath: path) ? edit(path, code: code) : GlossaryEditor(code: code).run()
     }
 
-    /// „Upraviť“: tabuľka nad súborom. Súbor, ktorý sa nedá prečítať, sa neprepisuje – ponúkne sa textový editor.
-    static func edit(_ path: String, code: String) -> URL? {
-        let answer = GlossaryCore.ask(["cmd": "glossary_read", "path": path])
-        let message = (answer?["message"] as? String) ?? L("Slovník sa nepodarilo prečítať.")
-        guard message.isEmpty, let lines = answer?["lines"] as? [String], let rows = answer?["rows"] as? [[Any]] else {
-            if GlossaryEditor.askBroken(message) { openEditor(URL(fileURLWithPath: path)) }
-            return nil
+    enum AssignedChoice { case edit, new, cancel }
+    static var askAssigned: (String) -> AssignedChoice = { path in
+        let alert = NSAlert()
+        alert.messageText = L("Tento jazyk už má slovník „\(String(AIAPI.visibleOnly((path as NSString).lastPathComponent).prefix(60)))“.")
+        alert.informativeText = L("Nový slovník nahradí priradenie; doterajší súbor ostane.")
+        alert.addButton(withTitle: L("Upraviť ho"))
+        alert.addButton(withTitle: L("Vytvoriť nový"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        switch alert.runKeyed() {
+        case .alertFirstButtonReturn: return .edit
+        case .alertSecondButtonReturn: return .new
+        default: return .cancel
         }
-        let read = rows.compactMap { row -> GlossaryEditor.Row? in
+    }
+
+    struct Content {
+        var message = "", invalid = "", digest = ""
+        var missing = false, table = false
+        var lines: [String] = []
+        var rows: [GlossaryEditor.Row] = []
+    }
+
+    /// Súbor prečítaný jadrom (nil = jadro neodpovedalo včas).
+    static func read(_ path: String) -> Content? {
+        guard let answer = GlossaryCore.ask(["cmd": "glossary_read", "path": path]) else { return nil }
+        var content = Content()
+        content.message = (answer["message"] as? String) ?? L("Slovník sa nepodarilo prečítať.")
+        content.invalid = (answer["invalid"] as? String) ?? ""
+        content.digest = (answer["hash"] as? String) ?? ""
+        content.missing = (answer["missing"] as? Bool) ?? false
+        content.table = (answer["table"] as? Bool) ?? false
+        content.lines = (answer["lines"] as? [String]) ?? []
+        content.rows = ((answer["rows"] as? [[Any]]) ?? []).compactMap { row in
             guard row.count == 3, let line = row[0] as? Int, let source = row[1] as? String, let target = row[2] as? String else { return nil }
             return GlossaryEditor.Row(line: line, source: source, target: target)
         }
-        return GlossaryEditor(code: code, path: path, lines: lines, rows: read, table: (answer?["table"] as? Bool) ?? false).run()
+        return content
+    }
+
+    /// Slovník sa nedá použiť: povie prečo; „Otvoriť ako text“ sa ponúkne len pre súbor, ktorý existuje.
+    static func broken(_ path: String, _ message: String, missing: Bool) {
+        if missing { showMissing(message) }
+        else if GlossaryEditor.askBroken(message) { openEditor(URL(fileURLWithPath: path)) }
+    }
+
+    static var showMissing: (String) -> Void = { message in
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: L("Zavrieť"))
+        _ = alert.runKeyed()
+    }
+
+    /// „Upraviť“: tabuľka nad súborom. Súbor, ktorý sa nedá prečítať, sa neprepisuje – ponúkne sa textový editor.
+    static func edit(_ path: String, code: String) -> URL? {
+        let content = read(path)
+        guard let content, content.message.isEmpty else {
+            broken(path, content?.message ?? L("Slovník sa nepodarilo prečítať."), missing: content?.missing ?? false)
+            return nil
+        }
+        return GlossaryEditor(code: code, path: path, lines: content.lines, rows: content.rows, table: content.table, digest: content.digest).run()
     }
 }
 #endif

@@ -3088,5 +3088,21 @@
  "Mazanie ešte beží": "Usuwanie jeszcze trwa",
  "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Jeśli zakończysz teraz, dokończony zostanie tylko bieżący element, a pozostałe zostaną na miejscu.",
  "Zastaviť a ukončiť": "Zatrzymaj i zakończ",
- "Počkajte, kým skončí mazanie.": "Poczekaj na zakończenie usuwania."
+ "Počkajte, kým skončí mazanie.": "Poczekaj na zakończenie usuwania.",
+ "Súbor slovníka sa medzitým zmenil na disku.": "Plik słownika zmienił się w międzyczasie na dysku.",
+ "Uložiť ako nový súbor": "Zapisz jako nowy plik",
+ "Načítať znova (moje zmeny sa stratia)": "Wczytaj ponownie (moje zmiany przepadną)",
+ "Tabuľka má chybu: %@": "W tabeli jest błąd: %@",
+ "Otvoriť pôvodný súbor bez mojich zmien": "Otwórz oryginalny plik bez moich zmian",
+ "Vloženie prepíše vyplnené bunky (%@).": "Wklejenie nadpisze wypełnione komórki (%@).",
+ "Tento jazyk už má slovník „%@“.": "Ten język ma już słownik „%@”.",
+ "Nový slovník nahradí priradenie; doterajší súbor ostane.": "Nowy słownik zastąpi przypisanie; dotychczasowy plik pozostanie.",
+ "Upraviť ho": "Edytuj go",
+ "Vytvoriť nový": "Utwórz nowy",
+ "Slovník má neuložené zmeny.": "Słownik ma niezapisane zmiany.",
+ "Zahodiť a ukončiť": "Odrzuć i zakończ",
+ "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Zbyt wiele wklejanych wierszy: tabela pokazuje najwyżej %@.",
+ "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Słownik ma zbyt wiele wierszy: tabela pokazuje najwyżej %@.",
+ "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Słownik nie odpowiedział na czas. Sprawdź, czy dysk jest podłączony.",
+ "čiastočný": "częściowy"
 }

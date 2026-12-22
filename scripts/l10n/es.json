@@ -3088,5 +3088,21 @@
  "Mazanie ešte beží": "La eliminación sigue en curso",
  "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Si sale ahora, solo se terminará el elemento en curso y los demás se quedarán donde están.",
  "Zastaviť a ukončiť": "Detener y salir",
- "Počkajte, kým skončí mazanie.": "Espere a que termine la eliminación."
+ "Počkajte, kým skončí mazanie.": "Espere a que termine la eliminación.",
+ "Súbor slovníka sa medzitým zmenil na disku.": "El archivo del glosario ha cambiado entretanto en el disco.",
+ "Uložiť ako nový súbor": "Guardar como archivo nuevo",
+ "Načítať znova (moje zmeny sa stratia)": "Volver a cargar (se pierden mis cambios)",
+ "Tabuľka má chybu: %@": "La tabla tiene un error: %@",
+ "Otvoriť pôvodný súbor bez mojich zmien": "Abrir el archivo original sin mis cambios",
+ "Vloženie prepíše vyplnené bunky (%@).": "Al pegar se sobrescribirán celdas rellenas (%@).",
+ "Tento jazyk už má slovník „%@“.": "Este idioma ya tiene el glosario «%@».",
+ "Nový slovník nahradí priradenie; doterajší súbor ostane.": "Un glosario nuevo sustituye la asignación; el archivo actual se conserva.",
+ "Upraviť ho": "Editarlo",
+ "Vytvoriť nový": "Crear uno nuevo",
+ "Slovník má neuložené zmeny.": "El glosario tiene cambios sin guardar.",
+ "Zahodiť a ukončiť": "Descartar y salir",
+ "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Demasiadas filas para pegar: la tabla muestra como máximo %@.",
+ "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "El glosario tiene demasiadas filas: la tabla muestra como máximo %@.",
+ "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "El glosario no respondió a tiempo. Compruebe que el disco esté conectado.",
+ "čiastočný": "parcial"
 }

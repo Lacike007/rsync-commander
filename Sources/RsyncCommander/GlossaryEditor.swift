@@ -75,6 +75,50 @@ final class GlossaryEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         var isEmpty: Bool { GlossaryEditor.trim(source).isEmpty && GlossaryEditor.trim(target).isEmpty }
     }
     static let maxEntries = 200, maxSide = 100
+    static let maxRows = 1000   // ako GLOSSARY_ROWS_MAX v jadre
+
+    enum ChangedChoice { case reload, saveNew, cancel }
+    /// Súbor sa medzitým zmenil na disku. Predvolené je zrušiť (nič sa nestratí).
+    static var askChanged: () -> ChangedChoice = {
+        let alert = NSAlert()
+        alert.messageText = L("Súbor slovníka sa medzitým zmenil na disku.")
+        alert.addButton(withTitle: L("Zrušiť"))
+        alert.addButton(withTitle: L("Uložiť ako nový súbor"))
+        alert.addButton(withTitle: L("Načítať znova (moje zmeny sa stratia)"))
+        switch alert.runKeyed() {
+        case .alertSecondButtonReturn: return .saveNew
+        case .alertThirdButtonReturn: return .reload
+        default: return .cancel
+        }
+    }
+    /// Tabuľka má chybu a zmeny: true = otvoriť pôvodný súbor bez nich.
+    static var askOpenOriginal: (String) -> Bool = { problem in
+        let alert = NSAlert()
+        alert.messageText = L("Tabuľka má chybu: \(problem)")
+        alert.addButton(withTitle: L("Pokračovať v úprave"))
+        alert.addButton(withTitle: L("Otvoriť pôvodný súbor bez mojich zmien"))
+        return alert.runKeyed() == .alertSecondButtonReturn
+    }
+    /// Vloženie jedného stĺpca by prepísalo vyplnené bunky.
+    static var askOverwrite: (Int) -> Bool = { count in
+        let alert = NSAlert()
+        alert.messageText = L("Vloženie prepíše vyplnené bunky (\(count)).")
+        alert.addButton(withTitle: L("Zrušiť"))
+        alert.addButton(withTitle: L("Prepísať"))
+        return alert.runKeyed() == .alertSecondButtonReturn
+    }
+    static var askQuit: () -> Bool = {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = L("Slovník má neuložené zmeny.")
+        alert.addButton(withTitle: L("Pokračovať v úprave"))
+        alert.addButton(withTitle: L("Zahodiť a ukončiť"))
+        return alert.runKeyed() == .alertSecondButtonReturn
+    }
+    /// Otvorené editory (slabo): pri ukončení appky sa na neuložené zmeny treba opýtať.
+    private static let open = NSHashTable<GlossaryEditor>.weakObjects()
+    /// True = appka smie skončiť (žiadne neuložené zmeny, alebo ich používateľ chce zahodiť).
+    static func confirmQuit() -> Bool { !open.allObjects.contains { $0.editing && $0.changed } || askQuit() }
 
     /// Len pre --translate-selftest: namiesto modálneho okna.
     static var testRun: ((GlossaryEditor) -> Void)?
@@ -95,13 +139,15 @@ final class GlossaryEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
     }
 
     private let path: String?
-    private let lines: [String]
-    private let isTable: Bool       // .csv: do pôvodného súboru sa nepíše, uloží sa kópia v appke
+    private var lines: [String]
+    private var isTable: Bool       // .csv: do pôvodného súboru sa nepíše, uloží sa kópia v appke
+    private var digest: String?     // odtlačok súboru pri čítaní: cudzie zmeny sa pri uložení neprepíšu
     private let code: String
     private(set) var rows: [Row]
-    private let original: [Row]
+    private var original: [Row]
     private var result: URL?
     private var running = false
+    private var editing = false   // beží `run()` (aj v teste bez modálneho okna)
 
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 400), styleMask: [.titled, .closable], backing: .buffered, defer: false)
     private let table: NSTableView = GlossaryTable()
@@ -117,15 +163,17 @@ final class GlossaryEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         return editor
     }()
 
-    init(code: String, path: String? = nil, lines: [String]? = nil, rows: [Row] = [], table: Bool = false) {
+    init(code: String, path: String? = nil, lines: [String]? = nil, rows: [Row] = [], table: Bool = false, digest: String? = nil) {
         self.code = code
         self.path = path
         self.lines = lines ?? [L("# Jedna dvojica na riadok: zdroj = cieľ")]
         isTable = table
+        self.digest = digest
         original = rows
         self.rows = rows + [Row()]
         super.init()
         build()
+        Self.open.add(self)
     }
 
     private func build() {
@@ -227,6 +275,8 @@ final class GlossaryEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     /// Ukáže okno; vráti uložený (alebo ako text otvorený) súbor, nil = zrušené.
     func run() -> URL? {
+        editing = true
+        defer { editing = false }
         if let test = Self.testRun {
             test(self)
             return result
@@ -337,6 +387,10 @@ final class GlossaryEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         let pieces = text.components(separatedBy: .newlines).filter { !Self.trim($0).isEmpty }
         let structured = pieces.count > 1 || pieces.first.map { $0.contains("\t") || $0.contains(" = ") } == true
         guard structured || always, !pieces.isEmpty else { return false }
+        guard pieces.count + filled.count <= Self.maxRows else {
+            problemLabel.stringValue = L("Vložených riadkov je priveľa: tabuľka ich zobrazí najviac \(Self.maxRows).")
+            return true
+        }
         let pairs: [(String, String?)] = pieces.map { piece in
             if piece.contains("\t") {
                 var cells = piece.components(separatedBy: "\t").map(Self.trim)
@@ -351,19 +405,22 @@ final class GlossaryEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         if window.firstResponder === fieldEditor { window.makeFirstResponder(table) }
         var at = max(0, min(row, rows.count - 1))
         if !rows[at].isEmpty, pairs.first?.1 != nil { at = rows.count - 1 }   // hotová dvojica sa neprepíše
+        var next = rows, over = 0
         for (first, second) in pairs {
-            if !rows.indices.contains(at) { rows.append(Row()) }
+            if !next.indices.contains(at) { next.append(Row()) }
             if let second {
-                if !rows[at].isEmpty { rows.insert(Row(), at: at) }
-                rows[at].source = first
-                rows[at].target = second
-            } else if column == 1 {
-                rows[at].target = first
+                if !next[at].isEmpty { next.insert(Row(), at: at) }
+                next[at].source = first
+                next[at].target = second
             } else {
-                rows[at].source = first
+                let old = Self.trim(column == 1 ? next[at].target : next[at].source)
+                if !old.isEmpty, old != first { over += 1 }
+                if column == 1 { next[at].target = first } else { next[at].source = first }
             }
             at += 1
         }
+        if over > 0, !Self.askOverwrite(over) { return true }
+        rows = next
         if rows.last?.isEmpty != true { rows.append(Row()) }
         table.reloadData()
         validate()
@@ -434,21 +491,69 @@ final class GlossaryEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         if copy {
             request["folder"] = TranslateGlossary.folder
             request["name"] = TranslateGlossary.fileName(code)
+            if let path { request["source"] = path }
         } else {
             request["path"] = path
         }
-        let answer = GlossaryCore.ask(request)
+        if let digest { request["hash"] = digest }
+        var answer = GlossaryCore.ask(request)
+        if answer?["changed"] as? Bool == true {
+            switch Self.askChanged() {
+            case .cancel: return nil
+            case .reload:
+                reload()
+                return nil
+            case .saveNew:
+                // Môj obsah ako nový súbor v priečinku appky; zmenený súbor ostane tak, ako je.
+                for key in ["path", "source", "hash"] { request[key] = nil }
+                request["folder"] = TranslateGlossary.folder
+                request["name"] = TranslateGlossary.fileName(code)
+                answer = GlossaryCore.ask(request)
+            }
+        }
         if let saved = answer?["path"] as? String, !saved.isEmpty { return URL(fileURLWithPath: saved) }
         problemLabel.stringValue = L("Slovník sa nepodarilo uložiť.") + " " + ((answer?["message"] as? String) ?? "")
         return nil
+    }
+
+    /// Obsah z disku namiesto rozpísaných zmien; keď sa nedá prečítať, ostanú zmeny a povie sa prečo.
+    private func reload() {
+        guard let path else { return }
+        let read = TranslateGlossary.read(path)
+        guard let read, read.message.isEmpty else {
+            problemLabel.stringValue = read?.message ?? L("Slovník sa nepodarilo prečítať.")
+            return
+        }
+        if window.firstResponder === fieldEditor { window.makeFirstResponder(table) }
+        (lines, isTable, digest, original) = (read.lines, read.table, read.digest, read.rows)
+        rows = read.rows + [Row()]
+        table.reloadData()
+        validate()
     }
 
     @objc func saveClicked() {
         if let url = write() { finish(url) }
     }
 
+    /// Súbor z tabuľky bez úprav sa otvorí ten pôvodný; inak sa najprv uloží, aby v editore bolo to, čo vidno. S chybou
+    /// v tabuľke sa nič nezapisuje: otvorí sa pôvodný súbor (pri zmenách po potvrdení).
     @objc func asTextClicked() {
-        // Súbor z tabuľky bez úprav sa otvorí ten pôvodný; inak sa najprv uloží, aby v editore bolo to, čo vidno.
+        let problem = problem
+        if !problem.isEmpty, path == nil {
+            problemLabel.stringValue = L("Tabuľka má chybu: \(problem)")
+            return
+        }
+        if let path, !problem.isEmpty || !changed, TranslateGlossary.read(path)?.missing != false {   // cez jadro, s časovým limitom
+            problemLabel.stringValue = L("Súbor sa nedá otvoriť: \(AIAPI.visibleOnly((path as NSString).lastPathComponent))")
+            return
+        }
+        if !problem.isEmpty, let path {
+            if !changed || Self.askOpenOriginal(problem) {
+                TranslateGlossary.openEditor(URL(fileURLWithPath: path))
+                finish(nil)
+            }
+            return
+        }
         if let url = write() {
             TranslateGlossary.openEditor(url)
             finish(url)
