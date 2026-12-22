@@ -65,6 +65,12 @@ Chromecast, une version native **Windows ARM64** et un **AppImage** pour Linux.
 
 | | |
 |---|---|
+| ![Menu contextuel d’un document avec les actions rapides : compresser, créer un PDF, traduire](docs/screenshots/fr/context-menu.png) | ![Actions rapides pour trois photos : compresser, convertir, PDF, reconnaître le texte, pivoter, traduire](docs/screenshots/fr/context-image.png) |
+| **Clic droit sur un document** | **Clic droit sur des photos** |
+| ![Actions rapides pour l’enregistrement d’un cours : transcription, pistes audio et sous-titres, traduction](docs/screenshots/fr/context-media.png) | ![Menu contextuel avec le sous-menu IA : interroger sur les fichiers sélectionnés ou ouvrir un agent IA dans le dossier](docs/screenshots/fr/context-ai.png) |
+| **Clic droit sur une vidéo** | **L’IA au clic droit** |
+| ![Outils audio et vidéo : l’un manque, avec la commande d’installation, un autre utilise votre propre chemin](docs/screenshots/fr/helper-media.png) | ![Proposition de tri de huit fichiers dans quatre dossiers, chaque ligne peut être décochée](docs/screenshots/fr/ai-tidy.png) |
+| **Elle vérifie ses outils auxiliaires** | **Trier un dossier** |
 | ![Menu IA](docs/screenshots/fr/ai-menu.png) | ![Réglages – IA avec clé](docs/screenshots/fr/settings-ai.png) |
 | **Menu IA** à côté d’Outils | **Réglages → IA** – Claude, OpenAI, Gemini ou un modèle local |
 | ![Menu Outils](docs/screenshots/fr/tools.png) | ![Comparaison de dossiers](docs/screenshots/fr/compare.png) |

@@ -64,6 +64,12 @@ pre Linux.
 
 | | |
 |---|---|
+| ![Ponuka po pravom kliku na dokument s Rýchlymi akciami: zbaliť, vytvoriť PDF, preložiť](docs/screenshots/sk/context-menu.png) | ![Rýchle akcie pre tri fotky: zbaliť, konvertovať, PDF, rozpoznať text, otočiť, preložiť](docs/screenshots/sk/context-image.png) |
+| **Pravý klik na dokument** | **Pravý klik na fotky** |
+| ![Rýchle akcie pre nahrávku prednášky: prepis reči, zvukové stopy a titulky, preklad](docs/screenshots/sk/context-media.png) | ![Pravý klik s podponukou AI: opýtať sa na označené súbory alebo otvoriť AI agenta v priečinku](docs/screenshots/sk/context-ai.png) |
+| **Pravý klik na video** | **AI z pravého kliku** |
+| ![Pomocné nástroje pre zvuk a video: jeden chýba a je pri ňom príkaz na inštaláciu, jeden má vlastnú cestu](docs/screenshots/sk/helper-media.png) | ![Návrh roztriediť osem súborov do štyroch priečinkov, každý riadok sa dá odznačiť](docs/screenshots/sk/ai-tidy.png) |
+| **Kontroluje pomocné nástroje** | **Roztriediť priečinok** |
 | ![Ponuka AI](docs/screenshots/sk/ai-menu.png) | ![Nastavenia – AI s kľúčom](docs/screenshots/sk/settings-ai.png) |
 | **Ponuka AI** vedľa Nástrojov | **Nastavenia → AI** – Claude, OpenAI, Gemini alebo lokálny model |
 | ![Ponuka Nástroje](docs/screenshots/sk/tools.png) | ![Porovnanie priečinkov](docs/screenshots/sk/compare.png) |

@@ -43,4 +43,26 @@
       });
     });
   });
+  // Náhľady: klik zväčší obrázok v okne nad stránkou. Bez skriptu (alebo bez <dialog>) odkaz otvorí samotný obrázok.
+  if (typeof HTMLDialogElement === "function") {
+    document.querySelectorAll(".thumbs a").forEach(function (link) {
+      link.addEventListener("click", function (event) {
+        if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        var dialog = document.createElement("dialog");
+        dialog.className = "zoom";
+        var close = document.createElement("button");
+        close.type = "button";
+        close.textContent = link.dataset.close;
+        var image = document.createElement("img");
+        image.src = link.href;
+        image.alt = link.querySelector("img").alt;
+        dialog.append(close, image);
+        dialog.addEventListener("click", function () { dialog.close(); });
+        dialog.addEventListener("close", function () { dialog.remove(); });
+        document.body.append(dialog);
+        dialog.showModal();
+      });
+    });
+  }
 })();

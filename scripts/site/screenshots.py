@@ -616,14 +616,7 @@ settle(300)
 save(grab(mkv), "mkv-tracks")
 mkv.close()
 
-# Pravý klik na PDF: Rýchle akcie → PDF (ponuky sa kreslia samostatne a skladajú do jedného obrázka).
-rc.ocr_tool = lambda: "tesseract"
-window.left.navigate(str(HOME / "Documents"), {"Lease agreement.pdf"})
-window.right.navigate(str(BACKUP))
-window.left.table.setFocus()
-settle(900)
-row = next(i for i, e in enumerate(window.left.model.rows) if e.name == "Lease agreement.pdf")
-spot = window.left.table.mapTo(window, window.left.table.visualRect(window.left.model.index(row, 0)).center())
+# Pravý klik: ponuky sa kreslia samostatne a skladajú do jedného obrázka.
 
 
 def sub_menu(menu, title):
@@ -631,31 +624,59 @@ def sub_menu(menu, title):
     return action, action.menu()
 
 
-def compose_pdf_menu() -> None:
-    """Pravý klik je otvorená ponuka (exec); jej podponuky sa kreslia samostatne, preto ich zložíme do jedného obrázka."""
-    root_menu = QApplication.activePopupWidget()
-    quick_action, quick = sub_menu(root_menu, rc.T("Rýchle akcie"))
-    pdf_action, pdf = sub_menu(quick, "PDF")
-    image = grab(window)
-    painter = QPainter(image)
-    x, y = spot.x() + 20, 40
-    for menu, action in ((root_menu, quick_action), (quick, pdf_action), (pdf, None)):
-        menu.ensurePolished()
-        menu.resize(menu.sizeHint())
-        y = min(y, max(0, image.height() - menu.height() - 8))
-        if action is not None:
-            menu.setActiveAction(action)
-        painter.drawPixmap(QPoint(x, y), menu.grab())
-        if action is not None:
-            x, y = x + menu.width() - 2, y + menu.actionGeometry(action).y() - 4
-    painter.end()
-    root_menu.close()
-    save(image, "pdf-menu")
+def context_shot(folder: Path, names: tuple, chain: tuple, out: str) -> None:
+    """Pravý klik na súbor `names[0]` (označené sú všetky `names`) s otvorenou reťazou podponúk `chain`.
+
+    Pravý klik je otvorená ponuka (exec); jej podponuky sa kreslia samostatne, preto ich zložíme do jedného obrázka."""
+    window.left.navigate(str(folder), set(names))
+    window.right.navigate(str(BACKUP))
+    window.left.table.setFocus()
+    settle(900)
+    row = next(i for i, e in enumerate(window.left.model.rows) if e.name == names[0])
+    where = window.left.table.visualRect(window.left.model.index(row, 0)).center()
+    spot = window.left.table.mapTo(window, where)
+    failed: list[str] = []
+
+    def compose() -> None:
+        root_menu = QApplication.activePopupWidget()
+        try:
+            menus, actions = [root_menu], []
+            for title in chain:
+                action, menu = sub_menu(menus[-1], title)
+                actions.append(action)
+                menus.append(menu)
+            for menu in menus:
+                menu.ensurePolished()
+                menu.resize(menu.sizeHint())
+            image = grab(window)
+            width = sum(m.width() for m in menus) - 2 * (len(menus) - 1)
+            x = max(0, min(spot.x() + 20, image.width() - width - 8))
+            y = 40
+            painter = QPainter(image)
+            for menu, action in zip(menus, [*actions, None]):
+                if menu.height() > image.height() - 8 or x + menu.width() > image.width():
+                    failed.append(f"{out}: menu does not fit ({menu.width()}x{menu.height()} at {x})")
+                y = min(y, max(0, image.height() - menu.height() - 8))
+                if action is not None:
+                    menu.setActiveAction(action)
+                painter.drawPixmap(QPoint(x, y), menu.grab())
+                if action is not None:
+                    x, y = x + menu.width() - 2, y + menu.actionGeometry(action).y() - 4
+            painter.end()
+            save(image, out)
+        except Exception as problem:  # noqa: BLE001
+            failed.append(f"{out}: {problem!r}")
+        finally:
+            root_menu.close()
+
+    QTimer.singleShot(1500, compose)
+    window.left._context_menu(where)
+    if failed:
+        raise SystemExit("; ".join(failed))
 
 
-QTimer.singleShot(1500, compose_pdf_menu)
-window.left._context_menu(window.left.table.visualRect(window.left.model.index(row, 0)).center())
-QDialog.exec = fake_exec
+rc.ocr_tool = lambda: "tesseract"
+context_shot(HOME / "Documents", ("Lease agreement.pdf",), (rc.T("Rýchle akcie"), "PDF"), "pdf-menu")
 
 
 def fit_cards(dialog, scroll, count: int | None = None) -> None:
@@ -744,20 +765,13 @@ def new_in_35() -> None:
     settle(600)
     save(grab(window), "cloud-pane")
 
-    # Funkcie a doplnky (päť celých kariet) a Pomocné nástroje (karta Preklad a cloud)
+    # Funkcie a doplnky (päť celých kariet)
     features = rc.FeaturesDialog(window)
     features.resize(700, 800)
     features.show()
     settle(900)
     fit_cards(features, features.findChild(rc.QScrollArea), 5)
     shoot(features, "features")
-    helpers = rc.DependenciesDialog(window, "net")
-    helpers.resize(700, 600)
-    helpers.show()
-    settle(900)
-    fit_cards(helpers, helpers.scrolls["net"])
-    shoot(helpers, "helper-tools")
-
     # Ponuka priečinkov a diskov: ⏏ pri vysunuteľnom disku (disky a úložiská sú vymyslené)
     cloud_dir = rc.data_dir() / "cloud"
     cloud_dir.mkdir(parents=True, exist_ok=True)
@@ -782,5 +796,209 @@ def new_in_35() -> None:
     save(image, "eject-menu")
 
 
+# ---- Ponuky (pravý klik, Súbor, Panel), Nastavenia, Pomocné nástroje a ďalšie kroky s AI --------------------------
+# Verzie programov, nájdené cesty a „novšia verzia“ sú vymyslené (nie stav stroja, na ktorom snímky vznikajú); tlačidlá
+# a riadky k nim kreslí appka sama. Ukážkové súbory sú vymyslené a neutrálne.
+import rsc_paths  # noqa: E402
+import rsc_toolupdates  # noqa: E402
+
+# Ukážkové texty: priečinky pre Roztriediť (AI) a výrazy slovníka (originál je po anglicky).
+MORE = {
+    "en": {"tidy": ("Invoices", "Photos", "Recordings", "Documents"), "glossary": "de",
+           "terms": ("Rechnung", "Lieferschein", "Garantie", "Preisliste", "Herr Smith")},
+    "sk": {"tidy": ("Faktúry", "Fotky", "Nahrávky", "Dokumenty"), "glossary": "sk",
+           "terms": ("faktúra", "dodací list", "záruka", "cenník", "pán Smith")},
+    "cs": {"tidy": ("Faktury", "Fotky", "Nahrávky", "Dokumenty"), "glossary": "cs",
+           "terms": ("faktura", "dodací list", "záruka", "ceník", "pan Smith")},
+    "fr": {"tidy": ("Factures", "Photos", "Enregistrements", "Documents"), "glossary": "fr",
+           "terms": ("facture", "bon de livraison", "garantie", "liste de prix", "M. Smith")},
+    "es": {"tidy": ("Facturas", "Fotos", "Grabaciones", "Documentos"), "glossary": "es",
+           "terms": ("factura", "albarán", "garantía", "lista de precios", "Sr. Smith")},
+    "pl": {"tidy": ("Faktury", "Zdjęcia", "Nagrania", "Dokumenty"), "glossary": "pl",
+           "terms": ("faktura", "dowód dostawy", "gwarancja", "cennik", "pan Smith")},
+}
+M = MORE.get(LANG, MORE["en"])
+
+# Pomocné nástroje: verzie a balíky, novšie verzie a jedna vlastná cesta.
+_VERSIONS = {"rsync": ((3, 4, 1), "rsync"), "Ghostscript": ((10, 5, 0), "ghostscript"), "qpdf": ((11, 9, 0), "qpdf"),
+             "ffmpeg": ((6, 1, 1), "ffmpeg"), "7-Zip": ((23, 1), "7zip"), "rclone": ((1, 71, 2), "rclone"),
+             "tesseract": ((5, 3, 4), "tesseract-ocr")}
+_NEWER = {"ffmpeg": "6.1.2", "7-Zip": "24.07"}
+_OWN = {"whisper-cli": "/home/anna/whisper.cpp/build/bin/whisper-cli"}
+
+
+def _demo_prepare(self, tools: list) -> list:
+    items = []
+    for tool in tools:
+        name = tool.get("name")
+        if tool.get("tool_id") in _OWN:
+            tool["found"] = _OWN[tool["tool_id"]]
+        if name in _VERSIONS and tool.get("found"):
+            tool["spec"], tool["real_path"], tool["pending"] = rsc_toolupdates.SPECS[name], f"/usr/bin/{name}", True
+            items.append((tool, tool["spec"], tool["real_path"]))
+    return items
+
+
+def _demo_gather(self, pairs, winget=None) -> list:
+    return [rsc_toolupdates.Info(*_VERSIONS[spec.name]) for spec, _path in pairs]
+
+
+def helper_tools() -> None:
+    rc.DependenciesDialog.enrich_prepare = _demo_prepare
+    rsc_toolupdates.LookupCache.gather = _demo_gather
+    rsc_toolupdates.latest_for = lambda entries, winget=None, run_rc=None: {
+        e["name"]: rsc_toolupdates.Latest("newer", _NEWER[e["name"]]) if e["name"] in _NEWER else rsc_toolupdates.Latest("current")
+        for e in entries}
+    rc.refresh_tool_minimums = lambda stored: None
+    rsc_paths.custom_status = lambda tool, uid=None: (_OWN.get(tool), None)
+    rsc_paths.custom_shared = lambda tool: False
+    for tab, out in (("base", "helper-base"), ("docs", "helper-docs"), ("media", "helper-media"), ("net", "helper-tools")):
+        helpers = rc.DependenciesDialog(window, tab)
+        helpers.show()
+        settle(900)
+        helpers.check_latest()
+        for _ in range(40):
+            settle(150)
+            if not helpers.latest_busy:
+                break
+        settle(300)
+        helpers.setMaximumSize(900, 2000)   # ukázať celú kartu, aj keď by sa na nízku obrazovku nezmestila
+        fit_cards(helpers, helpers.scrolls[tab])
+        shoot(helpers, out)
+
+
+def settings_shot(out: str, outer: int, inner=None, prepare=None) -> None:
+    def choose(dialog) -> None:
+        dialog.tabs.setCurrentIndex(outer)
+        if inner is not None:
+            (dialog.files_tabs if outer == 2 else dialog.ai_tabs).setCurrentIndex(inner)
+        if prepare:
+            prepare(dialog)
+
+    pending["next"] = (out, 900, choose)
+    rc.SettingsDialog(window).exec()
+
+
+def menus_and_settings() -> None:
+    # Ponuky v hornej lište
+    main_window(SELECTED)
+    with_menu(window.file_menu, "menu-file")
+    with_menu(next(a.menu() for a in window.menuBar().actions() if a.text() == rc.T("Panel")), "menu-panel")
+
+    # Pravý klik; vymyslený server v obľúbených, aby bolo vidno aj „Odoslať na server“.
+    server = "anna@backup.example.org:/srv/backup"
+    rc.Favorites.add(server)
+    others_note, rc.office_menu_note = rc.office_menu_note, lambda paths: ""   # balík na dokumenty → PDF je „nainštalovaný“
+    quick = rc.T("Rýchle akcie")
+    photos = ("IMG_4010.jpg", "IMG_4011.jpg", "IMG_4012.jpg")
+    context_shot(HOME / "Documents", ("Trip plan.docx",), (quick,), "context-menu")
+    context_shot(PICS, photos, (quick,), "context-image")
+    context_shot(PICS, photos, ("AI",), "context-ai")
+    lectures = HOME / "Lectures"
+    lectures.mkdir(exist_ok=True)
+    for name, size in (("Lecture 04.mkv", 690_000_000), ("Lecture 05.mkv", 720_000_000), ("Lecture 05.m4a", 58_000_000)):
+        with open(lectures / name, "wb") as handle:
+            handle.write((str(lectures / name) + "\n").encode())
+            handle.truncate(size)
+    context_shot(lectures, ("Lecture 05.mkv",), (quick,), "context-media")
+    rc.office_menu_note = others_note
+    rc.Favorites.remove([server])
+
+    # Nastavenia
+    rc.Recents.record(str(BACKUP).replace(SHOTS_ROOT, "") if SHOTS_ROOT else str(BACKUP))
+    settings_shot("settings-files", 2, 0)
+    rc.Recents.clear()
+
+    # Vzhľad: okno v téme Norton / Volkov Commander a nad ním karta, kde sa téma vyberá.
+    main_window(SELECTED)
+    rc.Prefs.set("themeID", "norton")
+    window.apply_theme()
+    settle(600)
+    looks = rc.SettingsDialog(window)
+    looks.tabs.setCurrentIndex(1)
+    looks.show()
+    settle(600)
+    looks.resize(max(looks.width(), 560), min(looks.sizeHint().height(), 700))
+    settle(400)
+    image, front = grab(window), grab(looks)
+    painter = QPainter(image)
+    x, y = image.width() - front.width() - 40, image.height() - front.height() - 40
+    if y < 0:
+        raise SystemExit(f"settings-appearance: the dialog does not fit ({front.width()}x{front.height()})")
+    painter.drawPixmap(x, y, front)
+    painter.setPen(rc.QColor("#7f8c8d"))
+    painter.drawRect(x, y, front.width() - 1, front.height() - 1)
+    painter.end()
+    looks.close()
+    save(image, "settings-appearance")
+    rc.Prefs.set("themeID", "system")
+    window.apply_theme()
+    settle(600)
+
+    # AI → Základ: nájdený agent a terminál sú vymyslené.
+    locate, installed = rc.AI.locate, rc.Terminals.installed
+    rc.AI.locate = staticmethod(lambda agent: "/usr/local/bin/claude")
+    rc.Terminals.installed = staticmethod(lambda: [("konsole", "Konsole")])
+    settings_shot("settings-ai-basic", 5, 0)
+    rc.AI.locate, rc.Terminals.installed = staticmethod(locate), staticmethod(installed)
+
+    # AI → Prepis reči: whisper.cpp, ffmpeg a jeden stiahnutý model sú vymyslené.
+    model = str(HOME / ".cache" / "whisper.cpp" / "ggml-large-v3-turbo-q5_0.bin")
+    keep = (rc.whisper_tool, rc.whisper_model, rc.whisper_installed_models, rc.whisper_can_delete)
+    rc.whisper_tool = lambda name: {"whisper-cli": "/usr/local/bin/whisper-cli", "ffmpeg": "/usr/bin/ffmpeg"}.get(name)
+    rc.whisper_model = lambda: model
+    rc.whisper_installed_models = lambda: [model]
+    rc.whisper_can_delete = lambda path: True
+
+    def tall(dialog) -> None:
+        dialog.resize(max(dialog.width(), 760), dialog.height())
+        settle(300)
+        fit_cards(dialog, dialog.whisper_tab.findChild(rc.QScrollArea))
+
+    settings_shot("settings-whisper", 5, 3, tall)
+    rc.whisper_tool, rc.whisper_model, rc.whisper_installed_models, rc.whisper_can_delete = keep
+
+    # Roztriediť priečinok (AI): ukážkový návrh, nič sa neodoslalo ani nepresunulo.
+    inbox = HOME / "Inbox"
+    inbox.mkdir(exist_ok=True)
+    invoices, photos_dir, recordings, documents = M["tidy"]
+    files = {"Contract draft.docx": documents, "IMG_4021.jpg": photos_dir, "IMG_4022.jpg": photos_dir,
+             "Invoice 2026-10.pdf": invoices, "Invoice 2026-11.pdf": invoices, "Lecture 05.m4a": recordings,
+             "Meeting notes.txt": documents, "Price list.xlsx": documents}
+    for number, name in enumerate(files):
+        fill(inbox / name, 20_000 + number * 9_000)
+    tidy = rc.TidyDialog(window, str(inbox), False)
+    for row in tidy.rows:
+        row["folder"], row["checked"] = files[row["name"]], True
+    tidy.fill()
+    tidy._say(rc.T("Návrh: %d súborov do %d priečinkov. Skontrolujte ho – stĺpec „Presunúť do“ sa dá upraviť, odznačené ostanú na mieste.")
+              % (len(files), len(set(files.values()))))
+    tidy.resize(720, 540)
+    tidy.show()
+    settle(600)
+    shoot(tidy, "ai-tidy")
+
+    # Preklad naživo: rozpracovaný preklad dokumentu (text je ukážkový).
+    batch = rc.TranslateBatch()
+    session = rc.TranslateSession(str(HOME / "Documents" / "Meeting minutes.docx"), {"target": LANG, "model": "translategemma:12b"}, batch)
+    batch.sessions.append(session)
+    session.live.add("\n".join(N["speech"][:4]) + "\n")
+    session.state, session.done, session.total, session.eta = "running", 4, 9, 40.0
+    live = rc.TranslateWindow(window, batch, window.left)
+    live.resize(640, 440)
+    live.show()
+    settle(900)
+    shoot(live, "translate-live")
+
+    # Slovník prekladu ako tabuľka
+    source = ("invoice", "delivery note", "warranty", "price list", "Mr. Smith")
+    editor = rc.GlossaryEditor(window, M["glossary"], rows=[[None, a, b] for a, b in zip(source, M["terms"])])
+    editor.show()
+    settle(900)
+    shoot(editor, "glossary")
+
+
+menus_and_settings()
 new_in_35()
+helper_tools()
 print("done", flush=True)

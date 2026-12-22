@@ -64,6 +64,12 @@ for Linux.
 
 | | |
 |---|---|
+| ![Right-click menu of a document with Quick actions: compress, create PDF, translate](docs/screenshots/en/context-menu.png) | ![Quick actions for three photos: compress, convert, PDF, recognise text, rotate, translate](docs/screenshots/en/context-image.png) |
+| **Right-click a document** | **Right-click photos** |
+| ![Quick actions for a lecture recording: speech to text, audio tracks and subtitles, translate](docs/screenshots/en/context-media.png) | ![Right-click menu with the AI submenu: ask about the selected files or open an AI agent in the folder](docs/screenshots/en/context-ai.png) |
+| **Right-click a video** | **AI from the right-click menu** |
+| ![Helper Tools for audio and video: one is missing, with the command to install it, and one uses your own path](docs/screenshots/en/helper-media.png) | ![Proposal to sort eight files into four folders, each row can be unticked](docs/screenshots/en/ai-tidy.png) |
+| **It checks its helper tools** | **Sort a folder** |
 | ![AI menu](docs/screenshots/en/ai-menu.png) | ![Settings – AI with Key](docs/screenshots/en/settings-ai.png) |
 | **AI menu** next to Tools | **Settings → AI** – Claude, OpenAI, Gemini or a local model |
 | ![Tools menu](docs/screenshots/en/tools.png) | ![Folder comparison](docs/screenshots/en/compare.png) |
