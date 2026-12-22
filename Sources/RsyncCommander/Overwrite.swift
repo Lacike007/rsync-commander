@@ -340,3 +340,117 @@ private final class ButtonHandler: NSObject {
     }
 }
 #endif
+
+/// Ktoré prenosy písali do cieľov. Výsledok kontroly prepísania zostarne, keď do toho istého miesta (alebo nad či
+/// pod ním) medzitým zapísal iný prenos – fronta beží aj počas otázky.
+struct DestinationWrites {
+    private var finished: [(destination: String, at: Date)] = []
+
+    static func writes(_ options: JobOptions) -> Bool { options.mode != .verify && !options.dryRun }
+
+    mutating func finished(_ options: JobOptions, at: Date = Date()) {
+        if Self.writes(options) { finished.append((options.destination, at)) }
+    }
+
+    /// Písal od `since` (alebo ešte píše, `running`) niekto tam, kde sa stretáva s cieľom `destination`?
+    func touched(_ destination: String, since: Date, running: [JobOptions]) -> Bool {
+        running.contains { Self.writes($0) && Self.overlap($0.destination, destination) }
+            || finished.contains { $0.at >= since && Self.overlap($0.destination, destination) }
+    }
+
+    /// Ten istý priečinok, alebo jeden leží v druhom. Pri pochybnosti áno (veľkosť písmen, relatívna cesta na
+    /// serveri): zbytočná je len ďalšia kontrola.
+    static func overlap(_ a: String, _ b: String) -> Bool {
+        func parts(_ path: String) -> (host: String, absolute: Bool, names: [String]) {
+            if let remote = RemoteLocation(path) {
+                return (remote.host.lowercased(), remote.path.hasPrefix("/"),
+                        remote.path.split(separator: "/").map { $0.lowercased() }.filter { $0 != "." && $0 != "~" })
+            }
+            let real = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath().standardizedFileURL.path
+            return ("", true, real.split(separator: "/").map { $0.lowercased() })
+        }
+        let x = parts(a), y = parts(b)
+        guard x.host == y.host else { return false }
+        if x.absolute != y.absolute { return true }
+        return zip(x.names, y.names).allSatisfy { $0 == $1 }
+    }
+}
+
+/// Po odpovedi na otázku o prepísaní: ak medzitým do cieľa písal iný prenos, kontrola sa zopakuje a opýta sa len na
+/// to, čo používateľ ešte nevidel. Nikdy sa neprepíše nič, čo mu nebolo ukázané.
+enum OverwriteRecheck {
+    struct Snapshot {
+        var result: OverwriteCheck.Result
+        var target: [OverwriteCheck.Info?] = []
+        var source: [OverwriteCheck.Info?] = []
+
+        /// Čo videl používateľ: cesta → opis súboru v cieli (prázdny, keď sa nezisťoval).
+        var shown: [String: String] {
+            var map: [String: String] = [:]
+            for (index, conflict) in result.conflicts.enumerated() {
+                map[conflict.path] = (index < target.count ? target[index]?.text : nil) ?? ""
+            }
+            return map
+        }
+
+        /// Len konflikty, ktoré nie sú v `shown` (alebo sa odvtedy zmenili) a nie sú už preskočené.
+        func unshown(_ shown: [String: String], skipped: [String], destination: String, since: Date) -> Snapshot {
+            let now = self.shown
+            let skip = Set(skipped)
+            var fresh = Snapshot(result: result)
+            fresh.result.conflicts = []
+            for (index, conflict) in result.conflicts.enumerated() where !skip.contains(conflict.path) {
+                if let seen = shown[conflict.path], seen == now[conflict.path],
+                   !Self.changed(destination, conflict.path, since: since) { continue }
+                fresh.result.conflicts.append(conflict)
+                fresh.target.append(index < target.count ? target[index] : nil)
+                fresh.source.append(index < source.count ? source[index] : nil)
+            }
+            return fresh
+        }
+
+        /// Miestny súbor zapísaný po `since` (rsync zachová čas zmeny, preto rozhoduje čas zmeny stavu súboru).
+        private static func changed(_ destination: String, _ path: String, since: Date) -> Bool {
+            guard !RsyncCommand.isRemote(destination) else { return false }
+            let full = ((destination as NSString).expandingTildeInPath as NSString).appendingPathComponent(path)
+            let values = try? URL(fileURLWithPath: full).resourceValues(forKeys: [.attributeModificationDateKey])
+            return (values?.attributeModificationDate).map { $0 >= since } ?? false
+        }
+    }
+
+    /// `done(preskočené, čas poslednej kontroly, ukázané)`; nil namiesto preskočených = prenos nespustiť (zrušené
+    /// alebo sa nová kontrola nepodarila). `since`: kedy sa začala kontrola, na ktorú používateľ odpovedal.
+    static func settle(destination: String, since: Date, shown: [String: String], skipped: [String],
+                       touched: @escaping (Date) -> Bool,
+                       check: @escaping (@escaping (Snapshot?) -> Void) -> Void,
+                       ask: @escaping (Snapshot, @escaping ([String]?) -> Void) -> Void,
+                       done: @escaping ([String]?, Date, [String: String]) -> Void) {
+        guard touched(since) else {
+            done(skipped, since, shown)
+            return
+        }
+        let started = Date()
+        check { snapshot in
+            guard let snapshot else {
+                done(nil, started, shown)
+                return
+            }
+            let fresh = snapshot.unshown(shown, skipped: skipped, destination: destination, since: since)
+            guard !fresh.result.conflicts.isEmpty else {
+                // Stále bežiaci prenos by inak kontroloval donekonečna: nič nové = hotovo.
+                done(skipped, started, shown)
+                return
+            }
+            ask(fresh) { answer in
+                guard let answer else {
+                    done(nil, started, shown)
+                    return
+                }
+                // Kým sa pýtalo, mohlo pribudnúť ďalšie.
+                settle(destination: destination, since: started,
+                       shown: shown.merging(fresh.shown) { _, new in new }, skipped: skipped + answer,
+                       touched: touched, check: check, ask: ask, done: done)
+            }
+        }
+    }
+}

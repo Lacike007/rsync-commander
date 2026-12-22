@@ -10332,6 +10332,37 @@ if not rc.ON_WINDOWS:
     wait(lambda: idle(window), 60)
     check(_job.state == "failed" and _job.text.startswith(rc.T("Nepodarilo sa")) and (_big / "A.txt").exists(),
           f"priveľa zdrojov: zrozumiteľná chyba, nič sa nezmazalo ({_job.state}: {_job.text[:80]})")
+# Kontrola prepísania a druhý prenos, ktorý do toho istého cieľa zapíše, kým je otvorená otázka.
+_stale = base / "zostarnute"
+for _sub in ("zdroj", "iny", "ciel"):
+    (_stale / _sub).mkdir(parents=True)
+for _path, _text in (("zdroj/a.txt", "zdroj a"), ("zdroj/b.txt", "zdroj b"), ("ciel/a.txt", "staré a, iné"), ("iny/b.txt", "z druhého prenosu")):
+    (_stale / _path).write_text(_text)
+_asked, _ask_each = [], rc.OverwriteDialog.__dict__["ask_each"]
+
+
+def _answer(parent, conflicts, destination):
+    _asked.append([c[0] for c in conflicts])
+    if len(_asked) == 1:
+        window.transfers.add(rc.Job("copy", str(_stale / "ciel"), [str(_stale / "iny" / "b.txt")], [], "druhý"), "now")
+        wait(lambda: not window.transfers.busy, 60)
+        return []
+    return [c[0] for c in conflicts]
+
+
+rc.OverwriteDialog.ask_each = staticmethod(_answer)
+try:
+    _job = rc.Job("copy", str(_stale / "ciel"), [str(_stale / "zdroj")], ["--contents"], "prvý")
+    window.check_overwrite(_job)
+    wait(lambda: len(_asked) >= 2 and idle(window), 60)
+    check(_asked == [["a.txt"], ["b.txt"]], f"zostarnutá kontrola: opýta sa len na to, čo pribudlo {_asked}")
+    check((_stale / "ciel" / "b.txt").read_text() == "z druhého prenosu" and (_stale / "ciel" / "a.txt").read_text() == "zdroj a",
+          "zostarnutá kontrola: preskočený nový konflikt ostal, potvrdený sa prepísal")
+finally:
+    rc.OverwriteDialog.ask_each = _ask_each
+check(rc.destinations_overlap("/a/b", "/a") and not rc.destinations_overlap("/a/b", "/a/bc")
+      and rc.destinations_overlap("u@h:/x", "u@h:/x/y") and not rc.destinations_overlap("u@h:/x", "/x"),
+      "zostarnutá kontrola: rovnaké a vnorené ciele")
 # <<< veľké priečinky a zoraďovanie
 
 _asked: list = []

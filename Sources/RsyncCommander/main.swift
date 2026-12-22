@@ -1181,6 +1181,65 @@ if (modeFlag("--pane-selftest") != nil) {
         spin()
         check(shown == [1, 2, 3] && notes == [1, 2, 3], "po zatvorení sa ukážu v poradí, žiadna sa nestratí \(shown) \(notes)")
     }
+    // Kontrola prepísania a druhý prenos, ktorý do toho istého cieľa zapíše, kým je otvorená otázka.
+    do {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("rsc-stale-\(Platform.pid)").path
+        for sub in ["/src", "/other", "/dst"] { try? fm.createDirectory(atPath: dir + sub, withIntermediateDirectories: true) }
+        defer { try? fm.removeItem(atPath: dir) }
+        func put(_ path: String, _ text: String) { fm.createFile(atPath: dir + path, contents: Data(text.utf8)) }
+        put("/src/a.txt", "zdroj a"); put("/src/b.txt", "zdroj b"); put("/dst/a.txt", "staré a, iné"); put("/other/b.txt", "z druhého prenosu")
+        let first = JobOptions(sources: [dir + "/src"], destination: dir + "/dst", contentsOnly: true)
+        let second = JobOptions(sources: [dir + "/other"], destination: dir + "/dst", contentsOnly: true)
+        func wait(_ condition: () -> Bool) {
+            let end = Date().addingTimeInterval(30)
+            while !condition() && Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+        }
+        func look(_ done: @escaping (OverwriteRecheck.Snapshot?) -> Void) {
+            OverwriteCheck.run(first) { result in
+                guard let result else { return done(nil) }
+                OverwriteCheck.details(result, options: first) { done(.init(result: result, target: $0, source: $1)) }
+            }
+        }
+        var writes = DestinationWrites()
+        let since = Date()
+        var seen: OverwriteRecheck.Snapshot?
+        look { seen = $0 }
+        wait { seen != nil }
+        check(seen?.result.conflicts.map { $0.path } == ["a.txt"], "zostarnutá kontrola: pred druhým prenosom jeden konflikt")
+        var asked: [[String]] = [], checks = 0
+        var outcome: [[String]?] = []
+        func settle(since: Date, answer: [String]?) {
+            outcome = []
+            OverwriteRecheck.settle(destination: first.destination, since: since, shown: seen?.shown ?? [:], skipped: [],
+                                    touched: { writes.touched(first.destination, since: $0, running: []) },
+                                    check: { done in checks += 1; look(done) },
+                                    ask: { fresh, reply in asked.append(fresh.result.conflicts.map { $0.path }); reply(answer) },
+                                    done: { skipped, _, _ in outcome.append(skipped) })
+            wait { !outcome.isEmpty }
+        }
+        settle(since: since, answer: [])
+        check(checks == 0 && asked.isEmpty && outcome == [[]], "zostarnutá kontrola: bez cudzieho zápisu sa nekontroluje znova")
+        writes.finished(JobOptions(sources: ["/x"], destination: dir + "/inde"))
+        settle(since: since, answer: [])
+        check(checks == 0 && outcome == [[]], "zostarnutá kontrola: zápis inde nevadí")
+        // Druhý prenos naozaj zapíše do cieľa.
+        let job = RsyncJob(options: second, tool: .current)
+        var finished = false
+        job.onFinish = { writes.finished($0.options); finished = true }
+        job.start()
+        wait { finished }
+        settle(since: since, answer: ["b.txt"])
+        check(checks >= 1 && asked == [["b.txt"]] && outcome == [["b.txt"]],
+              "zostarnutá kontrola: opýta sa len na to, čo pribudlo \(asked) \(outcome)")
+        asked = []
+        settle(since: since, answer: nil)
+        check(outcome == [nil], "zostarnutá kontrola: bez odpovede sa prenos nespustí")
+        check(DestinationWrites.overlap(dir + "/dst", dir + "/dst/pod") && DestinationWrites.overlap(dir + "/dst/", dir)
+                && !DestinationWrites.overlap(dir + "/dst", dir + "/dst2") && DestinationWrites.overlap("srv:/a/b", "srv:/a")
+                && !DestinationWrites.overlap("srv:/a", "iny:/a") && !DestinationWrites.overlap("srv:/a", "/a"),
+              "zostarnutá kontrola: rovnaké a vnorené ciele")
+    }
     exit(failed == 0 ? 0 : 1)
 }
 

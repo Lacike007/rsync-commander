@@ -12412,6 +12412,8 @@ class Transfers(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.jobs: list[Job] = []
+        # Kam prenosy tohto behu už zapísali a kedy (kontrola prepísania zostarne, keď sa tam medzitým písalo).
+        self.written: list[tuple[str, float]] = []
         self.shred_tasks: list[ShredTask] = []
         self.media_tasks: list[MediaTask] = []
         self.delete_jobs = lambda: []   # bežiace mazania na pozadí (MainWindow ich napojí); nie sú v zozname Prenosy
@@ -12643,6 +12645,15 @@ class Transfers(QWidget):
             if not self.add(job, how):
                 return
             how = how or ("queue" if job in self.queue else "now")
+
+    @staticmethod
+    def writes(job: Job) -> bool:
+        return job.mode != "verify" and "--dry-run" not in job.flags
+
+    def touched(self, destination: str, since: float) -> bool:
+        """Písal od `since` (alebo ešte píše) niektorý prenos do tohto cieľa, nad ním alebo pod ním?"""
+        return any(self.writes(j) and destinations_overlap(j.destination, destination) for j in self.active) \
+            or any(at >= since and destinations_overlap(d, destination) for d, at in self.written)
 
     def ask_when_busy(self, job: Job) -> str | None:
         """Otázka, keď už iný prenos beží: hneď popri ňom, alebo do fronty. None = zrušiť."""
@@ -12877,6 +12888,8 @@ class Transfers(QWidget):
         if job.process is None:
             return
         self._read(job)
+        if self.writes(job):
+            self.written.append((job.destination, time.time()))
         failure = f"exit {code}"
         if code == 127 and job.process.error() == QProcess.ProcessError.FailedToStart:
             failure = f"{T('Nepodarilo sa')}: {job.process.errorString()}"
@@ -13498,6 +13511,21 @@ class InstalledVersion:
             AptUpdate.relaunch(window, InstalledVersion.launcher())
 
 
+def destinations_overlap(first: str, second: str) -> bool:
+    """Ten istý priečinok, alebo jeden leží v druhom. Pri pochybnosti áno (veľkosť písmen, relatívna cesta na
+    serveri): zbytočná je len ďalšia kontrola. Ako DestinationWrites.overlap na macOS."""
+    def parts(path: str):
+        if is_remote(path):
+            host, inner = split_remote(path)
+            return host.lower(), inner.startswith("/"), [n.lower() for n in inner.split("/") if n not in ("", ".", "~")]
+        real = os.path.realpath(os.path.expanduser(path)).replace("\\", "/")
+        return "", True, [n.lower() for n in real.split("/") if n]
+    (host_a, absolute_a, a), (host_b, absolute_b, b) = parts(first), parts(second)
+    if host_a != host_b:
+        return False
+    return absolute_a != absolute_b or all(x == y for x, y in zip(a, b))
+
+
 class OverwriteCheck:
     """Výsledok kontroly pred prepísaním (jadro --overwrite-check) a zoznam preskočených súborov pre rsync
     (--exclude-from) – to isté ako OverwriteCheck v Overwrite.swift."""
@@ -13519,6 +13547,19 @@ class OverwriteCheck:
                 else:
                     result["conflicts"].append((line[2:], T("líši sa"), "?", "?"))
         return result
+
+    @staticmethod
+    def unshown(conflicts: list, shown: dict, skipped: list, destination: str, since: float) -> list:
+        """Konflikty, ktoré používateľ ešte nevidel (alebo sa súbor v cieli odvtedy zmenil) a nepreskočil ich."""
+        def changed(path: str) -> bool:
+            if is_remote(destination):
+                return False
+            try:
+                info = os.lstat(os.path.join(destination, path))
+            except OSError:
+                return False
+            return max(info.st_ctime, info.st_mtime) >= since
+        return [c for c in conflicts if c[0] not in skipped and (shown.get(c[0]) != c[2] or changed(c[0]))]
 
     @staticmethod
     def exclude_pattern(path: str) -> str:
@@ -31436,8 +31477,9 @@ class MainWindow(QMainWindow):
                     pane.show_virtual(T("Rozdiely"), pane.path, paths)
             self.active.table.setFocus()
 
-    def check_overwrite(self, job: Job) -> None:
-        """Ako na macOS: pred kopírovaním zistí, ktoré súbory v cieli už sú a líšia sa."""
+    def check_overwrite(self, job: Job, again: "tuple[dict, list, str | None, float] | None" = None) -> None:
+        """Ako na macOS: pred kopírovaním zistí, ktoré súbory v cieli už sú a líšia sa. `again`: opakovaná kontrola
+        (čo používateľ videl, čo preskočil, ako sa má prenos spustiť, kedy sa začala predošlá kontrola)."""
         unsafe = unsafe_argument([job.destination, *job.sources])
         if unsafe is not None:
             self.warn(T("Nepodarilo sa"), unsafe_name_text(unsafe))
@@ -31446,13 +31488,17 @@ class MainWindow(QMainWindow):
         self.pending += 1
         process = QProcess(self)
         process.setProcessEnvironment(engine_environment())
+        since = time.time()
 
         def finished(*_):
             self.pending -= 1
             output = bytes(process.readAllStandardOutput()).decode("utf-8", "replace").splitlines()
             process.deleteLater()
             self.status("")
-            self.overwrite_answered(job, OverwriteCheck.parse(output))
+            if again is None:
+                self.overwrite_answered(job, OverwriteCheck.parse(output), since)
+            else:
+                self.overwrite_rechecked(job, OverwriteCheck.parse(output), since, *again)
 
         process.finished.connect(finished)
         process.errorOccurred.connect(lambda error: finished() if error == QProcess.ProcessError.FailedToStart else None)
@@ -31478,7 +31524,7 @@ class MainWindow(QMainWindow):
                 lambda error: error == QProcess.ProcessError.FailedToStart and Path(listing).unlink(missing_ok=True))
         process.start(ENGINE, [*ENGINE_LANGUAGE, *arguments])
 
-    def overwrite_answered(self, job: Job, check: "dict | None") -> None:
+    def overwrite_answered(self, job: Job, check: "dict | None", since: float | None = None) -> None:
         """Ako na macOS: všetko už v cieli je → povie to; súbory, čo sa líšia → otázka pri každom zvlášť."""
         if check is None:
             # Kontrola zlyhala: prenos to ohlási sám.
@@ -31498,13 +31544,46 @@ class MainWindow(QMainWindow):
                 self.transfers.add(Job("verify", job.destination, list(job.sources), flags,
                                        job.title.replace(job.title.split(":")[0], T("Overiť →").split(" ")[0], 1)))
             return
+        since = time.time() if since is None else since
         if not check["conflicts"]:
-            self.transfers.add(job)
+            self.start_checked(job, {}, [], None, since)
             return
         skipped = OverwriteDialog.ask_each(self, check["conflicts"], job.destination)
         if skipped is None:
             self.status(T("Prenos zrušený – nič sa nezmenilo."))
             return
+        self.start_checked(job, {c[0]: c[2] for c in check["conflicts"]}, skipped, None, since)
+
+    def overwrite_rechecked(self, job: Job, check: "dict | None", started: float, shown: dict, skipped: list,
+                            how: str | None, since: float) -> None:
+        if check is None:
+            self.status(T("Prenos zrušený – nič sa nezmenilo."))   # bez novej kontroly sa nič neprepíše
+            return
+        fresh = OverwriteCheck.unshown(check["conflicts"], shown, skipped, job.destination, since)
+        if not fresh:
+            # Stále bežiaci prenos by inak kontroloval donekonečna: nič nové = hotovo.
+            self.add_checked(job, skipped, how)
+            return
+        answer = OverwriteDialog.ask_each(self, fresh, job.destination)
+        if answer is None:
+            self.status(T("Prenos zrušený – nič sa nezmenilo."))
+            return
+        self.start_checked(job, {**shown, **{c[0]: c[2] for c in fresh}}, skipped + answer, how, started)
+
+    def start_checked(self, job: Job, shown: dict, skipped: list, how: str | None, since: float) -> None:
+        """Po kontrole prepísania: ak od nej do cieľa písal iný prenos (fronta beží aj počas otázok), skontroluje sa
+        znova. Otázka „hneď alebo do fronty“ ide ešte pred tým, aj počas nej sa zapisuje."""
+        if how is None and (self.transfers.active or self.transfers.queue):
+            how = self.transfers.ask_when_busy(job)
+            if how is None:
+                self.status(T("Prenos zrušený – nič sa nezmenilo."))
+                return
+        if self.transfers.touched(job.destination, since):
+            self.check_overwrite(job, (shown, skipped, how, since))
+            return
+        self.add_checked(job, skipped, how)
+
+    def add_checked(self, job: Job, skipped: list, how: str | None) -> None:
         if skipped:
             # Bez zoznamu by sa preskočené súbory prepísali – vtedy radšej prenos nespustiť.
             listing = OverwriteCheck.write_excludes(skipped) if OverwriteCheck.can_exclude(skipped) else None
@@ -31513,7 +31592,7 @@ class MainWindow(QMainWindow):
                 QApplication.beep()
                 return
             job.flags = ["--skip-list", listing] + job.flags
-        self.transfers.add(job)
+        self.transfers.add(job, how)
 
     def extract(self, paths: list[str], then) -> None:
         unsafe = unsafe_argument(paths)
