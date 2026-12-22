@@ -1171,6 +1171,8 @@ is for, whether it is installed, and the command that installs it. Optional tool
 only when they are installed. Run the command in Terminal and press
 **Check Again**. The window opens by itself once, on first launch, only if rsync or ssh is missing or too weak; everything optional is chosen in [Features and add-ons](#features-and-add-ons) instead.
 
+The window is split into the tabs **Basics**, **Documents**, **Audio and Video** and **Translation and Cloud**; a number after a tab's name says how many of its tools are missing or too old. It can be resized, each tab scrolls on its own, and on the Mac you can keep using the app while it is open (Esc or ⌘W closes it).
+
 Each installed tool also shows its **version**. A tool below the minimum the app can work with (for example
 Ghostscript before 10.03.1, which has known holes in its safe mode) is flagged as too old. **Update** uses
 the package manager the tool was installed with – Homebrew on macOS, apt on Linux, winget on Windows – and first

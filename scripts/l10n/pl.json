@@ -2990,5 +2990,7 @@
  "cesta teraz vedie cez odkaz – vyberte ju znova": "ścieżka prowadzi teraz przez dowiązanie – wybierz ją ponownie",
  "uložená skutočná cesta: %@": "zapisano rzeczywistą ścieżkę: %@",
  "Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Dysk bez właścicieli plików, sieciowy lub wymienny: program na nim mógłby zostać podmieniony. Skopiuj go na dysk lokalny.",
- "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "program musi znajdować się na dysku stałym tego komputera (program na dysku wymiennym lub sieciowym mógłby zostać podmieniony)"
+ "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "program musi znajdować się na dysku stałym tego komputera (program na dysku wymiennym lub sieciowym mógłby zostać podmieniony)",
+ "Zvuk a video": "Dźwięk i wideo",
+ "Preklad a cloud": "Tłumaczenie i chmura"
 }

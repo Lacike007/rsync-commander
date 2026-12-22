@@ -2097,4 +2097,6 @@ EN = {
 "priečinok je zapisovateľný aj pre iných": "the folder is writable by others too",
 "cesta teraz vedie cez odkaz – vyberte ju znova": "the path now goes through a link – choose it again",
 "uložená skutočná cesta: %@": "the real path was saved: %@",
+"Zvuk a video": "Audio and Video",
+"Preklad a cloud": "Translation and Cloud",
 }

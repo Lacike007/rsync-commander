@@ -10,6 +10,11 @@
  "aliases": {
   "Office": "LibreOffice"
  },
+ "helperTabs": {
+  "docs": ["LibreOffice", "Office", "Ghostscript", "qpdf", "pdfunite", "pdfmerge", "tesseract", "libheif", "HEIC"],
+  "media": ["whisper.cpp", "ffmpeg", "MKVToolNix"],
+  "net": ["Ollama", "model:translate", "rclone"]
+ },
  "tools": {
   "whisper.cpp": {
    "license": "MIT",

@@ -1147,6 +1147,8 @@ prepis reči; na Linuxe aj udisks2, exfatprogs, dosfstools a ntfs-3g pre vymazan
 nainštalovaný a akým príkazom sa doplní. Voliteľné nástroje appka nepribaľuje – použije ich, len keď sú nainštalované. Príkaz spustite v Termináli a stlačte
 **Skontrolovať znova**. Okno sa raz, pri prvom spustení, otvorí samo, len ak chýba rsync alebo ssh alebo je príliš slabý; všetko voliteľné sa vyberá vo [Funkciách a doplnkoch](#funkcie-a-doplnky).
 
+Okno je rozdelené na karty **Základ**, **Dokumenty**, **Zvuk a video** a **Preklad a cloud**; číslo za názvom karty hovorí, koľko jej nástrojov chýba alebo je zastaraných. Okno sa dá zväčšiť a zmenšiť, každá karta sa posúva zvlášť a na Macu sa popri ňom dá appka ďalej používať (zavrie ho Esc alebo ⌘W).
+
 Pri každom nainštalovanom nástroji je aj jeho **verzia**. Nástroj pod najnižšou verziou, s ktorou appka vie pracovať
 (napr. Ghostscript pod 10.03.1, ktorý má známe diery v bezpečnom režime), sa označí ako príliš starý. Tlačidlo
 **Aktualizovať** použije správcu balíkov, ktorým bol nástroj nainštalovaný – Homebrew na macOS, apt na Linuxe, winget

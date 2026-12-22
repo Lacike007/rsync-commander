@@ -75,7 +75,7 @@ enum TranslateUI {
         if offerTools { alert.addButton(withTitle: L("Pomocné nástroje…")) }
         alert.alertStyle = .warning
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runKeyed() == .alertSecondButtonReturn { Dependencies.show() }
+        if alert.runKeyed() == .alertSecondButtonReturn { Dependencies.show(selecting: "media") }
     }
 
     /// „Ako nainštalovať prekladač…“: Pomocné nástroje s čerstvým stavom Ollamy a modelu.
@@ -90,7 +90,7 @@ enum TranslateUI {
                 _ = alert.runKeyed()
                 return
             }
-            Dependencies.show()
+            Dependencies.show(selecting: "net")
         }
     }
 }

@@ -30,7 +30,7 @@ def platform_name(sys_platform: str) -> str:
 
 def load(path: Path | None = None) -> dict:
     """Obsah features.json s istými typmi; pri chybe prázdna štruktúra (okno sa bez skupín len nezobrazí)."""
-    empty: dict = {"core": [], "aliases": {}, "tools": {}, "groups": []}
+    empty: dict = {"core": [], "aliases": {}, "tools": {}, "groups": [], "helperTabs": {}}
     try:
         raw = json.loads((path or HERE / "features.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -73,7 +73,9 @@ def load(path: Path | None = None) -> dict:
             "menu": [k for k in strings(group.get("menu")) if k in MENU_KEYS],
             "settings": group["settings"] if isinstance(group.get("settings"), str) else None,
         })
-    return {"core": strings(raw.get("core")), "aliases": table(raw.get("aliases")), "tools": tools, "groups": groups}
+    tabs = raw.get("helperTabs") if isinstance(raw.get("helperTabs"), dict) else {}
+    return {"core": strings(raw.get("core")), "aliases": table(raw.get("aliases")), "tools": tools, "groups": groups,
+            "helperTabs": {str(k): strings(v) for k, v in tabs.items()}}
 
 
 def text(table, lang: str) -> str:

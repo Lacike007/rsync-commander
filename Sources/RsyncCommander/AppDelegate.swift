@@ -71,8 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             self.openCommander(mode: nil, sources: [])
         }
         // Až keď okno stojí, aby prípadná ponuka novej verzie neprišla skôr než appka sama.
-        // Prehľad nástrojov (len pri prvom spustení) je modálny; kontrola verzie začne až po ňom,
-        // aby sa dve okná neukázali cez seba.
+        // Prehľad nástrojov (len pri prvom spustení) je obyčajné okno: ponuka novej verzie sa môže ukázať nad ním, obe sa dajú ovládať.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             // Tipy na začiatok / „Čo je nové“ idú ako prvé (nie pri otvorení so súbormi); ostatné okná až po nich.
             if let self { if self.openedWithFiles { Tips.noteSkippedStart() } else { Tips.showAtStartup() } }
@@ -1010,6 +1009,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if commanderVisible { openCommander(mode: nil, sources: []) }
         if transfersVisible { showTransfers(activate: false) }
         if settingsVisible { showSettings() }
+        Dependencies.rebuildWindow()
     }
 
     @objc private func showTips() { Tips.showTour() }
