@@ -22827,6 +22827,8 @@ class CastWindow(QDialog):
         self.playlist.clear()
         for label in self.labels:
             self.playlist.addItem(label)
+        if 0 <= self.index < self.playlist.count():   # stav z televízora mohol prísť skôr než zoznam
+            self.playlist.setCurrentRow(self.index)
 
     # Stav z engine
 

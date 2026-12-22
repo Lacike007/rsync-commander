@@ -7386,6 +7386,8 @@ check("Fotky z dovolenky" in cw.title.text() and "(2/4)" in cw.title.text() and 
       and cw.position.maximum() == 600 and cw.position.value() == 65, "TV: názov, n/m, hlasitosť, ticho a poloha podľa stavu")
 check(wait(lambda: cw.playlist.count() == 4 and cw.playlist.currentRow() == 1, 10),
       f"TV: zoznam položiek ukazuje aktuálnu ({cw.playlist.count()}, {cw.playlist.currentRow()})")
+cw._prepared(list(cw.labels))
+check(cw.playlist.currentRow() == 1, "TV: aktuálna položka sa označí, aj keď stav príde skôr než zoznam")
 check(cw.status_line.text() == "Prehráva sa", f"TV: stavový riadok ({cw.status_line.text()})")
 
 
