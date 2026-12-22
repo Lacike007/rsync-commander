@@ -1088,6 +1088,59 @@ if (modeFlag("--pane-selftest") != nil) {
         check(q.finish() == nil && !q.isBusy && q.pending.isEmpty, "fronta štartov: po poslednom je fronta prázdna")
         check(q.submit(o1) == .runNow, "fronta štartov: po skončení sa rovnaký štart dá spustiť znova")
     }
+    // Zoradenie a filter: označenie ostáva na tých istých súboroch (aj s riadkom „..“ navrchu).
+    do {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-sort-\(Platform.pid)").path
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        for (i, name) in ["a.txt", "b.txt", "c.txt", "d.txt"].enumerated() {
+            FileManager.default.createFile(atPath: dir + "/" + name, contents: Data(repeating: 1, count: [3, 1, 4, 2][i]))
+        }
+        let sorted = FilePane(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        sorted.navigate(to: dir)
+        func row(_ name: String) -> Int {
+            (0..<sorted.table.numberOfRows).first { sorted.tableView(sorted.table, typeSelectStringFor: nil, row: $0) == name } ?? -1
+        }
+        let saved = sorted.table.sortDescriptors
+        for chosen in [["b.txt"], ["a.txt", "c.txt"]] {
+            sorted.table.selectRowIndexes(IndexSet(chosen.map(row)), byExtendingSelection: false)
+            var kept = true
+            for key in ["size", "date", "name"] {
+                for ascending in [false, true] {
+                    sorted.table.sortDescriptors = [NSSortDescriptor(key: key, ascending: ascending)]
+                    sorted.tableView(sorted.table, sortDescriptorsDidChange: [])
+                    kept = kept && sorted.selectedEntries.map { $0.name }.sorted() == chosen
+                }
+            }
+            check(kept, "zoradenie podľa každého stĺpca oboma smermi: označené ostáva \(chosen)")
+        }
+        sorted.table.sortDescriptors = saved
+        try? FileManager.default.removeItem(atPath: dir)
+    }
+    // Hlásenia a otázky prenosov: po jednom, v poradí, žiadne sa nestratí a hlavná fronta pri nich beží ďalej.
+    do {
+        var log: [String] = []
+        var mainRan = false, ranInside = false
+        DispatchQueue.main.async {
+            ModalQueue.run {
+                log.append("1 začiatok")
+                DispatchQueue.main.async {
+                    ModalQueue.run { log.append("2") }
+                    ModalQueue.run { log.append("3") }
+                    mainRan = true
+                }
+                // Ako otvorené okno: vnorená slučka udalostí.
+                let end = Date().addingTimeInterval(5)
+                while !mainRan && Date() < end { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.1))
+                ranInside = mainRan
+                log.append("1 koniec")
+            }
+        }
+        let end = Date().addingTimeInterval(15)
+        while log.count < 4 && Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+        check(ranInside, "hlásenia: hlavná fronta počas otvoreného okna beží ďalej")
+        check(log == ["1 začiatok", "1 koniec", "2", "3"], "hlásenia: po jednom, v poradí, žiadne sa nestratí \(log)")
+    }
     exit(failed == 0 ? 0 : 1)
 }
 
@@ -6264,13 +6317,20 @@ if let flag = modeFlag("--overwrite-check"), flag + 2 < CommandLine.arguments.co
     if let i = rest.firstIndex(of: "--excludes"), i + 1 < rest.count { options.excludes = rest[i + 1]; rest.removeSubrange(i...(i + 1)) }
     if let i = rest.firstIndex(of: "--extra-args"), i + 1 < rest.count { options.extraArgs = rest[i + 1]; rest.removeSubrange(i...(i + 1)) }
     if let i = rest.firstIndex(of: "--files-from"), i + 1 < rest.count { options.filesFromPath = rest[i + 1]; rest.removeSubrange(i...(i + 1)) }
+    // Dlhý zoznam zdrojov zo súboru (príkazový riadok Windowsu); neúplný či nečitateľný = koniec, nič sa neporovná.
+    var listed: [String] = []
+    if let i = rest.firstIndex(of: "--sources-file"), i + 1 < rest.count {
+        guard let sources = SourcesFile.read(rest[i + 1]) else { print("chyba"); exit(1) }
+        listed = sources
+        rest.removeSubrange(i...(i + 1))
+    }
     if let i = rest.firstIndex(of: "--contents") { options.contentsOnly = true; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--no-archive") { options.archive = false; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--checksum-compare") { options.checksumCompare = true; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--keep-ds-store") { options.excludeDSStore = false; rest.remove(at: i) }
-    guard rest.count >= 2 else { print("chyba"); exit(1) }
+    guard rest.count >= (listed.isEmpty ? 2 : 1) else { print("chyba"); exit(1) }
     options.destination = rest[0]
-    options.sources = Array(rest[1...])
+    options.sources = Array(rest[1...]) + listed
     OverwriteCheck.run(options) { result in
         guard let result else { print("chyba"); exit(1) }
         print("new=\(result.newFiles) conflicts=\(result.conflicts.count) other=\(result.otherChanges)")
@@ -6357,6 +6417,17 @@ if let flag = modeFlag("--headless") {
         options.skipListPath = rest[i + 1]
         rest.removeSubrange(i...(i + 1))
     }
+    // Zdroje zo súboru namiesto argumentov: okno vo Windowse ich tak posiela, keď by sa nezmestili do príkazového
+    // riadka (32 767 znakov). Súbor, ktorý sa nedá celý prečítať, prenos zastaví ešte pred prvým krokom.
+    var listed: [String] = []
+    if let i = rest.firstIndex(of: "--sources-file"), i + 1 < rest.count {
+        guard let sources = SourcesFile.read(rest[i + 1]) else {
+            FileHandle.standardError.write(Data("--sources-file: zoznam sa nedá prečítať\n".utf8))
+            exit(2)
+        }
+        listed = sources
+        rest.removeSubrange(i...(i + 1))
+    }
     // Korene sieťových diskov z okna (Linux, Windows): {"koreň": "server|zdieľanie", …}; jadro ich overí samo pred
     // štartom aj medzi fázami (zlúčia sa s tým, čo nájde samo).
     if let i = rest.firstIndex(of: "--network-roots"), i + 1 < rest.count {
@@ -6413,7 +6484,7 @@ if let flag = modeFlag("--headless") {
     if let i = rest.firstIndex(of: "--skip-existing") { options.ignoreExisting = true; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--no-links") { options.noLinks = true; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--update-only") { options.updateOnly = true; rest.remove(at: i) }
-    guard rest.count >= 3, let mode = JobMode(rawValue: rest[0]) else {
+    guard rest.count >= (listed.isEmpty ? 3 : 2), let mode = JobMode(rawValue: rest[0]) else {
         FileHandle.standardError.write(Data("použitie: --headless <mode> <cieľ> <zdroj>...\n".utf8))
         exit(2)
     }
@@ -6422,7 +6493,7 @@ if let flag = modeFlag("--headless") {
     if let i = rest.firstIndex(of: "--print-command") { printCommand = true; rest.remove(at: i) }
     options.mode = mode
     options.destination = rest[1]
-    options.sources = Array(rest[2...])
+    options.sources = Array(rest[2...]) + listed
     if printCommand {
         print(RsyncCommand.display(phase: .transfer(removeSources: false), options: options, tool: .current))
         exit(0)

@@ -64,13 +64,13 @@ enum UpdateCheck {
             guard let version else { return }
             defaults.set(Date(), forKey: lastKey)
             guard isNewer(version, than: currentVersion), defaults.string(forKey: skippedKey) != version else { return }
-            offer(version, canSkip: true)
+            ModalQueue.run { offer(version, canSkip: true) }
         }
     }
 
     /// Z menu: výsledok sa ukáže vždy.
     static func checkNow() {
-        fetchLatest { version in
+        fetchLatest { version in ModalQueue.run {
             guard let version else {
                 let alert = NSAlert()
                 alert.messageText = L("Aktualizácie sa nepodarilo skontrolovať")
@@ -92,7 +92,7 @@ enum UpdateCheck {
                 NSApp.activate(ignoringOtherApps: true)
                 _ = alert.runKeyed()
             }
-        }
+        } }
     }
 
     private static func offer(_ version: String, canSkip: Bool) {

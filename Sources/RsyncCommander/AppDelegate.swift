@@ -525,16 +525,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             // Pri kopírovaní, kde už v cieli všetko je, to povieme rovno – inak by to vyzeralo, že sa nič nestalo.
             if let result, result.nothingToDo, options.mode == .copy {
                 self.commander?.showStatus(L("V cieli už všetko je – nebolo čo kopírovať."))
-                NSApp.activate(ignoringOtherApps: true)
-                let alert = NSAlert()
-                alert.messageText = L("V cieli už všetko je")
-                alert.informativeText = L("Všetky súbory z výberu sú v cieli „\(options.destination)“ s rovnakou veľkosťou aj časom zmeny, preto sa nič nekopíruje a nie je ani čo prepísať.\n\nAk chcete istotu, že sa zhoduje aj obsah, dajte ho overiť kontrolnými súčtami.")
-                alert.addButton(withTitle: "OK")
-                alert.addButton(withTitle: L("Overiť obsah"))
-                if alert.runKeyed() == .alertSecondButtonReturn {
-                    var verify = options
-                    verify.mode = .verify
-                    self.start(verify, choice: choice)
+                ModalQueue.run {
+                    NSApp.activate(ignoringOtherApps: true)
+                    let alert = NSAlert()
+                    alert.messageText = L("V cieli už všetko je")
+                    alert.informativeText = L("Všetky súbory z výberu sú v cieli „\(options.destination)“ s rovnakou veľkosťou aj časom zmeny, preto sa nič nekopíruje a nie je ani čo prepísať.\n\nAk chcete istotu, že sa zhoduje aj obsah, dajte ho overiť kontrolnými súčtami.")
+                    alert.addButton(withTitle: "OK")
+                    alert.addButton(withTitle: L("Overiť obsah"))
+                    if alert.runKeyed() == .alertSecondButtonReturn {
+                        var verify = options
+                        verify.mode = .verify
+                        self.start(verify, choice: choice)
+                }
                 }
                 return
             }
@@ -544,11 +546,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             }
             // K odlišným súborom ešte zistíme veľkosti na oboch stranách, aby bolo vidno, čo sa čím prepíše.
             OverwriteCheck.details(result, options: options) { [weak self] target, source in
-                guard let self else { return }
-                var final = options
-                guard let skipped = OverwriteCheck.askEach(result, options: options, target: target, source: source) else {
-                    self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
-                    return
+                // Po jednom a mimo hlavnej fronty; odpoveď platí pre tento prenos (options), bez nej sa nič nespustí.
+                ModalQueue.run { [weak self] in
+                    guard let self else { return }
+                    var final = options
+                    guard let skipped = OverwriteCheck.askEach(result, options: options, target: target, source: source) else {
+                        self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
+                        return
                 }
                 // Preskočené súbory sa z prenosu (aj z overenia) vynechajú.
                 if !skipped.isEmpty {
@@ -561,6 +565,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                     final.skipListPath = list
                 }
                 self.start(final, choice: choice)
+                }
             }
         }
         return true
@@ -735,7 +740,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         switch job.state {
         case .succeeded:
             if job.options.mode == .verify {
-                showVerifyResult(job)
+                ModalQueue.run { [weak self] in self?.showVerifyResult(job) }
             } else {
                 flash("✓")
                 notify(title: job.options.shortTitle, body: job.statusText)
@@ -746,12 +751,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             if job.options.viaSSH != true, SSHFallback.failedForMissingRsync(job),
                let host = SSHFallback.remoteHost(job.options) {
                 RemoteLister.hostsWithoutRsync.insert(host)
-                NSApp.activate(ignoringOtherApps: true)
-                _ = SSHFallback.offer(job.options, host: host) { [weak self] ssh in self?.start(ssh) }
+                ModalQueue.run {
+                    NSApp.activate(ignoringOtherApps: true)
+                    _ = SSHFallback.offer(job.options, host: host) { [weak self] ssh in self?.start(ssh) }
+                }
                 break
             }
             notify(title: L("rsync zlyhal"), body: message)
-            showFailure(job, message: message)
+            ModalQueue.run { [weak self] in self?.showFailure(job, message: message) }
         default:
             break
         }

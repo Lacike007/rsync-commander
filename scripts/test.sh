@@ -286,6 +286,27 @@ transfers "predvolený rsync"
 "$BIN" --list "$WORK/dst" > "$WORK/list.txt" 2>&1
 grep -q "^d .*presun$" "$WORK/list.txt" && pass "výpis priečinka" || { fail "výpis priečinka"; sed 's/^/        /' "$WORK/list.txt" }
 
+# Dlhý zoznam zdrojov ide vo Windowse cez súbor (--sources-file, cesty ukončené NUL): musí sa správať ako argumenty.
+make_source
+sources_list() { local f="$WORK/rsc-sources-$1.lst"; shift; printf '%s\0' "$@" > "$f"; print -r -- "$f" }
+list=$(sources_list copy "$WORK/src/súbor č. 1.txt" "$WORK/src/priečinok s medzerou" "$WORK/src/.skrytý")
+check "zoznam zdrojov zo súboru: kopírovanie" "$BIN" --headless copy "$WORK/listed" --sources-file "$list"
+[[ -f "$WORK/listed/súbor č. 1.txt" && -f "$WORK/listed/.skrytý" && -f "$WORK/listed/priečinok s medzerou/b.txt" && ! -e "$list" ]] \
+    && pass "zoznam zdrojov zo súboru: všetko prenesené, zoznam zmazaný" || fail "zoznam zdrojov zo súboru: všetko prenesené, zoznam zmazaný"
+list=$(sources_list check "$WORK/src/súbor č. 1.txt")
+"$BIN" --overwrite-check "$WORK/listed" --sources-file "$list" > "$WORK/overwrite.txt" 2>&1
+grep -q "^new=0 conflicts=0 other=0$" "$WORK/overwrite.txt" && pass "zoznam zdrojov zo súboru: kontrola prepísania" \
+    || { fail "zoznam zdrojov zo súboru: kontrola prepísania"; sed 's/^/        /' "$WORK/overwrite.txt" }
+# Useknutý zoznam (bez záverečnej NUL): nesmie sa preniesť ani zmazať nič.
+printf '%s\0%s' "$WORK/src/súbor č. 1.txt" "$WORK/src/data" > "$WORK/rsc-sources-bad.lst"
+"$BIN" --headless move "$WORK/truncated" --sources-file "$WORK/rsc-sources-bad.lst" > "$WORK/out.txt" 2>&1
+[[ $? == 2 && ! -e "$WORK/truncated" && -f "$WORK/src/súbor č. 1.txt" ]] && pass "zoznam zdrojov zo súboru: useknutý nič neprenesie" \
+    || fail "zoznam zdrojov zo súboru: useknutý nič neprenesie"
+list=$(sources_list move "$WORK/src/súbor č. 1.txt" "$WORK/src/priečinok s medzerou")
+check "zoznam zdrojov zo súboru: presun" "$BIN" --headless move "$WORK/moved" --sources-file "$list"
+[[ ! -e "$WORK/src/súbor č. 1.txt" && ! -e "$WORK/src/priečinok s medzerou" && -f "$WORK/src/.skrytý" && -f "$WORK/moved/súbor č. 1.txt" ]] \
+    && pass "zoznam zdrojov zo súboru: presun odstránil len zoznamované" || fail "zoznam zdrojov zo súboru: presun odstránil len zoznamované"
+
 # Archívy ako priečinky: výpis a rozbalenie cez systémový tar, názvy s medzerami, diakritikou a znakmi masky.
 # Názvy sa porovnávajú cez obsah súborov: disk a archív môžu tú istú diakritiku ukladať rôznymi bajtmi.
 sums() { (cd "$1" && find . -type f -exec shasum {} + | cut -d' ' -f1 | sort | shasum | cut -d' ' -f1) }
