@@ -76,7 +76,7 @@ import rsc_features  # Funkcie a doplnky: skupiny funkcií, stav, príkazy a skr
 import rsc_mkv  # „Zvukové stopy a titulky…“ pre MKV: výber stôp (mkvmerge), titulky zvlášť (mkvextract)
 import rsc_cast  # „Poslať do TV alebo projektora“ (DLNA, Chromecast), spoločné s rscc a rscc_tui
 import rsc_trash  # presun do Koša v samostatnom procese
-from rsc_trash import com_apartment, item_identity, same_identity
+from rsc_trash import com_apartment, item_identity, qt_safe, same_identity
 import rsc_tips  # tipy na začiatok a „Čo je nové“ (tips.json, rozhodovanie, spoločné s appkou pre macOS)
 import rsc_paths  # prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, spoločné s rscc
 
@@ -110,6 +110,33 @@ def plain(text: str) -> str:
     medzera nulovej šírky. Qt inak v bublinách a oknách so správou samo rozpozná značky a načítalo by napr. obrázok
     zo sieťovej cesty."""
     return str(text).replace("<", "<\u200b").replace("&lt;", "&\u200blt;")
+
+
+def shown_name(text: str) -> str:
+    """Meno na zobrazenie: znaky, ktoré Qt zahodí (mimo UTF-8), sú vidieť ako „\ufffd“, nie ako iné, kratšie meno."""
+    return re.sub(r"[\ud800-\udfff]", "\ufffd", text)
+
+
+def unsafe_name_text(path: str) -> str:
+    return T("„%s“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.") % shown_name(os.path.basename(path.rstrip("/\\")) or path)
+
+
+def require_qt_path(path: str) -> None:
+    """Pred každým zápisom či čítaním cez Qt: radšej chyba než iný súbor."""
+    if not qt_safe(path):
+        raise RuntimeError(unsafe_name_text(path))
+
+
+def unsafe_argument(arguments) -> str | None:
+    """Prvý argument, ktorý by QProcess odovzdal programu zmenený (program by pracoval s iným súborom)."""
+    return next((a for a in arguments if not qt_safe(a)), None)
+
+
+def safe_folder(path: str) -> str:
+    """Na uloženie do nastavení: pri mene, ktoré Qt neprenesie, najbližší nadradený priečinok."""
+    while not qt_safe(path) and os.path.dirname(path) != path:
+        path = os.path.dirname(path)
+    return path
 
 
 _QtLabel, _QtMessageBox = QLabel, QMessageBox
@@ -2648,6 +2675,9 @@ EN = {
     "Priečinok „%s“ môže byť zmazaný len čiastočne.": "The folder “%s” may be only partly deleted.",
     "Výsledok položky „%s“ nie je istý – skontrolujte ju.": "The result for “%s” is not certain – check it.",
     "Pomocný proces na presun do Koša neočakávane skončil.": "The helper process moving items to Trash ended unexpectedly.",
+    "„%s“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "“%s”: the name contains characters that cannot be handled here. Rename it.",
+    "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "The name contains characters that cannot be moved to Trash – the gio tool is missing.",
+    "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "The name contains characters that cannot be moved to Trash.",
 }
 
 
@@ -3303,6 +3333,10 @@ def run_engine_json(owner: QObject, arguments: list[str], done, timeout_ms: int 
     if not ENGINE:
         QTimer.singleShot(0, lambda: done(None))
         return
+    unsafe = unsafe_argument(arguments)
+    if unsafe is not None:
+        QTimer.singleShot(0, lambda: done({"ok": False, "error": unsafe_name_text(unsafe)}))
+        return
     process = QProcess(owner)
     process.setProcessEnvironment(engine_environment())
     timer = QTimer(process)
@@ -3949,6 +3983,7 @@ def offer_packages(parent: QWidget, packages: list[str], reason: str, then, note
 def read_image(path: str):
     """Obrázok s otočením podľa EXIF. HEIC bez doplnku pre Qt skúsi cez heif-convert (libheif-examples)."""
     from PySide6.QtGui import QImage
+    require_qt_path(path)
     reader = QImageReader(path)
     reader.setAutoTransform(True)
     image = reader.read()
@@ -3972,6 +4007,7 @@ def read_image(path: str):
 
 def write_image(image, target: str, key: str, quality: int) -> None:
     from PySide6.QtGui import QImageWriter
+    require_qt_path(target)
     fmt = next(f for k, _, _, f in CONVERT_FORMATS if k == key)
     if key == "pdf":
         images_to_pdf([image], target)
@@ -4006,6 +4042,7 @@ def images_to_pdf(images: list, target: str) -> None:
     """Každý obrázok na vlastnú stranu presne jeho veľkosti (72 bodov = 1 palec ako pri sips v macOS)."""
     from PySide6.QtCore import QMarginsF, QSizeF, QRectF
     from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter
+    require_qt_path(target)
     writer = QPdfWriter(target)
     writer.setResolution(72)
     painter = None
@@ -4442,7 +4479,8 @@ def whisper_default_model() -> str | None:
 
 def set_whisper_default_model(path: str | None) -> None:
     settings = app_settings()
-    settings.setValue("whisperModel", path or "")
+    if qt_safe(path or ""):
+        settings.setValue("whisperModel", path or "")
     settings.sync()
 
 
@@ -5007,7 +5045,7 @@ class TranscribeDialog(QDialog):
         if self.default_model and self.default_model not in models:
             models.insert(0, self.default_model)
         self.model = QComboBox()
-        for path in models:
+        for path in [p for p in models if qt_safe(p)]:
             self.model.addItem(f"{os.path.basename(path)} – {transcribe_model_note(path)}", path)
         self.model.setCurrentIndex(max(0, self.model.findData(self.default_model)))
         self.model_note = QLabel()
@@ -5184,7 +5222,7 @@ class LiveTextWindow(QDialog):
     """Spoločný základ okien s textom naživo (prepis reči, preklad súborov): nadpis, stav, riadok „Uložené: …“ s „Ukázať
     v paneli“, priebeh a text len na čítanie. Zavretie okna úlohu nezastaví."""
 
-    found = Signal(list)   # ktoré z uložených súborov ešte sú (zistené na pozadí)
+    found = Signal(object)   # ktoré z uložených súborov ešte sú (zistené na pozadí)
 
     def __init__(self, parent: QWidget, pane) -> None:
         super().__init__(parent)
@@ -5400,6 +5438,7 @@ def rotate_images(paths: list[str], degrees: int) -> list[str]:
         # Zápis do vlastného dočasného priečinka vedľa súboru a až potom výmena: pri chybe (aj pri formáte, ktorý
         # sa nedá zapísať) ostane originál celý a podstrčený súbor či odkaz s predvídateľným menom nič nezmení.
         real = os.path.realpath(path)
+        require_qt_path(real)
         sweep_stale_work(os.path.dirname(real))
         work = tempfile.mkdtemp(prefix=".rsc-rotate-", dir=os.path.dirname(real))
         temp = os.path.join(work, "image." + (ext or "png"))
@@ -5748,6 +5787,8 @@ class Prefs:
 
     @staticmethod
     def set(key: str, value) -> None:
+        if isinstance(value, str) and not qt_safe(value):
+            return   # uložilo by sa iné meno
         Favorites.settings().setValue(key, value)
 
     @staticmethod
@@ -5787,7 +5828,7 @@ class Recents:
 
     @staticmethod
     def record(destination: str) -> None:
-        if Recents.limit() <= 0 or not destination:
+        if Recents.limit() <= 0 or not destination or not qt_safe(destination):
             return
         recents = [destination] + [d for d in Recents.stored() if d != destination]
         Favorites.settings().setValue(Recents.KEY, recents[:Recents.CHOICES[-1]])
@@ -6949,7 +6990,18 @@ def dragged_paths(mime: QMimeData) -> list[str]:
             return []
         return [p for p in paths if isinstance(p, str) and p] if isinstance(paths, list) else []
     # Cesty v tvare systému („C:\\a“, nie „C:/a“), aby sa dali porovnávať s cestami panelov.
-    return [os.path.normpath(url.toLocalFile()) for url in mime.urls() if url.isLocalFile()]
+    return [path for url in mime.urls() if url.isLocalFile() and (path := dropped_url_path(url))]
+
+
+def dropped_url_path(url: QUrl) -> str:
+    """Cesta z adresy od inej appky. toLocalFile z bajtov mimo UTF-8 spraví „\ufffd“ (iné meno), preto sa vtedy čítajú
+    priamo bajty adresy; keď to nejde, adresa sa vynechá."""
+    path = url.toLocalFile()
+    if "\ufffd" in path:
+        if ON_WINDOWS or url.host():
+            return ""
+        path = os.fsdecode(urllib.parse.unquote_to_bytes(url.path(QUrl.ComponentFormattingOption.FullyEncoded)))
+    return os.path.normpath(path)
 
 
 def same_names(paths: list[str]) -> str | None:
@@ -7081,9 +7133,11 @@ class FileModel(QAbstractTableModel):
         rows = sorted({index.row() for index in indexes})
         entries = [self.rows[r] for r in rows if r < len(self.rows) and not self.rows[r].is_parent]
         data = QMimeData()
-        data.setData(PATHS_MIME, json.dumps([e.path for e in entries], ensure_ascii=False).encode())
+        # ensure_ascii: meno mimo UTF-8 ostane v JSON ako \udcxx a späť sa prečíta presne.
+        data.setData(PATHS_MIME, json.dumps([e.path for e in entries]).encode())
         # Obyčajné priečinky aj ako adresy súborov, aby sa dali pustiť do Dolphinu či na plochu.
-        if self.local:
+        # Keď niektoré meno Qt neprenesie, adresy sa nedajú vôbec (inam by sa pustil iný súbor alebo len časť výberu).
+        if self.local and all(qt_safe(e.path) for e in entries):
             data.setUrls([QUrl.fromLocalFile(e.path) for e in entries])
         return data
 
@@ -7094,7 +7148,7 @@ class FileModel(QAbstractTableModel):
         column = index.column()
         if role == Qt.ItemDataRole.DisplayRole:
             if column == 0:
-                return entry.name
+                return shown_name(entry.name)
             if column == 1:
                 classic = bool(self.theme and self.theme.get("classic"))
                 if entry.is_parent:
@@ -7169,7 +7223,7 @@ class FileModel(QAbstractTableModel):
 class PaneTable(QTableView):
     keyPressed = Signal(object)
     focused = Signal()
-    dropped = Signal(list, int, bool)
+    dropped = Signal(object, int, bool)
 
     def __init__(self) -> None:
         super().__init__()
@@ -7575,16 +7629,16 @@ class EjectMenu(QMenu):
 class Pane(QWidget):
     activated = Signal()
     pathChanged = Signal()
-    command = Signal(str)
-    transferRequested = Signal(list, str, bool)
-    sendRequested = Signal(list, str)
+    command = Signal(object)
+    transferRequested = Signal(object, object, bool)
+    sendRequested = Signal(object, object)
     loadFinished = Signal()
-    connectFailed = Signal(str, str)
-    ejectProbed = Signal(str, str, object)    # názov, koreň, (disk, zväzky) alebo None; z vlákna s lsblk
-    ejectFinished = Signal(str, str, object)  # názov, druh, výsledok; z vlákna s udisksctl
-    freeReady = Signal(str, object)   # cesta, voľné bajty (-1 = neznáme); príde z vlákna, ktoré sa pýtalo servera
-    cloudListed = Signal(int, object, str)   # poradie výpisu, výpis cloudu (alebo None), text chyby; príde z vlákna s výpisom
-    cloudFailed = Signal(str, str)           # adresa, text: prvý výpis cloudu zlyhal, panel sa vráti
+    connectFailed = Signal(object, object)
+    ejectProbed = Signal(object, object, object)    # názov, koreň, (disk, zväzky) alebo None; z vlákna s lsblk
+    ejectFinished = Signal(object, object, object)  # názov, druh, výsledok; z vlákna s udisksctl
+    freeReady = Signal(object, object)   # cesta, voľné bajty (-1 = neznáme); príde z vlákna, ktoré sa pýtalo servera
+    cloudListed = Signal(int, object, object)   # poradie výpisu, výpis cloudu (alebo None), text chyby; príde z vlákna s výpisom
+    cloudFailed = Signal(object, object)           # adresa, text: prvý výpis cloudu zlyhal, panel sa vráti
 
     def __init__(self, window: "MainWindow", name: str) -> None:
         super().__init__()
@@ -7882,7 +7936,7 @@ class Pane(QWidget):
             try:
                 target = rsc_cloud.format_address(*rsc_cloud.parse_address(raw.strip()))
             except rsc_cloud.CloudError as problem:
-                self.path_field.setText(self.path)
+                self.path_field.setText(shown_name(self.path))
                 self.window_ref.warn(T("Adresa v cloude nie je platná"), str(problem))
                 return
         else:
@@ -7932,6 +7986,8 @@ class Pane(QWidget):
                 target = self.path if listed and not self.error else ""
             elif os.path.isdir(self.path):
                 target = self.path
+        if not qt_safe(target):
+            target = ""   # sledoval by sa iný priečinok
         if target == self.watched:
             return
         if self.watched:
@@ -8081,6 +8137,11 @@ class Pane(QWidget):
             self.update_footer()  # tiché obnovenie nebliká s „Načítavam…“
         if not ENGINE:
             self.loading, self.error = False, T("Jadro rsynccommander sa nenašlo")
+            self.update_footer()
+            return
+        if not qt_safe(self.path):
+            self.loading, self.error = False, unsafe_name_text(self.path)   # jadro by vypísalo iný priečinok
+            self.model.set_entries([], None if self.path == os.path.dirname(self.path) else os.path.dirname(self.path), not self.remote)
             self.update_footer()
             return
         process = QProcess(self)
@@ -8471,7 +8532,9 @@ class Pane(QWidget):
             self.table.setFocus()
 
     def _path_entered(self) -> None:
-        self.navigate(self.path_field.text().strip())
+        typed = self.path_field.text().strip()
+        # Nezmenený riadok s „\ufffd“ znamená priečinok, v ktorom panel už je, nie iný.
+        self.navigate(self.path if typed == shown_name(self.path) else typed)
         self.table.setFocus()
 
     def choose_folder(self) -> None:
@@ -8568,9 +8631,9 @@ class Pane(QWidget):
 
     # Veľkosť priečinkov
 
-    sizesReady = Signal(int, dict, str)
-    quickDone = Signal(str, list, str)
-    splitChecked = Signal(list, list)
+    sizesReady = Signal(int, object, object)
+    quickDone = Signal(object, object, object)
+    splitChecked = Signal(object, object)
 
     def quick_convert(self, images: list[str]) -> None:
         # Fotky HEIC z telefónu: bez libheif ich Qt neotvorí – ponúknuť doinštalovanie.
@@ -10008,6 +10071,8 @@ def risky_to_open(path: str) -> bool:
                 return True
     except OSError:
         pass
+    if not qt_safe(path):
+        return True   # typ podľa obsahu by Qt čítalo z iného súboru: radšej sa sám neotvorí
     return QMimeDatabase().mimeTypeForFile(path).name() in ("application/x-desktop", "application/x-executable",
                                                              "application/x-sharedlib", "application/x-pie-executable",
                                                              "application/vnd.appimage")
@@ -10190,7 +10255,11 @@ def open_external(target: str) -> None:
                     return
                 except OSError:
                     continue
-    QDesktopServices.openUrl(QUrl(target) if re.match(r"^[a-z][a-z0-9+.-]*://", target) else QUrl.fromLocalFile(target))
+    address = re.match(r"^[a-z][a-z0-9+.-]*://", target)
+    if not address and not qt_safe(target):
+        QMessageBox.warning(QApplication.activeWindow(), "Rsync Commander", unsafe_name_text(target))
+        return
+    QDesktopServices.openUrl(QUrl(target) if address else QUrl.fromLocalFile(target))
 
 
 def desktop_entry(name: str) -> dict | None:
@@ -10247,7 +10316,7 @@ def file_types(paths: list[str], deadline: float) -> list[str] | None:
 def open_with_apps(paths: list[str]) -> tuple[list[dict], str]:
     """Aplikácie, ktoré vedia otvoriť všetky dané súbory (podľa typu MIME), a meno predvolenej (.desktop).
     Na každý typ jeden dotaz; keď sa všetko nestihne do OPEN_WITH_LIMIT, zoznam je prázdny (ostane „Iná aplikácia…“)."""
-    if ON_WINDOWS or not shutil.which("gio"):
+    if ON_WINDOWS or not shutil.which("gio") or unsafe_argument(paths) is not None:
         return [], ""
     deadline = time.monotonic() + OPEN_WITH_LIMIT
     types = file_types(paths, deadline)
@@ -10343,7 +10412,8 @@ def reveal_in_file_manager(paths: list[str]) -> None:
         else:
             open_external(os.path.dirname(paths[0]))
         return
-    urls = [QUrl.fromLocalFile(p).toString() for p in paths]
+    # Meno mimo UTF-8: adresa priamo z bajtov (QUrl by ukázalo iný súbor).
+    urls = [QUrl.fromLocalFile(p).toString() if qt_safe(p) else "file://" + urllib.parse.quote(os.fsencode(os.path.abspath(p))) for p in paths]
     try:
         done = subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",  # console-ok: not on Windows (gdbus)
                                "--object-path", "/org/freedesktop/FileManager1",
@@ -10543,7 +10613,7 @@ class Favorites:
         else:
             key = Favorites.scrypt(password, salt, **Favorites.SCRYPT)
             kdf = {"kdf": "scrypt", **Favorites.SCRYPT}
-        sealed = AESGCM(key).encrypt(nonce, json.dumps(payload, ensure_ascii=False).encode(), f"rscommander-favorites-v{version}".encode())
+        sealed = AESGCM(key).encrypt(nonce, json.dumps(payload).encode(), f"rscommander-favorites-v{version}".encode())
         envelope = {"format": "rscommander-favorites", "version": version, **kdf,
                     "salt": base64.b64encode(salt).decode(), "data": base64.b64encode(nonce + sealed).decode()}
         return json.dumps(envelope, indent=2, sort_keys=True).encode()
@@ -10656,7 +10726,7 @@ class Favorites:
     @staticmethod
     def save(items: list[dict]) -> None:
         stored = [dict(i, path=rsc_paths.contract(i["path"])) for i in items]
-        Favorites.settings().setValue("favorites", json.dumps(stored, ensure_ascii=False))
+        Favorites.settings().setValue("favorites", json.dumps(stored))
 
     @staticmethod
     def add(path: str, name: str | None = None) -> bool:
@@ -10869,7 +10939,7 @@ class FavoriteEditDialog(QDialog):
             self.port.setMaximumWidth(90)
             self.key.setText(Servers.key(host) or "")
             self.key.setPlaceholderText(T("nepovinné – napr. ~/.ssh/id_ed25519"))
-            self.folder.setText(folder)
+            self.folder.setText(shown_name(folder))
             self.folder.setPlaceholderText(T("/var/www  (prázdne = domovský priečinok)"))
             form.addRow(T("Server:"), self.server)
             form.addRow(T("Používateľ:"), self.user)
@@ -11050,6 +11120,7 @@ class FavoritesDialog(QDialog):
     def reload(self, select: str | None = None) -> None:
         folders, servers = Favorites.ordered()
         self.list.clear()
+        self.row_paths: list[str] = []
         for title, items, base in ((T("Priečinky"), folders, "folder"), (T("Servery"), servers, "network-server")):
             if not items:
                 continue
@@ -11061,14 +11132,16 @@ class FavoritesDialog(QDialog):
             for item in items:
                 row = QListWidgetItem(favorite_icon(item, themed(base)), Favorites.title(item), self.list)
                 row.setToolTip(plain(item["path"]))
-                row.setData(Qt.ItemDataRole.UserRole, item["path"])
+                row.setData(Qt.ItemDataRole.UserRole, len(self.row_paths))   # nie cesta: Qt by ju mohlo zmeniť
+                self.row_paths.append(item["path"])
                 if item["path"] == select:
                     self.list.setCurrentItem(row)
         self.update_buttons()
 
     def selected(self) -> str | None:
         item = self.list.currentItem()
-        return item.data(Qt.ItemDataRole.UserRole) if item else None
+        index = item.data(Qt.ItemDataRole.UserRole) if item else None
+        return None if index is None else self.row_paths[index]
 
     def group(self, path: str) -> list[str]:
         """Skupina (priečinky alebo servery), do ktorej položka patrí, v uloženom poradí."""
@@ -11641,7 +11714,7 @@ def network_roots_arguments(roots: list, sources: dict | None = None) -> list[st
     samo pred štartom aj medzi fázami (pred spustením ďalšieho rsyncu) a zlúči s tým, čo nájde samo."""
     wanted = {r: next((v for k, v in (sources or {}).items() if isinstance(k, str) and same_point(k, r)), "")
               for r in roots or [] if isinstance(r, str) and r}
-    return ["--network-roots", json.dumps(wanted, ensure_ascii=False)] if wanted else []
+    return ["--network-roots", json.dumps(wanted)] if wanted else []
 
 
 def network_guard(roots: list, mounts: list | None = None, sources: dict | None = None) -> str | None:
@@ -12150,7 +12223,7 @@ def pane_start_folder(name: str) -> str:
 
 def set_pane_start_folder(name: str, path: str) -> None:
     if path:
-        Favorites.settings().setValue(name + "Start", path)
+        Favorites.settings().setValue(name + "Start", safe_folder(path))
     else:
         Favorites.settings().remove(name + "Start")
 
@@ -12333,7 +12406,7 @@ class Transfers(QWidget):
     """Prenosy: jadro `--headless … --json` a jeho priebeh po riadkoch. Bežia naraz, alebo po jednom (fronta,
     podľa Nastavení). Všetky úlohy tohto behu (aj dokončené) ostávajú v zozname pre okno Prenosy."""
 
-    finishedJob = Signal(object, dict)
+    finishedJob = Signal(object, object)
     changed = Signal()
 
     def __init__(self) -> None:
@@ -12641,6 +12714,10 @@ class Transfers(QWidget):
         problem = network_guard(job.network_roots, sources=job.network_sources)
         if problem:
             self.refuse(job, problem)
+            return
+        unsafe = unsafe_argument([job.destination, *job.sources, *job.flags])
+        if unsafe is not None:
+            self.refuse(job, unsafe_name_text(unsafe))
             return
         try:
             arguments, listing = engine_command(
@@ -13703,7 +13780,7 @@ class SavedJobs:
 
     @staticmethod
     def save(items: list[dict]) -> None:
-        Favorites.settings().setValue("savedJobs", json.dumps(items, ensure_ascii=False))
+        Favorites.settings().setValue("savedJobs", json.dumps(items))
         for window in WINDOWS:  # uložené úlohy sú aj v menu ikony
             if getattr(window, "tray", None) is not None:
                 window.tray.fill()
@@ -13801,7 +13878,7 @@ class ScheduledTransfers:
 
     @staticmethod
     def save(items: list[dict]) -> None:
-        Favorites.settings().setValue("scheduledTransfers", json.dumps(items, ensure_ascii=False))
+        Favorites.settings().setValue("scheduledTransfers", json.dumps(items))
         Favorites.settings().sync()
 
 
@@ -14157,7 +14234,7 @@ def backup_run(item: dict, now: datetime.datetime | None = None) -> tuple[dict, 
 class ScheduleDialog(QDialog):
     """Naplánovať prenos: o chvíľu, jednorazovo v čase, každý deň, vo vybrané dni, každých N hodín; s ukážkou
     prvého spustenia a upozornením, že appka musí bežať a počítač nezaspí."""
-    tested = Signal(int, str)
+    tested = Signal(int, object)
 
     KINDS = (("O chvíľu", None), ("Jednorazovo v čase", "once"), ("Každý deň", "daily"),
              ("Vo vybrané dni", "weekdays"), ("Opakovane každých N hodín", "interval"))
@@ -14254,12 +14331,12 @@ class ScheduleDialog(QDialog):
         self.suggested_name = name
         self.targets = [job.get("destination", "")]
         self.target = QComboBox()
-        self.target.addItem(T("Druhý panel: ") + self.targets[0], self.targets[0])
+        self.target.addItem(T("Druhý panel: ") + shown_name(self.targets[0]), self.targets[0])
         for favorite in Favorites.load():
             if favorite["path"] not in self.targets:
                 self.targets.append(favorite["path"])
                 title = Favorites.title(favorite)
-                self.target.addItem("★ " + (title if title == favorite["path"] else f"{title}  —  {favorite['path']}"), favorite["path"])
+                self.target.addItem("★ " + shown_name(title if title == favorite["path"] else f"{title}  —  {favorite['path']}"), favorite["path"])
         self.target.setEnabled(existing is None)
         self.target.activated.connect(self._target_chosen)
         self.test_button = QPushButton(T("Vyskúšať spojenie"))
@@ -14397,6 +14474,9 @@ class ScheduleDialog(QDialog):
         QTimer.singleShot(0, self.adjustSize)
 
     def chosen_target(self) -> str:
+        path = self.targets[max(0, self.target.currentIndex())]
+        if not qt_safe(path):
+            return path   # údaj vo widgete Qt skrátilo o znaky mimo UTF-8, platí zoznam v Pythone
         return self.target.currentData() or self.targets[0]
 
     def _show_test(self) -> None:
@@ -15043,7 +15123,7 @@ class SearchDialog(QDialog):
 
     LIMIT = 2000
     CONTENT_SIZE_LIMIT = 50 * 1024 * 1024
-    found = Signal(int, list)
+    found = Signal(int, object)
 
     def __init__(self, parent: QWidget, folder: str, show_hidden: bool) -> None:
         super().__init__(parent)
@@ -15416,9 +15496,9 @@ class ChecksumDialog(QDialog):
     (SHA256SUMS, x.iso.sha256 …) sa rovno overí."""
     FILE_LIMIT = 5000
     computed = Signal(int, int, object)   # beh, riadok, súčet (None = nedá sa prečítať)
-    walked = Signal(int, list)            # beh, súbory z prejdených priečinkov
-    finished_run = Signal(int, str)       # beh, správa
-    list_loaded = Signal(str, str)        # názov, obsah
+    walked = Signal(int, object)             # beh, súbory z prejdených priečinkov
+    finished_run = Signal(int, object)       # beh, správa
+    list_loaded = Signal(object, object)     # názov, obsah
 
     def __init__(self, parent: QWidget, folder: str, names: list[str], directories: set[str]) -> None:
         super().__init__(parent)
@@ -15974,6 +16054,10 @@ class AI:
     def copy_files(paths: list[str]) -> None:
         """Súbory do schránky ako v správcovi súborov; jeden obrázok aj ako obrázok – ten vloží každý prehliadač."""
         from PySide6.QtGui import QImage
+        unsafe = unsafe_argument(paths)
+        if unsafe is not None:
+            QMessageBox.warning(QApplication.activeWindow(), "Rsync Commander", unsafe_name_text(unsafe))
+            return
         data = QMimeData()
         data.setUrls([QUrl.fromLocalFile(p) for p in paths])
         data.setData("x-special/gnome-copied-files", ("copy\n" + "\n".join(QUrl.fromLocalFile(p).toString() for p in paths)).encode())
@@ -16284,7 +16368,7 @@ class CollapsibleNote(QWidget):
 
 class AISettingsTab(QWidget):
     """Karta AI v Nastaveniach: čo AI v appke robí, ako na to, odkazy a AI agent v termináli."""
-    located = Signal(str, object)
+    located = Signal(object, object)
 
     def __init__(self) -> None:
         super().__init__()
@@ -16492,7 +16576,7 @@ class WhisperSettingsTab(QWidget):
     stiahnutie s overením SHA-256, zmazanie a vlastný model z ľubovoľného miesta – ako na macOS (WhisperSettings.swift)."""
 
     progress_changed = Signal(int)
-    download_finished = Signal(str, object)
+    download_finished = Signal(object, object)
 
     def __init__(self) -> None:
         super().__init__()
@@ -17586,7 +17670,7 @@ class AIAPI:
 
 class AIAnswerDialog(QDialog):
     """Samostatné okno s odpoveďou AI: otázka, čo sa odoslalo, odpoveď; dá sa zastaviť, skopírovať a uložiť."""
-    done = Signal(bool, str)
+    done = Signal(bool, object)
     open_dialogs: list = []
 
     @staticmethod
@@ -18311,9 +18395,9 @@ class AIPlanDialog(QDialog):
     """AI → „Čo s označenými? (AI)“: AI navrhne kroky (AIPlan), používateľ ich skontroluje a odznačí; vykonajú sa až
     po kliknutí, jeden po druhom, mimo hlavného vlákna. Nič sa nemaže ani neprepisuje. To isté ako AIPlanController na macOS."""
     suggested = Signal(int, bool, object)
-    finished_run = Signal(list, list, list)
+    finished_run = Signal(object, object, object)
     changed = Signal()
-    copy_requested = Signal(list)
+    copy_requested = Signal(object)
 
     def __init__(self, parent: QWidget, paths: list[str], other_pane: str | None) -> None:
         super().__init__(parent)
@@ -18523,7 +18607,7 @@ class AIPlanDialog(QDialog):
 
 class AIAPISettingsTab(QWidget):
     """Karta „AI s kľúčom“ v Nastaveniach: služba, kľúč, model, vyskúšanie."""
-    finished = Signal(str, bool, object)
+    finished = Signal(object, bool, object)
 
     def __init__(self) -> None:
         super().__init__()
@@ -18815,7 +18899,7 @@ class FileDiff:
 
 
 class FileDiffDialog(QDialog):
-    compared = Signal(str, str)
+    compared = Signal(object, object)
 
     def __init__(self, parent: QWidget, left: str, right: str) -> None:
         super().__init__(parent)
@@ -19101,7 +19185,13 @@ ACTIVE_DELETIONS: set = set()
 
 def move_to_trash_one(path: str) -> bool:
     """Jedna položka do koša systému. Windows: keby sa do Koša nezmestila, Qt presun odmietne (nikdy ju potichu nezmaže)."""
-    return QFile.moveToTrash(path)
+    return rsc_trash.to_trash(path, QFile.moveToTrash)
+
+
+def unsafe_trash_text(code: str) -> str:
+    if code == "no-gio":
+        return T("Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.")
+    return T("Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.")
 
 
 def item_identities(paths: list[str]) -> dict:
@@ -19267,6 +19357,8 @@ class DeleteJob:
                         answer = helper.trash(path, True, approved)
                         if answer.get("ok") is True:
                             self.succeeded.append(path)
+                        elif answer.get("code"):
+                            self.failed.append((path, unsafe_trash_text(answer["code"])))
                         else:
                             self.failed.append((path, changed if answer.get("changed") else str(answer.get("error", ""))))
                     else:
@@ -19285,6 +19377,8 @@ class DeleteJob:
                         self.failed.append((path, self.aborted))
                         self.processed += 1
                     return
+                except rsc_trash.Unsafe as error:
+                    self.failed.append((path, unsafe_trash_text(error.code)))
                 except (OSError, ValueError) as error:
                     self.failed.append((path, str(error)))
                 self.processed += 1
@@ -19421,13 +19515,13 @@ def delete_result_text(job: DeleteJob) -> str:
         left = job.total - job.processed
         text = T("Mazanie sa prerušilo pre chybu. Nespracované položky: %d") % left if left else T("Mazanie sa prerušilo pre chybu.")
         if job.uncertain:
-            text += " " + T("Výsledok položky „%s“ nie je istý – skontrolujte ju.") % os.path.basename(job.uncertain)
+            text += " " + T("Výsledok položky „%s“ nie je istý – skontrolujte ju.") % shown_name(os.path.basename(job.uncertain))
         if job.touched:
-            text += " " + T("Priečinok „%s“ môže byť zmazaný len čiastočne.") % os.path.basename(job.touched.rstrip("/\\"))
+            text += " " + T("Priečinok „%s“ môže byť zmazaný len čiastočne.") % shown_name(os.path.basename(job.touched.rstrip("/\\")))
         return text
     if job.partial:
         return T("Zastavené. Priečinok „%s“ je zmazaný len čiastočne. Celé zmazané položky: %d z %d") % (
-            os.path.basename(job.partial.rstrip("/\\")), done, job.total)
+            shown_name(os.path.basename(job.partial.rstrip("/\\"))), done, job.total)
     if job.kind == "empty":
         if job.stopped:
             return T("Vysypávanie koša sa zastavilo – časť položiek v ňom ostala.")
@@ -19491,7 +19585,7 @@ class DeleteProgressDialog(QDialog):
         else:
             self.count.hide()
             self.bar.setRange(0, 0)
-        name = os.path.basename(job.current.rstrip("/\\")) or job.current
+        name = shown_name(os.path.basename(job.current.rstrip("/\\")) or job.current)
         self.name.setText(self.name.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, max(200, self.name.width())))
 
     def stop(self) -> None:
@@ -19653,7 +19747,7 @@ class Deletions(QObject):
             report(job.succeeded, failed)
             return
         # Napr. na disku bez koša (USB kľúč, sieťový disk): natrvalo len po ďalšom potvrdení.
-        names = "\n".join("• " + os.path.basename(p) for p in failed[:8]) + ("\n…" if len(failed) > 8 else "")
+        names = "\n".join("• " + shown_name(os.path.basename(p)) for p in failed[:8]) + ("\n…" if len(failed) > 8 else "")
         box = PermanentDeleteBox(T("Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?") + "\n\n" + names,
                                  host if host.isVisible() else self.window_)
         self.questions.append(box)
@@ -19668,7 +19762,7 @@ class Deletions(QObject):
             if second.aborted:
                 self.window_.warn(T("Nepodarilo sa"), delete_result_text(second) + "\n\n" + second.aborted[:600])
             elif second.failed:
-                self.window_.warn(T("Nepodarilo sa"), "\n".join(f"{os.path.basename(p)}: {text}" for p, text in second.failed)[:800])
+                self.window_.warn(T("Nepodarilo sa"), "\n".join(f"{shown_name(os.path.basename(p))}: {text}" for p, text in second.failed)[:800])
             report(job.succeeded + second.succeeded, [p for p in failed if p not in set(second.succeeded)])
         self._start(DeleteJob("permanent", free, job.identities), self.window_, after)
 
@@ -20018,7 +20112,7 @@ def in_background(owner: QWidget, work, done) -> None:
 
 class DuplicatesDialog(QDialog):
     found = Signal(int, object)
-    progressed = Signal(int, str)
+    progressed = Signal(int, object)
 
     def __init__(self, parent: QWidget, folder: str) -> None:
         super().__init__(parent)
@@ -21009,7 +21103,7 @@ class NearbySearch(QObject):
 
 class PingResult(QObject):
     """Výsledok kontroly dostupnosti servera pre jedno okno „Pripojiť sa k serveru“ (zanikne s ním)."""
-    done = Signal(int, str)
+    done = Signal(int, object)
 
 
 class ServerPing:
@@ -21493,8 +21587,8 @@ class RemoteEditor(QObject):
     """Úprava súborov na serveri: súbor sa stiahne do dočasného priečinka, otvorí v editore
     a po každom uložení sa nahrá späť. Sledovanie trvá, kým appka beží."""
 
-    status = Signal(str)
-    failure = Signal(str, str)
+    status = Signal(object)
+    failure = Signal(object, object)
 
     def __init__(self, parent: QObject) -> None:
         super().__init__(parent)
@@ -21520,6 +21614,10 @@ class RemoteEditor(QObject):
 
     def _engine(self, arguments: list[str], done) -> None:
         """Jeden súbor tam alebo späť cez jadro (to isté ssh, port aj kľúč ako pri prenosoch)."""
+        unsafe = unsafe_argument(arguments)
+        if unsafe is not None:
+            done(False, unsafe_name_text(unsafe))
+            return
         process = QProcess(self)
         process.setProcessEnvironment(engine_environment())
 
@@ -21818,6 +21916,10 @@ class CompareDialog(QDialog):
             arguments.append("--keep-ds-store")
         if self.options.excludes.text().strip():
             arguments += ["--excludes", self.options.excludes.text().strip()]
+        unsafe = unsafe_argument(arguments)
+        if unsafe is not None:
+            QMessageBox.warning(self, "Rsync Commander", unsafe_name_text(unsafe))
+            return
         process = QProcess(self)
         process.setProcessEnvironment(engine_environment())
         process.finished.connect(lambda *_: self._finished(process))
@@ -21989,7 +22091,7 @@ class InfoPanel(QWidget):
     """Údaje o súbore alebo priečinku (rsc_info.py): hlavička s ikonou a názvom a dvojstĺpcový zoznam riadkov. Všetko, čo
     siaha na disk (lstat, počítanie priečinka, ffprobe, EXIF), beží vo vlákne; výsledky prídu signálom. Nové zobrazenie
     alebo stop() zruší rozbehnutú prácu (číslo generácie + Event), takže oneskorený výsledok sa zahodí."""
-    delivered = Signal(int, str, object)
+    delivered = Signal(int, object, object)
 
     def __init__(self, header: bool = True) -> None:
         super().__init__()
@@ -22810,7 +22912,9 @@ class PreviewWindow(QDialog):
         local = pane.plain and not pane.remote and not entry.is_dir
         if local and not Checksum.regular(entry.path):
             local = False  # rúra či zariadenie: čítanie by okno zaseklo
-        if local:
+        if local and not qt_safe(entry.path):
+            details.append(unsafe_name_text(entry.path))   # obrázok by Qt čítalo z iného súboru; text číta Python
+        elif local:
             reader = QImageReader(entry.path)
             reader.setAutoTransform(True)
             if reader.canRead():
@@ -24285,7 +24389,7 @@ class MkvTracksDialog(QDialog):
     v okne Prenosy (`start_media_task`), takže hlavné okno ostáva použiteľné. Texty z metadát súboru sa ukazujú len ako
     obyčajný text."""
 
-    loaded = Signal(object, str)
+    loaded = Signal(object, object)
     COLUMNS = ("Ponechať", "Typ", "Jazyk", "Kodek", "Názov", "Predvolená", "")
 
     def __init__(self, parent: QWidget, path: str, mkvmerge: str, mkvextract: str) -> None:
@@ -24422,7 +24526,7 @@ class MkvBatchDialog(QDialog):
     zvuku, ponechanie videa a uloženie titulkov aj zvlášť. Stopy filmov sa načítajú vo vlákne; náhľad ukazuje, ktoré filmy
     sa preskočia (žiadny zvuk by neostal). Výber je v `options()`, spracovateľné filmy v `files`."""
 
-    loaded = Signal(int, object, str)
+    loaded = Signal(int, object, object)
 
     def __init__(self, parent: QWidget, paths: list[str], mkvmerge: str) -> None:
         super().__init__(parent)
@@ -24709,7 +24813,7 @@ def translate_set_glossary(code: str, path: str) -> None:
     stored.pop(code, None)
     if path:
         stored[code] = path
-    Prefs.set("translateGlossaries", json.dumps(stored, ensure_ascii=False))
+    Prefs.set("translateGlossaries", json.dumps(stored))
 
 
 def glossary_file_name(code: str) -> str:
@@ -28515,9 +28619,9 @@ def install_quit_handlers(app) -> None:
 class CloudAddDialog(QDialog):
     """Pridanie úložiska: služba, názov (predvolený podľa služby) a údaje; prihlásenie v prehliadači sa dá zastaviť."""
 
-    authUrl = Signal(str, bool)       # odkaz na prihlásenie, či ho otvára rclone sám
+    authUrl = Signal(object, bool)       # odkaz na prihlásenie, či ho otvára rclone sám
     questioned = Signal(object)       # ďalšia otázka rclone (napr. ktorý disk OneDrive)
-    addFinished = Signal(str, bool)   # text chyby ("" = hotovo), zrušené
+    addFinished = Signal(object, bool)   # text chyby ("" = hotovo), zrušené
 
     def __init__(self, parent: QWidget, existing: list[str]) -> None:
         super().__init__(parent)
@@ -28995,7 +29099,7 @@ class CloudStoragesTab(QWidget):
     alebo vysvetlenie, keď rclone chýba. Stav sa číta na pozadí až pri prvom zobrazení karty (`load`)."""
 
     loaded = Signal(object)    # stav z rsc_cloudui.status()
-    removed = Signal(str)      # text chyby ("" = odstránené)
+    removed = Signal(object)      # text chyby ("" = odstránené)
 
     def __init__(self, window: "MainWindow", dialog: QDialog) -> None:
         super().__init__()
@@ -30657,7 +30761,8 @@ class MainWindow(QMainWindow):
             # Cloud ide cez rclone, nie cez rsync: ukážka príkazu sa nerobí (cesta cloud://… sa do rsyncu nikdy nedostane).
             self.options.preview.setText(T("Cloud: kopírovanie (F5) cez rclone, po prenose sa overí kontrolným súčtom."))
             return
-        if not sources or not target.path or not ENGINE or source.archive or target.archive or (source.remote and target.remote):
+        if (not sources or not target.path or not ENGINE or source.archive or target.archive or (source.remote and target.remote)
+                or unsafe_argument([target.path, *sources]) is not None):
             self.options.preview.setText(hint)
             return
         arguments = [*ENGINE_LANGUAGE, "--headless", "copy", target.path, *sources, "--print-command",
@@ -30775,7 +30880,7 @@ class MainWindow(QMainWindow):
 
     def save_state(self) -> None:
         for pane in (self.left, self.right):
-            self.settings.setValue(pane.name + "Path", pane.path)
+            self.settings.setValue(pane.name + "Path", safe_folder(pane.path))
             self.settings.setValue(pane.name + "Tabs", json.dumps([t["path"] for t in pane.tabs]))
 
     def cancel_media_tasks(self, seconds: float = 5.0) -> None:
@@ -31067,6 +31172,10 @@ class MainWindow(QMainWindow):
         if any(is_cloud(p) for p in sources):
             self.warn(T("Cloud"), rsc_cloudui.Refusals.between())
             return
+        unsafe = unsafe_argument([server, *sources])
+        if unsafe is not None:
+            self.warn(T("Nepodarilo sa"), unsafe_name_text(unsafe))
+            return
         host = split_remote(server)[0]
         self.status(T("Pripájam sa k %s…") % host)
         process = QProcess(self)
@@ -31329,6 +31438,10 @@ class MainWindow(QMainWindow):
 
     def check_overwrite(self, job: Job) -> None:
         """Ako na macOS: pred kopírovaním zistí, ktoré súbory v cieli už sú a líšia sa."""
+        unsafe = unsafe_argument([job.destination, *job.sources])
+        if unsafe is not None:
+            self.warn(T("Nepodarilo sa"), unsafe_name_text(unsafe))
+            return
         self.status(T("Kontrolujem cieľ…"))
         self.pending += 1
         process = QProcess(self)
@@ -31403,6 +31516,10 @@ class MainWindow(QMainWindow):
         self.transfers.add(job)
 
     def extract(self, paths: list[str], then) -> None:
+        unsafe = unsafe_argument(paths)
+        if unsafe is not None:
+            self.warn(T("Nepodarilo sa"), unsafe_name_text(unsafe))
+            return
         self.status(T("Rozbaľujem z archívu…"))
         self.pending += 1
         process = QProcess(self)
@@ -31780,9 +31897,9 @@ class MainWindow(QMainWindow):
         if pane.is_virtual:
             # Vo virtuálnom paneli je názov s cestou (pod/súbor.txt) – premenúva sa len súbor v jeho priečinku.
             old_name = os.path.basename(entry.path)
-            name, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=old_name)
+            name, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=shown_name(old_name))
             name = name.strip()
-            if not ok or not name or name == old_name or "/" in name or os.sep in name or name in (".", ".."):
+            if not ok or not name or name in (old_name, shown_name(old_name)) or "/" in name or os.sep in name or name in (".", ".."):
                 return
             target = os.path.join(os.path.dirname(entry.path), name)
             if os.path.lexists(target) and not (name.lower() == old_name.lower() and same_item(entry.path, target)):
@@ -31795,9 +31912,9 @@ class MainWindow(QMainWindow):
                 return
             pane.virtual_renamed(entry.path, target)
             return
-        name, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=entry.name)
+        name, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=shown_name(entry.name))
         name = name.strip()
-        if not ok or not name or name == entry.name or "/" in name or name in (".", ".."):
+        if not ok or not name or name in (entry.name, shown_name(entry.name)) or "/" in name or name in (".", ".."):
             return
         target = child_of(pane.path, name)
         if pane.remote:
@@ -31833,7 +31950,7 @@ class MainWindow(QMainWindow):
         if pane.cloud:
             self.cloud_delete(pane, entries)
             return
-        names = "\n".join("• " + e.name for e in entries[:8]) + ("\n…" if len(entries) > 8 else "")
+        names = "\n".join("• " + shown_name(e.name) for e in entries[:8]) + ("\n…" if len(entries) > 8 else "")
         # Čo presne sa schvaľuje: zisťuje sa pred otázkou, neskoršie zmazanie natrvalo to porovná.
         approved = None if pane.remote else IdentitySnapshot([e.path for e in entries])
         box = QMessageBox(QMessageBox.Icon.Warning, T("Zmazať položky (%d)?") % len(entries),

@@ -2939,7 +2939,10 @@
 "AI": "IA",
 "MB/s": "Mo/s",
 "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Le programme d’installation téléchargé a changé entre-temps – rien n’est installé.",
-"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "%@ est introuvable, le mot de passe administrateur ne peut donc pas être demandé. Exécutez dans le Terminal :\n\n%@"
+"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "%@ est introuvable, le mot de passe administrateur ne peut donc pas être demandé. Exécutez dans le Terminal :\n\n%@",
+"„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "« %@ » : le nom contient des caractères qui ne peuvent pas être traités ici. Renommez-le.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Le nom contient des caractères qui empêchent la mise à la corbeille : l’outil gio est absent.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Le nom contient des caractères qui empêchent la mise à la corbeille."
 },
 "es": {
 "Zvuk a video": "Audio y vídeo",
@@ -5881,7 +5884,10 @@
 "AI": "IA",
 "MB/s": "MB/s",
 "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "El instalador descargado ha cambiado mientras tanto: no se instala nada.",
-"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Falta %@, por lo que no se puede pedir la contraseña de administrador. Ejecute en el Terminal:\n\n%@"
+"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Falta %@, por lo que no se puede pedir la contraseña de administrador. Ejecute en el Terminal:\n\n%@",
+"„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "«%@»: el nombre contiene caracteres que aquí no se pueden tratar. Cámbiele el nombre.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "El nombre contiene caracteres que impiden moverlo a la papelera: falta la herramienta gio.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "El nombre contiene caracteres que impiden moverlo a la papelera."
 },
 "cs": {
 "Zvuk a video": "Zvuk a video",
@@ -8823,7 +8829,10 @@
 "AI": "AI",
 "MB/s": "MB/s",
 "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Stažený instalátor se mezitím změnil – nic se neinstaluje.",
-"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Chybí %@, proto se nelze zeptat na heslo správce. Spusťte v Terminálu:\n\n%@"
+"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Chybí %@, proto se nelze zeptat na heslo správce. Spusťte v Terminálu:\n\n%@",
+"„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "„%@“: název obsahuje znaky, se kterými se tu nedá pracovat. Přejmenujte ho.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Název obsahuje znaky, se kterými se do Koše přesunout nedá – chybí nástroj gio.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Název obsahuje znaky, se kterými se do Koše přesunout nedá."
 },
 "pl": {
 "Zvuk a video": "Dźwięk i wideo",
@@ -11765,6 +11774,9 @@
 "AI": "AI",
 "MB/s": "MB/s",
 "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Pobrany instalator w międzyczasie się zmienił – nic nie zostanie zainstalowane.",
-"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Brakuje %@, dlatego nie można poprosić o hasło administratora. Uruchom w Terminalu:\n\n%@"
+"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Brakuje %@, dlatego nie można poprosić o hasło administratora. Uruchom w Terminalu:\n\n%@",
+"„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "„%@”: nazwa zawiera znaki, których nie można tu obsłużyć. Zmień ją.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Nazwa zawiera znaki, z którymi nie można przenieść do kosza – brakuje narzędzia gio.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Nazwa zawiera znaki, z którymi nie można przenieść do kosza."
 }
 }
