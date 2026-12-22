@@ -99,6 +99,8 @@ if cmds[:3] == ["config", "encryption", "set"]:
 if encrypted() and os.environ.get("RCLONE_CONFIG_PASS") != open(os.path.join(D, "pass")).read():
     sys.stderr.write("Failed to load config file: bad password\n"); sys.exit(1)
 if cmd == "listremotes":
+    if canned("listremotes").get("touch"):   # niekto medzitým zmenil konfiguráciu (pridal úložisko)
+        open(cfg, "a").write("\n# zmena\n")
     for n, t in remotes().items():
         print(f"{n}: {t}")
     for line in canned("listremotes").get("extra", []):
@@ -555,7 +557,8 @@ seen, sent, error = oauth_run("sk5", "drive", {"fail_at": 0})
 check(HINT in error and "SECRET123" not in error and not cloud.exists("sk5"), f"Drive so spoločným kľúčom: chyba prihlásenia ukáže na vlastný kľúč ({error})")
 for n, said in enumerate(("failed to start auth webserver: listen tcp 127.0.0.1:53682: bind: address already in use",
                           "oauth2: cannot fetch token: Post \"https://oauth2.googleapis.com/token\": dial tcp: lookup oauth2.googleapis.com: no such host",
-                          "boom")):
+                          "context deadline exceeded while awaiting auth error", "net/http: timeout awaiting response headers: failed to get token",
+                          "failed to get token: x509: certificate signed by unknown authority", "boom")):
     seen, sent, error = oauth_run(f"nk{n}", "drive", {"fail_at": 0, "error": said})
     check(error and HINT not in error, f"spoločný kľúč: chyba, ktorá nie je odmietnutím, ho neobviňuje ({error})")
     if n == 0:
@@ -1226,12 +1229,14 @@ for bad in (["cloud", "add", "s3", "x1", "--provider", "Minio", "--access-key", 
 added: list[tuple] = []
 quiet_cloud = type("C", (), {"add_oauth": lambda self, *a, **k: added.append(a)})()
 _stdin = sys.stdin
-for text, argument, expected in (("GOCSPX-stdin\n", "", "GOCSPX-stdin"), ("", "", ""), ("ine\n", "GOCSPX-arg", "GOCSPX-arg")):
+for text, argument, expected, flags in (("GOCSPX-stdin\n", "", "GOCSPX-stdin", {"--secret-stdin": [True]}), ("", "", "", {"--secret-stdin": [True]}),
+                                        ("riadok-cyklu\n", "", "", {}), ("ine\n", "GOCSPX-arg", "GOCSPX-arg", {})):
     sys.stdin, taken = io.StringIO(text), []
     values = {"--client-id": "123-abc", "--client-secret": argument}
     with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-        rscc.cloud_add(type("C", (), {"add_oauth": lambda self, *a, **k: taken.append(a)})(), rc, ["drive", "gd"], {}, lambda flag: values.get(flag, ""))
-    check(taken[0][2:4] == ("123-abc", expected), f"CLI: client_secret z argumentu alebo jedného riadku stdin ({expected!r})")
+        rscc.cloud_add(type("C", (), {"add_oauth": lambda self, *a, **k: taken.append(a)})(), rc, ["drive", "gd"], flags, lambda flag: values.get(flag, ""))
+    check(taken[0][2:4] == ("123-abc", expected) and (flags or sys.stdin.read() == text),
+          f"CLI: client_secret z argumentu alebo z stdin len s --secret-stdin ({expected!r})")
 sys.stdin = io.StringIO("")
 for service, own_id, noted in (("drive", "", True), ("drive", "123-abc", False), ("onedrive", "", False)):
     errors, before = io.StringIO(), len(added)
@@ -1302,19 +1307,21 @@ sys.exit(rscc.cmd_cloud(["add", "drive", "gdctrl"]))
     check("gdctrl" not in (ctrl_folder / "fake" / "remotes.json").read_text() and child.returncode == rscc.EXIT_INTERRUPTED,
           f"CLI: druhé Ctrl+C počas upratovania nezanechá polovičné úložisko (kód {child.returncode})")
     canned(ctrl_folder, "delete", {})
-    # „Ukončiť“ v Qt appke, kým okno pridávania čaká na prehliadač
+    # skončenie Qt appky, kým okno pridávania čaká na prehliadač: cez app.quit() aj cez SIGTERM
     import importlib.util
     if importlib.util.find_spec("PySide6"):
-        (ctrl_folder / "fake" / "answers.jsonl").unlink()
-        quit_script = base / "quit_run.py"
-        quit_script.write_text(runner_script.read_text().split("rscc.cloud_instance")[0] + f"""import os, tempfile
+        for way in ("quit", "sigterm"):
+            (ctrl_folder / "fake" / "answers.jsonl").unlink()
+            quit_script = base / f"quit_{way}.py"
+            quit_script.write_text(runner_script.read_text().split("rscc.cloud_instance")[0] + f"""import os, tempfile
 import rsync_commander as ui, rsc_cloudui
 from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtWidgets import QApplication
 ui.QSettings = lambda *a, **k: QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
 app = QApplication([])
-app.aboutToQuit.connect(ui.cancel_cloud_adds)
+ui.install_quit_handlers(app)
 window = ui.MainWindow()
+ui.WINDOWS[:] = [window]
 window.show()
 rsc_cloudui.set_factory(lambda: cloud)
 dialog = ui.CloudAddDialog(window, [])
@@ -1322,27 +1329,33 @@ dialog._open_auth = lambda again: None   # test neotvára prehliadač
 dialog.service.setCurrentIndex(dialog.services.index("drive"))
 dialog.name.setText("gdquit")
 dialog.google_shared.setChecked(True)
-def quit_when_waiting():
-    if os.path.exists({str(ctrl_folder / "fake" / "answers.jsonl")!r}):
-        window.quit_app()
+def when_waiting():
+    if not os.path.exists({str(ctrl_folder / "fake" / "answers.jsonl")!r}):
+        QTimer.singleShot(100, when_waiting)
+    elif {way == "quit"}:
+        app.quit()
     else:
-        QTimer.singleShot(100, quit_when_waiting)
-QTimer.singleShot(0, dialog.start)
-QTimer.singleShot(200, quit_when_waiting)
-QTimer.singleShot(0, dialog.exec)
+        print("waiting", flush=True)
+def run():
+    QTimer.singleShot(0, dialog.start)
+    dialog.exec()
+QTimer.singleShot(0, run)
+QTimer.singleShot(200, when_waiting)
 app.exec()
 """)
-        child = subprocess.Popen([sys.executable, str(quit_script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
-                                 env={**{k: v for k, v in os.environ.items() if not k.startswith(("DYLD_", "LD_", "RCLONE_"))}, "FAKE_DIR": str(ctrl_folder / "fake"),
-                                      "RSYNCCOMMANDER_LANG": "sk", "QT_QPA_PLATFORM": "offscreen", "HOME": str(base / "quit-home"), "BROWSER": "/usr/bin/false"})
-        try:
-            _out, said_text = child.communicate(timeout=60)
-        except subprocess.TimeoutExpired:
-            os.killpg(child.pid, signal.SIGKILL)
-            _out, said_text = child.communicate()
-        left = [line for line in subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout.splitlines() if str(ctrl_folder / "bin") in line]
-        check(answers_file.exists() and "gdquit" not in (ctrl_folder / "fake" / "remotes.json").read_text() and child.returncode == 0 and not left,
-              f"Qt: „Ukončiť“ počas čakania na prehliadač ukončí rclone a nezanechá polovičné úložisko (kód {child.returncode}, {left}, {said_text[-300:]})")
+            child = subprocess.Popen([sys.executable, str(quit_script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+                                     env={**{k: v for k, v in os.environ.items() if not k.startswith(("DYLD_", "LD_", "RCLONE_"))}, "FAKE_DIR": str(ctrl_folder / "fake"),
+                                          "RSYNCCOMMANDER_LANG": "sk", "QT_QPA_PLATFORM": "offscreen", "HOME": str(base / "quit-home"), "BROWSER": "/usr/bin/false"})
+            try:
+                if way == "sigterm" and child.stdout.readline().strip() == "waiting":
+                    child.send_signal(signal.SIGTERM)
+                _out, said_text = child.communicate(timeout=45)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGKILL)
+                _out, said_text = child.communicate()
+            left = [line for line in subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout.splitlines() if str(ctrl_folder / "bin") in line]
+            check(answers_file.exists() and "gdquit" not in (ctrl_folder / "fake" / "remotes.json").read_text() and child.returncode == 0 and not left,
+                  f"Qt: {way} počas čakania na prehliadač ukončí appku aj rclone a nezanechá polovičné úložisko (kód {child.returncode}, {left}, {said_text[-300:]})")
 sys.stdin = _stdin
 split = rscc.cloud_split
 check(split("mys3:a/b", {"mys3"}) == ("mys3", "a/b") and split("other:a", {"mys3"}) is None and split("./mys3:a", {"mys3"}) is None and split("/mys3:a", {"mys3"}) is None,
@@ -1363,6 +1376,32 @@ listed.unlink()
 canned(old_folder, "listremotes", {})
 broken = rc.Cloud(old.dir, old.keystore, str(base / "nie-je-rclone"), test_override=True)
 check(broken.refresh_storages() is False and not listed.exists() and rc.cached_storages(old.dir) == [], "obnova zoznamu: zlyhávajúci rclone je tichý, ponuka ostáva prázdna")
+canned(old_folder, "listremotes", {"touch": True})
+listed.write_text('[{"name":"novsie","type":"s3"}]')
+os.utime(listed, (0, 0))
+old.refresh_storages()
+check([r["name"] for r in rc.cached_storages(old.dir)] == ["novsie"], "obnova zoznamu: keď sa konfigurácia počas výpisu zmenila, novší zoznam sa neprepíše")
+canned(old_folder, "listremotes", {})
+listed.unlink()
+
+
+class SpyKeys(Keys):
+    reads = 0
+
+    def get(self, account):
+        SpyKeys.reads += 1
+        return super().get(account)
+
+
+empty_dir = base / "empty-conf"
+empty_dir.mkdir(mode=0o700)
+(empty_dir / "rclone.conf").write_bytes(b"")
+empty = rc.Cloud(empty_dir, SpyKeys(), str(old_folder / "bin" / "rclone"), test_override=True)
+_instance, rscc.cloud_instance = rscc.cloud_instance, lambda *a: (empty, rc)
+code = rscc.cmd_cloud_main(["refresh-storages"])
+rscc.cloud_instance = _instance
+check(code == 0 and SpyKeys.reads == 0 and not empty.keystore.data and (empty_dir / "rclone.conf").read_bytes() == b"" and not (empty_dir / rc.STORAGES_CACHE).exists(),
+      "obnova zoznamu: prázdna konfigurácia sa nečíta kľúčom ani nešifruje")
 rsc_cloudui_ = __import__("rsc_cloudui")
 rsc_cloudui_.set_factory(lambda: old)
 rsc_cloudui_._refresh["done"] = False

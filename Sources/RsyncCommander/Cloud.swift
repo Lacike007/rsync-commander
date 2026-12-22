@@ -255,14 +255,17 @@ enum Cloud {
         return list < config
     }
 
-    /// Po štarte, na pozadí a raz za spustenie: `rscc cloud list` doplní zoznam pre ponuku priečinkov. Bez konfigurácie sa nespustí
+    /// Argumenty jadra: pravidlá, kedy sa zoznam smie obnoviť (len zašifrovaná konfigurácia), sú v ňom.
+    static let refreshArguments = ["cloud", "refresh-storages"]
+
+    /// Po štarte, na pozadí a raz za spustenie: `rscc cloud refresh-storages` doplní zoznam pre ponuku priečinkov. Bez konfigurácie sa nespustí
     /// nič (ani Kľúčenka); výstup aj chyby sa zahadzujú.
     @discardableResult
     static func refreshStoragesIfOutdated(folder: String = FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Application Support/RsyncCommander/cloud",
                                           done: (() -> Void)? = nil) -> Bool {
         guard !storagesRefreshed, storagesOutdated(folder: folder) else { return false }
         var command = testRefreshCommand
-        if command == nil, let engine = CastClient.engineCommand() { command = (engine.python, [engine.script, "cloud", "list", "--json"]) }
+        if command == nil, let engine = CastClient.engineCommand() { command = (engine.python, [engine.script] + refreshArguments) }
         guard let command else { return false }
         storagesRefreshed = true
         let process = Process()

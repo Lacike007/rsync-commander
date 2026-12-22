@@ -2936,6 +2936,26 @@ if not WIN:
               and _win2.saved_folder.full == str(_tdir) and str(_tdir) in _win2.saved_folder.toolTip().replace("&#x27;", "'")
               and _win2.missing_note.isHidden(), "prepis reči: okno ukazuje Uložené s menami a priečinkom")
         _before = window.active.path
+        _real_exists, _other = os.path.exists, rc.MainWindow()
+        rc.os.path.exists = lambda path: (time.sleep(0.5 if "hlas." in str(path) else 0), _real_exists(path))[1]   # pomalé sú len hľadané súbory
+        _kept, rc.WINDOWS[:] = list(rc.WINDOWS), [_other]
+        _began = time.monotonic()
+        _win2.reveal()
+        check(time.monotonic() - _began < 0.3 and not _win2.reveal_button.isEnabled(), "Ukázať v paneli: súbory sa hľadajú na pozadí, tlačidlo je zatiaľ neaktívne")
+        _end = time.time() + 10
+        while time.time() < _end and not _win2.reveal_button.isEnabled():
+            QApplication.processEvents()
+            time.sleep(0.02)
+        rc.os.path.exists = _real_exists
+        check(_other.isVisible() and _other.active.path != "" and _win2.reveal_button.isEnabled(), f"Ukázať v paneli: aktuálne hlavné okno sa ukáže, aj keď bolo schované ({_other.isVisible()}, {_other.active.path!r}, {_win2.reveal_button.isEnabled()}, {_win2.missing_note.isHidden()})")
+        _end = time.time() + 10
+        while time.time() < _end and {e.name for e in _other.active.selected_entries()} != {"hlas.txt", "hlas.srt"}:
+            QApplication.processEvents()
+            time.sleep(0.02)
+        check(_other.active.path == str(_tdir) and {e.name for e in _other.active.selected_entries()} == {"hlas.txt", "hlas.srt"},
+              "Ukázať v paneli: po zmene jazyka sa použije nové okno")
+        _other.hide()
+        rc.WINDOWS[:] = _kept
         _win2.reveal()
         _end = time.time() + 10
         while time.time() < _end and {e.name for e in window.active.selected_entries()} != {"hlas.txt", "hlas.srt"}:
@@ -2946,6 +2966,10 @@ if not WIN:
         _sess2.saved_files = [str(_tdir / "nie\u202e\n-je (čiastočný).txt")]
         _win2.refresh()
         _win2.reveal()
+        _end = time.time() + 10
+        while time.time() < _end and not _win2.reveal_button.isEnabled():
+            QApplication.processEvents()
+            time.sleep(0.02)
         check(_win2.saved_names.full == rc.T("Uložené: %s") % "nie-je (čiastočný).txt" and not _win2.missing_note.isHidden(),
               "prepis reči: riadiace znaky v mene sa neukážu a chýbajúci súbor sa povie vetou")
         window.active.navigate(_before)

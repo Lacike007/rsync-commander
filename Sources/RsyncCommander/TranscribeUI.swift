@@ -8,6 +8,8 @@ enum TranscribeUI {
     /// Čo sa stane s novými súbormi (obnoviť panel a vybrať ich); platí pre posledné spustenie, používa ho aj „Pokračovať“ v okne.
     static var onMade: (([String]) -> Void) = { _ in }
     /// „Ukázať v paneli“: otvorí priečinok v aktívnom paneli hlavného okna a označí súbory.
+    /// Len pre --transcribe-selftest sa nahrádza (pomalý disk); volá sa mimo hlavného vlákna.
+    nonisolated(unsafe) static var fileExists: @Sendable (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
     static var showInPane: (([String]) -> Void) = { (NSApp.delegate as? AppDelegate)?.showInPane($0) }
 
     static func begin(paths: [String], window: NSWindow?, done: @escaping ([String]) -> Void) {
@@ -401,10 +403,20 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
     }
 
     @objc private func reveal() {
-        let existing = session.savedFiles.filter { FileManager.default.fileExists(atPath: $0) }
-        missingNote.stringValue = L("Vytvorený súbor sa v priečinku už nenašiel.")
-        missingNote.isHidden = !existing.isEmpty
-        if !existing.isEmpty { TranscribeUI.showInPane(existing) }
+        revealButton.isEnabled = false   // odpojený sieťový disk by okno zmrazil, preto sa zisťuje na pozadí
+        missingNote.isHidden = true
+        let files = session.savedFiles
+        let exists = TranscribeUI.fileExists
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let existing = files.filter(exists)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.revealButton.isEnabled = true
+                self.missingNote.stringValue = L("Vytvorený súbor sa v priečinku už nenašiel.")
+                self.missingNote.isHidden = !existing.isEmpty
+                if !existing.isEmpty { TranscribeUI.showInPane(existing) }
+            }
+        }
     }
 
     @objc private func stop() { TranscribeController.shared.stop(session) }
@@ -432,6 +444,7 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
     }
     var testCopyTitle: String { copyButton.title }
     func testReveal() { revealButton.performClick(nil) }
+    var testRevealEnabled: Bool { revealButton.isEnabled }
 
     func refresh() {
         // Nové segmenty sa pripájajú na koniec; ak je okno dole, ostane dole. Text je vždy obyčajný (nikdy HTML ani odkazy).

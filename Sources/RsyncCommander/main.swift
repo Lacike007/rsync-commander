@@ -2411,6 +2411,7 @@ if (modeFlag("--cloud-selftest") != nil) {
     spin(10) { refreshed }
     check(refreshed && Cloud.cachedStorages().count >= 0, "obnova zoznamu: chyba je tichá")
     Cloud.testRefreshCommand = nil
+    check(Cloud.refreshArguments == ["cloud", "refresh-storages"], "obnova zoznamu: ide cez jadrovú tichú obnovu, nie cez výpis, ktorý by zakladal kľúč")
     CloudAddDialog.stopTimeout = 0.6
     let stuckDialog = CloudAddDialog(existing: [], services: addServices)
     stuckDialog.testFields.s3Secret.stringValue = "TAJNE-3"
@@ -2966,10 +2967,16 @@ if (modeFlag("--transcribe-selftest") != nil) {
     var info = view.testSaved
     check(!info.hidden && info.lines == [L("Uložené: \("quick.wav.txt")"), "quick.wav.srt"] && info.folder == base && info.tooltip == base && info.missing == nil
           && view.testCopyTitle == L("Kopírovať text"), "okno: Uložené s menami všetkých súborov, priečinok aj v nápovede, Kopírovať text")
+    let realExists = TranscribeUI.fileExists
+    TranscribeUI.fileExists = { path in Thread.sleep(forTimeInterval: 0.3); return realExists(path) }
     view.testReveal()
+    check(!view.testRevealEnabled && revealed.isEmpty, "Ukázať v paneli: súbory sa hľadajú na pozadí, tlačidlo je zatiaľ neaktívne")
+    spin(5) { view.testRevealEnabled }
+    TranscribeUI.fileExists = realExists
     check(revealed.isEmpty && view.testSaved.missing == L("Vytvorený súbor sa v priečinku už nenašiel."), "Ukázať v paneli: zmazaný súbor to povie jednou vetou")
     try? Data("x".utf8).write(to: URL(fileURLWithPath: base + "/quick.wav.srt"))
     view.testReveal()
+    spin(5) { view.testRevealEnabled }
     check(revealed == [[base + "/quick.wav.srt"]] && view.testSaved.missing == nil, "Ukázať v paneli: otvorí priečinok a označí existujúce súbory")
     sessions[0].savedFiles = [base + "/zla\u{202E}\n\u{1B}mena (čiastočný).txt"]
     view.refresh()
