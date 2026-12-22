@@ -367,13 +367,14 @@ Všetko ide cez systémový nástroj `tmutil`. Keď to macOS odmietne, appka to 
 priečinka so zálohami môže potrebovať **Úplný prístup k disku** pre Rsync Commander (Nastavenia systému → Súkromie
 a bezpečnosť → Úplný prístup k disku, potom appku znova spustiť). Vymazanie takého disku zostáva odmietnuté.
 
-**Vysunúť disk:** tlačidlo s priečinkom → kliknite na ikonku ⏏ vpravo pri názve disku. Funguje pre
+**Vysunúť disk:** tlačidlo s priečinkom → kliknite na ikonku ⏏ vpravo pri názve disku (v okne pre Linux a Windows ide aj klávesnicou:
+v ponuke vyberte riadok disku a stlačte Ctrl+E; kliknutie na zvyšok riadku disk otvorí). Funguje pre
 externé aj sieťové disky a obrazy diskov, rovnako ako vo Finderi. Panel, ktorý je na tom disku
 otvorený, sa najprv vráti do domovského priečinka. Ak sú na tom istom fyzickom disku ďalšie pripojené
 zväzky (napríklad USB SSD s niekoľkými oddielmi), zobrazí sa ich krátky zoznam s tlačidlami **Vysunúť všetky**
 (predvolené), **Len „názov“** a **Zrušiť**, ako vo Finderi. Vysunúť všetky odpojí všetky zväzky disku bez sily
 a pomenuje zväzok, ktorý niečo ešte používa (disk potom zostane pripojený). Interné a sieťové disky sa takto
-nikdy neponúkajú. Na Linuxe sa používa `udisksctl` (odpojenie, potom vypnutie). Na Windowse ponuka Vysunúť obsahuje USB kľúče, karty a USB disky (nie pripojené VHD/ISO); Windows vysúva vždy celé zariadenie, preto sa pri viacerých písmenách na jednom disku ponúkne len **Vysunúť všetky** alebo **Zrušiť**. Ak na niektorom zväzku disku beží úloha, alebo sa zoznam zväzkov po potvrdení zmenil, nevysunie sa nič a povie sa to.
+nikdy neponúkajú. Na Linuxe sa používa `udisksctl` (odpojenie, potom vypnutie). Na Windowse majú ikonku ⏏ USB kľúče, karty a USB disky (nie pripojené VHD/ISO); Windows vysúva vždy celé zariadenie, preto sa pri viacerých písmenách na jednom disku ponúkne len **Vysunúť všetky** alebo **Zrušiť**. Ak na niektorom zväzku disku beží úloha, alebo sa zoznam zväzkov po potvrdení zmenil, nevysunie sa nič a povie sa to.
 
 Keď sa disk nedá vysunúť, lebo s ním pracuje iná aplikácia (otvorený súbor, virtuálny počítač, terminál v priečinku na disku), appka to povie a podľa možnosti aj pomenuje, ktorá aplikácia to je (macOS: podľa `diskutil` a `lsof`, Linux: podľa `/proc`, Windows: podľa hlásenia systému). Ak už vopred vidno, že niektorý zväzok je používaný, neodpojí sa ani jeden. Systémové procesy iných používateľov (napr. Spotlight) appka pomenovať nevie.
 

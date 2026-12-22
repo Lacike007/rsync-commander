@@ -70,17 +70,17 @@ import rsc_cast  # „Poslať do TV alebo projektora“ (DLNA, Chromecast), spol
 import rsc_tips  # tipy na začiatok a „Čo je nové“ (tips.json, rozhodovanie, spoločné s appkou pre macOS)
 import rsc_paths  # prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, spoločné s rscc
 
-from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
+from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QPointF, QRect, QRectF, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
                             QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths, QStorageInfo,
                             Qt, QTimer,
                             QUrl, SLOT, Signal, Slot)
-from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QFontMetrics, QIcon, QImageReader, QKeySequence, QPainter, QPalette, QTextCursor,
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QFontMetrics, QIcon, QImage, QImageReader, QPolygonF, QKeySequence, QPainter, QPalette, QTextCursor,
                            QPixmap, QShortcut, QTextOption)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QCheckBox, QColorDialog, QComboBox, QDialog,
                                QDialogButtonBox, QFrame, QGridLayout,
                                QDateTimeEdit, QDoubleSpinBox, QGroupBox, QButtonGroup, QSpinBox, QFileDialog, QFileIconProvider, QFormLayout, QHBoxLayout, QHeaderView,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QRadioButton, QScrollArea, QSlider,
-                               QMessageBox, QPlainTextEdit, QProgressBar, QTextEdit, QProgressDialog, QPushButton, QSizePolicy, QSpacerItem, QSplitter, QStyle, QTableView,
+                               QMessageBox, QPlainTextEdit, QProgressBar, QTextEdit, QProgressDialog, QPushButton, QSizePolicy, QSpacerItem, QSplitter, QStyle, QStyleOptionMenuItem, QTableView, QToolTip,
                                QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabBar, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 VERSION = "3.5.0"
@@ -6888,6 +6888,167 @@ class PaneTable(QTableView):
         super().focusInEvent(event)
 
 
+class EjectMenu(QMenu):
+    """Ponuka priečinkov a diskov: riadok vysunuteľného disku má na konci tlačidlo ⏏ (ako na macOS). Riadok sám disk otvorí,
+    tlačidlo (alebo Ctrl+E na vybranom riadku) ho vysunie. Riadky ostávajú obyčajné QAction, takže vzhľad aj ovládanie
+    klávesnicou sú natívne; miesto pre tlačidlo drží stĺpec klávesových skratiek (text za tabulátorom), do ktorého názvy
+    nikdy nezasiahnu."""
+
+    BUTTON = 26   # šírka klikateľnej plochy
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._eject: list = []        # (action, čo vysunie)
+        self._pressed = None          # riadok, na ktorého tlačidle sa stlačila myš
+        self._hover = None            # riadok, nad ktorého tlačidlom je myš
+
+    def clear(self) -> None:
+        self._eject, self._pressed, self._hover = [], None, None
+        super().clear()
+
+    def add_eject(self, action, callback) -> None:
+        metrics = self.fontMetrics()
+        space = "\u2003"
+        count = -(-(self.BUTTON + 4) // max(1, metrics.horizontalAdvance(space)))
+        action.setText(action.text() + "\t" + space * count)
+        self._eject.append((action, callback))
+
+    def ejectable_actions(self) -> list:
+        return [action for action, _ in self._eject]
+
+    def eject_button_rect(self, action) -> QRect:
+        """Plocha tlačidla v súradniciach ponuky; prázdna, keď riadok tlačidlo nemá."""
+        if action is None or all(a != action for a, _ in self._eject):
+            return QRect()
+        row = self.actionGeometry(action)
+        button = QRect(row.right() - self.BUTTON - 2, row.top(), self.BUTTON, row.height())
+        return QStyle.visualRect(self.layoutDirection(), row, button)   # sprava doľava: na opačnom konci
+
+    def _uncovered(self) -> QRect:
+        """Časť ponuky, ktorú pri posúvanej ponuke nezakrývajú šípky na posúvanie: pod šípkou ⏏ nie je ani sa naň nedá kliknúť."""
+        if not self.style().styleHint(QStyle.StyleHint.SH_Menu_Scrollable, None, self):
+            return self.rect()
+        edge = self.style().pixelMetric(QStyle.PixelMetric.PM_MenuScrollerHeight, None, self)
+        rows = [self.actionGeometry(a) for a in self.actions() if a.isVisible()]
+        top = edge if rows and min(r.top() for r in rows) < 0 else 0
+        bottom = edge if rows and max(r.bottom() for r in rows) >= self.height() else 0
+        return self.rect().adjusted(0, top, 0, -bottom)
+
+    def _button_at(self, position):
+        if not self._uncovered().contains(position):
+            return None
+        for action, _ in self._eject:
+            if self.eject_button_rect(action).contains(position):
+                return action
+        return None
+
+    def _run(self, action) -> None:
+        callback = next((c for a, c in self._eject if a == action), None)
+        if callback is not None:
+            self.close()
+            callback()
+
+    def _set_hover(self, action) -> None:
+        if action != self._hover:
+            self._hover = action
+            self.update()
+
+    def mousePressEvent(self, event) -> None:
+        self._pressed = self._button_at(event.position().toPoint())
+        if self._pressed is None:
+            super().mousePressEvent(event)
+            return
+        self.setActiveAction(self._pressed)
+        event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:
+        pressed, self._pressed = self._pressed, None
+        under = self._button_at(event.position().toPoint())
+        if pressed is None and under is None:
+            super().mouseReleaseEvent(event)
+            return
+        # Vysunie len ľavé tlačidlo stlačené aj pustené na tom istom ⏏; inak sa neurobí nič (ani sa neotvorí disk).
+        event.accept()
+        if pressed is not None and pressed == under and event.button() == Qt.MouseButton.LeftButton:
+            self._run(pressed)
+
+    def mouseMoveEvent(self, event) -> None:
+        super().mouseMoveEvent(event)
+        self._set_hover(self._button_at(event.position().toPoint()))
+
+    def leaveEvent(self, event) -> None:
+        self._set_hover(None)
+        super().leaveEvent(event)
+
+    def hideEvent(self, event) -> None:
+        self._hover = None
+        super().hideEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        action = self.activeAction()
+        if event.key() == Qt.Key.Key_E and event.modifiers() == Qt.KeyboardModifier.ControlModifier:
+            if action is not None and any(a == action for a, _ in self._eject):
+                event.accept()
+                if not event.isAutoRepeat():
+                    self._run(action)
+                return
+        super().keyPressEvent(event)
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.ToolTip:
+            action = self._button_at(event.pos())
+            if action is not None:
+                QToolTip.showText(event.globalPos(), T("Vysunúť"), self, self.eject_button_rect(action))
+                return True
+        return super().event(event)
+
+    def _symbol_color(self, action, rect: QRect) -> QColor:
+        """Farba znaku podľa toho, čo štýl naozaj nakreslí pod vybraným riadkom (Fusion: sýte zvýraznenie, Windows 11: jemné)."""
+        palette = self.palette()
+        plain_color = palette.color(QPalette.ColorRole.Text)
+        if action != self.activeAction():
+            return plain_color
+        row = self.actionGeometry(action)
+        option = QStyleOptionMenuItem()
+        self.initStyleOption(option, action)
+        option.state |= QStyle.StateFlag.State_Selected
+        option.rect = QRect(0, 0, row.width(), row.height())
+        option.text = ""
+        image = QImage(row.size(), QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(palette.color(QPalette.ColorRole.Window))
+        painter = QPainter(image)
+        self.style().drawControl(QStyle.ControlElement.CE_MenuItem, option, painter, self)
+        painter.end()
+        under = image.pixelColor(rect.center() - row.topLeft()).lightnessF()
+        return max((plain_color, palette.color(QPalette.ColorRole.HighlightedText)), key=lambda c: abs(c.lightnessF() - under))
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if not self._eject:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setClipRect(self._uncovered())
+        for action, _ in self._eject:
+            rect = self.eject_button_rect(action)
+            color = self._symbol_color(action, rect)
+            center = QRectF(rect).center()
+            if action == self._hover:
+                back = QColor(color)
+                back.setAlpha(55)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(back)
+                side = min(self.BUTTON - 2, rect.height())
+                painter.drawRoundedRect(QRectF(center.x() - side / 2, center.y() - side / 2, side, side), 4, 4)
+            # ⏏ sa kreslí, nie berie z témy: Windows tému ikon nemá a farba musí sedieť s riadkom
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            x, y = center.x(), center.y()
+            painter.drawPolygon(QPolygonF([QPointF(x, y - 6), QPointF(x + 6, y + 1), QPointF(x - 6, y + 1)]))
+            painter.drawRect(QRectF(x - 6, y + 3, 12, 2.5))
+        painter.end()
+
+
 class Pane(QWidget):
     activated = Signal()
     pathChanged = Signal()
@@ -6942,7 +7103,14 @@ class Pane(QWidget):
                                      T("Obľúbené priečinky a disky"))
         self.favorites_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.favorites_button.setStyleSheet("QToolButton::menu-indicator { image: none; }")
-        self.favorites_menu = QMenu(self)
+        self.favorites_menu = EjectMenu(self)
+        # Windows: prvé hľadanie vysunuteľných diskov dobehne až po otvorení ponuky – tlačidlá sa doplnia do otvorenej
+        self.eject_search = QTimer(self)
+        self.eject_search.setInterval(200)
+        self.eject_search.timeout.connect(self._eject_search_done)
+        self.favorites_menu.aboutToHide.connect(self.eject_search.stop)
+        self._eject_rows: list = []     # riadky diskov v ponuke: (action, názov, koreň, písmeno)
+        self._eject_hint = None         # „Hľadám disky…“
         self.favorites_menu.setToolTipsVisible(True)
         self.favorites_menu.aboutToShow.connect(self._fill_favorites)
         self.favorites_button.setMenu(self.favorites_menu)
@@ -8649,23 +8817,29 @@ class Pane(QWidget):
             ejectable += network
         # Sieťové disky, ktoré appka pripojila a ktoré sa odpojili: znova len na klik, nikdy samy.
         again = NETWORK_MOUNTS.reconnectable() if NETWORK_MOUNTS is not None else []
-        if disks or again:
+        # Vysunutie externých a sieťových diskov cez gio (ako na macOS); na Windowse cez cfgmgr32 (WindowsEject), bez gio tlačidlá nie sú.
+        can_eject = ON_WINDOWS or bool(shutil.which("gio"))
+        searching = ON_WINDOWS and Pane._windows_eject_cache["time"] == 0.0   # prvé zistenie ešte nedobehlo
+        self._eject_rows, self._eject_hint = [], None
+        if disks or again or searching:
             menu.addSection(T("Disky"))
+            metrics = menu.fontMetrics()
             for title, root in disks:
-                action = menu.addAction(themed("drive-harddisk"), title, lambda p=root: self.navigate(p))
-                action.setToolTip(plain(root))
+                # Veľmi dlhý názov sa skráti v strede, inak by ponuka (a s ňou ⏏) presiahla obrazovku.
+                shown = metrics.elidedText(" ".join(title.split()), Qt.TextElideMode.ElideMiddle, metrics.averageCharWidth() * 60)
+                action = menu.addAction(themed("drive-harddisk"), shown.replace("&", "&&"), lambda p=root: self.navigate(p))
+                action.setToolTip(plain(root if shown == title else f"{title}\n{root}"))
+                self._eject_rows.append((action, title, root))
+                if can_eject and (title, root) in ejectable:
+                    menu.add_eject(action, lambda t=title, p=root: self.eject_volume(t, p))
             for item in again:
                 action = menu.addAction(themed("network-server"), T("Pripojiť znova: %s") % item["title"],
                                         lambda i=item: (self.window_ref.set_active(self), NETWORK_MOUNTS.reconnect(i, self.window_ref)))
                 action.setToolTip(plain(item["root"]))
-        # Vysunutie externých a sieťových diskov cez gio (ako na macOS); na Windowse cez cfgmgr32 (WindowsEject), bez gio sa ponuka nezobrazí.
-        searching = ON_WINDOWS and Pane._windows_eject_cache["time"] == 0.0   # prvé zistenie ešte nedobehlo
-        if (ejectable or searching) and (ON_WINDOWS or shutil.which("gio")):
-            eject_menu = menu.addMenu(themed("media-eject"), T("Vysunúť"))
-            if searching and not ejectable:
-                eject_menu.addAction(T("Hľadám disky…")).setEnabled(False)
-            for title, root in ejectable:
-                eject_menu.addAction(title.replace("&", "&&"), lambda t=title, p=root: self.eject_volume(t, p)).setToolTip(plain(root))
+            if searching:
+                self._eject_hint = menu.addAction(T("Hľadám disky…"))
+                self._eject_hint.setEnabled(False)
+                self.eject_search.start()
         clouds = cloud_places()
         menu.addSection(T("Cloudové úložiská"))
         for title, root in clouds:
@@ -8698,6 +8872,20 @@ class Pane(QWidget):
             add.setEnabled(self.archive is None and not is_cloud(self.path))
         # Export a import sú v okne Upraviť obľúbené (ako na macOS).
         menu.addAction(T("Upraviť obľúbené…"), lambda: FavoritesDialog(self).exec())
+
+    def _eject_search_done(self) -> None:
+        """Prvé hľadanie skončilo, kým je ponuka otvorená: ⏏ pribudne k riadkom, ktoré už v nej sú (nič sa neposunie pod myšou)."""
+        cache = Pane._windows_eject_cache
+        if cache["time"] == 0.0:
+            return
+        self.eject_search.stop()
+        if self._eject_hint is None:
+            return
+        self._eject_hint.setVisible(False)
+        self._eject_hint = None
+        for action, title, root in self._eject_rows:
+            if root[:1].upper() in cache["letters"] and action not in self.favorites_menu.ejectable_actions():
+                self.favorites_menu.add_eject(action, lambda t=title, p=root: self.eject_volume(t, p))
 
     def eject_volume(self, title: str, root: str) -> None:
         """Vysunie disk cez `gio mount -e`; panely, ktoré sú na ňom, sa najprv vrátia domov, inak by bol „používaný“."""

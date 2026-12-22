@@ -1557,6 +1557,158 @@ here = window.left.tab_title(window.left.path)
 is_favorite = window.left.path in {i["path"] for i in rc.Favorites.load()}
 wanted = ("Odobrať „%s“ z obľúbených" if is_favorite else "Pridať „%s“ do obľúbených") % here
 check(wanted in titles and "Pridať tento priečinok do obľúbených" not in titles, f"ponuka obľúbených: {wanted}")
+# ---- Vysunutie priamo z riadku disku v ponuke (⏏, Ctrl+E), bez skutočných diskov
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+
+class _Volume:
+    def __init__(self, name, root):
+        self._name, self._root = name, root
+
+    def rootPath(self): return self._root
+    def name(self): return self._name
+    def displayName(self): return self._name
+    def isValid(self): return True
+    def isReady(self): return True
+    def fileSystemType(self): return b"ext4"
+
+
+_pane, _menu = window.left, window.left.favorites_menu
+_real = (rc.ON_WINDOWS, rc.QStorageInfo, rc.shutil.which, rc.MainWindow.gvfs_folder, rc.Pane.refresh_windows_eject, dict(rc.Pane._windows_eject_cache))
+_real_clouds, rc.cloud_places = rc.cloud_places, lambda: []   # na inom systéme by siahlo po registroch Windowsu
+_long = "Archív fotografií & videí " * 12
+_gvfs = base / "gvfs-ejekt"
+(_gvfs / "smb-share:server=nas,share=data").mkdir(parents=True)
+_calls, _volumes = [], []
+_pane.eject_volume = lambda title, root: _calls.append(("eject", title, root))
+_pane.navigate = lambda path, *args, **kwargs: _calls.append(("go", path))
+rc.QStorageInfo = type("_Storage", (), {"mountedVolumes": staticmethod(lambda: list(_volumes))})
+rc.shutil.which = lambda name, *args, **kwargs: "/usr/bin/gio" if name == "gio" else _real[2](name, *args, **kwargs)
+rc.Pane.refresh_windows_eject = staticmethod(lambda: None)
+
+
+def _open_menu():
+    _menu.close()
+    _calls.clear()
+    _menu.popup(QPoint(20, 20))
+    QApplication.processEvents()
+
+
+def _row(root):
+    return next(a for a, _, r in _pane._eject_rows if r == root)
+
+
+def _mouse(press, release=None, button=Qt.MouseButton.LeftButton):
+    release = press if release is None else release
+    QTest.mouseMove(_menu, press + QPoint(0, 1))
+    QTest.mouseMove(_menu, press)
+    QTest.mousePress(_menu, button, Qt.KeyboardModifier.NoModifier, press)
+    QTest.mouseMove(_menu, release)
+    QTest.mouseRelease(_menu, button, Qt.KeyboardModifier.NoModifier, release)
+    QApplication.processEvents()
+
+
+def _name_point(action):
+    row = _menu.actionGeometry(action)
+    return QPoint(row.center().x(), row.center().y())
+
+
+def _symbol(action):
+    return _menu.eject_button_rect(action).center()
+
+
+try:
+    for _windows in (False, True):
+        rc.ON_WINDOWS = _windows
+        _system = "Windows" if _windows else "Linux"
+        if _windows:
+            _roots = [os.path.normpath(r) for r in ("C:/", "E:/", "F:/", "G:/")]
+            _e = _roots[1]
+            _volumes[:] = [_Volume(n, r) for n, r in zip(("Systém", "Lab & Test", "Lab & Test", _long), _roots)]
+            rc.Pane._windows_eject_cache.update(letters={"E", "F", "G"}, time=time.time(), busy=False)
+            rc.MainWindow.gvfs_folder = staticmethod(lambda: base / "gvfs-nie-je")
+            _titles = ["Lab & Test (E:)", "Lab & Test (F:)"]
+        else:
+            _roots = ["/home", "/media/t/Lab & Test", "/run/media/t/Lab & Test", "/mnt/dlhy"]
+            _volumes[:] = [_Volume(n, r) for n, r in zip(("Domov", "Lab & Test", "Lab & Test", _long), _roots)]
+            rc.MainWindow.gvfs_folder = staticmethod(lambda: _gvfs)
+            _titles = ["Lab & Test", "Lab & Test"]
+        _open_menu()
+        _network = [str(_gvfs / n) for n in os.listdir(_gvfs)] if not _windows else []
+        _with = [r for a, _, r in _pane._eject_rows if not _menu.eject_button_rect(a).isEmpty()]
+        check(sorted(_with) == sorted(_roots[1:] + _network), f"{_system}: ⏏ len na vysunuteľných diskoch ({_with})")
+        check(not any(a.menu() for a in _menu.actions()) and rc.T("Vysunúť") not in [a.text() for a in _menu.actions()],
+              f"{_system}: samostatná podponuka Vysunúť už nie je")
+        _rects = [_menu.eject_button_rect(_row(r)) for r in _roots[1:]]
+        check(all(r.width() >= 24 and _menu.rect().contains(r) for r in _rects), f"{_system}: plocha ⏏ má aspoň 24 px a je v ponuke")
+        _wide = _row(_roots[3])
+        _name = _wide.text().split("\t")[0]
+        _left = _menu.eject_button_rect(_wide).left() - _menu.actionGeometry(_wide).left()
+        check("…" in _name and _menu.fontMetrics().horizontalAdvance(_name.replace("&&", "&")) < _left,
+              f"{_system}: veľmi dlhý názov sa skráti a ⏏ ho neprekrýva")
+        check(_row(_roots[1]).text().split("\t")[0] == _titles[0].replace("&", "&&"), f"{_system}: „&“ v názve ostáva znakom")
+        for _root, _title in zip(_roots[1:3], _titles):
+            _open_menu()
+            _mouse(_symbol(_row(_root)))
+            check(_calls == [("eject", _title, _root)] and not _menu.isVisible(), f"{_system}: klik na ⏏ vysunie práve tento disk a nič neotvorí ({_calls})")
+        _open_menu()
+        _mouse(_name_point(_row(_roots[1])))
+        check(_calls == [("go", _roots[1])], f"{_system}: klik inde v riadku disk otvorí a nevysunie ({_calls})")
+        for _to, _what in ((_name_point, "inde v tom istom riadku"), (lambda a: _symbol(_row(_roots[2])), "na ⏏ iného disku")):
+            _open_menu()
+            _mouse(_symbol(_row(_roots[1])), _to(_row(_roots[1])))
+            check(_calls == [] and _menu.isVisible(), f"{_system}: stlačenie na ⏏ a pustenie {_what} neurobí nič ({_calls})")
+        _open_menu()
+        _mouse(_symbol(_row(_roots[1])), button=Qt.MouseButton.RightButton)
+        check(_calls == [], f"{_system}: pravé tlačidlo na ⏏ nevysúva ({_calls})")
+        _open_menu()
+        _menu.setActiveAction(_row(_roots[2]))
+        QTest.keyClick(_menu, Qt.Key.Key_E, Qt.KeyboardModifier.ControlModifier)
+        check(_calls == [("eject", _titles[1], _roots[2])] and not _menu.isVisible(), f"{_system}: Ctrl+E vysunie vybraný disk ({_calls})")
+        _open_menu()
+        _menu.setActiveAction(_row(_roots[0]))
+        QTest.keyClick(_menu, Qt.Key.Key_E, Qt.KeyboardModifier.ControlModifier)
+        check(_calls == [] and _menu.isVisible(), f"{_system}: Ctrl+E na nevysunuteľnom disku nič nerobí")
+        _menu.setActiveAction(_row(_roots[1]))
+        QTest.keyClick(_menu, Qt.Key.Key_Return)
+        check(_calls == [("go", _roots[1])], f"{_system}: Enter disk otvorí ({_calls})")
+    # Posúvaná ponuka: ⏏ schovaný pod šípkou na posúvanie sa nedá kliknúť
+    rc.ON_WINDOWS = False
+    rc.MainWindow.gvfs_folder = staticmethod(lambda: base / "gvfs-nie-je")
+    _volumes[:] = [_Volume(f"Disk {i}", f"/media/t/d{i}") for i in range(120)]
+    _menu.setStyleSheet("QMenu { menu-scrollable: 1; }")
+    _open_menu()
+    _below = [a for a in _menu.ejectable_actions() if _menu.actionGeometry(a).bottom() >= _menu.height()]
+    _edge = QPoint(_menu.eject_button_rect(_menu.ejectable_actions()[0]).center().x(), _menu.height() - 3)
+    check(bool(_below) and _menu._button_at(_edge) is None and _menu._button_at(_symbol(_menu.ejectable_actions()[0])) is not None,
+          "posúvaná ponuka: pod šípkou na posúvanie ⏏ nie je, viditeľný riadok ho má")
+    _menu.setStyleSheet("")
+    rc.ON_WINDOWS = True
+    _roots = [os.path.normpath("C:/"), _e]
+    _volumes[:] = [_Volume("Systém", _roots[0]), _Volume("Lab & Test", _e)]
+    # Windows: prvé hľadanie dobehne pri otvorenej ponuke
+    rc.Pane._windows_eject_cache.update(letters=set(), time=0.0, busy=False)
+    _open_menu()
+    _hint = _pane._eject_hint
+    _before = _menu.actionGeometry(_row(_roots[1])).top()
+    check(_hint is not None and _hint.text() == rc.T("Hľadám disky…") and not _hint.isEnabled() and not _menu.ejectable_actions(),
+          "Windows: kým sa disky hľadajú, je v ponuke nápis a žiadne ⏏")
+    rc.Pane._windows_eject_cache.update(letters={"E"}, time=time.time())
+    check(wait(lambda: len(_menu.ejectable_actions()) == 1, 5) and not _hint.isVisible() and _menu.isVisible()
+          and _menu.actionGeometry(_row(_roots[1])).top() == _before and not _pane.eject_search.isActive(),
+          "Windows: ⏏ pribudne do otvorenej ponuky a riadky sa neposunú")
+    _mouse(_symbol(_row(_roots[1])))
+    check(_calls == [("eject", "Lab & Test (E:)", _roots[1])], f"Windows: doplnené ⏏ funguje ({_calls})")
+finally:
+    _menu.close()
+    del _pane.eject_volume, _pane.navigate
+    rc.ON_WINDOWS, rc.QStorageInfo, rc.shutil.which = _real[:3]
+    rc.cloud_places = _real_clouds
+    rc.MainWindow.gvfs_folder = _real[3]
+    rc.Pane.refresh_windows_eject = staticmethod(_real[4])
+    rc.Pane._windows_eject_cache.clear()
+    rc.Pane._windows_eject_cache.update(_real[5])
 # Export a import: ten istý formát ako na macOS
 rc.Servers.remember("s@rsc-selftest.invalid", 2200, None)
 rc.Secrets.set("s@rsc-selftest.invalid", "tajné")
