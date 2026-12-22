@@ -4664,6 +4664,8 @@ try:
         dialog.trash()
         has_shred = any(b.text() == rc.T("Prepísať a zmazať…") for b in dialog.trash_box.buttons())
         check(has_shred == offered, f"duplicity/prepísať: ponuka {'je' if offered else 'nie je'} v otázke")
+        # Pred prepisovaním sa súbory overujú na pozadí: ShredDialog.start príde až potom (a nič nesmie dobiehať neskôr).
+        check(wait(lambda: (_started or not offered) and not dialog.deleting, 15), f"duplicity/prepísať ({offered}): overenie dobehlo")
         if offered:
             check(_started == [expected] and all(os.path.exists(p) for p in expected),
                   f"duplicity/prepísať: ShredDialog.start dostal presne označené cesty {_started}")
