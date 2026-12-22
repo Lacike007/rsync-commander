@@ -998,7 +998,20 @@ def menus_and_settings() -> None:
     shoot(editor, "glossary")
 
 
+def deleting() -> None:
+    """Okno priebehu mazania: úloha sa nikdy nespustí, nič sa nemaže."""
+    folder = HOME / "Pictures" / "2019"
+    job = rc.DeleteJob("trash", [str(folder / f"IMG_{4000 + n}.jpg") for n in range(12480)])
+    job.processed, job.current = 7315, str(folder / "IMG_11315.jpg")
+    dialog = rc.DeleteProgressDialog(window, job)
+    dialog.show()
+    settle(400)
+    dialog.refresh()
+    shoot(dialog, "delete-progress")
+
+
 menus_and_settings()
+deleting()
 new_in_35()
 helper_tools()
 print("done", flush=True)
