@@ -697,6 +697,13 @@ def new_in_35() -> None:
         settle(300)
         fit_cards(dialog, dialog.translate_tab.findChild(rc.QScrollArea))
 
+    # dva vymyslené slovníky, aby časť „Slovníky“ nebola prázdna (okno Preložiť… vyššie je bez slovníka)
+    documents = HOME / "Documents"
+    documents.mkdir(exist_ok=True)
+    for code in ("fr", "de"):
+        glossary = documents / rc.glossary_file_name(code)
+        glossary.write_text("printer = imprimante\n" if code == "fr" else "printer = Drucker\n", encoding="utf-8")
+        rc.translate_set_glossary(code, str(glossary))
     pending["next"] = ("settings-translate", 900, whole_tab)
     rc.SettingsDialog(window, "translate").exec()
 
