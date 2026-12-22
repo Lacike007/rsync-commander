@@ -2192,7 +2192,7 @@ class _Volume:
 
 
 _pane, _menu = window.left, window.left.favorites_menu
-_real = (rc.ON_WINDOWS, rc.QStorageInfo, rc.shutil.which, rc.MainWindow.gvfs_folder, rc.Pane.refresh_windows_eject, dict(rc.Pane._windows_eject_cache))
+_real = (rc.ON_WINDOWS, (rc.volume_roots, rc.query_volume, rc.disk_present), rc.shutil.which, rc.MainWindow.gvfs_folder, rc.Pane.refresh_windows_eject, dict(rc.Pane._windows_eject_cache))
 _real_clouds, rc.cloud_places = rc.cloud_places, lambda: []   # na inom systéme by siahlo po registroch Windowsu
 _long = "Archív fotografií & videí " * 12
 _gvfs = base / "gvfs-ejekt"
@@ -2201,7 +2201,9 @@ if sys.platform != "win32":   # dvojbodka v názve priečinka vo Windowse nejde 
 _calls, _volumes = [], []
 _pane.eject_volume = lambda title, root: _calls.append(("eject", title, root))
 _pane.navigate = lambda path, *args, **kwargs: _calls.append(("go", path))
-rc.QStorageInfo = type("_Storage", (), {"mountedVolumes": staticmethod(lambda: list(_volumes))})
+rc.volume_roots = lambda: [(v.rootPath(), b"ext4") for v in _volumes]
+rc.query_volume = lambda root, kind: next(v for v in _volumes if v.rootPath() == root)
+rc.disk_present = lambda root, gvfs: True
 rc.shutil.which = lambda name, *args, **kwargs: "/usr/bin/gio" if name == "gio" else _real[2](name, *args, **kwargs)
 rc.Pane.refresh_windows_eject = staticmethod(lambda: None)
 
@@ -2239,6 +2241,7 @@ def _symbol(action):
 try:
     for _windows in ((True,) if sys.platform == "win32" else (False, True)):
         rc.ON_WINDOWS = _windows
+        rc.DISKS.known.clear()
         _system = "Windows" if _windows else "Linux"
         if _windows:
             _roots = [os.path.normpath(r) for r in ("C:/", "E:/", "F:/", "G:/")]
@@ -2321,7 +2324,8 @@ try:
 finally:
     _menu.close()
     del _pane.eject_volume, _pane.navigate
-    rc.ON_WINDOWS, rc.QStorageInfo, rc.shutil.which = _real[:3]
+    rc.ON_WINDOWS, (rc.volume_roots, rc.query_volume, rc.disk_present), rc.shutil.which = _real[:3]
+    rc.DISKS.known.clear()
     rc.cloud_places = _real_clouds
     rc.MainWindow.gvfs_folder = _real[3]
     rc.Pane.refresh_windows_eject = staticmethod(_real[4])
@@ -4670,7 +4674,7 @@ dialog = rc.AttributesDialog(window, [str(script_file)])
 check(not dialog.apply_button.isEnabled(), "atribúty: bez zmeny sa nedá použiť")
 dialog.date.setCurrentIndex(1)
 dialog.apply()
-check(dialog.changed_any and abs(os.path.getmtime(script_file) - rc.time.time()) < 5, "atribúty: okno nastaví čas na teraz")
+check(wait(lambda: dialog.running is None, 10) and dialog.changed_any and abs(os.path.getmtime(script_file) - rc.time.time()) < 5, "atribúty: okno nastaví čas na teraz")
 dialog.done(0)
 
 # Hľadanie v sieti (mDNS): odpoveď so skrátenými menami, PTR + SRV + A
@@ -9752,6 +9756,266 @@ finally:
     del sys.frozen
     rc.set_features_hidden(set())
 check(not rc.app_settings().contains("featuresHidden") or rc.features_hidden() == set(), "funkcie: nastavenie sa vrátilo")
+
+# === Okno sa nezasekne na pomalom alebo mŕtvom disku (napodobnené pomalými funkciami) ===
+
+
+def _frz_loop_runs() -> bool:
+    """Beží slučka udalostí hneď? (časovač 0 ms sa vykoná do pol sekundy)"""
+    ran: list = []
+    QTimer.singleShot(0, lambda: ran.append(1))
+    return wait(lambda: bool(ran), 0.5)
+
+
+# Zmena dátumu a atribútov
+_frz_dir = base / "frz-atributy"
+_frz_dir.mkdir()
+_frz_files = [_frz_dir / f"{n}.txt" for n in range(4)]
+for _file in _frz_files:
+    _file.write_text("x")
+    os.utime(_file, (1_600_000_000, 1_600_000_000))
+_frz_gate = threading.Semaphore(0)
+_frz_exif = rc.Attributes.exif_date
+rc.Attributes.exif_date = staticmethod(lambda path: _frz_gate.acquire() and 1_500_000_000)
+
+
+def _frz_changed() -> int:
+    return sum(os.path.getmtime(f) != 1_600_000_000 for f in _frz_files)
+
+
+_frz = rc.AttributesDialog(window, [str(f) for f in _frz_files])
+_frz.show()
+_frz.date.setCurrentIndex(2)
+_started = time.monotonic()
+_frz.apply()
+_first_run = _frz.running
+_frz.apply()
+check(time.monotonic() - _started < 1 and _frz.running is _first_run and not _frz.apply_button.isEnabled()
+      and not _frz.date.isEnabled() and _frz.close_button.text() == rc.T("Zastaviť") and _frz_loop_runs(),
+      "atribúty: zmena beží mimo okna, druhé spustenie nejde a ovládanie je vypnuté")
+_frz.reject()
+check(_frz.isVisible() and _first_run["stop"].is_set(), "atribúty: prvé zavretie počas behu len zastaví")
+_frz_gate.release()
+check(wait(lambda: _frz.running is None, 10) and _frz_changed() == 1 and _frz.status.text().startswith(rc.T("Zastavené."))
+      and _frz.apply_button.isEnabled() and _frz.changed_any, f"atribúty: po zastavení sa ďalšie súbory nemenia ({_frz.status.text()})")
+_frz.apply()
+_frz.reject()
+_frz.reject()
+check(not _frz.isVisible() and _frz.changed_any, "atribúty: keď disk neodpovedá, druhé zavretie okno zavrie")
+for _ in range(8):
+    _frz_gate.release()
+check(wait(lambda: _frz.running is None, 10) and _frz_changed() <= 2, "atribúty: po zavretí sa dokončí najviac rozrobená položka")
+rc.Attributes.exif_date = _frz_exif
+(_frz_dir / "pod").mkdir()
+(_frz_dir / "pod" / "a").write_text("x")
+_frz_stop = threading.Event()
+_frz_outcome = rc.Attributes.apply([str(_frz_dir)], "fixed", 1_400_000_000, recursive=True, stop=_frz_stop,
+                                   progress=lambda done, total, changed: _frz_stop.set() if not total else None)
+check(_frz_outcome["stopped"] and _frz_outcome["changed"] == 0, "atribúty: zastavenie pri zostavovaní zoznamu nič nezmení")
+
+# Hromadné premenovanie na serveri: ssh beží vo vlákne
+_frz_gate = threading.Event()
+_frz_calls: list = []
+_frz_answer = [(0, "")]
+
+
+def _frz_ssh(host, command, *a, **k):
+    _frz_calls.append(command)
+    _frz_gate.wait(20)
+    return _frz_answer[0]
+
+
+window._ssh = _frz_ssh
+for _code, _expected in ((0, None), (17, rc.T("Niektorý z nových názvov už v priečinku existuje.")), (255, "spojenie spadlo")):
+    _frz_gate.clear()
+    _frz_calls.clear()
+    _frz_answer[0] = (_code, "" if _code != 255 else "spojenie spadlo")
+    _frz = rc.MultiRenameDialog(window, "user@server:/data", ["a.txt", "b.txt"], ["a.txt", "b.txt"])
+    _frz.show()
+    _frz.mask.setText("[N]-x")
+    _started = time.monotonic()
+    _frz.rename()
+    _quick = time.monotonic() - _started < 1
+    _frz.rename()
+    _frz.preview()
+    _frz.reject()
+    check(_quick and _frz_loop_runs() and len(_frz_calls) == 1 and _frz.isVisible() and not _frz.rename_button.isEnabled()
+          and not _frz.mask.isEnabled(), f"premenovanie na serveri ({_code}): okno žije, druhý štart ani zavretie nejde")
+    _frz_gate.set()
+    check(wait(lambda: not _frz.isVisible(), 10) and _frz.failure == _expected and _frz.result() == rc.QDialog.DialogCode.Accepted
+          and _frz.results == ["a-x.txt", "b-x.txt"], f"premenovanie na serveri ({_code}): výsledok {_frz.failure}")
+del window._ssh
+
+# Ponuka diskov: zisťovanie vo vlákne, mŕtvy disk ju nezastaví a pri kliknutí sa disk overí
+_frz_real = (rc.volume_roots, rc.query_volume, rc.disk_present, rc.cloud_places)
+_frz_gate = threading.Event()
+_frz_mounted = ["/media/t/zdravy", "/media/t/mrtvy"]
+_frz_queries: list = []
+
+
+def _frz_query(root, kind):
+    _frz_queries.append(root)
+    if root.endswith("mrtvy"):
+        _frz_gate.wait(30)
+    return rc.Volume(root, "Meno " + os.path.basename(root), fstype=b"ext4")
+
+
+rc.volume_roots = lambda: [(r, b"ext4") for r in _frz_mounted]
+rc.query_volume = _frz_query
+rc.cloud_places = lambda: []
+rc.DISKS.known.clear()
+
+
+def _frz_titles() -> list:
+    _started = time.monotonic()
+    window.left._fill_favorites()
+    check(time.monotonic() - _started < 1.5, "ponuka diskov: mŕtvy disk ju nezastaví")
+    return [a.text().split("\t")[0] for a in window.left.favorites_menu.actions()]
+
+
+_frz_shown = _frz_titles()
+check("Meno zdravy" in _frz_shown and "mrtvy" in _frz_shown, f"ponuka diskov: zdravý disk a neodpovedajúci pod menom priečinka ({_frz_shown})")
+_frz_titles()
+check(_frz_queries.count("/media/t/mrtvy") == 1, "ponuka diskov: na neodpovedajúci disk čaká najviac jedno vlákno")
+_frz_gate.set()
+check(wait(lambda: "Meno mrtvy" in _frz_titles(), 10), "ponuka diskov: neskorá odpoveď sa ukáže pri ďalšom otvorení")
+# disk medzitým zmizol: klik ho ani neotvorí, ani nevysunie
+_frz_calls, _frz_warned = [], []
+window.left.navigate = lambda path, *a, **k: _frz_calls.append(("go", path))
+window.left.eject_volume = lambda title, root: _frz_calls.append(("eject", root))
+_frz_warn = window.warn
+window.warn = lambda title, text="": _frz_warned.append(title)
+for _answer, _title in ((False, "Disk už nie je pripojený"), (None, "Disk neodpovedá")):
+    rc.disk_present = lambda root, gvfs: _answer
+    _frz_warned.clear()
+    window.left.open_disk("/media/t/zdravy")
+    window.left.eject_listed("Meno", "/media/t/zdravy")
+    check(_frz_calls == [] and _frz_warned == [rc.T(_title)] * 2, f"ponuka diskov: {_title} – nič sa neotvorí ani nevysunie")
+rc.disk_present = lambda root, gvfs: True
+window.left.open_disk("/media/t/zdravy")
+window.left.eject_listed("Meno", "/media/t/zdravy")
+check(_frz_calls == [("go", "/media/t/zdravy"), ("eject", "/media/t/zdravy")], "ponuka diskov: pripojený disk sa otvorí a vysunie")
+del window.left.navigate, window.left.eject_volume
+window.warn = _frz_warn
+rc.volume_roots, rc.query_volume, rc.disk_present, rc.cloud_places = _frz_real
+rc.DISKS.known.clear()
+rc.DISKS.result = None
+
+# „Otvoriť pomocou“: jeden dotaz na typ, na sieti len podľa mena, ohraničený čas
+_frz_real = (rc.subprocess.run, rc.shutil.which, rc.touch_unsafe, rc.ON_WINDOWS, rc.OPEN_WITH_LIMIT)
+_frz_runs: list = []
+
+
+def _frz_run(args, **kwargs):
+    _frz_runs.append(list(args))
+    if _frz_slow:
+        time.sleep(kwargs["timeout"])
+        raise rc.subprocess.TimeoutExpired(args, kwargs["timeout"])
+    return rc.subprocess.CompletedProcess(args, 0, "Registered applications:\n\ta.desktop\n" if args[0] == "gio" else "a.desktop\n", "")
+
+
+rc.subprocess.run = _frz_run
+rc.shutil.which = lambda name, *a, **k: "/usr/bin/" + name if name in ("gio", "xdg-mime") else _frz_real[1](name, *a, **k)
+rc.ON_WINDOWS = False
+_frz_types_dir = base / "frz-typy"
+_frz_types_dir.mkdir()
+for _n in range(8):
+    (_frz_types_dir / f"{_n}.txt").write_text("x")
+(_frz_types_dir / "obrazok.png").write_text("toto je text")
+(_frz_types_dir / "bez-pripony").write_text("#!/bin/sh\necho\n")
+_frz_paths = sorted(str(f) for f in _frz_types_dir.iterdir())
+_frz_slow = False
+rc.open_with_apps(_frz_paths)
+_frz_gio = [a[2] for a in _frz_runs if a[0] == "gio"]
+check(len(_frz_gio) == len(set(_frz_gio)) == 3 and sum(a[0] == "xdg-mime" for a in _frz_runs) == 1,
+      f"otvoriť pomocou: jeden dotaz na každý typ ({_frz_gio})")
+rc.touch_unsafe = lambda path, mounts=None: True
+_frz_types = rc.file_types([str(_frz_types_dir / "bez-pripony")], time.monotonic() + 5)
+rc.touch_unsafe = _frz_real[2]
+check(_frz_types == ["application/octet-stream"], f"otvoriť pomocou: na sieťovom disku len podľa mena ({_frz_types})")
+_frz_slow, rc.OPEN_WITH_LIMIT = True, 0.4
+_frz_runs.clear()
+_started = time.monotonic()
+_frz_result = rc.open_with_apps(_frz_paths)
+check(_frz_result == ([], "") and time.monotonic() - _started < 1.5 and len(_frz_runs) == 1,
+      "otvoriť pomocou: pomalý systém nezdrží ponuku dlhšie než limit")
+rc.subprocess.run, rc.shutil.which, rc.touch_unsafe, rc.ON_WINDOWS, rc.OPEN_WITH_LIMIT = _frz_real
+
+# API kľúč v peňaženke: okno nečaká, pamätá sa len prítomnosť
+_frz_real = (rc.Secrets._run, rc.ON_WINDOWS, rc.Secrets.PRESENCE_WAIT, rc.AIAPI.provider(), rc.AIAPI.enabled())
+_frz_gate = threading.Event()
+_frz_lookups: list = []
+_frz_store: dict = {}
+
+
+def _frz_secret(arguments, text=None):
+    if arguments[0] == "lookup":
+        _frz_lookups.append(arguments[2])
+        _frz_gate.wait(20)
+        value = _frz_store.get((arguments[2], arguments[4]), "")
+        return (0, value) if value else (1, "")
+    if arguments[0] == "store":
+        _frz_store[(rc.Secrets.SERVICE, arguments[-1])] = text
+    else:
+        _frz_store.pop((arguments[2], arguments[4]), None)
+    return 0, ""
+
+
+rc.Secrets._run, rc.ON_WINDOWS, rc.Secrets.PRESENCE_WAIT = staticmethod(_frz_secret), False, 0.2
+rc.Prefs.set("aiApiEnabled", True)
+rc.Prefs.set("aiApiProvider", "anthropic")
+rc.Secrets.forget("ai-api:anthropic")
+_started = time.monotonic()
+_frz_first = rc.AIAPI.ready()
+rc.AIAPI.ready()
+check(_frz_first and time.monotonic() - _started < 1.5 and len(_frz_lookups) == 1,
+      "API kľúč: zamknutá peňaženka okno nezdrží a pýta sa jej len raz")
+_frz_gate.set()
+check(wait(lambda: not rc.Secrets._looking, 5) and not rc.AIAPI.ready(), "API kľúč: po odpovedi bez kľúča AI nie je pripravená")
+_frz_lookups.clear()
+rc.AIAPI.ready()
+check(bool(_frz_lookups), "API kľúč: „nie je“ sa nepamätá")
+rc.Secrets.set("ai-api:anthropic", "sk-test")
+_frz_lookups.clear()
+check(rc.AIAPI.ready() and rc.AIAPI.ready() and len(_frz_lookups) == 1 and "sk-test" not in repr((rc.Secrets._present, rc.Secrets._looking)),
+      "API kľúč: prítomnosť sa zapamätá, kľúč nie")
+rc.Secrets.delete("ai-api:anthropic")
+check(not rc.AIAPI.ready(), "API kľúč: po zmazaní sa zistí znova")
+rc.Secrets._run, rc.ON_WINDOWS, rc.Secrets.PRESENCE_WAIT = staticmethod(_frz_real[0]), _frz_real[1], _frz_real[2]
+rc.Prefs.set("aiApiProvider", _frz_real[3])
+rc.Prefs.set("aiApiEnabled", _frz_real[4])
+
+# Kontrolné súčty: priečinky sa prechádzajú vo vlákne, zatvorenie to zruší
+_frz_sums = base / "frz-sucty"
+(_frz_sums / "d").mkdir(parents=True)
+(_frz_sums / "d" / "a.txt").write_text("abc")
+QApplication.clipboard().setText("")
+_frz_gate = threading.Event()
+_frz_real = rc.ChecksumDialog.expand
+_frz_cancelled: list = []
+
+
+def _frz_expand(self, names, directories, cancelled=lambda: False):
+    _frz_gate.wait(20)
+    _frz_cancelled.append(cancelled())
+    return _frz_real(self, names, directories, cancelled)
+
+
+rc.ChecksumDialog.expand = _frz_expand
+_started = time.monotonic()
+_frz = rc.ChecksumDialog(window, str(_frz_sums), ["d"], {"d"})
+check(time.monotonic() - _started < 1 and _frz.running and not _frz.rows and _frz_loop_runs(), "súčty: okno sa otvorí hneď, priečinok sa prechádza vo vlákne")
+_frz_gate.set()
+check(wait(lambda: not _frz.running, 10) and [r["name"] for r in _frz.rows] == ["d/a.txt"] and _frz.rows[0]["actual"], "súčty: po prejdení sa spočítajú")
+_frz.done(0)
+_frz_gate.clear()
+_frz_cancelled.clear()
+_frz = rc.ChecksumDialog(window, str(_frz_sums), ["d"], {"d"})
+_frz.done(0)
+_frz_gate.set()
+check(wait(lambda: bool(_frz_cancelled), 10) and _frz_cancelled == [True] and not wait(lambda: bool(_frz.rows), 0.4),
+      "súčty: zatvorenie zruší prechádzanie a neskorá odpoveď sa ignoruje")
+rc.ChecksumDialog.expand = _frz_real
 
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“

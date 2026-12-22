@@ -26,9 +26,32 @@ enum Attributes {
         /// Fotky bez dátumu v EXIF (pri voľbe „podľa EXIF“).
         var withoutExif = 0
         var failed: [String] = []
+        var stopped = false
+    }
+
+    /// Priebeh a zastavenie zmeny, ktorá beží mimo hlavného vlákna (okno ho číta časovačom).
+    final class Run {
+        private let lock = NSLock()
+        private var stop = false
+        private var state = (done: 0, total: 0, changed: 0)
+        private var result: Outcome?
+
+        var isStopped: Bool { lock.withLock { stop } }
+        func cancel() { lock.withLock { stop = true } }
+        /// `total` 0 = ešte sa zostavuje zoznam a `done` je počet nájdených.
+        var progress: (done: Int, total: Int, changed: Int) {
+            get { lock.withLock { state } }
+            set { lock.withLock { state = newValue } }
+        }
+        var outcome: Outcome? {
+            get { lock.withLock { result } }
+            set { lock.withLock { result = newValue } }
+        }
     }
 
     static let limit = 100_000
+    /// Len pre testy: volá sa pred každou položkou (napodobnenie pomalého disku).
+    static var beforeItem: ((String) -> Void)?
 
     /// Dátum fotenia z EXIF (DateTimeOriginal, inak DateTimeDigitized); čas je miestny ako vo fotoaparáte.
     static func exifDate(_ path: String) -> Date? {
@@ -44,15 +67,18 @@ enum Attributes {
     }
 
     /// Označené položky a pri `recursive` aj všetko v priečinkoch (odkazy sa neprechádzajú).
-    static func expand(_ paths: [String], recursive: Bool) -> [String] {
+    static func expand(_ paths: [String], recursive: Bool, run: Run? = nil) -> [String] {
         var result: [String] = []
         for path in paths {
+            if run?.isStopped == true { break }
             result.append(path)
             guard recursive else { continue }
             // attributesOfItem nenasleduje odkaz: do priečinka cez odkaz sa nevchádza.
             guard (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType == .typeDirectory,
                   let walker = FileManager.default.enumerator(atPath: path) else { continue }
             for case let inner as String in walker {
+                if run?.isStopped == true { return result }
+                run?.progress = (result.count, 0, 0)
                 result.append((path as NSString).appendingPathComponent(inner))
                 if result.count >= limit { return result }
             }
@@ -60,9 +86,14 @@ enum Attributes {
         return result
     }
 
-    static func apply(_ paths: [String], _ options: Options) -> Outcome {
+    static func apply(_ paths: [String], _ options: Options, run: Run? = nil) -> Outcome {
         var outcome = Outcome()
-        for path in expand(paths, recursive: options.recursive) {
+        // Zoznam sa zostaví celý pred prvou zmenou: čo pribudne počas behu, sa už nemení.
+        let items = expand(paths, recursive: options.recursive, run: run)
+        for (index, path) in items.enumerated() {
+            if run?.isStopped == true { break }
+            run?.progress = (index, items.count, outcome.changed)
+            beforeItem?(path)
             guard let info = try? FileManager.default.attributesOfItem(atPath: path),
                   info[.type] as? FileAttributeType != .typeSymbolicLink else { continue }
             let isDirectory = info[.type] as? FileAttributeType == .typeDirectory
@@ -121,6 +152,7 @@ enum Attributes {
             if !ok, !changes.isEmpty || options.hidden != .keep { outcome.failed.append(path) }
             if ok, !changes.isEmpty || options.hidden != .keep { outcome.changed += 1 }
         }
+        outcome.stopped = run?.isStopped == true
         return outcome
     }
 }
@@ -136,6 +168,10 @@ final class AttributesController: NSObject {
     private let recursiveToggle = NSButton(checkboxWithTitle: L("Aj všetko v označených priečinkoch"), target: nil, action: nil)
     private let status = NSTextField(wrappingLabelWithString: "")
     private let applyButton = NSButton()
+    private let closeButton = NSButton()
+    private(set) var run: Attributes.Run?
+    private var poll: Timer?
+    private var locked: [NSControl] = []
     private weak var parent: NSWindow?
     var onChange: (() -> Void)?
 
@@ -178,7 +214,10 @@ final class AttributesController: NSObject {
         grid.rowSpacing = 8
         status.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         status.textColor = .secondaryLabelColor
-        let close = NSButton(title: L("Zavrieť"), target: self, action: #selector(closeTapped))
+        let close = closeButton
+        close.title = L("Zavrieť")
+        close.target = self
+        close.action = #selector(closeTapped)
         close.bezelStyle = .rounded
         close.keyEquivalent = "\u{1b}"
         applyButton.title = L("Použiť")
@@ -237,9 +276,44 @@ final class AttributesController: NSObject {
         applyButton.isEnabled = current.date != .keep || current.readOnly != .keep || current.hidden != .keep || current.executable != .keep
     }
 
+    /// Zmena beží mimo hlavného vlákna (pomalý alebo mŕtvy disk okno nezastaví); počas nej sa dá len zastaviť.
     @objc private func applyTapped() {
-        let outcome = Attributes.apply(paths, options)
+        guard run == nil else { return }
+        let paths = self.paths, options = self.options
+        let current = Attributes.Run()
+        run = current
+        let controls: [NSControl] = [datePopup, datePicker, readOnlyPopup, hiddenPopup, executablePopup, recursiveToggle, applyButton]
+        locked = controls.filter(\.isEnabled)
+        locked.forEach { $0.isEnabled = false }
+        closeButton.title = L("Zastaviť")
+        status.stringValue = L("položiek: \(paths.count)")
+        DispatchQueue.global(qos: .userInitiated).async {
+            current.outcome = Attributes.apply(paths, options, run: current)
+        }
+        // Aj počas listu (sheet) a sledovania myši.
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.showProgress() }
+        RunLoop.main.add(timer, forMode: .common)
+        poll = timer
+    }
+
+    private func showProgress() {
+        guard let current = run else { return }
+        guard let outcome = current.outcome else {
+            if !current.isStopped {
+                let progress = current.progress
+                status.stringValue = progress.total > 0 ? L("\(progress.done) z \(progress.total)")
+                    : L("položiek: \(max(progress.done, paths.count))")
+            }
+            return
+        }
+        poll?.invalidate()
+        poll = nil
+        run = nil
+        locked.forEach { $0.isEnabled = true }
+        closeButton.title = L("Zavrieť")
+        changed()
         var text = L("Zmenené: \(outcome.changed)")
+        if outcome.stopped { text = L("Zastavené.") + " " + text }
         if outcome.withoutExif > 0 { text += " · " + L("bez dátumu v EXIF: \(outcome.withoutExif)") }
         if !outcome.failed.isEmpty {
             text += " · " + L("nepodarilo sa: \(outcome.failed.count) (napr. \((outcome.failed[0] as NSString).lastPathComponent))")
@@ -248,8 +322,29 @@ final class AttributesController: NSObject {
         onChange?()
     }
 
+    /// Zavretie počas zmeny ju najprv zastaví a výsledok ostane v okne. Druhé zavretie (disk neodpovedá) okno
+    /// zavrie: po rozrobenej položke sa už nič nemení.
     @objc private func closeTapped() {
+        if let current = run, current.outcome == nil {
+            if !current.isStopped {
+                current.cancel()
+                status.stringValue = L("Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.")
+                return
+            }
+            poll?.invalidate()
+            poll = nil
+            onChange?()
+        }
+        showProgress()
         parent?.endSheet(panel)
     }
+
+    var selftestState: (running: Bool, status: String) { (run != nil, status.stringValue) }
+    func selftestApplyNow() {
+        datePopup.selectItem(at: 1)
+        changed()
+        applyTapped()
+    }
+    func selftestClose() { closeTapped() }
 }
 #endif

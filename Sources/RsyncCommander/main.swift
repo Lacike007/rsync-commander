@@ -1072,6 +1072,7 @@ if (modeFlag("--pane-selftest") != nil) {
           "virtuálny panel: rovnaké názvy z rôznych priečinkov")
     pane.goUp()
     check(!pane.isVirtual && pane.path == base && pane.allNames.sorted() == ["a", "x.txt"], "virtuálny panel: ⌫ späť do priečinka")
+    slowDiskSelftest(base: base, check)
     try? FileManager.default.removeItem(atPath: base)
     // Fronta štartov počas kontroly voľného miesta: poradie, žiadny sa nestratí, rovnaký štart sa ignoruje
     do {
@@ -1088,7 +1089,99 @@ if (modeFlag("--pane-selftest") != nil) {
         check(q.finish() == nil && !q.isBusy && q.pending.isEmpty, "fronta štartov: po poslednom je fronta prázdna")
         check(q.submit(o1) == .runNow, "fronta štartov: po skončení sa rovnaký štart dá spustiť znova")
     }
+    volumeMenuSelftest(check)
     exit(failed == 0 ? 0 : 1)
+}
+
+// Ponuka diskov: mŕtvy disk ju nezastaví a zmiznutý disk sa neotvorí (súčasť --pane-selftest nižšie).
+func volumeMenuSelftest(_ check: (Bool, String) -> Void) {
+    let list = VolumeList.shared
+    let real = (list.list, list.query, list.mounted)
+    let gate = DispatchSemaphore(value: 0)
+    var queries = 0
+    let lock = NSLock()
+    list.list = { [URL(fileURLWithPath: "/Volumes/rsc-zdravy"), URL(fileURLWithPath: "/Volumes/rsc-mrtvy")] }
+    list.query = { url in
+        if url.lastPathComponent == "rsc-mrtvy" {
+            lock.withLock { queries += 1 }
+            gate.wait()
+        }
+        return VolumeList.Volume(path: url.path, name: "Meno " + url.lastPathComponent, external: true, icon: nil)
+    }
+    list.forget()
+    var started = Date()
+    var names = (list.forMenu() ?? []).map(\.name)
+    check(Date().timeIntervalSince(started) < 1.5 && names == ["Meno rsc-zdravy", "rsc-mrtvy"], "ponuka diskov: mŕtvy disk ju nezastaví \(names)")
+    started = Date()
+    _ = list.forMenu()
+    check(Date().timeIntervalSince(started) < 1.5 && lock.withLock { queries } == 1, "ponuka diskov: na mŕtvy disk čaká najviac jedna otázka")
+    gate.signal()
+    let end = Date().addingTimeInterval(5)
+    repeat {
+        names = (list.forMenu() ?? []).map(\.name)
+    } while names.last != "Meno rsc-mrtvy" && Date() < end
+    check(names.last == "Meno rsc-mrtvy", "ponuka diskov: neskorá odpoveď sa ukáže pri ďalšom otvorení")
+    list.mounted = { ["/"] }
+    let pane = FilePane(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    pane.navigate(to: NSTemporaryDirectory())
+    let before = pane.path
+    pane.openVolume("/Volumes/rsc-zdravy")
+    check(pane.path == before && !list.isPresent("/Volumes/rsc-zdravy"), "ponuka diskov: odpojený disk sa neotvorí")
+    for _ in 0..<50 { gate.signal() }
+    (list.list, list.query, list.mounted) = real
+    list.forget()
+}
+
+// Otvorenie priečinka na disku, ktorý neodpovedá (súčasť --pane-selftest).
+func slowDiskSelftest(base: String, _ check: (Bool, String) -> Void) {
+    func spin(_ seconds: Double, until: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !until() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    }
+    let table = [NetworkVolumes.Mount(point: "/", type: "apfs", network: false, source: "a"),
+                 NetworkVolumes.Mount(point: "/System/Volumes/Data", type: "apfs", network: false, source: "b"),
+                 NetworkVolumes.Mount(point: "/Volumes/usb", type: "msdos", network: false, source: "c")]
+    check(!PathProbe.isOutside("/Users/x/a", mounts: table) && !PathProbe.isOutside("/System/Volumes/Data/x", mounts: table)
+            && PathProbe.isOutside("/Volumes/usb/a", mounts: table) && PathProbe.isOutside("/Volumes/USB", mounts: table)
+            && PathProbe.clean("/a//b/./c/../d") == "/a/b/d", "pomalý disk: čo je mimo systémového disku")
+    let slow = base + "/pomaly"
+    for folder in [slow + "/d", base + "/ine"] { try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true) }
+    try? FileManager.default.createSymbolicLink(atPath: base + "/odkaz", withDestinationPath: slow)
+    let real = PathProbe.mounts
+    // Priečinok „pomaly“ sa tvári ako pripojený disk (aj v tvare bez /private).
+    let resolved = realpath(slow, nil).map { pointer -> String in
+        defer { free(pointer) }
+        return String(cString: pointer)
+    } ?? slow
+    PathProbe.mounts = { real() + [NetworkVolumes.Mount(point: resolved, type: "msdos", network: false, source: "t")] }
+    check(PathProbe.isOutside(base + "/odkaz/d") && !PathProbe.isOutside(base + "/ine"), "pomalý disk: rozpozná sa aj cez odkaz")
+    let gate = DispatchSemaphore(value: 0)
+    PathProbe.beforeAnswer = { _ in gate.wait() }
+    let pane = FilePane(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    pane.navigate(to: base + "/ine")
+    var started = Date()
+    pane.navigate(to: slow + "/d")
+    check(Date().timeIntervalSince(started) < 2 && pane.path.hasSuffix("/pomaly/d") && pane.selftestWatchedPath.isEmpty,
+          "pomalý disk: otvorenie nezastaví okno")
+    pane.navigate(to: base + "/ine")
+    let here = pane.path
+    for _ in 0..<10 { gate.signal() }
+    spin(0.5) { false }
+    check(pane.path == here && pane.selftestWatchedPath == here, "pomalý disk: neskorá odpoveď nepohne neskoršou navigáciou \(pane.selftestWatchedPath)")
+    while gate.wait(timeout: .now()) == .success {}
+    started = Date()
+    pane.enterPath(slow + "/nie-je")
+    check(Date().timeIntervalSince(started) < 3 && pane.path.hasSuffix("/nie-je"), "pomalý disk: napísaná cesta nezastaví okno")
+    for _ in 0..<10 { gate.signal() }
+    spin(2) { pane.path == here }
+    check(pane.path == here, "pomalý disk: neexistujúci priečinok po odpovedi vráti späť \(pane.path)")
+    PathProbe.beforeAnswer = nil
+    pane.enterPath(slow + "/nie-je")
+    check(pane.path == here, "pomalý disk: keď disk odpovie, neexistujúci priečinok sa neotvorí")
+    pane.enterPath(slow + "/d")
+    spin(1) { pane.selftestWatchedPath == pane.path }
+    check(pane.path.hasSuffix("/pomaly/d") && pane.selftestWatchedPath == pane.path, "pomalý disk: bežný pripojený disk sa otvorí a sleduje")
+    PathProbe.mounts = real
 }
 
 // Okno Informácie: práva, text z ffprobe (aj nepriateľský), odhad Quick Look, počítanie priečinka: --info-selftest
@@ -4275,6 +4368,73 @@ if (modeFlag("--tools-selftest") != nil) {
           ["3", "true", "755", "555", "true"], "dátum a atribúty")
     try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: attrFile.path)
     try? FileManager.default.removeItem(at: attrDir)
+    // Zmena dátumu na pomalom disku: beží mimo hlavného vlákna, dá sa zastaviť a okno zavrieť.
+    do {
+        _ = NSApplication.shared
+        let slowDir = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-selftest-\(Platform.pid)-attrslow").path
+        try? FileManager.default.createDirectory(atPath: slowDir, withIntermediateDirectories: true)
+        let slowFiles = (0..<4).map { "\(slowDir)/\($0).txt" }
+        for file in slowFiles {
+            FileManager.default.createFile(atPath: file, contents: Data())
+            try? FileManager.default.setAttributes([.modificationDate: fixed], ofItemAtPath: file)
+        }
+        func untouched() -> Int {
+            slowFiles.filter { (try? FileManager.default.attributesOfItem(atPath: $0))?[.modificationDate] as? Date == fixed }.count
+        }
+        func spin(_ seconds: Double, until: () -> Bool) {
+            let end = Date().addingTimeInterval(seconds)
+            while !until() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        }
+        let gate = DispatchSemaphore(value: 0)
+        Attributes.beforeItem = { _ in gate.wait() }
+        let slow = AttributesController(paths: slowFiles)
+        var started = Date()
+        slow.selftestApplyNow()
+        slow.selftestApplyNow()   // druhé spustenie počas behu sa ignoruje
+        check([slow.selftestState.running ? "beží" : "nie", Date().timeIntervalSince(started) < 1 ? "hneď" : "čaká"],
+              ["beží", "hneď"], "atribúty: zmena neblokuje okno")
+        spin(0.3) { false }
+        slow.selftestClose()   // prvé zavretie = zastaviť
+        gate.signal()
+        spin(5) { !slow.selftestState.running }
+        check(["\(slow.selftestState.running)", "\(untouched())"], ["false", "3"], "atribúty: zastavenie po rozrobenej položke")
+        slow.selftestApplyNow()
+        spin(0.3) { false }
+        started = Date()
+        slow.selftestClose()
+        slow.selftestClose()   // disk neodpovedá: okno sa zavrie
+        check([Date().timeIntervalSince(started) < 1 ? "hneď" : "čaká"], ["hneď"], "atribúty: okno sa dá zavrieť, keď disk neodpovedá")
+        for _ in 0..<4 { gate.signal() }
+        spin(0.5) { false }
+        Attributes.beforeItem = nil
+        try? FileManager.default.removeItem(atPath: slowDir)
+    }
+    // Kontrolné súčty priečinka: prechádza sa mimo hlavného vlákna, zatvorenie to zruší.
+    do {
+        _ = NSApplication.shared
+        let sumDir = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-selftest-\(Platform.pid)-sucty").path
+        try? FileManager.default.createDirectory(atPath: sumDir + "/d", withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: sumDir + "/d/a.txt", contents: Data("abc".utf8))
+        func spin(_ seconds: Double, until: () -> Bool) {
+            let end = Date().addingTimeInterval(seconds)
+            while !until() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        }
+        let gate = DispatchSemaphore(value: 0)
+        ChecksumController.walkHook = { gate.wait() }
+        let started = Date()
+        let slow = ChecksumController(folder: sumDir, names: ["d"], directories: ["d"])
+        check([Date().timeIntervalSince(started) < 2 ? "hneď" : "čaká", "\(slow.selftestRows.count)"], ["hneď", "0"], "súčty: okno sa otvorí hneď")
+        gate.signal()
+        spin(10) { slow.selftestRows.first?.actual != nil }
+        check(slow.selftestRows.map(\.name), ["d/a.txt"], "súčty: po prejdení sa spočítajú")
+        let closed = ChecksumController(folder: sumDir, names: ["d"], directories: ["d"])
+        closed.selftestClose()
+        gate.signal()
+        spin(0.5) { false }
+        check(["\(closed.selftestRows.count)"], ["0"], "súčty: po zatvorení sa neskorá odpoveď ignoruje")
+        ChecksumController.walkHook = nil
+        try? FileManager.default.removeItem(atPath: sumDir)
+    }
     // Sériová konzola: výber portov, rýchlosť podľa čitateľnosti odpovede, skript pre terminál, skutočný port cez pty.
     check([SerialConsole.describe(path: "/dev/cu.usbserial-1420", product: nil, vendorID: 0x0403)?.title ?? "nil",
            SerialConsole.describe(path: "/dev/cu.usbmodem14101", product: "Cisco USB Console", vendorID: 0x05A6)?.title ?? "nil",

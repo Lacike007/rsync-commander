@@ -1086,6 +1086,11 @@ EN = {
     "Nájde počítače v miestnej sieti, ktoré ohlasujú SSH alebo zdieľanie súborov (Bonjour / mDNS)": "Finds computers on the local network that announce SSH or file sharing (Bonjour / mDNS)",
     "V sieti sa nič nenašlo (SSH, SMB)": "Nothing found on the network (SSH, SMB)",
     "Aj všetko v označených priečinkoch": "Also everything inside the selected folders",
+    "Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.": "Stopping… If the disk does not answer, you can close the window.",
+    "Disk neodpovedá": "The disk is not answering",
+    "Peňaženka neodpovedá – či je kľúč uložený, sa nedá zistiť.": "The keyring does not answer – it is unknown whether the key is stored.",
+    "Disk už nie je pripojený": "The disk is no longer connected",
+    "Premenovanie na serveri ešte beží – okno sa zavrie, keď skončí.": "The rename on the server is still running – the window closes when it finishes.",
     "Atribúty sa menia na tomto počítači": "Attributes Are Changed on This Computer",
     "Dátum zmeny:": "Date modified:",
     "Len na čítanie:": "Read-only:",
@@ -6229,14 +6234,57 @@ class Secrets:
     def exists(account: str) -> bool:
         return Secrets.get(account) is not None
 
+    # Prítomnosť záznamu pre vlákno okna: secret-tool môže čakať na odomknutie peňaženky až 30 s. Pamätá sa len
+    # „je tam“ (nikdy samotné tajomstvo); „nie je“, chyba či zamknutá peňaženka sa nepamätajú.
+    PRESENCE_WAIT = 0.5
+    _present: "set[str]" = set()
+    _looking: dict = {}
+    _lock = threading.Lock()
+
+    @staticmethod
+    def forget(account: str) -> None:
+        with Secrets._lock:
+            Secrets._present.discard(account)
+            Secrets._looking.pop(account, None)   # rozbehnuté hľadanie už nič nezapamätá
+
+    @staticmethod
+    def presence(account: str) -> bool | None:
+        """True = je uložený, False = nie je alebo sa peňaženka nedá čítať, None = ešte neodpovedala."""
+        if ON_WINDOWS:   # Správca poverení je miestny a rýchly
+            return WindowsCredentials.get(account) is not None
+        with Secrets._lock:
+            if account in Secrets._present:
+                return True
+            pending = Secrets._looking.get(account)
+            if pending is None:
+                box: list = []
+
+                def work() -> None:
+                    found = any(Secrets._run(["lookup", "service", service, "account", account])[1].strip()
+                                for service in (Secrets.SERVICE, Secrets.OLD_SERVICE))
+                    with Secrets._lock:
+                        box.append(found)
+                        if Secrets._looking.get(account) is not None and Secrets._looking[account][1] is box:
+                            del Secrets._looking[account]
+                            if found:
+                                Secrets._present.add(account)
+
+                pending = Secrets._looking[account] = (threading.Thread(target=work, daemon=True), box)
+                pending[0].start()
+        pending[0].join(Secrets.PRESENCE_WAIT)
+        return pending[1][0] if pending[1] else None
+
     @staticmethod
     def set(account: str, password: str) -> bool:
         if not password or "\n" in password:
             return False
         if ON_WINDOWS:
             return WindowsCredentials.set(account, password)
-        return Secrets._run(["store", f"--label=Rsync Commander: {account}", "service", Secrets.SERVICE, "account", account],
+        Secrets.forget(account)
+        done = Secrets._run(["store", f"--label=Rsync Commander: {account}", "service", Secrets.SERVICE, "account", account],
                             password)[0] == 0
+        Secrets.forget(account)
+        return done
 
     @staticmethod
     def server_accounts() -> list[str]:
@@ -6268,7 +6316,9 @@ class Secrets:
         if ON_WINDOWS:
             return WindowsCredentials.delete(account)
         Secrets._run(["clear", "service", Secrets.OLD_SERVICE, "account", account])
-        return Secrets._run(["clear", "service", Secrets.SERVICE, "account", account])[0] == 0
+        done = Secrets._run(["clear", "service", Secrets.SERVICE, "account", account])[0] == 0
+        Secrets.forget(account)
+        return done
 
 
 class CloudKeys:
@@ -7130,6 +7180,136 @@ class PaneTable(QTableView):
     def focusInEvent(self, event) -> None:  # noqa: N802
         self.focused.emit()
         super().focusInEvent(event)
+
+
+class Volume:
+    """Údaje jedného disku pre ponuku, zistené vo vlákne (metódy ako QStorageInfo)."""
+
+    def __init__(self, root: str, name: str = "", valid: bool = True, ready: bool = True, fstype: bytes = b"") -> None:
+        self._values = (root, name, valid, ready, fstype)
+
+    def rootPath(self) -> str: return self._values[0]
+    def name(self) -> str: return self._values[1]
+    def displayName(self) -> str: return self._values[1] or self._values[0]
+    def isValid(self) -> bool: return self._values[2]
+    def isReady(self) -> bool: return self._values[3]
+    def fileSystemType(self) -> bytes: return self._values[4]
+
+
+def volume_roots() -> list[tuple[str, bytes]]:
+    """(prípojný bod, typ) z tabuľky systému – bez prístupu na disky, mŕtvy server nič nezdrží. Vyberá to isté, čo
+    QStorageInfo.mountedVolumes() (ten sa volať nedá: počas čakania na disk nepustí ostatné vlákna Pythonu)."""
+    if sys.platform == "win32":
+        import ctypes
+        bits = ctypes.windll.kernel32.GetLogicalDrives()
+        return [(f"{chr(65 + i)}:/", b"") for i in range(26) if bits & (1 << i)]
+    mounts = system_mounts()
+    if not mounts:   # bez /proc/self/mountinfo (vývoj na macOS)
+        return [(v.rootPath(), bytes(v.fileSystemType())) for v in QStorageInfo.mountedVolumes()]
+    found: dict = {}
+    for root, kind, _source in mounts:
+        if kind == "rootfs" or root.startswith(("/dev", "/proc", "/sys", "/var/run", "/var/lock", "/var/lib", "/boot", "/snap")) \
+                or (root.startswith("/run") and not root.startswith("/run/media")):
+            continue
+        if kind in ("tmpfs", "squashfs", "overlay", "devtmpfs", "efivarfs", "autofs"):
+            continue
+        found[root] = kind.encode()
+    return list(found.items())
+
+
+def query_volume(root: str, kind: bytes) -> "Volume":
+    """Meno a stav disku; na mŕtvom disku visí – volá sa len vo vlastnom vlákne."""
+    info = QStorageInfo(root)
+    ready = info.isValid() and info.isReady()
+    # Ako mountedVolumes(): súborový systém bez veľkosti (pseudo) sa neukazuje.
+    if ready and not ON_WINDOWS and root != "/" and info.bytesTotal() <= 0:
+        ready = False
+    return Volume(info.rootPath() if ON_WINDOWS else root, info.name(), info.isValid(), ready, bytes(info.fileSystemType()) or kind)
+
+
+class DiskList:
+    """Disky pre ponuku priečinkov a diskov: zisťujú sa vo vlákne, okno čaká najviac WAIT a inak ukáže posledný
+    známy zoznam. Disk, ktorý neodpovedá, má najviac jedno čakajúce vlákno."""
+    WAIT = 0.4       # ako dlho čaká ponuka
+    ANSWER = 0.25    # ako dlho čaká zisťovanie na všetky disky spolu
+
+    def __init__(self) -> None:
+        self.result: tuple | None = None          # (disky, gvfs priečinky)
+        self.running: threading.Event | None = None
+        self.waiting: dict = {}                   # kľúč -> (vlákno, schránka s odpoveďou)
+        self.known: dict = {}                     # kľúč -> posledná odpoveď
+
+    def _ask(self, key: str, work) -> tuple:
+        pending = self.waiting.get(key)
+        if pending is None or not pending[0].is_alive():
+            box: list = []
+
+            def run() -> None:
+                try:
+                    box.append(work())
+                except Exception:  # noqa: BLE001 – disk sa nedal prečítať
+                    box.append(None)
+
+            pending = (threading.Thread(target=run, daemon=True), box)
+            self.waiting[key] = pending
+            pending[0].start()
+        return pending
+
+    def _scan(self, gvfs: Path, done: threading.Event) -> None:
+        try:
+            asked = [(root, kind, self._ask("v:" + root, lambda r=root, k=kind: query_volume(r, k))) for root, kind in volume_roots()]
+            network = self._ask("g:" + str(gvfs), lambda: sorted(os.listdir(gvfs)) if gvfs.is_dir() else [])
+            deadline = time.monotonic() + self.ANSWER
+            for pending in [network, *(a[2] for a in asked)]:
+                pending[0].join(max(0.0, deadline - time.monotonic()))
+
+            def answer(key: str, pending: tuple, fallback):
+                if pending[1] and pending[1][0] is not None:
+                    self.known[key] = pending[1][0]
+                return self.known.get(key, fallback)
+
+            volumes = [answer("v:" + root, pending, Volume(root, os.path.basename(root.rstrip("/")), fstype=kind))
+                       for root, kind, pending in asked]
+            names = answer("g:" + str(gvfs), network, [])
+            self.result = (volumes, [(name, str(gvfs / name)) for name in names])
+        finally:
+            done.set()
+
+    def get(self, gvfs: Path) -> tuple[tuple | None, bool]:
+        """(posledný známy zoznam alebo None, je z tohto zisťovania)."""
+        done = self.running
+        if done is None or done.is_set():
+            done = self.running = threading.Event()
+            threading.Thread(target=self._scan, args=(gvfs, done), daemon=True).start()
+        fresh = done.wait(self.WAIT)
+        return self.result, fresh
+
+
+DISKS = DiskList()
+
+
+def disk_present(root: str, gvfs: Path, limit: float = 1.0) -> bool | None:
+    """Je disk z ponuky ešte pripojený? Pýta sa pri kliknutí. None = neodpovedá."""
+    if ON_WINDOWS:
+        if len(root) <= 3 and root[1:2] == ":":
+            import ctypes
+            return bool(ctypes.windll.kernel32.GetLogicalDrives() & (1 << (ord(root[0].upper()) - 65)))
+        return True
+    if path_under(root, str(gvfs)) and root != str(gvfs):
+        box: list = []
+
+        def run() -> None:
+            try:
+                box.append(os.path.basename(root) in os.listdir(gvfs))
+            except OSError:
+                box.append(False)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        thread.join(limit)
+        return box[0] if box else None
+    mounts = system_mounts()
+    return any(m[0] == root for m in mounts) if mounts else True
 
 
 class EjectMenu(QMenu):
@@ -9107,7 +9287,9 @@ class Pane(QWidget):
                 action.setToolTip(plain(item["path"]))
         disks = []
         ejectable = []
-        for volume in QStorageInfo.mountedVolumes():
+        listed, fresh = DISKS.get(MainWindow.gvfs_folder())
+        volumes, network = listed or ([], [])
+        for volume in volumes:
             root = volume.rootPath()
             if ON_WINDOWS:
                 # Disky podľa písmen, aj pripojené sieťové: „Názov (C:)“ ako v Prieskumníkovi.
@@ -9125,28 +9307,30 @@ class Pane(QWidget):
             if root.startswith(("/media/", "/run/media/", "/mnt/")):
                 ejectable.append((volume.displayName() or root, root))
         # Disky zo siete pripojené cez gio (SMB, AFP, NFS).
-        gvfs = MainWindow.gvfs_folder()
-        if gvfs.is_dir():
-            network = [(name, str(gvfs / name)) for name in sorted(os.listdir(gvfs))]
-            disks += network
-            ejectable += network
+        disks += network
+        ejectable += network
         # Sieťové disky, ktoré appka pripojila a ktoré sa odpojili: znova len na klik, nikdy samy.
-        again = NETWORK_MOUNTS.reconnectable() if NETWORK_MOUNTS is not None else []
+        again = []
+        if NETWORK_MOUNTS is not None:
+            # Keď disky neodpovedali, stav sa neprekontroluje (čítal by gvfs v okne): len to, čo už o sebe vieme.
+            again = NETWORK_MOUNTS.reconnectable() if fresh else [i for i in NETWORK_MOUNTS.items if i["state"] == "unmounted"]
         # Vysunutie externých a sieťových diskov cez gio (ako na macOS); na Windowse cez cfgmgr32 (WindowsEject), bez gio tlačidlá nie sú.
         can_eject = ON_WINDOWS or bool(shutil.which("gio"))
         searching = ON_WINDOWS and Pane._windows_eject_cache["time"] == 0.0   # prvé zistenie ešte nedobehlo
         self._eject_rows, self._eject_hint = [], None
-        if disks or again or searching:
+        if disks or again or searching or listed is None:
             menu.addSection(T("Disky"))
             metrics = menu.fontMetrics()
             for title, root in disks:
                 # Veľmi dlhý názov sa skráti v strede, inak by ponuka (a s ňou ⏏) presiahla obrazovku.
                 shown = metrics.elidedText(" ".join(title.split()), Qt.TextElideMode.ElideMiddle, min(metrics.averageCharWidth() * 60, self.screen().availableGeometry().width() // 2))
-                action = menu.addAction(themed("drive-harddisk"), shown.replace("&", "&&"), lambda p=root: self.navigate(p))
+                action = menu.addAction(themed("drive-harddisk"), shown.replace("&", "&&"), lambda p=root: self.open_disk(p))
                 action.setToolTip(plain(root if shown == title else f"{title}\n{root}"))
                 self._eject_rows.append((action, title, root))
                 if can_eject and (title, root) in ejectable:
-                    menu.add_eject(action, lambda t=title, p=root: self.eject_volume(t, p))
+                    menu.add_eject(action, lambda t=title, p=root: self.eject_listed(t, p))
+            if listed is None:   # ani prvé zistenie ešte nedobehlo
+                menu.addAction(T("Hľadám disky…")).setEnabled(False)
             for item in again:
                 action = menu.addAction(themed("network-server"), T("Pripojiť znova: %s") % item["title"],
                                         lambda i=item: (self.window_ref.set_active(self), NETWORK_MOUNTS.reconnect(i, self.window_ref)))
@@ -9200,7 +9384,23 @@ class Pane(QWidget):
         self._eject_hint = None
         for action, title, root in self._eject_rows:
             if root[:1].upper() in cache["letters"] and action not in self.favorites_menu.ejectable_actions():
-                self.favorites_menu.add_eject(action, lambda t=title, p=root: self.eject_volume(t, p))
+                self.favorites_menu.add_eject(action, lambda t=title, p=root: self.eject_listed(t, p))
+
+    def _disk_still_there(self, root: str) -> bool:
+        """Zoznam v ponuke môže byť starší: pred otvorením či vysunutím sa disk overí znova."""
+        present = disk_present(root, MainWindow.gvfs_folder())
+        if present:
+            return True
+        self.window_ref.warn(T("Disk neodpovedá") if present is None else T("Disk už nie je pripojený"), root)
+        return False
+
+    def open_disk(self, root: str) -> None:
+        if self._disk_still_there(root):
+            self.navigate(root)
+
+    def eject_listed(self, title: str, root: str) -> None:
+        if self._disk_still_there(root):
+            self.eject_volume(title, root)
 
     def eject_volume(self, title: str, root: str) -> None:
         """Vysunie disk cez `gio mount -e`; panely, ktoré sú na ňom, sa najprv vrátia domov, inak by bol „používaný“."""
@@ -9924,16 +10124,43 @@ def desktop_entry(name: str) -> dict | None:
     return None
 
 
+OPEN_WITH_LIMIT = 3.0   # najviac toľko sekúnd spolu smie ponuka čakať na typy a aplikácie
+
+
+def file_types(paths: list[str], deadline: float) -> list[str] | None:
+    """Rôzne typy MIME daných súborov. Na sieťovom disku sa určí len podľa mena (obsah sa nečíta); None = nestihlo sa."""
+    mounts = system_mounts()
+    database = QMimeDatabase()
+    types: list[str] = []
+    for path in paths:
+        if time.monotonic() > deadline:
+            return None
+        if touch_unsafe(path, mounts):
+            mime = database.mimeTypeForFile(path, QMimeDatabase.MatchMode.MatchExtension).name()
+        else:
+            mime = database.mimeTypeForFile(path).name()
+        if mime not in types:
+            types.append(mime)
+    return types
+
+
 def open_with_apps(paths: list[str]) -> tuple[list[dict], str]:
-    """Aplikácie, ktoré vedia otvoriť všetky dané súbory (podľa typu MIME), a meno predvolenej (.desktop)."""
+    """Aplikácie, ktoré vedia otvoriť všetky dané súbory (podľa typu MIME), a meno predvolenej (.desktop).
+    Na každý typ jeden dotaz; keď sa všetko nestihne do OPEN_WITH_LIMIT, zoznam je prázdny (ostane „Iná aplikácia…“)."""
     if ON_WINDOWS or not shutil.which("gio"):
+        return [], ""
+    deadline = time.monotonic() + OPEN_WITH_LIMIT
+    types = file_types(paths, deadline)
+    if types is None:
         return [], ""
     common: list[str] | None = None
     default = ""
-    for path in paths:
-        mime = QMimeDatabase().mimeTypeForFile(path).name()
+    for mime in types:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return [], ""
         try:
-            text = subprocess.run(["gio", "mime", mime], capture_output=True, text=True, timeout=5).stdout  # console-ok: not on Windows (gio)
+            text = subprocess.run(["gio", "mime", mime], capture_output=True, text=True, timeout=left).stdout  # console-ok: not on Windows (gio)
         except (OSError, subprocess.TimeoutExpired):
             return [], ""
         names, collecting = [], False
@@ -9945,9 +10172,10 @@ def open_with_apps(paths: list[str]) -> tuple[list[dict], str]:
             elif collecting:
                 names.append(line.strip())
         if not default:
+            left = deadline - time.monotonic()
             try:
                 default = subprocess.run(["xdg-mime", "query", "default", mime], capture_output=True, text=True,  # console-ok: not on Windows (xdg-mime)
-                                         timeout=5).stdout.strip() if shutil.which("xdg-mime") else ""
+                                         timeout=left).stdout.strip() if left > 0 and shutil.which("xdg-mime") else ""
             except (OSError, subprocess.TimeoutExpired):
                 default = ""
             if not default:
@@ -14328,6 +14556,11 @@ class MultiRenameDialog(QDialog):
         self.ai_running = False
         self.ai_cancelled = False
         self.ai_confirmed = False
+        # Premenovanie na serveri, ktoré práve beží vo vlákne (None = nebeží).
+        self.renaming: dict | None = None
+        self.rename_poll = QTimer(self)
+        self.rename_poll.setInterval(100)
+        self.rename_poll.timeout.connect(self._rename_finished)
         self.wants_api_settings = False
         self.setWindowTitle(T("Hromadné premenovanie (%d)") % len(names))
         self.ai_batch.connect(self._ai_batch_done)
@@ -14490,6 +14723,8 @@ class MultiRenameDialog(QDialog):
     # Náhľad
 
     def preview(self) -> None:
+        if self.renaming is not None:
+            return  # názvy sa už premenúvajú, tabuľka a tlačidlo sa nesmú zmeniť
         def number(field: QLineEdit, default: int, low: int, high: int) -> int:
             text = field.text().strip()
             try:
@@ -14593,6 +14828,8 @@ class MultiRenameDialog(QDialog):
         threading.Thread(target=work, daemon=True).start()
 
     def _ai_batch_done(self, number: int, ok: bool, result) -> None:
+        if self.renaming is not None:
+            return
         if number == -1:
             self.status.setText(T("AI číta súbory %s–%s z %s…") % (result[0], result[1], len(self.names)))
             return
@@ -14612,6 +14849,11 @@ class MultiRenameDialog(QDialog):
             self.status.setText(T("AI navrhla názvy (%s) – skontrolujte ich v tabuľke a potom Premenovať.") % self.ai_found + " " + self.status.text())
 
     def reject(self) -> None:
+        # Skript na serveri sa v polovici prerušiť nedá (ostali by dočasné názvy a chyba by sa nezobrazila): okno počká
+        # na výsledok, najdlhšie po časový limit ssh.
+        if self.renaming is not None:
+            self.status.setText(T("Premenovanie na serveri ešte beží – okno sa zavrie, keď skončí."))
+            return
         self.ai_cancelled = True
         super().reject()
 
@@ -14619,7 +14861,7 @@ class MultiRenameDialog(QDialog):
 
     def rename(self) -> None:
         pairs = [(old, new) for old, new in zip(self.names, self.results) if old != new]
-        if not pairs or any(self.problems):
+        if self.renaming is not None or not pairs or any(self.problems):
             return
         self.ai_cancelled = True  # ďalšie dávky sa už do AI neposielajú
         steps = rename_steps(pairs)
@@ -14631,9 +14873,8 @@ class MultiRenameDialog(QDialog):
             host = split_remote(self.folder)[0]
             script = rename_script(steps, rename_undo(pairs, steps),
                                    lambda name: MainWindow._remote_arg(split_remote(child_of(self.folder, name))[1]))
-            code, output = self.parent()._ssh(host, "sh -c " + shlex.quote(script))
-            self.failure = None if code == 0 else T("Niektorý z nových názvov už v priečinku existuje.") if code == 17 \
-                else (output or f"ssh {code}")
+            self._rename_remote(host, "sh -c " + shlex.quote(script))
+            return
         else:
             for old, new in steps:
                 try:
@@ -14651,6 +14892,34 @@ class MultiRenameDialog(QDialog):
                             except OSError:
                                 pass
                     break
+        self.accept()
+
+    def _rename_remote(self, host: str, command: str) -> None:
+        """Príkaz na serveri vo vlákne (pomalý či nedostupný server okno nezastaví); ovládanie je zatiaľ vypnuté."""
+        window = self.parent()
+        run = {"result": None}
+        self.renaming = run
+        for widget in self.findChildren(QWidget):
+            if isinstance(widget, (QLineEdit, QComboBox, QCheckBox, QPushButton)):
+                widget.setEnabled(False)
+
+        def work() -> None:
+            try:
+                run["result"] = window._ssh(host, command)
+            except Exception as error:  # noqa: BLE001 – okno nesmie ostať navždy „v behu“
+                run["result"] = (1, str(error) or type(error).__name__)
+
+        threading.Thread(target=work, daemon=True).start()
+        self.rename_poll.start()
+
+    def _rename_finished(self) -> None:
+        if self.renaming is None or self.renaming["result"] is None:
+            return
+        self.rename_poll.stop()
+        code, output = self.renaming["result"]
+        self.renaming = None
+        self.failure = None if code == 0 else T("Niektorý z nových názvov už v priečinku existuje.") if code == 17 \
+            else (output or f"ssh {code}")
         self.accept()
 
 
@@ -15032,6 +15301,7 @@ class ChecksumDialog(QDialog):
     (SHA256SUMS, x.iso.sha256 …) sa rovno overí."""
     FILE_LIMIT = 5000
     computed = Signal(int, int, object)   # beh, riadok, súčet (None = nedá sa prečítať)
+    walked = Signal(int, list)            # beh, súbory z prejdených priečinkov
     finished_run = Signal(int, str)       # beh, správa
     list_loaded = Signal(str, str)        # názov, obsah
 
@@ -15108,13 +15378,21 @@ class ChecksumDialog(QDialog):
         layout.addWidget(self.table, 1)
         layout.addLayout(bottom)
         self.computed.connect(self._computed)
+        self.walked.connect(self._walked)
         self.finished_run.connect(self._finished)
         self.list_loaded.connect(self._apply_list)
 
+        # Priečinky, ktoré treba ešte prejsť (názvy, priečinky); prechádzajú sa vo vlákne výpočtu.
+        self.to_walk: tuple | None = None
         if len(names) == 1 and names[0] not in directories and Checksum.is_list_file(names[0]):
             self.load_list(names[0])
         else:
-            self.rows = [{"name": n, "expected": None, "actual": None, "failed": False} for n in self.expand(names, directories)]
+            if not self.remote and any(n in directories for n in names):
+                self.to_walk = (list(names), set(directories))
+                names = []
+            elif self.remote:
+                names = [n for n in names if n not in directories]
+            self.rows = [{"name": n, "expected": None, "actual": None, "failed": False} for n in names[:self.FILE_LIMIT]]
             self._prefill_from_clipboard()
             self.compute()
 
@@ -15131,7 +15409,7 @@ class ChecksumDialog(QDialog):
         except ValueError:
             return False
 
-    def expand(self, names: list[str], directories: set[str]) -> list[str]:
+    def expand(self, names: list[str], directories: set[str], cancelled=lambda: False) -> list[str]:
         """Lokálne priečinky sa prejdú aj s podpriečinkami (skryté a odkazy sa preskočia); na serveri len označené súbory."""
         result: list[str] = []
         for name in names:
@@ -15140,6 +15418,8 @@ class ChecksumDialog(QDialog):
             elif not self.remote:
                 found = []
                 for where, dirs, files in os.walk(self.local_path(name), onerror=lambda _e: None):
+                    if cancelled():
+                        return []
                     dirs[:] = sorted(d for d in dirs if not d.startswith("."))
                     relative = os.path.relpath(where, self.folder).replace(os.sep, "/")
                     for file in files:
@@ -15161,7 +15441,23 @@ class ChecksumDialog(QDialog):
         for row in self.rows:
             row["actual"], row["failed"] = None, False
         self.fill()
+        if self.to_walk is not None:
+            self.running = True
+            self.update_state()
+            self.status.setText(T("Počítam…"))
+            names, directories = self.to_walk
+
+            def walk() -> None:
+                found = self.expand(names, directories, lambda: run != self.run)
+                if run == self.run:
+                    try:
+                        self.walked.emit(run, found)
+                    except RuntimeError:
+                        pass  # okno medzitým zaniklo
+            threading.Thread(target=walk, daemon=True).start()
+            return
         if not self.rows:
+            self.running = False
             self.update_state()
             return
         self.running = True
@@ -15209,6 +15505,13 @@ class ChecksumDialog(QDialog):
                 self.computed.emit(run, index, Checksum.file(path, algorithm, lambda: run != self.run))
             self.finished_run.emit(run, "")
         threading.Thread(target=local, daemon=True).start()
+
+    def _walked(self, run: int, names: list) -> None:
+        if run != self.run or self.to_walk is None:
+            return
+        self.to_walk = None
+        self.rows = [{"name": n, "expected": None, "actual": None, "failed": False} for n in names]
+        self.compute()
 
     def _computed(self, run: int, index: int, value) -> None:
         if run != self.run:
@@ -15369,6 +15672,10 @@ class ChecksumDialog(QDialog):
         items = Checksum.parse_list(text, Checksum.default_name(name))
         # Názvy s „..“ alebo absolútnou cestou nepreberáme – overujú sa len súbory v tomto priečinku.
         items = [(h, n) for h, n in items if Checksum.safe_name(n) and self.inside(n)]
+        if self.to_walk is not None:   # súbor so súčtami vybraný, kým sa ešte prechádzali priečinky
+            self.to_walk = None
+            self.run += 1
+            self.running = False
         if not items:
             self.rows = []
             self.fill()
@@ -16576,7 +16883,9 @@ class AIAPI:
     @staticmethod
     def ready() -> bool:
         provider = AIAPI.provider()
-        return AIAPI.enabled() and bool(AIAPI.model(provider)) and (not AIAPI.needs_key(provider) or AIAPI.key(provider) is not None)
+        # Kým peňaženka neodpovedala (None), AI sa neskrýva: zapol ju používateľ a chýbajúci kľúč ohlási až odoslanie.
+        return AIAPI.enabled() and bool(AIAPI.model(provider)) and (
+            not AIAPI.needs_key(provider) or Secrets.presence(AIAPI.key_account(provider)) is not False)
 
     @staticmethod
     def base_allowed(text: str) -> bool:
@@ -18203,7 +18512,11 @@ class AIAPISettingsTab(QWidget):
         self.model_box.setCurrentText(AIAPI.model(provider))
         self.model_box.blockSignals(False)
         self.key_field.clear()
-        if AIAPI.key(provider) is not None:
+        stored = Secrets.presence(AIAPI.key_account(provider))
+        if stored is None:
+            self.key_status.setText(T("Peňaženka neodpovedá – či je kľúč uložený, sa nedá zistiť."))
+            self.key_status.setStyleSheet("color: #c77700")
+        elif stored:
             self.key_status.setText(T("✓ Kľúč je uložený (%s).") % self.store())
             self.key_status.setStyleSheet("color: #2e9d4a")
         else:
@@ -20313,12 +20626,19 @@ class Attributes:
             return None
 
     @staticmethod
-    def expand(paths: list[str], recursive: bool) -> list[str]:
+    def expand(paths: list[str], recursive: bool, stop: "threading.Event | None" = None, found=None) -> list[str]:
+        """`stop` preruší prechádzanie (volajúci vtedy nič nemení), `found(počet)` hlási priebeh."""
         result = []
         for path in paths:
+            if stop is not None and stop.is_set():
+                break
             result.append(path)
             if recursive and os.path.isdir(path) and not os.path.islink(path):
                 for where, dirs, files in os.walk(path):
+                    if stop is not None and stop.is_set():
+                        return result
+                    if found is not None:
+                        found(len(result))
                     for name in dirs + files:
                         result.append(os.path.join(where, name))
                         if len(result) >= Attributes.LIMIT:
@@ -20341,10 +20661,19 @@ class Attributes:
 
     @staticmethod
     def apply(paths: list[str], date: str = "keep", when: float = 0.0, read_only: str = "keep", hidden: str = "keep",
-              executable: str = "keep", recursive: bool = False) -> dict:
-        """date: keep | now | exif | fixed (s `when`); ostatné: keep | on | off. Vráti počty a zlyhané cesty."""
-        outcome = {"changed": 0, "without_exif": 0, "failed": []}
-        for path in Attributes.expand(paths, recursive):
+              executable: str = "keep", recursive: bool = False, stop: "threading.Event | None" = None,
+              progress=None) -> dict:
+        """date: keep | now | exif | fixed (s `when`); ostatné: keep | on | off. Vráti počty a zlyhané cesty.
+        `stop` sa pozrie pred každou položkou (`stopped` vo výsledku), `progress(hotovo, spolu, zmenené)` hlási priebeh
+        (pri zostavovaní zoznamu spolu = 0 a hotovo = počet nájdených)."""
+        outcome = {"changed": 0, "without_exif": 0, "failed": [], "stopped": False}
+        # Zoznam sa zostaví celý pred prvou zmenou: čo pribudne počas behu, sa už nemení.
+        items = Attributes.expand(paths, recursive, stop, None if progress is None else lambda count: progress(count, 0, 0))
+        for index, path in enumerate(items):
+            if stop is not None and stop.is_set():
+                break
+            if progress is not None:
+                progress(index, len(items), outcome["changed"])
             try:
                 info = os.lstat(path)
             except OSError:
@@ -20400,14 +20729,22 @@ class Attributes:
                 continue
             if new_time is not None or mode != original or (hidden != "keep" and (ON_WINDOWS or sys.platform == "darwin")):
                 outcome["changed"] += 1
+        outcome["stopped"] = stop is not None and stop.is_set()
         return outcome
 
 
 class AttributesDialog(QDialog):
     def __init__(self, parent: QWidget, paths: list[str]) -> None:
         super().__init__(parent)
-        self.paths = paths
+        self.paths = list(paths)
         self.changed_any = False
+        # Bežiaca zmena (None = nebeží). Pracovné vlákno píše len do tohto slovníka, okno ho číta časovačom –
+        # zatvorené okno tak nemá kto osloviť.
+        self.running: dict | None = None
+        self.locked: list = []
+        self.poll = QTimer(self)
+        self.poll.setInterval(100)
+        self.poll.timeout.connect(self.show_progress)
         self.setWindowTitle(T("Zmeniť dátum a atribúty"))
         title = QLabel(T("Zmeniť dátum a atribúty"))
         font = title.font()
@@ -20450,6 +20787,7 @@ class AttributesDialog(QDialog):
         close = QPushButton(T("Zavrieť"))
         close.setAutoDefault(False)
         close.clicked.connect(self.reject)
+        self.close_button = close
         self.apply_button = QPushButton(T("Použiť"))
         self.apply_button.setDefault(True)
         self.apply_button.clicked.connect(self.apply)
@@ -20474,16 +20812,76 @@ class AttributesDialog(QDialog):
         self.apply_button.setEnabled(self.date.currentIndex() != 0 or any(c.currentIndex() for c in self.switches.values()))
 
     def apply(self) -> None:
-        outcome = Attributes.apply(self.paths, ("keep", "now", "exif", "fixed")[self.date.currentIndex()],
-                                   self.when.dateTime().toSecsSinceEpoch(), self.choice("read_only"), self.choice("hidden"),
-                                   self.choice("executable"), self.recursive.isChecked() and self.recursive.isEnabled())
+        """Zmena beží vo vlákne (pomalý alebo mŕtvy disk okno nezastaví); počas nej sa dá len zastaviť."""
+        if self.running is not None:
+            return
+        paths = list(self.paths)
+        options = (("keep", "now", "exif", "fixed")[self.date.currentIndex()], self.when.dateTime().toSecsSinceEpoch(),
+                   self.choice("read_only"), self.choice("hidden"), self.choice("executable"),
+                   self.recursive.isChecked() and self.recursive.isEnabled())
+        run = {"stop": threading.Event(), "done": 0, "total": 0, "changed": 0, "outcome": None, "error": "", "finished": False}
+        self.running = run
+        controls = [self.date, self.when, self.recursive, self.apply_button, *self.switches.values()]
+        self.locked = [widget for widget in controls if widget.isEnabled()]
+        for widget in self.locked:
+            widget.setEnabled(False)
+        self.close_button.setText(T("Zastaviť"))
+        self.status.setText(T("položiek: %d") % len(paths))
+
+        def work() -> None:
+            try:
+                run["outcome"] = Attributes.apply(paths, *options, stop=run["stop"], progress=lambda done, total, changed:
+                                                  run.update(done=done, total=total, changed=changed))
+            except Exception as error:  # noqa: BLE001 – okno nesmie ostať navždy „v behu“
+                run["error"] = str(error) or type(error).__name__
+            run["finished"] = True
+
+        threading.Thread(target=work, daemon=True).start()
+        self.poll.start()
+
+    def show_progress(self) -> None:
+        run = self.running
+        if run is None:
+            return
+        if not run["finished"]:
+            if not run["stop"].is_set():
+                self.status.setText(T("%d z %d") % (run["done"], run["total"]) if run["total"]
+                                    else T("položiek: %d") % max(run["done"], len(self.paths)))
+            return
+        self.poll.stop()
+        self.running = None
+        for widget in self.locked:
+            widget.setEnabled(True)
+        self.close_button.setText(T("Zavrieť"))
+        self.update_state()
+        outcome = run["outcome"]
+        if outcome is None:
+            self.changed_any = True
+            self.status.setText(T("Chyba: %s") % run["error"])
+            return
         self.changed_any = self.changed_any or outcome["changed"] > 0
         text = T("Zmenené: %d") % outcome["changed"]
+        if outcome["stopped"]:
+            text = T("Zastavené.") + " " + text
         if outcome["without_exif"]:
             text += " · " + T("bez dátumu v EXIF: %d") % outcome["without_exif"]
         if outcome["failed"]:
             text += " · " + T("nepodarilo sa: %d (napr. %s)") % (len(outcome["failed"]), os.path.basename(outcome["failed"][0]))
         self.status.setText(text)
+
+    def reject(self) -> None:
+        """Zavretie počas zmeny ju najprv zastaví a výsledok ostane v okne. Druhé zavretie (disk neodpovedá) okno
+        zavrie: vlákno po rozrobenej položke už nič nemení."""
+        run = self.running
+        if run is not None and not run["finished"]:
+            if not run["stop"].is_set():
+                run["stop"].set()
+                self.status.setText(T("Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť."))
+                return
+            self.changed_any = True
+        elif run is not None:
+            self.show_progress()
+        super().reject()
 
 
 class NearbySearch(QObject):
