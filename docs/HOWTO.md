@@ -1118,8 +1118,15 @@ Apple M4, 24 GB RAM, Ollama 0.40.25, English → Slovak:
 - **Short business texts** (8 sentences): 4B took 8 s, 12B 23 s. 4B mixes in Czech words and wrong genders, 12B is nearly right.
 - **36 subtitles:** 4B about 23 s.
 - **Moby Dick** (Project Gutenberg EPUB), chapter 1 with 12B: readable but with word errors (the title “THE WHALE” became “VLAK”). Long paragraphs ran at about 35 characters per second, memory about 9 GB.
-- **Moby Dick, the first four paragraphs** (about 4,300 characters) with 27B: 6 min 44 s (about 11 characters per second), memory 16.6 GB, the Mac swapped heavily. The style is clearly better, but errors remain (“Volajte mi Izmael”, “lath and plaster” → “šalátové dosky”).
-- **Conclusion:** 12B for documents and subtitles; 27B for demanding texts on Macs with an Apple chip and 32 GB or more, or on Linux and Windows computers with 32 GB and a graphics card with at least 16 GB. Without such a card the app recommends 12B at most; you can still choose 27B yourself. A translated book is fine for understanding, not for publishing.
+- **Moby Dick, the first four paragraphs** (about 2,750 characters) with 27B: 6 min 44 s (about 7 characters per second), memory 16.6 GB, the Mac swapped heavily. The style is clearly better, but errors remain (“Volajte mi Izmael”, “lath and plaster” → “šalátové dosky”).
+
+Linux notebook, NVIDIA RTX 3060 Laptop with 6 GB, 41 GB RAM, Ollama 0.40.15, English → Slovak; one run each, while the computer was in normal use:
+
+- **36 subtitles:** 4B 9 s, 12B 99 s.
+- **Moby Dick, the same four paragraphs:** 4B 14 s (about 195 characters per second), 12B 2 min 53 s (about 16 characters per second). 4B fits on the graphics card completely; of 12B about a quarter runs on the processor, hence the difference.
+- **Quality:** 12B is clearly better. 4B sometimes makes up words or meaning. Both turned “Service contract” into “Služobná zmluva”.
+
+**Conclusion:** 12B for documents and subtitles; 27B for demanding texts on Macs with an Apple chip and 32 GB or more, or on Linux and Windows computers with 32 GB and a graphics card with at least 16 GB. Without such a card the app recommends 12B at most; you can still choose 27B yourself. A translated book is fine for understanding, not for publishing.
 
 Speed depends on your computer; a strong GPU helps a lot. **We welcome your own results** (computer, RAM/GPU, model, language pair, time, how good it was) as an [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose) in the project repository or by e-mail to <rsynccommander.relapse181@passmail.net>.
 

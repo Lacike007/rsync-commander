@@ -1095,8 +1095,15 @@ Apple M4, 24 GB RAM, Ollama 0.40.25, angličtina → slovenčina:
 - **Krátke obchodné texty** (8 viet): 4B 8 s, 12B 23 s. 4B primiešava české slová a robí chyby v rodoch, 12B je takmer správny.
 - **36 titulkov:** 4B asi 23 s.
 - **Moby Dick** (EPUB z Projektu Gutenberg), 1. kapitola s 12B: čitateľné, no so slovnými chybami (nadpis „THE WHALE“ sa zmenil na „VLAK“). Dlhé odseky išli rýchlosťou asi 35 znakov za sekundu, pamäť asi 9 GB.
-- **Moby Dick, prvé štyri odseky** (asi 4 300 znakov) so 27B: 6 min 44 s (asi 11 znakov za sekundu), pamäť 16,6 GB, Mac silno swapoval. Štýl je zreteľne lepší, chyby ostali („Volajte mi Izmael“, „lath and plaster“ → „šalátové dosky“).
-- **Záver:** 12B na dokumenty a titulky; 27B na náročné texty na Macoch s čipom Apple a 32 GB a viac, alebo na počítačoch s Linuxom a Windowsom s 32 GB a grafickou kartou s aspoň 16 GB. Bez takej karty appka odporučí najviac 12B; 27B si môžete zvoliť sami. Preložená kniha stačí na pochopenie, nie na vydanie.
+- **Moby Dick, prvé štyri odseky** (asi 2 750 znakov) so 27B: 6 min 44 s (asi 7 znakov za sekundu), pamäť 16,6 GB, Mac silno swapoval. Štýl je zreteľne lepší, chyby ostali („Volajte mi Izmael“, „lath and plaster“ → „šalátové dosky“).
+
+Notebook s Linuxom, NVIDIA RTX 3060 Laptop so 6 GB, 41 GB RAM, Ollama 0.40.15, angličtina → slovenčina; každý text raz, počas bežnej práce na počítači:
+
+- **36 titulkov:** 4B 9 s, 12B 99 s.
+- **Moby Dick, tie isté štyri odseky:** 4B 14 s (asi 195 znakov za sekundu), 12B 2 min 53 s (asi 16 znakov za sekundu). 4B sa celý zmestí na grafickú kartu, z 12B beží asi štvrtina na procesore, preto ten rozdiel.
+- **Kvalita:** 12B je zreteľne lepší. 4B si občas vymyslí slovo alebo význam. „Service contract“ preložili oba ako „Služobná zmluva“.
+
+**Záver:** 12B na dokumenty a titulky; 27B na náročné texty na Macoch s čipom Apple a 32 GB a viac, alebo na počítačoch s Linuxom a Windowsom s 32 GB a grafickou kartou s aspoň 16 GB. Bez takej karty appka odporučí najviac 12B; 27B si môžete zvoliť sami. Preložená kniha stačí na pochopenie, nie na vydanie.
 
 Rýchlosť závisí od vášho počítača; silná grafická karta veľmi pomáha. **Vaše vlastné výsledky radi uvítame** (počítač, RAM/GPU, model, jazyková dvojica, čas, aká bola kvalita) ako [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose) v repozitári projektu alebo e-mailom na <rsynccommander.relapse181@passmail.net>.
 
