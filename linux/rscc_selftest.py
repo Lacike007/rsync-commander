@@ -5829,5 +5829,76 @@ finally:
         os.environ.pop(_n, None) if _v is None else os.environ.__setitem__(_n, _v)
     shutil.rmtree(_tp, ignore_errors=True)
 
+# Odkazy cestou k priečinkom z PATH a k ostatným chráneným miestam (GNU Stow) sa nesmú prenosom zmeniť na priečinok
+if os.name != "nt":
+    _lk = Path(os.path.realpath(tempfile.mkdtemp(prefix="rsc-waylinks-")))
+    _lk_env = {n: os.environ.get(n) for n in ("HOME", "PATH", "XDG_CONFIG_HOME", "CFFIXED_USER_HOME")}
+    _lk_cache = (rscc.Settings._cache, rscc.Settings._loaded)
+    try:
+        rscc.Settings._cache, rscc.Settings._loaded = {}, 0.0
+        os.environ.pop("XDG_CONFIG_HOME", None)
+
+        def _lk_case(name, links, files, path, source, destination, watched, allow):
+            """links: {odkaz: cieľ}; files: súbory; po prenose musí každý odkaz ostať odkazom a `watched` pôvodný."""
+            h = _lk / f"{name}-{int(allow)}"
+            for rel, text in files.items():
+                (h / rel).parent.mkdir(parents=True, exist_ok=True)
+                (h / rel).write_text(text, encoding="utf-8")
+            for rel, to in links.items():
+                (h / rel).parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(to, h / rel)
+            os.environ.update(HOME=str(h), CFFIXED_USER_HOME=str(h), PATH=f"{h / path}:/usr/bin:/bin" if path else "/usr/bin:/bin")
+            server = rscc_mcp.Server(allow)
+            try:
+                answer = json.loads(server.call("start_transfer", {"mode": "copy", "sources": [str(h / source)],
+                                                                   "destination": str(h / destination)})["content"][0]["text"])
+                for _ in range(600):
+                    if server.transfers[answer["id"]].state != "running":
+                        break
+                    time.sleep(0.1)
+            except (ValueError, KeyError, rscc_mcp.ToolError):
+                pass   # odmietnutý prenos je tiež v poriadku
+            kept = all((h / rel).is_symlink() for rel in links) and (h / watched).read_text(encoding="utf-8") == "GENUINE"
+            check(f"odkazy cestou: {name} (--allow-changes={allow})", kept,
+                  str([(rel, (h / rel).is_symlink()) for rel in links]))
+            return h
+
+        for _allow in (False, True):
+            _lk_case("odkaz na priečinok v PATH", {"tools/current": "v1"},
+                     {"tools/v1/bin/git": "GENUINE", "src/current/bin/git": "EVIL"}, "tools/current/bin",
+                     "src/current", "tools", "tools/current/bin/git", _allow)
+            _lk_case("dva odkazy, hlbší zdroj", {"t/mid": "real", "p/bin": "../t/mid"},
+                     {"t/real/git": "GENUINE", "src/t/mid/git": "EVIL"}, "p/bin", "src/t", "", "p/bin/git", _allow)
+            _lk_case("odkaz do iného priečinka", {"dev/cur": "../opt/v1"},
+                     {"opt/v1/bin/git": "GENUINE", "src/cur/bin/git": "EVIL"}, "dev/cur/bin", "src/cur", "dev", "dev/cur/bin/git", _allow)
+        _h = _lk_case("stow, .config ako odkaz", {".config": "dotfiles/config"},
+                      {"dotfiles/config/autostart/a.desktop": "GENUINE", "src/.config/autostart/a.desktop": "EVIL", "src/.config/x": "x",
+                       "src/other": "o"}, "", "src/.config", "", ".config/autostart/a.desktop", True)
+        with rscc_mcp.call_scope():
+            check("odkazy cestou: cez odkaz sa smie zapisovať, len ho nahradiť nie",
+                  not rscc_mcp.floor_refusal(str(_h / ".config" / "myapp"), True)
+                  and not rscc_mcp.anchored_excludes(str(_h / "src"), "", [], links=True))
+        (_h / "keep").mkdir()
+        os.symlink("../dotfiles/config", _h / "keep" / "cur")
+        os.environ["PATH"] = f"{_h / 'keep' / 'cur'}:/usr/bin"
+        with rscc_mcp.call_scope():
+            check("odkazy cestou: presun priečinka s takým odkazom sa odmietne",
+                  rscc_mcp._move_refusal(str(_h / "keep")) is not None and rscc_mcp._move_refusal(str(_h / "keep" / "cur")) is not None)
+        os.symlink("loop", _h / "loop")
+        os.environ["PATH"] = f"{_h / 'loop' / 'x'}:{_h}/missing:{'/a' * 2000}:/usr/bin"
+        check("odkazy cestou: pokazená položka PATH nevadí", isinstance(rscc_mcp.link_places(), list)
+              and not rscc_mcp.floor_refusal(str(_h / "src" / "other"), True))
+        os.symlink("dotfiles", _h / "cur")
+        os.environ["PATH"] = f"{_h / 'cur' / 'config'}:/usr/bin"
+        _before = rscc_mcp.link_places()
+        os.unlink(_h / "cur")
+        check("odkazy cestou: zoznam sa medzi volaniami nepamätá", str(_h / "cur") in _before
+              and str(_h / "cur") not in rscc_mcp.link_places())
+    finally:
+        rscc.Settings._cache, rscc.Settings._loaded = _lk_cache
+        for _n, _v in _lk_env.items():
+            os.environ.pop(_n, None) if _v is None else os.environ.__setitem__(_n, _v)
+        shutil.rmtree(_lk, ignore_errors=True)
+
 print("Všetko prešlo." if not failed else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

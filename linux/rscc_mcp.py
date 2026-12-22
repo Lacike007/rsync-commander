@@ -854,7 +854,8 @@ class Server:
                         raise ToolError(f"'{name}' would become a system folder on the server's disk, which is off limits")
                 protect += ["/" + v for d in MAC_ROOT_DIRS for v in _ci_variants(d)]
             if not core.is_remote(destination):
-                protect += anchored_excludes(destination, "") + anchored_excludes(destination, "", plain_places(mode != "verify"))
+                protect += (anchored_excludes(destination, "", links=mode != "verify")
+                            + anchored_excludes(destination, "", plain_places(mode != "verify")))
             elif remote_home_root(destination):
                 # Na serveri sa PATH zistiť nedá: do domovského priečinka nesmie vzniknúť bin ani Applications.
                 for source in sources:
@@ -878,7 +879,7 @@ class Server:
             # spúšťaných položiek a nastavení appky (cieľ je napr. domovský priečinok) a zo zdrojov sa neprenesú kľúče.
             floor = []
             if not core.is_remote(destination) and mode != "verify":
-                floor += anchored_excludes(destination, "", [d for d, _label in floor_locations()] + key_locations())
+                floor += anchored_excludes(destination, "", [d for d, _label in floor_locations()] + key_locations(), links=True)
             elif not core.is_remote(destination):
                 floor += anchored_excludes(destination, "", key_locations())
             for source in sources:
@@ -1661,14 +1662,18 @@ def _under(path: str, root: str) -> bool:
 def _path_dirs(raw: bool = False) -> list[str]:
     """Priečinky z PATH (skutočné cesty): súbor v nich je príkaz, ktorý spustí terminál alebo skript."""
     dirs = []
+    for entry in _path_entries():
+        for form in _place_forms(entry):
+            dirs.append((form.replace("\\", "/") if core.ON_WINDOWS else form) if raw else _fold(form))
+    return list(dict.fromkeys(dirs))
+
+
+def _path_entries() -> list[str]:
+    """Absolútne položky PATH tak, ako sú zapísané."""
     # Aj bežné priečinky s programami, ktoré v PATH appky spustenej z grafického prostredia chýbajú.
     known = [str(Path.home() / sub / "bin") for sub in ("go", "miniconda3", "anaconda3", "miniforge3", "mambaforge")]
-    for entry in os.environ.get("PATH", "").split(os.pathsep) + known:
-        entry = os.path.expanduser(entry.strip().strip('"'))
-        if entry and os.path.isabs(entry):
-            for form in _place_forms(entry):
-                dirs.append((form.replace("\\", "/") if core.ON_WINDOWS else form) if raw else _fold(form))
-    return list(dict.fromkeys(dirs))
+    entries = [os.path.expanduser(entry.strip().strip('"')) for entry in os.environ.get("PATH", "").split(os.pathsep) + known]
+    return [entry for entry in entries if entry and os.path.isabs(entry)]
 
 
 def _area(real: str) -> tuple[str, str] | None:
@@ -2025,6 +2030,52 @@ def _link_chain(path: str) -> list[str]:
             current = (drive or os.path.splitdrive(current)[0]) + os.sep
         pending += split(rest)[::-1]
     return found + [current]
+
+
+def _way_links(path: str, anchors: list[str]) -> list[str]:
+    """Odkazy cestou k chránenému miestu, ktorých výmena by zmenila, čo sa pod jeho menom nájde. Ako pri nástrojoch sa
+    vynechá systémový odkaz v koreni (/tmp, /bin) a odkaz na široký priečinok."""
+    found = []
+    for element in _link_chain(path):
+        try:
+            os.readlink(element)
+        except (OSError, ValueError):
+            continue   # posledná položka reťaze: skutočný súbor alebo priečinok
+        parent = os.path.dirname(element)
+        if os.path.dirname(parent) == parent or os.path.isdir(element) and _broad_folder(element, anchors):
+            continue
+        found.append(element)
+    return found
+
+
+def link_places() -> list[str]:
+    """Odkazy cestou ku všetkým chráneným miestam (dno, prihlasovacie údaje, PATH, ~/bin) a k tomu položky PATH a ~/bin
+    tak, ako sú zapísané. Chráni sa SAMOTNÉ meno (nie to, kam vedie): zapisovať cez odkaz sa smie, nahradiť ho priečinkom
+    nie (vzory vynechania cieľa, anchored_excludes s links=True). Zisťuje sa raz za volanie nástroja."""
+    return list(_scoped("links", _link_places))
+
+
+def _link_places() -> list[str]:
+    anchors = [_real(str(Path.home())), _real(tempfile.gettempdir())]
+    written = [entry for entry in dict.fromkeys(_path_entries() + [str(Path.home() / "bin")])
+               if not any(_under(anchor, _fold(_rp_place(entry))) for anchor in anchors)]
+    places: dict[str, None] = {}
+    for location in dict.fromkeys(written + [d for d, _label in floor_locations()] + key_locations()):
+        try:
+            paths = [location]
+            if _has_glob(location.replace("\\", "/")):
+                # Zložky pred prvým zástupným znakom a každé existujúce miesto, ktoré vzor pokrýva.
+                parts = location.replace("\\", "/").split("/")
+                first = next((i for i, part in enumerate(parts) if "*" in part or "?" in part), len(parts))
+                paths = ["/".join(parts[:first]) or "/", *_existing(location)]
+            for path in paths:
+                links = _way_links(path, anchors)
+                places.update(dict.fromkeys(links))
+                if links and location in written:
+                    places[os.path.abspath(path)] = None
+        except (ToolError, OSError, ValueError):
+            continue
+    return [_literal_place(place) for place in places]
 
 
 def _literal_place(path: str, force: bool = False) -> str:
@@ -2658,6 +2709,10 @@ def _move_refusal(source: str) -> str | None:
     home = Path.home()
     if any(_under(_fold(str(home)), form) or _under(_fold(_rp(home)), form) for form in forms):
         return f"the home folder ({home})"
+    literal = _fold(os.path.abspath(source))
+    for place in link_places():
+        if _under(_fold(place), literal):
+            return f"a link on the way to a protected place ({place})"
     targets = [(str(p), label) for p, label, _a, _f in credential_locations()] + floor_locations()
     for target, label in targets:
         for existing in _existing(target):
@@ -2848,10 +2903,12 @@ def _disk_spelling(raw_path: str, skip: int) -> list[str]:
     return (canonical if len(canonical) == len(parts) else parts)[skip:]
 
 
-def anchored_excludes(folder: str, prefix: str, dirs: list[str] | None = None, widened: list[str] | None = None) -> list[str]:
+def anchored_excludes(folder: str, prefix: str, dirs: list[str] | None = None, widened: list[str] | None = None,
+                      links: bool = False) -> list[str]:
     """Chránené priečinky (PATH, ~/bin) vnútri miestneho zdroja alebo cieľa ako zakotvené vzory rsyncu: prefix je
     meno zdroja v prenose („“ pre obsah priečinka alebo cieľ, kam prenos ukladá priamo). Každá zložka má alternatívy pre
-    veľkosť písmen a podobné znaky disku (_ci_paths, tabuľka FOLD_*)."""
+    veľkosť písmen a podobné znaky disku (_ci_paths, tabuľka FOLD_*). `links` (cieľ, do ktorého sa zapisuje): vynechajú
+    sa aj odkazy cestou k chráneným miestam (link_places), aby ich prenos nenahradil priečinkom."""
     real = _real(folder)
     # Lomky sa zjednocujú len vo Windowse; inde je spätná lomka obyčajný znak mena (a vo vzore sa zneplatní v _ci).
     slashes = (lambda t: t.replace("\\", "/")) if core.ON_WINDOWS else (lambda t: t)
@@ -2861,6 +2918,8 @@ def anchored_excludes(folder: str, prefix: str, dirs: list[str] | None = None, w
         dirs = _path_dirs(raw=True) + [slashes(d) for d in _place_forms(Path.home() / "bin")]
     else:
         dirs = [slashes(form) for d in dirs for form in _place_forms(d)]
+    if links:
+        dirs += [slashes(place) for place in link_places()]   # nerozvíjajú sa: chráni sa meno odkazu
     dirs = list(dict.fromkeys(dirs))
 
     def add(new: list[str]) -> None:
@@ -3852,11 +3911,11 @@ def _widened_matchers(sources: list[str], destination: str, contents: bool, mode
         for source in local:
             _source_excludes(source, contents, None, wide["src"])
         if not core.is_remote(destination):
-            anchored_excludes(destination, "", None, wide["dst"])
+            anchored_excludes(destination, "", None, wide["dst"], links=mode != "verify")
     else:
         if not core.is_remote(destination):
             dirs = ([d for d, _label in floor_locations()] if mode != "verify" else []) + key_locations()
-            anchored_excludes(destination, "", dirs, wide["dst"])
+            anchored_excludes(destination, "", dirs, wide["dst"], links=mode != "verify")
         for source in local:
             _source_excludes(source, contents, key_locations(), wide["src"])
     out = []
