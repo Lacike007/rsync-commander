@@ -3692,9 +3692,9 @@ Cloudové úložiská cez rclone (voliteľný nástroj, appka ho nebalí: rclone
                                            jedna strana MENO:cesta (cieľový PRIEČINOK, alebo zdroj), druhá miestna cesta;
                                            po kopírovaní sa porovnajú kontrolné súčty (kde ich služba má; inak len veľkosť, a povie sa to)
   rscc cloud mkdir MENO:cesta | rename MENO:cesta NOVÉ_MENO | delete MENO:cesta [--yes] | about MENO
-Google Drive: netreba nič – `rscc cloud add drive MENO` a prihlásiť sa v prehliadači. Používa sa spoločný kľúč rclone, ktorý
-Google počas roka 2026 ruší. Trvalá cesta je vlastný client_id a client_secret z Google Cloud Console (projekt, zapnúť
-„Google Drive API“, OAuth obrazovka, klient typu „Desktop app“) ako --client-id a --client-secret. Návod: docs/HOWTO.sk.md.
+Google Drive: cez rclone nemusí fungovať (rozhoduje Google a rclone). Na macOS a Windows odporúčame appku Google Drive
+(https://www.google.com/drive/download/). Cez rclone použite vlastný client_id a client_secret z Google Cloud Console
+(--client-id, --client-secret; postup: docs/HOWTO.sk.md). Bez nich sa použije spoločný kľúč rclone, ktorý Google môže odmietnuť.
 Heslá sa nikdy nezadávajú ako argument príkazu. Kód 0 = hotovo, 1 = zlyhalo, 2 = po kopírovaní sa súbory nezhodujú, 3 = zlé použitie.""",
         "transcribe-serve": """rscc transcribe-serve
 Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
@@ -3948,9 +3948,9 @@ or cloud://NAME/path (NAME = a storage from `rscc cloud list`).
                                            one side NAME:path (the destination FOLDER, or the source), the other a local path;
                                            afterwards checksums are compared (where the service has them; otherwise only the size, and it says so)
   rscc cloud mkdir NAME:path | rename NAME:path NEW_NAME | delete NAME:path [--yes] | about NAME
-Google Drive: nothing is needed – `rscc cloud add drive NAME` and sign in in the browser. It uses rclone's shared key, which
-Google is retiring during 2026. The durable way is your own client_id and client_secret from the Google Cloud Console (a project,
-enable the “Google Drive API”, the OAuth consent screen, a client of type “Desktop app”) as --client-id and --client-secret. Step by step: docs/HOWTO.md.
+Google Drive: through rclone it may not work (Google and rclone decide). On macOS and Windows we recommend the Google Drive app
+(https://www.google.com/drive/download/). With rclone use your own client_id and client_secret from the Google Cloud Console
+(--client-id, --client-secret; step by step: docs/HOWTO.md). Without them rclone's shared key is used, which Google may refuse.
 Passwords are never given as a command argument. Code 0 = done, 1 = failed, 2 = the files differ after copying, 3 = bad usage.""",
         "transcribe-serve": """rscc transcribe-serve
 For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
@@ -4144,9 +4144,9 @@ cloud://NOM/chemin (NOM = un stockage de `rscc cloud list`).
                                            un côté NOM:chemin (le DOSSIER de destination, ou la source), l’autre un chemin local ;
                                            ensuite les sommes de contrôle sont comparées (si le service en a ; sinon seulement la taille, et c’est dit)
   rscc cloud mkdir NOM:chemin | rename NOM:chemin NOUVEAU_NOM | delete NOM:chemin [--yes] | about NOM
-Google Drive : rien n’est nécessaire – `rscc cloud add drive NOM` puis connexion dans le navigateur. La clé commune de rclone
-est utilisée ; Google la retire au cours de 2026. La solution durable : vos propres client_id et client_secret de la Google Cloud Console
-(un projet, « Google Drive API », écran de consentement OAuth, client « Desktop app ») avec --client-id et --client-secret. Voir docs/HOWTO.md.
+Google Drive : via rclone, cela peut ne pas fonctionner (Google et rclone décident). Sous macOS et Windows nous recommandons
+l’application Google Drive (https://www.google.com/drive/download/). Avec rclone, utilisez vos propres client_id et client_secret
+(--client-id, --client-secret ; voir docs/HOWTO.md). Sans eux, la clé commune de rclone est utilisée et Google peut la refuser.
 Les mots de passe ne sont jamais donnés en argument. Code 0 = terminé, 1 = échec, 2 = les fichiers diffèrent après la copie, 3 = mauvaise utilisation.""",
         "transcribe-serve": """rscc transcribe-serve
 Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
@@ -4341,9 +4341,9 @@ cloud://NOMBRE/ruta (NOMBRE = un almacenamiento de `rscc cloud list`).
                                            un lado NOMBRE:ruta (la CARPETA de destino, o el origen), el otro una ruta local;
                                            después se comparan las sumas de verificación (si el servicio las tiene; si no, solo el tamaño, y se dice)
   rscc cloud mkdir NOMBRE:ruta | rename NOMBRE:ruta NUEVO_NOMBRE | delete NOMBRE:ruta [--yes] | about NOMBRE
-Google Drive: no hace falta nada – `rscc cloud add drive NOMBRE` e iniciar sesión en el navegador. Se usa la clave común de rclone,
-que Google retira durante 2026. La vía duradera: su propio client_id y client_secret de la Google Cloud Console (un proyecto,
-«Google Drive API», pantalla de consentimiento OAuth, cliente «Desktop app») con --client-id y --client-secret. Guía: docs/HOWTO.md.
+Google Drive: mediante rclone puede no funcionar (lo deciden Google y rclone). En macOS y Windows recomendamos la aplicación
+Google Drive (https://www.google.com/drive/download/). Con rclone use su propio client_id y client_secret
+(--client-id, --client-secret; guía: docs/HOWTO.md). Sin ellos se usa la clave común de rclone, que Google puede rechazar.
 Las contraseñas nunca se dan como argumento. Código 0 = hecho, 1 = falló, 2 = los archivos difieren tras copiar, 3 = uso incorrecto.""",
         "transcribe-serve": """rscc transcribe-serve
 Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
@@ -4535,9 +4535,9 @@ Cloudová úložiště přes rclone (volitelný nástroj, který aplikace nebal�
                                            jedna strana JMÉNO:cesta (cílová SLOŽKA, nebo zdroj), druhá místní cesta;
                                            po kopírování se porovnají kontrolní součty (kde je služba má; jinak jen velikost, a řekne se to)
   rscc cloud mkdir JMÉNO:cesta | rename JMÉNO:cesta NOVÉ_JMÉNO | delete JMÉNO:cesta [--yes] | about JMÉNO
-Google Drive: nic není potřeba – `rscc cloud add drive JMÉNO` a přihlásit se v prohlížeči. Používá se společný klíč rclone, který
-Google během roku 2026 ruší. Trvalá cesta je vlastní client_id a client_secret z Google Cloud Console (projekt, zapnout
-„Google Drive API“, obrazovka OAuth, klient typu „Desktop app“) jako --client-id a --client-secret. Návod: docs/HOWTO.md.
+Google Drive: přes rclone nemusí fungovat (rozhoduje Google a rclone). Na macOS a Windows doporučujeme aplikaci Google Drive
+(https://www.google.com/drive/download/). S rclone použijte vlastní client_id a client_secret
+(--client-id, --client-secret; návod: docs/HOWTO.md). Bez nich se použije sdílený klíč rclone, který Google může odmítnout.
 Hesla se nikdy nezadávají jako argument příkazu. Kód 0 = hotovo, 1 = selhalo, 2 = po kopírování se soubory neshodují, 3 = špatné použití.""",
         "transcribe-serve": """rscc transcribe-serve
 Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
@@ -4729,9 +4729,9 @@ cloud://NAZWA/ścieżka (NAZWA = magazyn z `rscc cloud list`).
                                            jedna strona NAZWA:ścieżka (FOLDER docelowy lub źródło), druga lokalna ścieżka;
                                            potem porównywane są sumy kontrolne (jeśli usługa je ma; inaczej tylko rozmiar, i jest to powiedziane)
   rscc cloud mkdir NAZWA:ścieżka | rename NAZWA:ścieżka NOWA_NAZWA | delete NAZWA:ścieżka [--yes] | about NAZWA
-Google Drive: nic nie trzeba – `rscc cloud add drive NAZWA` i zalogować się w przeglądarce. Używany jest wspólny klucz rclone, który
-Google wycofuje w ciągu 2026 roku. Trwałe rozwiązanie to własne client_id i client_secret z Google Cloud Console (projekt,
-„Google Drive API”, ekran zgody OAuth, klient „Desktop app”) jako --client-id i --client-secret. Poradnik: docs/HOWTO.md.
+Google Drive: przez rclone może nie działać (decydują Google i rclone). W macOS i Windows zalecamy aplikację Google Drive
+(https://www.google.com/drive/download/). Z rclone użyj własnych client_id i client_secret
+(--client-id, --client-secret; poradnik: docs/HOWTO.md). Bez nich używany jest wspólny klucz rclone, który Google może odrzucić.
 Hasła nigdy nie są podawane jako argument polecenia. Kod 0 = gotowe, 1 = niepowodzenie, 2 = po kopiowaniu pliki się różnią, 3 = złe użycie.""",
         "transcribe-serve": """rscc transcribe-serve
 Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
@@ -6182,8 +6182,14 @@ CLOUD_EN = {
     "Použitie: rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about (pomoc: rscc cloud --help)":
         "Usage: rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about (help: rscc cloud --help)",
     "Použitie: rscc cloud-serve": "Usage: rscc cloud-serve",
-    "Toto používa spoločný kľúč rclone. Google ho počas roka 2026 ruší, takže môže kedykoľvek prestať fungovať. Potom pridajte úložisko znova s vlastným kľúčom.":
-        "This uses rclone's shared key. Google is retiring it during 2026, so it may stop working at any time. Then add the storage again with your own key.",
+    "Bez prípravy, ale Google pre tento kľúč obmedzuje nové prihlásenia a počas roka 2026 ho ruší, takže vás môže odmietnuť.":
+        "No preparation, but Google limits new sign-ins for this key and is retiring it during 2026, so it may refuse you.",
+    "Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč.":
+        "If Google says the app has reached its sign-in limit, cancel and use your own key.",
+    "Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame oficiálnu appku Google Drive; disk sa potom ukáže medzi cloudovými úložiskami.":
+        "Connecting Google Drive through rclone may not work. The sign-in is decided by Google and rclone; Rsync Commander has no influence on it. We recommend the official Google Drive app; the disk then appears among the cloud storages.",
+    "Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame vlastný kľúč.":
+        "Connecting Google Drive through rclone may not work. The sign-in is decided by Google and rclone; Rsync Commander has no influence on it. We recommend your own key.",
     "cloud: %s: treba cestu v cloude (MENO:cesta).": "cloud: %s: a path in the cloud is needed (NAME:path).",
     "cloud copy: práve jedna strana musí byť v cloude (MENO:cesta) a druhá miestna cesta.":
         "cloud copy: exactly one side must be in the cloud (NAME:path) and the other a local path.",
@@ -6491,8 +6497,12 @@ def cloud_add(cloud, engine, positional: list[str], options: dict, last) -> int:
             raise UsageError(T("cloud add protondrive: treba --user a heslo (--secret-stdin alebo výzva)."))
         cloud.add_login(name, service, last("--user"), read_secret(stdin_secret), last("--2fa"))
     else:
+        if service == "drive":
+            print(T("Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame vlastný kľúč.") if sys.platform.startswith("linux") else
+                  T("Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame oficiálnu appku Google Drive; disk sa potom ukáže medzi cloudovými úložiskami.") + " https://www.google.com/drive/download/", file=sys.stderr)
         if service == "drive" and not last("--client-id"):
-            print(T("Toto používa spoločný kľúč rclone. Google ho počas roka 2026 ruší, takže môže kedykoľvek prestať fungovať. Potom pridajte úložisko znova s vlastným kľúčom."), file=sys.stderr)
+            print(T("Bez prípravy, ale Google pre tento kľúč obmedzuje nové prihlásenia a počas roka 2026 ho ruší, takže vás môže odmietnuť."), file=sys.stderr)
+            print(T("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč.") + " (Ctrl+C)", file=sys.stderr)
         print(T("Prehliadač sa otvorí sám; prihláste sa a povoľte prístup. Potom sa vráťte sem."), file=sys.stderr)
         cloud.add_oauth(name, service, last("--client-id"), last("--client-secret"),
                         on_url=lambda url: (print(T("Otvorte tento odkaz v prehliadači a prihláste sa: %s") % safe(url), file=sys.stderr),

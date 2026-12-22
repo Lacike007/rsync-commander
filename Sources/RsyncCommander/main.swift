@@ -2250,16 +2250,39 @@ if (modeFlag("--cloud-selftest") != nil) {
     // Google Drive: predvolená jednoduchá cesta (bez polí, bez kľúča); s vlastnou aplikáciou sa vyžadujú obe hodnoty.
     let driveServices = [CloudService(id: "drive", label: "Google Drive", kind: "oauth", experimental: false)]
     let simple = CloudAddDialog(existing: [], services: driveServices)
+    check(simple.testChoice.own && !simple.testChoice.shared, "Google Drive: predvolený je vlastný kľúč")
+    check(simple.googleDownload.toolTip == "https://www.google.com/drive/download/" && simple.googleDownload.action != nil, "Google Drive: tlačidlo na stiahnutie appky od Googlu")
+    check(simple.googleStepButtons.map { $0.toolTip ?? "" } == Cloud.googleSteps && Cloud.googleSteps.count == 4
+          && Cloud.googleSteps.allSatisfy { $0.hasPrefix("https://console.cloud.google.com/") }, "Google Drive: štyri kroky, každý s tlačidlom na svoju stránku")
     simple.testGoogle(own: false)
     let simpleBody = simple.testRead()
     check(simple.testGoogleFields.box.isHidden && simpleBody?["service"] as? String == "drive" && simpleBody?["client_id"] == nil && simpleBody?["client_secret"] == nil,
-          "Google Drive: jednoduchá cesta je predvolená, polia sú schované a nič o kľúči sa neposiela")
+          "Google Drive: spoločný kľúč nič neposiela")
+    // Zrušenie čakania so spoločným kľúčom: späť do formulára, meno ostane, vybraný je vlastný kľúč.
+    let keptActivate = CloudAddDialog.activateApp, keptStopTimeout = CloudAddDialog.stopTimeout
+    CloudAddDialog.activateApp = {}
+    CloudAddDialog.stopTimeout = 0.6
+    for name in ["asks", "stuck"] {   // jadro na zrušenie odpovie; jadro neodpovie vôbec
+        let waiting = CloudAddDialog(existing: [], services: driveServices)
+        waiting.testGoogle(own: false)
+        waiting.testName(name)
+        waiting.testAdd()
+        check(waiting.testChoice.progress.contains(L("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč.")) && !waiting.testChoice.form,
+              "Google Drive, spoločný kľúč (\(name)): pri čakaní je rada o limite prihlásení")
+        spin(1) { false }
+        waiting.testStop()
+        spin(10) { waiting.testChoice.form }
+        check(waiting.testChoice.form && waiting.testChoice.own && waiting.testChoice.name == name && !waiting.testState.running,
+              "Zrušiť vráti formulár s menom a vlastným kľúčom (\(name))")
+    }
+    CloudAddDialog.activateApp = keptActivate
+    CloudAddDialog.stopTimeout = keptStopTimeout
     let ownKey = CloudAddDialog(existing: [], services: driveServices)
     ownKey.testGoogle(own: true)
     check(!ownKey.testGoogleFields.box.isHidden && ownKey.testRead() == nil && ownKey.testHint.contains("client_secret"), "Google Drive: s vlastnou aplikáciou sa prázdne polia odmietnu")
-    ownKey.testGoogleFields.id.stringValue = "123-abc.apps.googleusercontent.com"
+    ownKey.testGoogleFields.id.stringValue = "  123-abc.apps.googleusercontent.com \n"
     check(ownKey.testRead() == nil, "Google Drive: samotný client_id nestačí")
-    ownKey.testGoogleFields.secret.stringValue = "GOCSPX-test"
+    ownKey.testGoogleFields.secret.stringValue = " GOCSPX-test\n"
     let ownBody = ownKey.testRead()
     check(ownBody?["client_id"] as? String == "123-abc.apps.googleusercontent.com" && ownBody?["client_secret"] as? String == "GOCSPX-test"
           && ownKey.testGoogleFields.secret.stringValue.isEmpty, "Google Drive: vlastný kľúč ide do jadra a pole s tajomstvom sa vyprázdni")

@@ -211,7 +211,14 @@ enum Cloud {
     /// Len pre --cloud-selftest.
     nonisolated(unsafe) static var lastPrepareOnMainThread: Bool?
     /// Pevný odkaz na Google Cloud Console (len https).
-    static let googleConsole = "https://console.cloud.google.com/apis/credentials"
+    /// Stránky Google Cloud Console k štyrom krokom vlastného kľúča (pevné odkazy, len https).
+    static let googleDriveDownload = "https://www.google.com/drive/download/"
+    static let googleSteps = [
+        "https://console.cloud.google.com/projectcreate",
+        "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+        "https://console.cloud.google.com/auth/overview",
+        "https://console.cloud.google.com/auth/clients/create",
+    ]
 
     /// Odkaz na prihlásenie, ktorý sa smie otvoriť: len http(s)://127.0.0.1 alebo localhost s cestou /auth (rclone počúva lokálne).
     static func isLocalAuthURL(_ url: String) -> Bool {

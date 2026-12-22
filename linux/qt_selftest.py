@@ -7615,16 +7615,64 @@ check(not any("SECRETVALUE" in str(c) for c in fake.calls), "pridanie S3: tajoms
 google = rc.CloudAddDialog(dialog, [])
 google.service.setCurrentIndex(google.services.index("drive"))
 google.name.setText("gdrive")
-check(not google.google_own.isChecked() and google.google_own_box.isHidden() and google._read() == ("gdrive", "drive", {}),
-      "Google Drive: jednoduchá cesta je predvolená, polia sú schované a nič o kľúči sa neposiela")
+check(google.google_own.isChecked() and not google.google_own_box.isHidden() and not google.google_shared.isChecked(),
+      "Google Drive: predvolený je vlastný kľúč s postupom a poľami")
+check([b.toolTip() for b in google.google_steps] == list(rc.CLOUD_GOOGLE_STEPS) and len(google.google_steps) == 4
+      and all(u.startswith("https://console.cloud.google.com/") for u in rc.CLOUD_GOOGLE_STEPS), "Google Drive: štyri kroky, každý s tlačidlom na svoju stránku")
+check(google.google_app.text() == rc.T("Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame oficiálnu appku Google Drive; disk sa potom ukáže medzi cloudovými úložiskami.") and not google.google_download.isHidden()
+      and google.google_download.toolTip() == "https://www.google.com/drive/download/", "Google Drive: poznámka o rclone a tlačidlo na stiahnutie appky od Googlu")
+_drive_app, rc.CLOUD_DRIVE_APP = rc.CLOUD_DRIVE_APP, False
+linux_like = rc.CloudAddDialog(dialog, [])
+check(linux_like.google_app.text() == rc.T("Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame vlastný kľúč.") and linux_like.google_download.isHidden(), "Google Drive na Linuxe: bez appky od Googlu, odporúča sa vlastný kľúč")
+rc.CLOUD_DRIVE_APP = _drive_app
+google.google_shared.setChecked(True)
+check(google.google_own_box.isHidden() and google._read() == ("gdrive", "drive", {}), "Google Drive: spoločný kľúč nič neposiela")
 google.google_own.setChecked(True)
-check(not google.google_own_box.isHidden() and google._read() is None and "client_secret" in google.name_hint.text(),
-      "Google Drive: s vlastnou aplikáciou sa prázdne polia odmietnu")
-google.google_id.setText("123-abc.apps.googleusercontent.com")
+check(google._read() is None and "client_secret" in google.name_hint.text(), "Google Drive: s vlastným kľúčom sa prázdne polia odmietnu")
+google.google_id.setText("  123-abc.apps.googleusercontent.com \n")
 check(google._read() is None, "Google Drive: samotný client_id nestačí")
-google.google_secret.setText("GOCSPX-test")
+google.google_secret.setText(" GOCSPX-test  ")
 check(google._read() == ("gdrive", "drive", {"client_id": "123-abc.apps.googleusercontent.com", "client_secret": "GOCSPX-test"})
       and google.google_secret.text() == "", "Google Drive: vlastný kľúč ide do jadra a pole s tajomstvom sa vyprázdni")
+# zrušenie čakania so spoločným kľúčom: späť do formulára, meno ostane, vybraný je vlastný kľúč
+_real_ready = rsc_cloudui.ready
+_release = threading.Event()
+
+
+class _Waiting:
+    def add_oauth(self, name, service, cid="", secret="", on_url=None, cancel=None, ask=None):
+        while not cancel.is_set():
+            time.sleep(0.02)
+        raise rsc_cloud.Cancelled("x")
+
+
+rsc_cloudui.ready = lambda: _Waiting()
+for hard in (False, True):
+    waiting = rc.CloudAddDialog(dialog, [])
+    waiting.show()
+    waiting.service.setCurrentIndex(waiting.services.index("drive"))
+    waiting.name.setText("moj-disk")
+    waiting.google_shared.setChecked(True)
+    waiting.start()
+    check(rc.T("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč.") in waiting.progress_label.text(), "Google Drive, spoločný kľúč: pri čakaní je rada o limite prihlásení")
+    waiting.stop()
+    if hard:
+        waiting._stop_timeout()
+    check(wait(lambda: not waiting.form_box.isHidden(), 10) and waiting.isVisible() and waiting.google_own.isChecked() and waiting.name.text() == "moj-disk"
+          and not waiting.running and not waiting.add_button.isHidden(), f"Zrušiť vráti formulár s menom a vlastným kľúčom (tvrdo: {hard})")
+    waiting.close()
+own_wait = rc.CloudAddDialog(dialog, [])
+own_wait.service.setCurrentIndex(own_wait.services.index("drive"))
+own_wait.google_id.setText("123-abc")
+own_wait.google_secret.setText("GOCSPX-x")
+own_wait.start()
+check(rc.T("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč.") not in own_wait.progress_label.text(), "s vlastným kľúčom sa rada o limite neukazuje")
+own_wait.stop()
+wait(lambda: not own_wait.running, 10)
+rsc_cloudui.ready = _real_ready
+wait(lambda: bool(fake.hard_cancelled), 5)   # tvrdé zrušenie z čakania vyššie beží vo vlákne
+fake.hard_cancelled.clear()
+check(rc.google_drive_disks([("C:\\", "Windows"), ("G:\\", "Google Drive")]) == [("GoogleDrive", "", "G:\\")], "Windows: disk Google Drive for desktop sa pozná podľa menovky")
 proton = rc.CloudAddDialog(dialog, [])
 proton.service.setCurrentIndex(proton.services.index("protondrive"))
 check("experimentálne" in proton.service.currentText(), "Proton Drive je označený ako experimentálny")

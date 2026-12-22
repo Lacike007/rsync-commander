@@ -280,8 +280,13 @@ final class CloudAddDialog: NSObject {
     private let ownApp = NSButton(checkboxWithTitle: L("Vlastná aplikácia (voliteľné)"), target: nil, action: nil)
     private let oauthID = NSTextField(string: "")
     private let oauthSecret = NSSecureTextField(string: "")
-    // Google Drive: predvolená je jednoduchá cesta (spoločný kľúč rclone), vlastný kľúč až po zaškrtnutí
-    private let googleOwn = NSButton(checkboxWithTitle: L("Vlastná aplikácia (voliteľné)"), target: nil, action: nil)
+    // Google Drive: predvolený je vlastný kľúč (spoločný Google pre nových ľudí často odmietne)
+    private let googleOwn = NSButton(radioButtonWithTitle: L("Vlastný kľúč (odporúčané)"), target: nil, action: nil)
+    private let googleShared = NSButton(radioButtonWithTitle: L("Spoločný kľúč rclone"), target: nil, action: nil)
+    private var sharedKeyRun = false   // beží prihlásenie so spoločným kľúčom: ukazuje sa rada a Zrušiť vracia do formulára
+    private var run = 0                // odpovede zrušeného pridávania sa ignorujú
+    private(set) var googleStepButtons: [NSButton] = []
+    let googleDownload = NSButton(title: L("Stiahnuť Google Drive…"), target: nil, action: nil)
     private var googleOwnBox = NSStackView()
     private let googleID = NSTextField(string: "")
     private let googleSecret = NSSecureTextField(string: "")
@@ -359,17 +364,46 @@ final class CloudAddDialog: NSObject {
         oauth.orientation = .vertical
         oauth.alignment = .leading
         oauth.spacing = 8
-        let guide = label(L("Vlastný kľúč vydrží aj po zrušení spoločného: v Google Cloud Console založte projekt, zapnite „Google Drive API“, nastavte obrazovku súhlasu OAuth a vytvorte klienta typu „Desktop app“. Jeho client_id a client_secret vložte sem. Postup krok za krokom je v návode (docs/HOWTO.sk.md)."))
-        let console = NSButton(title: L("Otvoriť Google Cloud Console"), target: self, action: #selector(openConsole))
-        console.bezelStyle = .rounded
-        googleOwnBox = NSStackView(views: [guide, console, form([("client_id:", googleID), ("client_secret:", googleSecret)])])
+        let steps = [(L("1. Vytvorte projekt (ľubovoľný názov)."), L("Vytvoriť projekt")),
+                     (L("2. Zapnite Google Drive API tlačidlom „Enable“."), L("Zapnúť Drive API")),
+                     (L("3. Súhlas OAuth: „Get started“, názov aplikácie, váš e-mail, Audience „External“, „Create“. Potom v „Audience“ kliknite „Publish app“ – v testovacom režime prihlásenie po 7 dňoch vyprší."), L("Obrazovka súhlasu")),
+                     (L("4. Klient: Application type „Desktop app“, „Create“. Hneď skopírujte Client ID a Client secret a vložte ich sem."), L("Vytvoriť klienta"))]
+        var rows: [[NSView]] = []
+        for (index, step) in steps.enumerated() {
+            let text = label(step.0)
+            text.preferredMaxLayoutWidth = 300
+            text.isSelectable = true
+            let button = NSButton(title: step.1, target: self, action: #selector(openGoogleStep(_:)))
+            button.bezelStyle = .rounded
+            button.tag = index
+            button.toolTip = Cloud.googleSteps[index]
+            googleStepButtons.append(button)
+            rows.append([text, button])
+        }
+        let grid = NSGridView(views: rows)
+        grid.columnSpacing = 10
+        grid.rowSpacing = 8
+        grid.column(at: 0).width = 300
+        let unverified = label(L("Pri prihlásení Google upozorní, že aplikácia nie je overená: zvoľte „Advanced“ a pokračujte."))
+        unverified.isSelectable = true
+        googleOwnBox = NSStackView(views: [grid, form([("client_id:", googleID), ("client_secret:", googleSecret)]), unverified])
         googleOwnBox.orientation = .vertical
         googleOwnBox.alignment = .leading
         googleOwnBox.spacing = 8
-        googleOwn.target = self
-        googleOwn.action = #selector(googleOwnChanged)
-        let google = NSStackView(views: [label(L("Otvorí sa prehliadač, v ktorom sa prihlásite. Heslo nevidíme a nikde sa neukladá; appka dostane len prístupový token, ktorý je v zašifrovanom nastavení.")),
-                                         label(L("Toto používa spoločný kľúč rclone. Google ho počas roka 2026 ruší, takže môže kedykoľvek prestať fungovať. Potom pridajte úložisko znova s vlastným kľúčom.")), googleOwn, googleOwnBox])
+        for radio in [googleOwn, googleShared] {
+            radio.target = self
+            radio.action = #selector(googleOwnChanged)
+        }
+        googleOwn.state = .on
+        let relies = label(L("Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame oficiálnu appku Google Drive; disk sa potom ukáže medzi cloudovými úložiskami."))
+        relies.isSelectable = true
+        googleDownload.target = self
+        googleDownload.action = #selector(openGoogleDrive)
+        googleDownload.bezelStyle = .rounded
+        googleDownload.toolTip = Cloud.googleDriveDownload
+        let google = NSStackView(views: [relies, googleDownload,
+                                         label(L("Otvorí sa prehliadač, v ktorom sa prihlásite. Heslo nevidíme a nikde sa neukladá; appka dostane len prístupový token, ktorý je v zašifrovanom nastavení.")),
+                                         googleOwn, googleOwnBox, googleShared, label(L("Bez prípravy, ale Google pre tento kľúč obmedzuje nové prihlásenia a počas roka 2026 ho ruší, takže vás môže odmietnuť."))])
         google.orientation = .vertical
         google.alignment = .leading
         google.spacing = 8
@@ -485,8 +519,13 @@ final class CloudAddDialog: NSObject {
         resize()
     }
 
-    @objc private func openConsole() {
-        if let url = URL(string: Cloud.googleConsole), url.scheme == "https" { NSWorkspace.shared.open(url) }
+    @objc private func openGoogleDrive() {
+        if let url = URL(string: Cloud.googleDriveDownload), url.scheme == "https" { NSWorkspace.shared.open(url) }
+    }
+
+    @objc private func openGoogleStep(_ sender: NSButton) {
+        guard Cloud.googleSteps.indices.contains(sender.tag), let url = URL(string: Cloud.googleSteps[sender.tag]), url.scheme == "https" else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func problem(_ text: String) {
@@ -505,7 +544,7 @@ final class CloudAddDialog: NSObject {
         hint.textColor = .secondaryLabelColor
         hint.stringValue = L("Názov úložiska: písmená, číslice, „_“ a „-“ (2 až 32 znakov).")
         var body: [String: Any] = ["service": serviceID, "name": name]
-        func trimmed(_ field: NSTextField) -> String { field.stringValue.trimmingCharacters(in: .whitespaces) }
+        func trimmed(_ field: NSTextField) -> String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
         switch serviceID {
         case "s3":
             body["provider"] = s3Provider.titleOfSelectedItem ?? "Other"
@@ -529,7 +568,7 @@ final class CloudAddDialog: NSObject {
                 body["client_id"] = trimmed(googleID)
                 body["client_secret"] = trimmed(googleSecret)
                 if trimmed(googleID).isEmpty || trimmed(googleSecret).isEmpty {
-                    problem(L("Vyplňte client_id aj client_secret, alebo vypnite „Vlastná aplikácia“."))
+                    problem(L("Vyplňte client_id aj client_secret, alebo zvoľte „Spoločný kľúč rclone“."))
                     return nil
                 }
             }
@@ -568,6 +607,10 @@ final class CloudAddDialog: NSObject {
         guard !running, let body = read() else { return }
         pendingName = body["name"] as? String ?? ""
         running = true
+        timedOut = false
+        sharedKeyRun = body["service"] as? String == "drive" && body["client_id"] == nil
+        run += 1
+        let current = run
         let oauth = services.first { $0.id == serviceID }?.kind == "oauth"
         formBox.isHidden = true
         progressBox.isHidden = false
@@ -577,17 +620,49 @@ final class CloudAddDialog: NSObject {
         stopButton.isHidden = false
         stopButton.isEnabled = true
         stopButton.keyEquivalent = "\u{1b}"
-        progressLabel.stringValue = oauth ? L("Prihláste sa v prehliadači…") : L("Pridávam úložisko…")
+        progressLabel.stringValue = oauth ? waitingText() : L("Pridávam úložisko…")
         openLink.isHidden = true
         progressBar.startAnimation(nil)
         resize()
         session = CloudController.shared.add(body, onAuthURL: { [weak self] url, rcloneOpens in
+            guard self?.run == current else { return }
             self?.authURL(url, rcloneOpens: rcloneOpens)
         }, onQuestion: { [weak self] question in
+            guard self?.run == current else { return }
             self?.ask(question)
         }, completion: { [weak self] error, cancelled in
+            guard self?.run == current else { return }
             self?.finish(error: error, cancelled: cancelled)
         })
+    }
+
+    private func waitingText() -> String {
+        L("Prihláste sa v prehliadači…") + (sharedKeyRun ? "\n\n" + L("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč.") : "")
+    }
+
+    private func showForm() {
+        progressBox.isHidden = true
+        questionBox.isHidden = true
+        formBox.isHidden = false
+        stopButton.isHidden = true
+        addButton.isHidden = false
+        closeButton.isHidden = false
+    }
+
+    /// Zrušené prihlásenie so spoločným kľúčom (Google ho odmietol len vo svojom okne): späť do formulára, s menom a vlastným kľúčom.
+    private func backToOwnKey() {
+        sharedKeyRun = false
+        run += 1
+        wipeSecrets()
+        session = nil
+        running = false
+        pendingQuestion = nil
+        progressBar.stopAnimation(nil)
+        googleOwn.state = .on
+        hint.textColor = .secondaryLabelColor
+        hint.stringValue = L("Názov úložiska: písmená, číslice, „_“ a „-“ (2 až 32 znakov).")
+        showForm()
+        googleOwnChanged()
     }
 
     @objc private func stopTapped() {
@@ -613,7 +688,7 @@ final class CloudAddDialog: NSObject {
             self.timedOut = true
             if let session = self.session { CloudController.shared.abandonAdd(session) }
             self.progressBar.stopAnimation(nil)
-            self.end(added: false)
+            if self.sharedKeyRun { self.backToOwnKey() } else { self.end(added: false) }
         }
     }
 
@@ -626,12 +701,18 @@ final class CloudAddDialog: NSObject {
     func testGoogle(own: Bool) {
         if let index = servicePopup.itemArray.firstIndex(where: { $0.representedObject as? String == "drive" }) { servicePopup.selectItem(at: index) }
         serviceChanged()
-        googleOwn.state = own ? .on : .off
+        (own ? googleOwn : googleShared).state = .on
         googleOwnChanged()
     }
     var testGoogleFields: (box: NSView, id: NSTextField, secret: NSSecureTextField) { (googleOwnBox, googleID, googleSecret) }
     func testRead() -> [String: Any]? { read() }
     var testPanel: NSPanel { panel }
+    var testChoice: (own: Bool, shared: Bool, name: String, progress: String, form: Bool) {
+        (googleOwn.state == .on, googleShared.state == .on, nameField.stringValue, progressLabel.stringValue, !formBox.isHidden)
+    }
+    func testName(_ value: String) { nameField.stringValue = value; nameEdited = true }
+    /// Ako tlačidlo Pridať, ale proti falošnému jadru testu.
+    func testAdd() { startTapped() }
     var testHint: String { hint.stringValue }
     var testFields: (s3Secret: NSSecureTextField, questionSecret: NSSecureTextField, questionText: NSTextField) { (s3Secret, questionSecret, questionText) }
     func testStart(body: [String: Any]) {
@@ -653,7 +734,7 @@ final class CloudAddDialog: NSObject {
         // Otvorí sa len lokálny odkaz na prihlásenie (rclone počúva na 127.0.0.1); čokoľvek iné sa zahodí.
         guard running, Cloud.isLocalAuthURL(url) else { return }
         pendingURL = url
-        progressLabel.stringValue = L("Prihláste sa v prehliadači…") + "\n\n" + L("Ak sa prehliadač neotvoril, otvorte tento odkaz:") + "\n" + url
+        progressLabel.stringValue = waitingText() + "\n\n" + L("Ak sa prehliadač neotvoril, otvorte tento odkaz:") + "\n" + url
         openLink.isHidden = false
         resize()
         if !rcloneOpens { open(again: false) }
@@ -734,16 +815,11 @@ final class CloudAddDialog: NSObject {
         running = false
         session = nil
         pendingQuestion = nil
-        if cancelled { return end(added: false) }
+        if cancelled { return sharedKeyRun ? backToOwnKey() : end(added: false) }
         comeForward()
         if let error {
             // Chyba: formulár sa vráti (polia s tajomstvom sú už prázdne) a dôvod je pod názvom.
-            progressBox.isHidden = true
-            questionBox.isHidden = true
-            formBox.isHidden = false
-            stopButton.isHidden = true
-            addButton.isHidden = false
-            closeButton.isHidden = false
+            showForm()
             problem(CloudAddress.display(error, limit: 600))
             return
         }

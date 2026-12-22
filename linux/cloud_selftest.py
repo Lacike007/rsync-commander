@@ -14,6 +14,7 @@ Nič sa nesťahuje ani neinštaluje; bez rclone sa táto časť preskočí a vyp
 from __future__ import annotations
 
 import contextlib
+import signal
 import io
 import json
 import os
@@ -1215,9 +1216,46 @@ for service, own_id, noted in (("drive", "", True), ("drive", "123-abc", False),
     errors, before = io.StringIO(), len(added)
     with contextlib.redirect_stderr(errors), contextlib.redirect_stdout(io.StringIO()):
         rscc.cloud_add(quiet_cloud, rc, [service, "gd"], {}, lambda flag, value=own_id: value if flag == "--client-id" else "")
-    said = errors.getvalue().count(rscc.T("Toto používa spoločný kľúč rclone. Google ho počas roka 2026 ruší, takže môže kedykoľvek prestať "
-                                          "fungovať. Potom pridajte úložisko znova s vlastným kľúčom."))
+    said = errors.getvalue().count(rscc.T("Bez prípravy, ale Google pre tento kľúč obmedzuje nové prihlásenia a počas roka 2026 ho ruší, takže vás môže odmietnuť."))
+    check(errors.getvalue().count(rscc.T("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč.")) == said, f"CLI: cloud add {service}: rada o limite prihlásení ide s poznámkou")
+    relies = errors.getvalue().count(rscc.T("Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame vlastný kľúč.") if sys.platform.startswith("linux") else rscc.T("Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame oficiálnu appku Google Drive; disk sa potom ukáže medzi cloudovými úložiskami."))
+    check(relies == (1 if service == "drive" else 0), f"CLI: cloud add {service}: že to cez rclone nemusí fungovať, sa povie pri Google Drive raz")
     check(said == (1 if noted else 0) and len(added) == before + 1, f"CLI: cloud add {service}, client_id „{own_id}“: poznámka {noted}, pridanie pokračuje")
+# Ctrl+C počas čakania na prehliadač so spoločným kľúčom: nezostane polovičné úložisko ani bežiaci rclone
+if sys.platform != "win32":
+    ctrl, ctrl_folder = new_cloud("ctrlc")
+    ctrl.remotes()
+    canned(ctrl_folder, "oauth", {"sleep": 60})
+    runner_script = base / "ctrlc_run.py"
+    runner_script.write_text(f"""import signal, sys
+signal.signal(signal.SIGINT, signal.default_int_handler)   # test na pozadí shellu dedí ignorované Ctrl+C
+sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
+import rsc_cloud as rc, rscc
+class Keys:
+    def get(self, account): return {ctrl.keystore.data!r}.get(account)
+    def set(self, account, password): return True
+cloud = rc.Cloud({str(ctrl_folder / "cloud")!r}, Keys(), {str(ctrl_folder / "bin" / "rclone")!r}, test_override=True)
+rscc.cloud_instance = lambda: (cloud, rc)
+rscc.open_local_url = lambda url: None   # test neotvára prehliadač
+sys.exit(rscc.cmd_cloud(["add", "drive", "gdctrl"]))
+""")
+    child = subprocess.Popen([sys.executable, str(runner_script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             start_new_session=True, env={**{k: v for k, v in os.environ.items() if not k.startswith(("DYLD_", "LD_", "RCLONE_"))},   # skoršie testy nechávajú otrávené premenné
+                                 "FAKE_DIR": str(ctrl_folder / "fake"), "RSYNCCOMMANDER_LANG": "sk"})
+    answers_file = ctrl_folder / "fake" / "answers.jsonl"
+    for _ in range(300):
+        if answers_file.exists() or child.poll() is not None:
+            break
+        time.sleep(0.1)
+    time.sleep(0.5)
+    half = answers_file.exists() and "gdctrl" in (ctrl_folder / "fake" / "remotes.json").read_text()
+    if child.poll() is None:
+        os.killpg(child.pid, signal.SIGINT)
+    _out, said_text = child.communicate(timeout=60)
+    left = [line for line in subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout.splitlines() if str(ctrl_folder / "bin") in line]
+    check(half and "gdctrl" not in (ctrl_folder / "fake" / "remotes.json").read_text() and child.returncode == rscc.EXIT_INTERRUPTED and not left,
+          f"CLI: Ctrl+C počas prihlásenia nezanechá polovičné úložisko ani rclone (kód {child.returncode}, {left})")
+    check("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč." + " (Ctrl+C)" in said_text, "CLI: pred čakaním sa povie, čo robiť pri limite prihlásení")
 split = rscc.cloud_split
 check(split("mys3:a/b", {"mys3"}) == ("mys3", "a/b") and split("other:a", {"mys3"}) is None and split("./mys3:a", {"mys3"}) is None and split("/mys3:a", {"mys3"}) is None,
       "CLI: MENO:cesta je cloud len pri nastavenom zdroji; ./meno:x je miestne")
