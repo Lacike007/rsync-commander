@@ -7386,6 +7386,8 @@ check("Fotky z dovolenky" in cw.title.text() and "(2/4)" in cw.title.text() and 
       and cw.position.maximum() == 600 and cw.position.value() == 65, "TV: názov, n/m, hlasitosť, ticho a poloha podľa stavu")
 check(wait(lambda: cw.playlist.count() == 4 and cw.playlist.currentRow() == 1, 10),
       f"TV: zoznam položiek ukazuje aktuálnu ({cw.playlist.count()}, {cw.playlist.currentRow()})")
+cw._prepared(list(cw.labels))
+check(cw.playlist.currentRow() == 1, "TV: aktuálna položka sa označí, aj keď stav príde skôr než zoznam")
 check(cw.status_line.text() == "Prehráva sa", f"TV: stavový riadok ({cw.status_line.text()})")
 
 
@@ -10102,7 +10104,8 @@ def _frz_titles() -> list:
     _started = time.monotonic()
     window.left._fill_favorites()
     check(time.monotonic() - _started < 1.5, "ponuka diskov: mŕtvy disk ju nezastaví")
-    return [a.text().split("\t")[0] for a in window.left.favorites_menu.actions()]
+    # Windows pridáva za menovku písmeno disku v zátvorke, tu je to začiatok vymyslenej cesty „ (/m)“
+    return [re.sub(r" \(/m\)$", "", a.text().split("\t")[0], flags=re.I) for a in window.left.favorites_menu.actions()]
 
 
 _frz_shown = _frz_titles()
