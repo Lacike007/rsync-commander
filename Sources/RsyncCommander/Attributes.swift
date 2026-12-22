@@ -171,6 +171,7 @@ final class AttributesController: NSObject {
     private let closeButton = NSButton()
     private(set) var run: Attributes.Run?
     private var poll: Timer?
+    private var stoppedAt = Date.distantPast
     private var locked: [NSControl] = []
     private weak var parent: NSWindow?
     var onChange: (() -> Void)?
@@ -327,10 +328,13 @@ final class AttributesController: NSObject {
     @objc private func closeTapped() {
         if let current = run, current.outcome == nil {
             if !current.isStopped {
+                stoppedAt = Date()
                 current.cancel()
                 status.stringValue = L("Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.")
                 return
             }
+            // Dvojklik na „Zastaviť“ nie je druhé zavretie.
+            if Date().timeIntervalSince(stoppedAt) < 0.5 { return }
             poll?.invalidate()
             poll = nil
             onChange?()

@@ -20574,8 +20574,11 @@ class AttributesDialog(QDialog):
         run = self.running
         if run is not None and not run["finished"]:
             if not run["stop"].is_set():
+                run["stopped_at"] = time.monotonic()
                 run["stop"].set()
                 self.status.setText(T("Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť."))
+                return
+            if time.monotonic() - run["stopped_at"] < 0.5:   # dvojklik na „Zastaviť“ nie je druhé zavretie
                 return
             self.changed_any = True
         elif run is not None:

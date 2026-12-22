@@ -4398,6 +4398,9 @@ if (modeFlag("--tools-selftest") != nil) {
         spin(0.3) { false }
         started = Date()
         slow.selftestClose()
+        slow.selftestClose()   // dvojklik na „Zastaviť“
+        check(["\(slow.selftestState.running)"], ["true"], "atribúty: dvojklik na Zastaviť okno nezavrie")
+        spin(0.6) { false }
         slow.selftestClose()   // disk neodpovedá: okno sa zavrie
         check([Date().timeIntervalSince(started) < 1 ? "hneď" : "čaká"], ["hneď"], "atribúty: okno sa dá zavrieť, keď disk neodpovedá")
         for _ in 0..<4 { gate.signal() }

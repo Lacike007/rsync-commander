@@ -9416,6 +9416,9 @@ check(wait(lambda: _frz.running is None, 10) and _frz_changed() == 1 and _frz.st
 _frz.apply()
 _frz.reject()
 _frz.reject()
+check(_frz.isVisible(), "atribúty: dvojklik na Zastaviť okno nezavrie")
+wait(lambda: False, 0.6)
+_frz.reject()
 check(not _frz.isVisible() and _frz.changed_any, "atribúty: keď disk neodpovedá, druhé zavretie okno zavrie")
 for _ in range(8):
     _frz_gate.release()
