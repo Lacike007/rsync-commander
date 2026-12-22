@@ -10102,7 +10102,8 @@ def _frz_titles() -> list:
     _started = time.monotonic()
     window.left._fill_favorites()
     check(time.monotonic() - _started < 1.5, "ponuka diskov: mŕtvy disk ju nezastaví")
-    return [a.text().split("\t")[0] for a in window.left.favorites_menu.actions()]
+    # Windows pridáva za menovku písmeno disku v zátvorke, tu je to začiatok vymyslenej cesty „ (/m)“
+    return [re.sub(r" \(/m\)$", "", a.text().split("\t")[0], flags=re.I) for a in window.left.favorites_menu.actions()]
 
 
 _frz_shown = _frz_titles()

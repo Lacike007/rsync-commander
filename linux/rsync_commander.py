@@ -10086,7 +10086,7 @@ def risky_to_open(path: str) -> bool:
         # Windows pri mene „x.exe.“ alebo „x.exe “ koncové bodky a medzery zahodí, takže ide o to isté ako „x.exe“.
         name = name.rstrip(". \t\r\n")
         ext = os.path.splitext(name)[1][1:].lower()
-        return ext in WINDOWS_RUNNABLE
+        return ext in WINDOWS_RUNNABLE or not qt_safe(path)   # meno, ktoré by Qt zmenilo: radšej sa sám neotvorí
     ext = os.path.splitext(name)[1][1:].lower()
     if ext in LINUX_RUNNABLE:
         return True
