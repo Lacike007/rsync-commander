@@ -2838,12 +2838,18 @@
 "Ollama sťahovanie odmietla: %@": "Ollama a refusé le téléchargement : %@",
 "Spojenie s Ollamou sa počas sťahovania prerušilo.": "La connexion avec Ollama a été interrompue pendant le téléchargement.",
 "Sťahovanie sa skončilo, ale model medzi nainštalovanými nie je. Skúste to znova.": "Le téléchargement est terminé, mais le modèle ne figure pas parmi les modèles installés. Réessayez.",
-"Stiahnuté časti ostávajú v Ollame: ak budete pokračovať do hodiny, sťahovanie nadviaže (neskôr ich Ollama pri svojom štarte môže zmazať).": "Ollama conserve les parties téléchargées : si vous reprenez dans l’heure, le téléchargement continuera (plus tard, Ollama peut les supprimer à son démarrage).",
 "Ollamu práve používa preklad alebo iná úloha, model sa teraz nezmazal. Skúste to po jej skončení.": "Ollama est utilisé par une traduction ou une autre tâche ; le modèle n’a pas été supprimé. Réessayez quand elle sera terminée.",
 "Model „%@“ nie je nainštalovaný.": "Le modèle « %@ » n’est pas installé.",
 "Ollama model nezmazala: %@": "Ollama n’a pas supprimé le modèle : %@",
 "Žiadny prekladový model nie je nainštalovaný. Na tento počítač nestačí ani najmenší model z katalógu (modely sa sťahujú v Nastaveniach → AI → Preklad).": "Aucun modèle de traduction n’est installé. Cet ordinateur ne suffit même pas au plus petit modèle du catalogue (les modèles se téléchargent dans Réglages → AI → Traduction).",
-"Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "Le plus petit modèle. Il n’est pas dans la bibliothèque officielle d’Ollama, l’application ne le télécharge donc pas ; si vous l’avez, elle l’utilisera."
+"Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "Le plus petit modèle. Il n’est pas dans la bibliothèque officielle d’Ollama, l’application ne le télécharge donc pas ; si vous l’avez, elle l’utilisera.",
+"Stiahnuté časti ostávajú v Ollame: keď sťahovanie spustíte znova, Ollama obvykle pokračuje tam, kde skončila; staršie verzie môžu začať odznova.": "Ollama conserve les parties téléchargées : si vous relancez le téléchargement, Ollama reprend généralement là où il s’est arrêté ; les anciennes versions peuvent recommencer depuis le début.",
+"Model „%@“ nie je nainštalovaný. Stiahnite ho v Nastaveniach → AI → Preklad (alebo príkazom: rscc translate --pull %@).": "Le modèle « %@ » n’est pas installé. Téléchargez-le dans Réglages → AI → Traduction (ou avec : rscc translate --pull %@).",
+"Žiadny prekladový model nie je nainštalovaný. Odporúčaný pre tento počítač: %@ (%@). Stiahnite ho v Nastaveniach → AI → Preklad (alebo príkazom: rscc translate --pull %@).": "Aucun modèle de traduction n’est installé. Recommandé pour cet ordinateur : %@ (%@). Téléchargez-le dans Réglages → AI → Traduction (ou avec : rscc translate --pull %@).",
+"Spúšťam Ollamu…": "Démarrage d’Ollama…",
+"nenainštalované": "non installé",
+"nainštalované ako %@": "installé en tant que %@",
+"neznáme": "inconnu"
 },
 "es": {
 "Zvuk a video": "Audio y vídeo",
@@ -5684,12 +5690,18 @@
 "Ollama sťahovanie odmietla: %@": "Ollama rechazó la descarga: %@",
 "Spojenie s Ollamou sa počas sťahovania prerušilo.": "La conexión con Ollama se interrumpió durante la descarga.",
 "Sťahovanie sa skončilo, ale model medzi nainštalovanými nie je. Skúste to znova.": "La descarga ha terminado, pero el modelo no está entre los instalados. Vuelva a intentarlo.",
-"Stiahnuté časti ostávajú v Ollame: ak budete pokračovať do hodiny, sťahovanie nadviaže (neskôr ich Ollama pri svojom štarte môže zmazať).": "Ollama conserva las partes descargadas: si continúa dentro de una hora, la descarga se reanudará (más tarde Ollama puede borrarlas al iniciarse).",
 "Ollamu práve používa preklad alebo iná úloha, model sa teraz nezmazal. Skúste to po jej skončení.": "Una traducción u otra tarea está usando Ollama, así que el modelo no se ha eliminado. Inténtelo cuando termine.",
 "Model „%@“ nie je nainštalovaný.": "El modelo «%@» no está instalado.",
 "Ollama model nezmazala: %@": "Ollama no eliminó el modelo: %@",
 "Žiadny prekladový model nie je nainštalovaný. Na tento počítač nestačí ani najmenší model z katalógu (modely sa sťahujú v Nastaveniach → AI → Preklad).": "No hay ningún modelo de traducción instalado. Este ordenador no basta ni para el modelo más pequeño del catálogo (los modelos se descargan en Ajustes → AI → Traducción).",
-"Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "El modelo más pequeño. No está en la biblioteca oficial de Ollama, por eso la aplicación no lo descarga; si lo tiene, lo usará."
+"Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "El modelo más pequeño. No está en la biblioteca oficial de Ollama, por eso la aplicación no lo descarga; si lo tiene, lo usará.",
+"Stiahnuté časti ostávajú v Ollame: keď sťahovanie spustíte znova, Ollama obvykle pokračuje tam, kde skončila; staršie verzie môžu začať odznova.": "Ollama conserva las partes descargadas: si vuelve a iniciar la descarga, Ollama suele continuar donde se detuvo; las versiones antiguas pueden empezar desde el principio.",
+"Model „%@“ nie je nainštalovaný. Stiahnite ho v Nastaveniach → AI → Preklad (alebo príkazom: rscc translate --pull %@).": "El modelo «%@» no está instalado. Descárguelo en Ajustes → AI → Traducción (o con: rscc translate --pull %@).",
+"Žiadny prekladový model nie je nainštalovaný. Odporúčaný pre tento počítač: %@ (%@). Stiahnite ho v Nastaveniach → AI → Preklad (alebo príkazom: rscc translate --pull %@).": "No hay ningún modelo de traducción instalado. Recomendado para este ordenador: %@ (%@). Descárguelo en Ajustes → AI → Traducción (o con: rscc translate --pull %@).",
+"Spúšťam Ollamu…": "Iniciando Ollama…",
+"nenainštalované": "no instalado",
+"nainštalované ako %@": "instalado como %@",
+"neznáme": "desconocido"
 },
 "cs": {
 "Zvuk a video": "Zvuk a video",
@@ -8530,12 +8542,18 @@
 "Ollama sťahovanie odmietla: %@": "Ollama stahování odmítla: %@",
 "Spojenie s Ollamou sa počas sťahovania prerušilo.": "Spojení s Ollamou se během stahování přerušilo.",
 "Sťahovanie sa skončilo, ale model medzi nainštalovanými nie je. Skúste to znova.": "Stahování skončilo, ale model mezi nainstalovanými není. Zkuste to znovu.",
-"Stiahnuté časti ostávajú v Ollame: ak budete pokračovať do hodiny, sťahovanie nadviaže (neskôr ich Ollama pri svojom štarte môže zmazať).": "Stažené části zůstávají v Ollamě: pokud budete pokračovat do hodiny, stahování naváže (později je Ollama při svém startu může smazat).",
 "Ollamu práve používa preklad alebo iná úloha, model sa teraz nezmazal. Skúste to po jej skončení.": "Ollamu právě používá překlad nebo jiná úloha, model se teď nesmazal. Zkuste to po jejím skončení.",
 "Model „%@“ nie je nainštalovaný.": "Model „%@“ není nainstalovaný.",
 "Ollama model nezmazala: %@": "Ollama model nesmazala: %@",
 "Žiadny prekladový model nie je nainštalovaný. Na tento počítač nestačí ani najmenší model z katalógu (modely sa sťahujú v Nastaveniach → AI → Preklad).": "Žádný překladový model není nainstalovaný. Na tento počítač nestačí ani nejmenší model z katalogu (modely se stahují v Nastavení → AI → Překlad).",
-"Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "Nejmenší model. V oficiální knihovně Ollamy není, appka ho proto nestahuje; pokud ho máte, použije ho."
+"Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "Nejmenší model. V oficiální knihovně Ollamy není, appka ho proto nestahuje; pokud ho máte, použije ho.",
+"Stiahnuté časti ostávajú v Ollame: keď sťahovanie spustíte znova, Ollama obvykle pokračuje tam, kde skončila; staršie verzie môžu začať odznova.": "Stažené části zůstávají v Ollamě: když stahování spustíte znovu, Ollama obvykle pokračuje tam, kde skončila; starší verze mohou začít od začátku.",
+"Model „%@“ nie je nainštalovaný. Stiahnite ho v Nastaveniach → AI → Preklad (alebo príkazom: rscc translate --pull %@).": "Model „%@“ není nainstalovaný. Stáhněte ho v Nastavení → AI → Překlad (nebo příkazem: rscc translate --pull %@).",
+"Žiadny prekladový model nie je nainštalovaný. Odporúčaný pre tento počítač: %@ (%@). Stiahnite ho v Nastaveniach → AI → Preklad (alebo príkazom: rscc translate --pull %@).": "Žádný překladový model není nainstalovaný. Doporučený pro tento počítač: %@ (%@). Stáhněte ho v Nastavení → AI → Překlad (nebo příkazem: rscc translate --pull %@).",
+"Spúšťam Ollamu…": "Spouštím Ollamu…",
+"nenainštalované": "nenainstalované",
+"nainštalované ako %@": "nainstalováno jako %@",
+"neznáme": "neznámé"
 },
 "pl": {
 "Zvuk a video": "Dźwięk i wideo",
@@ -11376,11 +11394,17 @@
 "Ollama sťahovanie odmietla: %@": "Ollama odmówiła pobrania: %@",
 "Spojenie s Ollamou sa počas sťahovania prerušilo.": "Połączenie z Ollamą zostało przerwane podczas pobierania.",
 "Sťahovanie sa skončilo, ale model medzi nainštalovanými nie je. Skúste to znova.": "Pobieranie się skończyło, ale modelu nie ma wśród zainstalowanych. Spróbuj ponownie.",
-"Stiahnuté časti ostávajú v Ollame: ak budete pokračovať do hodiny, sťahovanie nadviaže (neskôr ich Ollama pri svojom štarte môže zmazať).": "Ollama zachowuje pobrane części: jeśli wznowisz w ciągu godziny, pobieranie będzie kontynuowane (później Ollama może je usunąć przy starcie).",
 "Ollamu práve používa preklad alebo iná úloha, model sa teraz nezmazal. Skúste to po jej skončení.": "Z Ollamy korzysta teraz tłumaczenie lub inne zadanie, więc model nie został usunięty. Spróbuj po jego zakończeniu.",
 "Model „%@“ nie je nainštalovaný.": "Model „%@” nie jest zainstalowany.",
 "Ollama model nezmazala: %@": "Ollama nie usunęła modelu: %@",
 "Žiadny prekladový model nie je nainštalovaný. Na tento počítač nestačí ani najmenší model z katalógu (modely sa sťahujú v Nastaveniach → AI → Preklad).": "Nie zainstalowano żadnego modelu tłumaczącego. Ten komputer nie wystarcza nawet na najmniejszy model z katalogu (modele pobiera się w Ustawieniach → AI → Tłumaczenie).",
-"Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "Najmniejszy model. Nie ma go w oficjalnej bibliotece Ollamy, dlatego aplikacja go nie pobiera; jeśli go masz, użyje go."
+"Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "Najmniejszy model. Nie ma go w oficjalnej bibliotece Ollamy, dlatego aplikacja go nie pobiera; jeśli go masz, użyje go.",
+"Stiahnuté časti ostávajú v Ollame: keď sťahovanie spustíte znova, Ollama obvykle pokračuje tam, kde skončila; staršie verzie môžu začať odznova.": "Ollama zachowuje pobrane części: po ponownym uruchomieniu pobierania Ollama zwykle kontynuuje od miejsca przerwania; starsze wersje mogą zacząć od początku.",
+"Model „%@“ nie je nainštalovaný. Stiahnite ho v Nastaveniach → AI → Preklad (alebo príkazom: rscc translate --pull %@).": "Model „%@” nie jest zainstalowany. Pobierz go w Ustawieniach → AI → Tłumaczenie (albo poleceniem: rscc translate --pull %@).",
+"Žiadny prekladový model nie je nainštalovaný. Odporúčaný pre tento počítač: %@ (%@). Stiahnite ho v Nastaveniach → AI → Preklad (alebo príkazom: rscc translate --pull %@).": "Nie zainstalowano żadnego modelu tłumaczącego. Zalecany dla tego komputera: %@ (%@). Pobierz go w Ustawieniach → AI → Tłumaczenie (albo poleceniem: rscc translate --pull %@).",
+"Spúšťam Ollamu…": "Uruchamianie Ollamy…",
+"nenainštalované": "niezainstalowany",
+"nainštalované ako %@": "zainstalowany jako %@",
+"neznáme": "nieznane"
 }
 }

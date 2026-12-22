@@ -313,8 +313,8 @@ original language; the name uses the Slovak word for \(lqpartial\(rq); the saved
 \fIMODEL\fR downloads one of them through the local Ollama (only catalog names, never cloud models or another registry), after showing the size,
 the free space and the Gemma Terms of Use and asking; \fBrscc translate \-\-remove\fR \fIMODEL\fR deletes an installed one after asking and is
 refused while Ollama is in use. \fB\-\-yes\fR skips the question (required without a terminal). Ctrl+C stops a download; Ollama keeps the
-downloaded parts and continues if you start again within an hour.
-Ollama and the models are never installed or downloaded by the application.
+downloaded parts and usually continues where it stopped when you start again (older versions may start from the beginning).
+The application never installs Ollama or downloads a model by itself: only on your command or after your confirmation.
 .TP
 .B tools path
 Own path to a helper program, the same setting as \(lqChoose Path\&...\(rq in the Helper Tools window of the application (shared by the Mac app, the Linux/Windows window and \fBrscc\fR). Without arguments it lists the saved paths and whether they are valid; \fBtools path\fR \fITOOL PATH\fR saves a path, \fBtools path\fR \fITOOL\fR \fB\-\-reset\fR returns to the normal search; \fB\-\-json\fR prints the list as JSON.

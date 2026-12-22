@@ -7396,7 +7396,7 @@ try:
           "preklad: chýbajúci model má príkaz na stiahnutie")
     check(("winget install Ollama.Ollama" if WIN else "curl -fsSL https://ollama.com/install.sh | sh") in _tools["Ollama"]["hint"]
           and "ollama.com" in _tools["Ollama"]["hint"], "preklad: Ollama má pokyn na inštaláciu podľa systému (len text)")
-    check(rc.human_size(16 << 30) in _tools[rc.T("Prekladový model")]["purpose"] and "TranslateGemma 12B" in _tools[rc.T("Prekladový model")]["purpose"],
+    check(rc.memory_size(16 << 30) in _tools[rc.T("Prekladový model")]["purpose"] and "TranslateGemma 12B" in _tools[rc.T("Prekladový model")]["purpose"],
           "preklad: pomocné nástroje ukazujú pamäť RAM a odporúčaný model")
     check("offlinetranslator.app" in rc.DependenciesDialog(window).more_label.text(), "preklad: odkaz na Perfect Offline Translator")
     # Pomocné nástroje nikdy nevolajú synchrónne zisťovanie stavu (HTTP ani `ollama --version`) z hlavného vlákna
@@ -7703,6 +7703,11 @@ try:
           "preklad: potvrdenie povie veľkosť, voľné miesto, pamäť a podmienky")
     _box, _go = rc.model_download_box(window, _short, None)
     check(_rt.GEMMA_TERMS_URL in _box.informativeText(), "preklad: potvrdenie má odkaz na podmienky Gemma")
+    check(_box.defaultButton() is not _go and _box.escapeButton() is _box.defaultButton() and _box.defaultButton().text() == rc.T("Zrušiť"),
+          "preklad: stiahnutie má predvolené tlačidlo Zrušiť")
+    check([rc.memory_size(n << 30) for n in (8, 16, 32)] == ["8 GB", "16 GB", "32 GB"], "preklad: pamäť v dvojkových jednotkách")
+    _labels = " ".join(w.text() for w in _tab.findChildren(rc.QLabel))
+    check("16 GB" in _labels and "17,2" not in _labels, "preklad: katalóg ukazuje pamäť ako texty (16 GB)")
     _box, _go = rc.model_remove_box(window, {**_named[0], "installed_as": _named[0]["name"], "size": 3_300_000_000})
     check(_box.defaultButton() is not _go and _box.escapeButton() is _box.defaultButton() and _named[0]["name"] in _box.text()
           and rc.human_size(3_300_000_000) in _box.informativeText(), "preklad: zmazanie sa potvrdzuje, predvolené tlačidlo je Zrušiť")

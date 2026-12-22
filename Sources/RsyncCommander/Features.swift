@@ -604,6 +604,10 @@ final class FeaturesWindowController: NSObject, NSWindowDelegate {
             + "\n\n" + shown + "\n\n" + L("Nič sa nezmení, kým to nepotvrdíte.")
         alert.addButton(withTitle: L("Nainštalovať"))
         alert.addButton(withTitle: L("Zrušiť"))
+        if plan.run.contains(where: { $0.contains("ollama") }) {   // inštalácia Ollamy: predvolené Zrušiť
+            alert.buttons[0].keyEquivalent = ""
+            alert.buttons[1].keyEquivalent = "\r"
+        }
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runKeyed() == .alertFirstButtonReturn else { return }
         ToolUpdates.runInTerminal(plan.run, title: Features.text(group.title, lang), install: true)
