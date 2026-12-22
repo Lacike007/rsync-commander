@@ -81,7 +81,7 @@ import rsc_tips  # tipy na začiatok a „Čo je nové“ (tips.json, rozhodovan
 import rsc_paths  # prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, spoločné s rscc
 
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QPointF, QRect, QRectF, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
-                            QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths,
+                            QItemSelection, QItemSelectionRange, QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths,
                             Qt, QTimer,
                             QUrl, SLOT, Signal, Slot)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QFontMetrics, QIcon, QImage, QImageReader, QPolygonF, QKeySequence, QPainter, QPalette, QTextCursor,
@@ -3332,6 +3332,36 @@ def run_engine_json(owner: QObject, arguments: list[str], done, timeout_ms: int 
     timer.timeout.connect(process.kill)
     timer.start(timeout_ms)
     process.start(ENGINE, [*ENGINE_LANGUAGE, *arguments])
+
+
+# Windows obmedzuje príkazový riadok na 32 767 znakov; niekoľko sto označených súborov ho prekročí a jadro sa
+# vôbec nespustí. Vtedy idú zdroje jadru cez súbor (--sources-file). Inde je limit ďaleko (None = nepoužiť).
+COMMAND_LINE_LIMIT: int | None = 30000 if ON_WINDOWS else None
+
+
+def command_too_long(arguments: list[str]) -> bool:
+    if COMMAND_LINE_LIMIT is None:
+        return False
+    line = subprocess.list2cmdline([ENGINE or "", *arguments])
+    return len(line.encode("utf-16-le", "surrogatepass")) // 2 > COMMAND_LINE_LIMIT
+
+
+def engine_command(before: list[str], sources: list[str], after: list[str] = ()) -> tuple[list[str], str | None]:
+    """Argumenty jadra: `before`, zdroje, `after`. Krátke sa nemenia. Pridlhé: zdroje sa zapíšu do súkromného
+    súboru (oddelené aj ukončené NUL) a namiesto nich ide --sources-file; jadro ho prečíta a zmaže. Vráti aj cestu
+    súboru (None = bez súboru). OSError, keď sa zapísať nedá – vtedy sa nič nespúšťa."""
+    plain_arguments = [*before, *sources, *after]
+    if not command_too_long([*ENGINE_LANGUAGE, *plain_arguments]):
+        return plain_arguments, None
+    handle, path = tempfile.mkstemp(prefix="rsc-sources-", suffix=".lst")
+    try:
+        with os.fdopen(handle, "wb") as output:
+            output.write(b"".join(s.encode("utf-8") + b"\0" for s in sources))
+    except (OSError, UnicodeError) as error:
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+        raise OSError(str(error)) from error
+    return [*before, "--sources-file", path, *after], path
 
 
 def engine_environment() -> QProcessEnvironment:
@@ -6953,6 +6983,9 @@ class FileModel(QAbstractTableModel):
         self.entries: list[Entry] = []
         self.filter_text = ""
         self.parent_entry: Entry | None = None
+        # rows: riadky tak, ako ich ukazuje tabuľka („..“ a za ním entries). Obnovuje ich len _sort – zoznam sa
+        # neskladá pri každom čítaní (data, flags, výber), inak by veľký priečinok okno zastavil.
+        self.rows: list[Entry] = []
         self.local = True
         self.icons = QFileIconProvider()
         self.folder_icon = themed("folder", self.icons.icon(QFileIconProvider.IconType.Folder))
@@ -6984,14 +7017,11 @@ class FileModel(QAbstractTableModel):
         return entry.size if not entry.is_dir else self.folder_sizes.get(entry.path)
 
     def sizes_changed(self) -> None:
-        self.layoutAboutToBeChanged.emit()
         if self.sort_column == 1:
-            self._sort()
+            self._reorder()
+            return
+        self.layoutAboutToBeChanged.emit()
         self.layoutChanged.emit()
-
-    @property
-    def rows(self) -> list[Entry]:
-        return ([self.parent_entry] if self.parent_entry else []) + self.entries
 
     def set_entries(self, entries: list[Entry], parent: str | None, local: bool) -> None:
         self.beginResetModel()
@@ -7098,14 +7128,19 @@ class FileModel(QAbstractTableModel):
         return None
 
     def sort(self, column, order=Qt.SortOrder.AscendingOrder) -> None:
+        self.sort_column, self.sort_order = column, order
+        self._reorder()
+
+    def _reorder(self) -> None:
+        """Zoradí riadky a presunie s nimi označenie aj kurzor (jediné miesto, kde sa poradie mení bez resetu)."""
         self.layoutAboutToBeChanged.emit()
         # Označenie a kurzor sa držia položiek, nie čísel riadkov: inak by po kliknutí na hlavičku
         # ostalo označené to, čo sa na ten riadok práve presunulo, a F8 či F5 by mierili inam.
+        # Čísla riadkov sú riadky tabuľky (rows, aj s „..“), nie pozície v entries – tie sú o jeden posunuté.
         old = self.persistentIndexList()
-        held = [self.entries[i.row()] if 0 <= i.row() < len(self.entries) else None for i in old]
-        self.sort_column, self.sort_order = column, order
+        held = [self.rows[i.row()] if 0 <= i.row() < len(self.rows) else None for i in old]
         self._sort()
-        rows = {id(entry): row for row, entry in enumerate(self.entries)}
+        rows = {id(entry): row for row, entry in enumerate(self.rows)}
         self.changePersistentIndexList(old, [self.index(rows[id(e)], i.column()) if e is not None and id(e) in rows else QModelIndex()
                                              for i, e in zip(old, held)])
         self.layoutChanged.emit()
@@ -7126,6 +7161,7 @@ class FileModel(QAbstractTableModel):
         folders = sorted([e for e in shown if e.is_dir], key=key, reverse=reverse)
         files = sorted([e for e in shown if not e.is_dir], key=key, reverse=reverse)
         self.entries = folders + files
+        self.rows = [self.parent_entry, *self.entries] if self.parent_entry else list(self.entries)
 
 
 # MARK: - Panel --------------------------------------------------------------------------------------
@@ -8117,11 +8153,20 @@ class Pane(QWidget):
     def _select(self, names: set[str], scroll: bool = True) -> None:
         selection = self.table.selectionModel()
         selection.clearSelection()
-        first = None
-        for row, entry in enumerate(self.model.rows):
-            if entry.name in names and not entry.is_parent:
-                selection.select(self.model.index(row, 0), selection.SelectionFlag.Select | selection.SelectionFlag.Rows)
+        # Jeden výber zo súvislých úsekov a jeden select(): po riadkoch by sa selectionChanged (a s ním pätička)
+        # vyslal pri každom zvlášť a tisíce označených by okno zastavili na minúty.
+        chosen, first, start = QItemSelection(), None, None
+        rows = self.model.rows
+        for row in range(len(rows) + 1):
+            entry = rows[row] if row < len(rows) else None
+            if entry is not None and entry.name in names and not entry.is_parent:
+                start = row if start is None else start
                 first = row if first is None else first
+            elif start is not None:
+                chosen.append(QItemSelectionRange(self.model.index(start, 0), self.model.index(row - 1, 0)))
+                start = None
+        if first is not None:
+            selection.select(chosen, selection.SelectionFlag.Select | selection.SelectionFlag.Rows)
         row = first if first is not None else 0
         if self.model.rows:
             # Len kurzor – setCurrentIndex na tabuľke by výber zrušil a nechal označený jediný riadok.
@@ -8451,8 +8496,15 @@ class Pane(QWidget):
 
     def _filter_changed(self, text: str) -> None:
         keep = {e.name for e in self.selected_entries()}
+        current = self.current_entry()
         self.model.set_filter(text)
         self._select(keep)
+        # Kurzor ostane na tom istom súbore, kým ho filter neskryje (F5/F8 bez označenia berú práve ten).
+        if current is not None and not current.is_parent:
+            at = next((i for i, e in enumerate(self.model.rows) if e.name == current.name and not e.is_parent), None)
+            if at is not None:
+                selection = self.table.selectionModel()
+                selection.setCurrentIndex(self.model.index(at, 0), selection.SelectionFlag.NoUpdate)
         self.update_footer()
 
     # Schránka
@@ -12590,6 +12642,13 @@ class Transfers(QWidget):
         if problem:
             self.refuse(job, problem)
             return
+        try:
+            arguments, listing = engine_command(
+                ["--headless", job.mode, job.destination], job.sources,
+                ["--json", "--control", *job.flags, *network_roots_arguments(job.network_roots, job.network_sources)])
+        except OSError as error:
+            self.refuse(job, f"{T('Nepodarilo sa')}: {error}")
+            return
         job.state, job.text, job.percent, job.buffer, job.result = "running", "", None, b"", None
         job.phase, job.verified = "", False
         process = QProcess(self)
@@ -12608,8 +12667,12 @@ class Transfers(QWidget):
         self.note(f"\n— {job.title}")
         self._summary()
         self.update_buttons()
-        process.start(ENGINE, [*ENGINE_LANGUAGE, "--headless", job.mode, job.destination, *job.sources, "--json", "--control",
-                               *job.flags, *network_roots_arguments(job.network_roots, job.network_sources)])
+        if listing:
+            # Jadro súbor zmaže samo po prečítaní; toto platí, keď sa vôbec nespustilo.
+            process.finished.connect(lambda *_: Path(listing).unlink(missing_ok=True))
+            process.errorOccurred.connect(
+                lambda error: error == QProcess.ProcessError.FailedToStart and Path(listing).unlink(missing_ok=True))
+        process.start(ENGINE, [*ENGINE_LANGUAGE, *arguments])
         self.changed.emit()
 
     def set_limit(self, job: Job, megabytes: float) -> None:
@@ -12737,8 +12800,11 @@ class Transfers(QWidget):
         if job.process is None:
             return
         self._read(job)
+        failure = f"exit {code}"
+        if code == 127 and job.process.error() == QProcess.ProcessError.FailedToStart:
+            failure = f"{T('Nepodarilo sa')}: {job.process.errorString()}"
         result = job.result or ({"ok": False, "state": "cancelled", "text": T("zrušené")} if job.cancelling
-                                else {"ok": code == 0, "text": f"exit {code}"})
+                                else {"ok": code == 0, "text": failure})
         if job.guard_problem:
             result = {"ok": False, "state": "failed", "text": job.guard_problem, "error": job.guard_problem}
         job.process.deleteLater()
@@ -14597,7 +14663,8 @@ class MultiRenameDialog(QDialog):
         super().__init__(parent)
         self.folder, self.names = folder, names
         # Presné názvy: položka, ktorá sa od vybranej líši len veľkosťou písmen, je iná položka a nesmie sa prepísať.
-        self.others = {n.lower() for n in existing if n not in set(names)}
+        renamed = set(names)
+        self.others = {n.lower() for n in existing if n not in renamed}
         self.results: list[str] = list(names)
         self.problems: list[str | None] = [None] * len(names)
         self.ai_names: dict[int, str] = {}
@@ -30593,6 +30660,11 @@ class MainWindow(QMainWindow):
         if not sources or not target.path or not ENGINE or source.archive or target.archive or (source.remote and target.remote):
             self.options.preview.setText(hint)
             return
+        arguments = [*ENGINE_LANGUAGE, "--headless", "copy", target.path, *sources, "--print-command",
+                     *[f for f in self.options.flags() if f != "--dry-run"]]
+        if command_too_long(arguments):
+            self.options.preview.setText(hint)   # ukážka by sa na Windowse nezmestila do príkazového riadka
+            return
         process = QProcess(self)
         process.setProcessEnvironment(engine_environment())
 
@@ -30606,8 +30678,7 @@ class MainWindow(QMainWindow):
         process.finished.connect(finished)
         process.finished.connect(process.deleteLater)
         self.preview_process = process
-        process.start(ENGINE, [*ENGINE_LANGUAGE, "--headless", "copy", target.path, *sources, "--print-command",
-                               *[f for f in self.options.flags() if f != "--dry-run"]])
+        process.start(ENGINE, arguments)
 
     # Stav okna
 
@@ -31279,7 +31350,20 @@ class MainWindow(QMainWindow):
             if flag in ("--excludes", "--extra-args", "--files-from") and index + 1 < len(flags):
                 options += [flag, flags[index + 1]]
         options += [flag for flag in ("--contents", "--no-archive", "--checksum-compare", "--keep-ds-store") if flag in flags]
-        process.start(ENGINE, [*ENGINE_LANGUAGE, "--overwrite-check", *options, job.destination, *job.sources])
+        try:
+            arguments, listing = engine_command(["--overwrite-check", *options, job.destination], job.sources)
+        except OSError as error:
+            # Bez kontroly by sa mohlo prepísať bez opýtania: prenos sa nespustí.
+            self.pending -= 1
+            process.deleteLater()
+            self.status("")
+            self.warn(T("Nepodarilo sa"), str(error))
+            return
+        if listing:
+            process.finished.connect(lambda *_: Path(listing).unlink(missing_ok=True))
+            process.errorOccurred.connect(
+                lambda error: error == QProcess.ProcessError.FailedToStart and Path(listing).unlink(missing_ok=True))
+        process.start(ENGINE, [*ENGINE_LANGUAGE, *arguments])
 
     def overwrite_answered(self, job: Job, check: "dict | None") -> None:
         """Ako na macOS: všetko už v cieli je → povie to; súbory, čo sa líšia → otázka pri každom zvlášť."""
@@ -31334,7 +31418,16 @@ class MainWindow(QMainWindow):
                 return
             then(output[:len(paths)])
 
+        def failed_to_start(error) -> None:
+            if error != QProcess.ProcessError.FailedToStart:
+                return
+            self.pending -= 1
+            self.status("")
+            self.warn(T("Nepodarilo sa"), process.errorString())
+            process.deleteLater()
+
         process.finished.connect(finished)
+        process.errorOccurred.connect(failed_to_start)
         process.start(ENGINE, [*ENGINE_LANGUAGE, "--archive-extract", *paths])
 
     def open_from_archive(self, paths: list[str]) -> None:

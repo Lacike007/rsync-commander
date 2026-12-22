@@ -10069,6 +10069,154 @@ _frz_gate.set()
 check(wait(lambda: bool(_frz_cancelled), 10) and _frz_cancelled == [True] and not wait(lambda: bool(_frz.rows), 0.4),
       "súčty: zatvorenie zruší prechádzanie a neskorá odpoveď sa ignoruje")
 rc.ChecksumDialog.expand = _frz_real
+# >>> veľké priečinky a zoraďovanie
+from PySide6.QtCore import Qt as _Qt  # noqa: E402
+
+_big = base / "zoradenie"
+(_big / "p1").mkdir(parents=True)
+(_big / "p2").mkdir()
+for _i, (_name, _size) in enumerate((("A.txt", 30), ("B.txt", 10), ("C.txt", 40), ("D.txt", 20))):
+    (_big / _name).write_bytes(b"x" * _size)
+    os.utime(_big / _name, (1000 + (7 * _i) % 5, 1000 + (7 * _i) % 5))
+_pane = window.left
+window.set_active(_pane)
+_pane.navigate(str(_big))
+wait(lambda: not _pane.loading and len(_pane.model.entries) == 6)
+_model, _table = _pane.model, _pane.table
+
+
+def _row(name):
+    return next(i for i, e in enumerate(_model.rows) if e.name == name)
+
+
+def _put_cursor(name):
+    _sel = _table.selectionModel()
+    _sel.setCurrentIndex(_model.index(_row(name), 0), _sel.SelectionFlag.NoUpdate)
+
+
+def _state():
+    _current = _pane.current_entry()
+    return sorted(e.name for e in _pane.selected_entries()), _current.name if _current else None
+
+
+def _sorting_keeps(chosen, cursor) -> list:
+    _pane._select(set(chosen))
+    _put_cursor(cursor)
+    _bad = []
+    for _column in (0, 1, 2):
+        for _order in (_Qt.SortOrder.AscendingOrder, _Qt.SortOrder.DescendingOrder, _Qt.SortOrder.AscendingOrder):
+            _table.sortByColumn(_column, _order)
+            if _state() != (sorted(chosen), cursor):
+                _bad.append((_column, _order.name, _state()))
+    return _bad
+
+
+for _chosen, _cursor in ((["B.txt"], "B.txt"), (["A.txt", "C.txt", "p2"], "C.txt"), (["D.txt"], "p1")):
+    _bad = _sorting_keeps(_chosen, _cursor)
+    check(not _bad, f"zoradenie s „..“: označenie {_chosen} aj kurzor {_cursor} ostávajú na tých istých súboroch {_bad[:2]}")
+_table.selectAll()
+check(".." not in [e.name for e in _pane.selected_entries()] and len(_pane.selected_entries()) == 6,
+      "Ctrl+A: „..“ nie je súčasťou výberu pre akcie")
+_table.sortByColumn(0, _Qt.SortOrder.DescendingOrder)
+check(len(_pane.selected_entries()) == 6 and ".." not in [e.name for e in _pane.selected_entries()], "Ctrl+A a zoradenie: stále všetko bez „..“")
+# Veľkosti priečinkov prídu, keď je zoradené podľa veľkosti: poradie sa zmení, označenie a kurzor nie.
+_table.sortByColumn(1, _Qt.SortOrder.AscendingOrder)
+for _direct in (True, False):
+    _model.folder_sizes.clear()
+    _model.sizes_changed()
+    _pane._select({"B.txt", "p1"})
+    _put_cursor("B.txt")
+    _before, _path = _row("p1"), _model.rows[_row("p1")].path
+    if _direct:
+        _model.folder_sizes[_path] = 10 ** 9   # len model: nič potom výber neobnovuje podľa mien
+        _model.sizes_changed()
+    else:
+        _pane._sizes_ready(_pane.size_run, {_path: 10 ** 9}, "")
+    check(_row("p1") != _before and _state() == (["B.txt", "p1"], "B.txt"),
+          f"veľkosti priečinkov počas zoradenia podľa veľkosti ({'model' if _direct else 'panel'}): {_state()}")
+_model.folder_sizes.clear()
+_table.sortByColumn(0, _Qt.SortOrder.AscendingOrder)
+# Filter: kurzor ostane na tom istom súbore.
+_pane._select({"A.txt"})
+_put_cursor("C.txt")
+_pane._filter_changed("txt")
+check(_state() == (["A.txt"], "C.txt"), f"filter: označenie aj kurzor ostávajú {_state()}")
+_pane._filter_changed("")
+check(_state() == (["A.txt"], "C.txt"), f"filter zrušený: označenie aj kurzor ostávajú {_state()}")
+# Bez „..“ (koreň disku, server v domovskom priečinku).
+_entries = [rc.Entry(n, str(_big / n), False, s, 1) for n, s in (("A", 3), ("B", 1), ("C", 4), ("D", 2))]
+_model.set_entries(list(_entries), None, True)
+for _chosen, _cursor in ((["B"], "B"), (["A", "C"], "C")):
+    _bad = _sorting_keeps(_chosen, _cursor)
+    check(not _bad, f"zoradenie bez „..“: {_chosen} {_bad[:2]}")
+check(_model.rows is _model.rows, "riadky tabuľky sa neskladajú pri každom čítaní")
+
+# Veľký priečinok: časové stráže sú veľmi voľné (pred opravou išlo o minúty).
+_many = [rc.Entry(f"f{i:05}.txt", f"/x/f{i:05}.txt", False, 1, 1) for i in range(20000)]
+_table.sortByColumn(0, _Qt.SortOrder.AscendingOrder)
+_model.set_entries(list(_many), "/", True)
+_changes = []
+_table.selectionModel().selectionChanged.connect(lambda *_: _changes.append(1))
+for _title, _names, _count in (("všetko", {e.name for e in _many}, 20000), ("5 000 súvislých", {e.name for e in _many[:5000]}, 5000),
+                               ("každý druhý z 5 000", {e.name for e in _many[:5000:2]}, 2500)):
+    _changes.clear()
+    _start = time.monotonic()
+    _pane._select(_names)
+    _got = len(_pane.selected_entries())
+    _took = time.monotonic() - _start
+    check(_got == _count and _took < 10 and len(_changes) <= 2, f"20 000 riadkov, {_title}: {_took:.2f} s, signálov {len(_changes)}, označených {_got}")
+_table.selectionModel().clearSelection()
+_start = time.monotonic()
+_table.selectAll()
+_got = len(_pane.selected_entries())
+_took = time.monotonic() - _start
+check(_got == 20000 and _took < 10, f"Ctrl+A v 20 000 súboroch: {_took:.2f} s")
+_names = [f"n{i}" for i in range(20000)]
+_start = time.monotonic()
+_others = rc.MultiRenameDialog(window, str(_big), _names, _names).others
+_took = time.monotonic() - _start
+check(not _others and _took < 30, f"hromadné premenovanie 20 000 položiek: okno za {_took:.2f} s")
+
+# Príliš dlhý príkazový riadok (Windows): zdroje idú cez súbor, krátke zoznamy bez zmeny.
+_limit = rc.COMMAND_LINE_LIMIT
+try:
+    rc.COMMAND_LINE_LIMIT = 30000
+    _short = rc.engine_command(["--headless", "copy", "/c"], ["/a", "/b"], ["--json"])
+    check(_short == (["--headless", "copy", "/c", "/a", "/b", "--json"], None), f"krátky zoznam zdrojov ide v argumentoch {_short}")
+    _long = [f"/priečinok s medzerou/súbor č. {i}.txt" for i in range(2000)]
+    _arguments, _listing = rc.engine_command(["--headless", "copy", "/c"], _long, ["--json"])
+    check(_listing is not None and _arguments == ["--headless", "copy", "/c", "--sources-file", _listing, "--json"]
+          and Path(_listing).read_bytes() == b"".join(s.encode() + b"\0" for s in _long),
+          "dlhý zoznam zdrojov ide cez súbor, ukončený NUL")
+    Path(_listing).unlink()
+    # Naozajstné F5 a presun so zoznamom zo súboru (jadro ho prečíta a zmaže).
+    rc.COMMAND_LINE_LIMIT = 50
+    _lists = set(Path(tempfile.gettempdir()).glob("rsc-sources-*"))
+    (_big / "cieľ").mkdir()
+    _table.sortByColumn(0, _Qt.SortOrder.AscendingOrder)
+    window.right.navigate(str(_big / "cieľ"))
+    _pane.navigate(str(_big))
+    wait(lambda: idle(window) and len(_pane.model.entries) == 7)
+    _pane._select({"A.txt", "B.txt"})
+    window.run_command("copy")
+    wait(lambda: idle(window), 60)
+    check((_big / "cieľ" / "A.txt").exists() and (_big / "cieľ" / "B.txt").exists() and (_big / "A.txt").exists()
+          and not (_big / "cieľ" / "C.txt").exists(), "F5 so zoznamom zdrojov zo súboru")
+    window.transfers.add(rc.Job("move", str(_big / "p2"), [str(_big / "C.txt"), str(_big / "D.txt")], [], "presun"))
+    wait(lambda: idle(window), 60)
+    check((_big / "p2" / "C.txt").exists() and (_big / "p2" / "D.txt").exists() and not (_big / "C.txt").exists()
+          and not (_big / "D.txt").exists() and (_big / "A.txt").exists(), "presun so zoznamom zdrojov zo súboru")
+    check(set(Path(tempfile.gettempdir()).glob("rsc-sources-*")) <= _lists, "zoznamy zdrojov po prenose neostávajú")
+finally:
+    rc.COMMAND_LINE_LIMIT = _limit
+if not rc.ON_WINDOWS:
+    # Zoznam väčší než limit systému (Linux, macOS): jadro sa nespustí, presun skončí chybou a zdroj ostane.
+    _job = rc.Job("move", str(_big / "p2"), [str(_big / "A.txt")] + [f"{_big}/{'x' * 100}{i}" for i in range(30000)], [], "priveľa")
+    window.transfers.add(_job)
+    wait(lambda: idle(window), 60)
+    check(_job.state == "failed" and _job.text.startswith(rc.T("Nepodarilo sa")) and (_big / "A.txt").exists(),
+          f"priveľa zdrojov: zrozumiteľná chyba, nič sa nezmazalo ({_job.state}: {_job.text[:80]})")
+# <<< veľké priečinky a zoraďovanie
 
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“

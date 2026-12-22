@@ -111,6 +111,31 @@ enum ModalLater {
     }
 }
 
+/// Otázky a hlásenia, ktoré prichádzajú samy (výsledok prenosu, prepísanie, nová verzia).
+/// Okno otvorené priamo z bloku hlavnej fronty by ju celú zastavilo – ostatné prenosy by neukazovali priebeh a
+/// nespustili by ďalšiu fázu, kým ho niekto nezavrie. Preto idú cez `ModalLater` (slučka udalostí) a po jednom:
+/// ďalšie sa otvorí až po zatvorení predošlého, v poradí, v akom prišli, a žiadne sa nestratí.
+/// Volá sa z hlavného vlákna.
+enum ModalQueue {
+    private static var waiting: [() -> Void] = []
+    private static var busy = false
+
+    static func run(_ block: @escaping () -> Void) {
+        waiting.append(block)
+        next()
+    }
+
+    private static func next() {
+        guard !busy, !waiting.isEmpty else { return }
+        busy = true
+        ModalLater.run {
+            waiting.removeFirst()()
+            busy = false
+            next()
+        }
+    }
+}
+
 extension NSAlert {
     /// Poistka: prvok vložený do okna bez rozmeru (len s obmedzeniami) by NSAlert vykreslil s nulovou výškou, teda neviditeľný.
     func sizeAccessory() {
