@@ -8012,6 +8012,7 @@ check(wait(lambda: not add.running, 10), "pridanie S3: skončilo")
 check(("add_s3", "moj-s3", "AWS", "https://s3.example.com", "") in fake.calls and add.result() == rc.QDialog.DialogCode.Accepted and add.s3_secret.text() == "",
       "pridanie S3: úložisko pridané, pole s kľúčom prázdne")
 check(not any("SECRETVALUE" in str(c) for c in fake.calls), "pridanie S3: tajomstvo nie je v zázname volaní")
+_drive_app, rc.CLOUD_DRIVE_APP = rc.CLOUD_DRIVE_APP, True   # podoba pre macOS a Windows (na Linuxe appka od Googlu nie je)
 google = rc.CloudAddDialog(dialog, [])
 google.service.setCurrentIndex(google.services.index("drive"))
 google.name.setText("gdrive")
@@ -8021,7 +8022,7 @@ check([b.toolTip() for b in google.google_steps] == list(rc.CLOUD_GOOGLE_STEPS) 
       and all(u.startswith("https://console.cloud.google.com/") for u in rc.CLOUD_GOOGLE_STEPS), "Google Drive: štyri kroky, každý s tlačidlom na svoju stránku")
 check(google.google_app.text() == rc.T("Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame oficiálnu appku Google Drive; disk sa potom ukáže medzi cloudovými úložiskami.") and not google.google_download.isHidden()
       and google.google_download.toolTip() == "https://www.google.com/drive/download/", "Google Drive: poznámka o rclone a tlačidlo na stiahnutie appky od Googlu")
-_drive_app, rc.CLOUD_DRIVE_APP = rc.CLOUD_DRIVE_APP, False
+rc.CLOUD_DRIVE_APP = False
 linux_like = rc.CloudAddDialog(dialog, [])
 check(linux_like.google_app.text() == rc.T("Pripojenie Google Drive cez rclone nemusí fungovať. O prihlásení rozhoduje Google a rclone, Rsync Commander naň nemá vplyv. Odporúčame vlastný kľúč.") and linux_like.google_download.isHidden(), "Google Drive na Linuxe: bez appky od Googlu, odporúča sa vlastný kľúč")
 rc.CLOUD_DRIVE_APP = _drive_app
