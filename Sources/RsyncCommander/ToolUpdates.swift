@@ -58,7 +58,10 @@ enum ToolUpdates {
         return PDFTools.versionNumbers(String(output[range]))
     }
 
-    static func format(_ version: [Int]) -> String { version.map(String.init).joined(separator: ".") }
+    /// `name`: 7-Zip píše druhé číslo na dve miesta (23.01, nie 23.1).
+    static func format(_ version: [Int], _ name: String = "") -> String {
+        version.enumerated().map { name == "7-Zip" && $0 == 1 && $1 < 10 ? "0\($1)" : String($1) }.joined(separator: ".")
+    }
 
     /// Je verzia pod minimom? Neznáma verzia sa za starú nepovažuje (len ju nevieme ukázať).
     static func isTooOld(_ version: [Int], minimum: [Int]?) -> Bool {

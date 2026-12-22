@@ -91,7 +91,7 @@ struct OptionsView: View {
                     .frame(width: 60)
                     .multilineTextAlignment(.trailing)
                     .help(L("0 = bez limitu. Dá sa zmeniť aj počas prenosu z ikony v menu lište."))
-                Text("MB/s")
+                Text(L("MB/s"))
             }
 
             DisclosureGroup(L("Ďalšie voľby"), isExpanded: $draft.showAdvanced) {

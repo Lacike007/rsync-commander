@@ -70,8 +70,9 @@ def parse_version(output: str, pattern: str, reject: str | None = None) -> tuple
     return tuple(int(n) for n in re.findall(r"\d+", match.group(1)))
 
 
-def format_version(version: tuple[int, ...]) -> str:
-    return ".".join(str(n) for n in version)
+def format_version(version: tuple[int, ...], name: str = "") -> str:
+    """`name`: 7-Zip píše druhé číslo na dve miesta (23.01, nie 23.1)."""
+    return ".".join(f"{n:02}" if name == "7-Zip" and i == 1 else str(n) for i, n in enumerate(version))
 
 
 def is_too_old(version: tuple[int, ...], minimum: tuple[int, ...] | None) -> bool:
@@ -491,7 +492,7 @@ def check_installed_latest(items: list[tuple["Spec", str]], winget: str | None =
     infos = cache.gather(items, winget=winget, timeout=timeout)
     entries = [{"name": spec.name, "apt_package": info.package, "winget_id": spec.winget if info.winget_listed else None}
                for (spec, _path), info in zip(items, infos)]
-    installed = {spec.name: format_version(info.version) for (spec, _path), info in zip(items, infos) if info.version}
+    installed = {spec.name: format_version(info.version, spec.name) for (spec, _path), info in zip(items, infos) if info.version}
     results = latest_for(entries, winget, run_rc)
     return {name: (result if name in installed else UNKNOWN) for name, result in results.items()}, installed
 

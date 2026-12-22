@@ -28,7 +28,7 @@ extension Dependencies {
     /// Verzia a cesta na jednom riadku (predtým sa verzia pri rsync vypisovala dvakrát).
     static func detailLine(_ tool: Tool, pending: Bool) -> String? {
         guard let found = tool.found else { return nil }
-        let version = tool.version.isEmpty ? nil : ToolUpdates.format(tool.version)
+        let version = tool.version.isEmpty ? nil : ToolUpdates.format(tool.version, tool.name)
         guard let version else {
             let detecting = pending && tool.path != nil && ToolUpdates.spec(named: tool.name) != nil
             return detecting ? L("zisťujem verziu…") + " · " + found : found
@@ -362,7 +362,7 @@ final class ToolsWindowController: NSObject, NSWindowDelegate, NSTabViewDelegate
         let entries = current.compactMap { tool -> (name: String, manager: ToolUpdates.Manager)? in
             tool.path != nil && !tool.version.isEmpty && ToolUpdates.spec(named: tool.name) != nil ? (tool.name, tool.manager) : nil
         }
-        let installed = Dictionary(current.filter { !$0.version.isEmpty }.map { ($0.name, ToolUpdates.format($0.version)) }, uniquingKeysWith: { first, _ in first })
+        let installed = Dictionary(current.filter { !$0.version.isEmpty }.map { ($0.name, ToolUpdates.format($0.version, $0.name)) }, uniquingKeysWith: { first, _ in first })
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let results = ToolLatest.check(entries: entries, brew: RsyncInstaller.brewPath)
             DispatchQueue.main.async {
@@ -505,7 +505,7 @@ final class ToolsWindowController: NSObject, NSWindowDelegate, NSTabViewDelegate
         var link: NSTextField?
         if !pending, tool.found != nil, !tool.version.isEmpty, latest.checked != nil, let spec = ToolUpdates.spec(named: tool.name) {
             // Tichý riadok po kontrole novších verzií: nič sa nevyskakuje, len sa pripíše pod nástroj.
-            let found = ToolLatest.visible(latest.results, installedThen: latest.installed, name: tool.name, installedNow: ToolUpdates.format(tool.version))
+            let found = ToolLatest.visible(latest.results, installedThen: latest.installed, name: tool.name, installedNow: ToolUpdates.format(tool.version, tool.name))
             switch found.kind {
             case .newer: views.append(label(L("Je novšia verzia \(found.version)"), bold: true))
             case .current: views.append(label(L("Podľa Homebrew je aktuálna"), small: true, secondary: true))

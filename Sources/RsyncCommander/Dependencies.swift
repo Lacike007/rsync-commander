@@ -67,10 +67,10 @@ enum Dependencies {
             // Zabudované minimum je dolná hranica; podpísaný manifest vydania ho môže len zvýšiť.
             let merged = ToolMinimums.effective(toolName: tool.name, builtin: spec.minimum)
             if updated.warning == nil, ToolUpdates.isTooOld(version, minimum: merged.minimum) {
-                let need = ToolUpdates.format(merged.minimum ?? [])
+                let need = ToolUpdates.format(merged.minimum ?? [], tool.name)
                 let why = merged.entry.map { ToolMinimums.reason($0) } ?? (spec.reason != nil ? L("staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)") : "")
                 updated = Tool(name: tool.name, purpose: tool.purpose, found: tool.found,
-                               warning: L("príliš stará verzia \(ToolUpdates.format(version)) (treba \(need) alebo novšiu)") + (why.isEmpty ? "" : " – " + why),
+                               warning: L("príliš stará verzia \(ToolUpdates.format(version, tool.name)) (treba \(need) alebo novšiu)") + (why.isEmpty ? "" : " – " + why),
                                hint: tool.hint, path: path, version: version, manager: updated.manager, key: tool.key)
                 updated.toolID = tool.toolID
                 updated.custom = tool.custom

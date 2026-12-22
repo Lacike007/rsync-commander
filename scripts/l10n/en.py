@@ -1,4 +1,6 @@
 EN = {
+"AI": "AI",
+"MB/s": "MB/s",
 "Skúsi obyčajné TCP spojenie na port SSH servera: preloží meno (DNS dotaz) a krátko sa pripojí; neprihlasuje sa a nič neposiela": "Tries a plain TCP connection to the server's SSH port: it resolves the name (a DNS query) and connects briefly; it does not log in and sends nothing",
 "nekontrolované (pracovný strom je inde)": "not checked (the working tree is elsewhere)",
 "V sieti…": "Nearby…",
@@ -2191,4 +2193,5 @@ EN = {
 "Prvé uloženie ešte beží a môže sa dokončiť. Počkajte a skúste to znova.": "The first save is still running and may finish. Wait and try again.",
 "Súbor už na disku nie je (zmazaný, presunutý alebo premenovaný).": "The file is no longer on the disk (deleted, moved or renamed).",
 "Nový súbor sa stane slovníkom tohto jazyka.": "The new file becomes the glossary of this language.",
+"Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Stopped. The folder “%@” was only partly deleted. Items deleted completely: %@ of %@",
 }

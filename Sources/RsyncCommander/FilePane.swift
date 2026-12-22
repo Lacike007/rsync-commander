@@ -2599,7 +2599,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         entry(listFile ? L("Overiť kontrolné súčty…") : L("Kontrolné súčty…"), #selector(contextChecksums),
               enabled: !rows.isEmpty && (!isRemote || rows.contains { !entries[$0].isDirectory }))
         if AI.showInMenu, !Features.isMenuHidden("ai") {
-            let item = NSMenuItem(title: "AI", action: nil, keyEquivalent: "")
+            let item = NSMenuItem(title: L("AI"), action: nil, keyEquivalent: "")
             let sub = NSMenu()
             func add(_ title: String, _ action: Selector, _ enabled: Bool) {
                 let entry = NSMenuItem(title: title, action: enabled ? action : nil, keyEquivalent: "")

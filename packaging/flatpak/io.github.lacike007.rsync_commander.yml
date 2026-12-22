@@ -105,6 +105,7 @@ modules:
       - install -Dm644 linux/rsync_commander.py /app/lib/rsync-commander/rsync_commander.py
       - install -Dm644 linux/rsc_devices.py /app/lib/rsync-commander/rsc_devices.py
       - install -Dm644 linux/rsc_shred.py /app/lib/rsync-commander/rsc_shred.py
+      - install -Dm644 linux/rsc_trash.py /app/lib/rsync-commander/rsc_trash.py
       - install -Dm644 linux/rsc_wipe.py /app/lib/rsync-commander/rsc_wipe.py
       - install -Dm644 linux/rsc_label.py /app/lib/rsync-commander/rsc_label.py
       - install -Dm644 linux/rsc_paths.py /app/lib/rsync-commander/rsc_paths.py

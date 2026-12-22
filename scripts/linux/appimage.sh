@@ -156,7 +156,7 @@ mkdir -p "$LIB/emoji" "$APPDIR/usr/bin" "$APPDIR/usr/share/metainfo" "$APPDIR/us
          "$APPDIR/usr/share/icons/hicolor/512x512/apps" "$APPDIR/usr/share/doc/rsync-commander/licenses" "$APPDIR/usr/share/man/man1"
 install -m 755 "$ENGINE" "$LIB/rsynccommander"
 # Zoznam súborov appky – ten istý ako v package.sh (scripts/test.sh kontroluje, že žiadny modul nechýba).
-for module in rscc.py rscc_tui.py rsc_devices.py rsc_shred.py rsc_wipe.py rsc_label.py rsc_paths.py rsc_info.py rsc_mkv.py \
+for module in rscc.py rscc_tui.py rsc_devices.py rsc_shred.py rsc_trash.py rsc_wipe.py rsc_label.py rsc_paths.py rsc_info.py rsc_mkv.py \
               rsc_toolupdates.py rsc_pdf.py rsc_translate.py rsc_translate_media.py rsc_transcribe.py rsc_cloud.py rsc_cloudui.py rsc_cast.py rscc_mcp.py rsc_tips.py rsc_features.py \
               rsync_commander.py l10n.json tips.json features.json; do
     install -m 644 "$ROOT/linux/$module" "$LIB/$module"

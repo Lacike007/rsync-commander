@@ -48,7 +48,7 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
     /// Spoločné hlásenie „zariadenie je zaneprázdnené“ pre vymazanie aj premenovanie (rovnaké slová ako v okne na Linuxe).
     static func showBusyAlert(on window: NSWindow, text: String? = nil) {
         let alert = NSAlert()
-        alert.messageText = text ?? L("Počkajte, kým skončí prebiehajúci prenos.")
+        alert.messageText = text ?? (Deletions.isActive ? L("Počkajte, kým skončí mazanie.") : L("Počkajte, kým skončí prebiehajúci prenos."))
         alert.addButton(withTitle: "OK")
         if window.isVisible && !window.isMiniaturized {
             alert.beginKeyedSheet(for: window)

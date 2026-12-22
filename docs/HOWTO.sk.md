@@ -697,6 +697,8 @@ Všetko sa týka aktívneho panela. Tie isté akcie sú aj v menu po pravom klik
 
 Pri mazaní si vyberiete **Presunúť do Koša** (dá sa vrátiť) alebo **Zmazať natrvalo** (nedá
 sa vrátiť). Na niektorých sieťových diskoch Kôš nie je – tam funguje len mazanie natrvalo.
+Keď sa presun do Koša nepodarí, appka sa na zmazanie natrvalo spýta znova. Bežné klávesy túto otázku nepotvrdia (Enter a Esc
+ju zrušia): potvrďte ju myšou, alebo z klávesnice skratkou **⌥⌘⌫** (Linux a Windows **Ctrl+Shift+Delete**).
 Mazanie beží na pozadí a panely sa dajú ďalej prechádzať; keď trvá dlhšie, ukáže sa malé okno s priebehom, tlačidlom **Zastaviť** (čo sa ešte nespracovalo, ostane) a **Skryť** (priebeh ostáva v stavovom riadku).
 
 ### Prepísať a zmazať

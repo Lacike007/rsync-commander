@@ -395,16 +395,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         // Rozrobená položka mazania sa dokončí (ďalšia sa už nezačne); najviac minútu, aby mŕtvy disk appku nedržal.
-        guard Deletions.jobs.contains(where: { $0.isActive }) else { return .terminateNow }
+        guard Deletions.replyWhenIdle(limit: 60, { sender.reply(toApplicationShouldTerminate: true) }) else { return .terminateNow }
         sender.windows.forEach { $0.orderOut(nil) }
-        let limit = Date().addingTimeInterval(60)
-        let wait = Timer(timeInterval: 0.1, repeats: true) { timer in
-            if !Deletions.jobs.contains(where: { $0.isActive }) || Date() > limit {
-                timer.invalidate()
-                sender.reply(toApplicationShouldTerminate: true)
-            }
-        }
-        RunLoop.main.add(wait, forMode: .common)
         return .terminateLater
     }
 
@@ -900,14 +892,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             let speedItem = NSMenuItem(title: L("Limit rýchlosti"), action: nil, keyEquivalent: "")
             let speedMenu = NSMenu()
             for preset in Self.speedPresets {
-                let title = preset == 0 ? L("Bez limitu") : "\(Int(preset)) MB/s"
+                let title = preset == 0 ? L("Bez limitu") : "\(Int(preset)) " + L("MB/s")
                 let entry = item(title, #selector(setSpeed(_:)), job)
                 entry.tag = Int(preset)
                 entry.state = job.speedLimitMB == preset ? .on : .off
                 speedMenu.addItem(entry)
             }
             if !Self.speedPresets.contains(job.speedLimitMB) {
-                let custom = NSMenuItem(title: "\(job.speedLimitMB) MB/s", action: nil, keyEquivalent: "")
+                let custom = NSMenuItem(title: "\(job.speedLimitMB) " + L("MB/s"), action: nil, keyEquivalent: "")
                 custom.state = .on
                 speedMenu.addItem(custom)
             }
@@ -1400,7 +1392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
         // AI má vlastné menu hneď za Nástrojmi (pred Úlohami).
         let aiItem = NSMenuItem()
-        let aiMenu = NSMenu(title: "AI")
+        let aiMenu = NSMenu(title: L("AI"))
         aiMenu.addItem(command(L("Spýtať sa AI…"), .askAI, "j", [.command, .option]))
         aiMenu.addItem(command(L("Otvoriť AI agenta v tomto priečinku"), .aiAgent, "j", [.command, .option, .shift]))
         aiMenu.addItem(.separator())

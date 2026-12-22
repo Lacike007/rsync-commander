@@ -3108,5 +3108,15 @@
  "Rozbehnuté uloženie sa ešte môže dokončiť a zmeny zapísať.": "Rozběhnuté ukládání se ještě může dokončit a změny zapsat.",
  "Prvé uloženie ešte beží a môže sa dokončiť. Počkajte a skúste to znova.": "První uložení ještě běží a může se dokončit. Počkejte a zkuste to znovu.",
  "Súbor už na disku nie je (zmazaný, presunutý alebo premenovaný).": "Soubor už na disku není (smazaný, přesunutý nebo přejmenovaný).",
- "Nový súbor sa stane slovníkom tohto jazyka.": "Nový soubor se stane slovníkem tohoto jazyka."
+ "Nový súbor sa stane slovníkom tohto jazyka.": "Nový soubor se stane slovníkem tohoto jazyka.",
+ "Mazanie sa prerušilo pre chybu. Nespracované položky: %@": "Mazání přerušila chyba. Nezpracované položky: %@",
+ "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Zastaveno. Složka „%@“ je smazána jen částečně. Úplně smazané položky: %@ z %@",
+ "Z klávesnice zmažete natrvalo len skratkou %@.": "Z klávesnice smažete natrvalo jen zkratkou %@.",
+ "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Spojení (junction) ukazuje na celý disk nebo systémovou složku, proto se tu nesmaže – smažte ho v Průzkumníku.",
+ "Mazanie sa prerušilo pre chybu.": "Mazání přerušila chyba.",
+ "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Složka „%@“ může být smazána jen částečně.",
+ "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Výsledek položky „%@“ není jistý – zkontrolujte ji.",
+ "Pomocný proces na presun do Koša neočakávane skončil.": "Pomocný proces pro přesun do Koše neočekávaně skončil.",
+ "AI": "AI",
+ "MB/s": "MB/s"
 }

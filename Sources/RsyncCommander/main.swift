@@ -1754,7 +1754,7 @@ if (modeFlag("--translate-selftest") != nil) {
     let menuBefore = NSApp.mainMenu
     let menuOwner = AppDelegate()
     menuOwner.buildMainMenu()
-    let aiItems = NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.title == "AI" }?.items ?? []
+    let aiItems = NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.title == L("AI") }?.items ?? []
     check(aiItems.contains { $0.title == L("Slovníky prekladu…") && $0.action != nil && $0.target === menuOwner }, "slovníky: položka v menu AI")
     NSApp.mainMenu = menuBefore
     let pane = TranslateSettingsPane()

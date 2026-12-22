@@ -3108,5 +3108,15 @@
  "Rozbehnuté uloženie sa ešte môže dokončiť a zmeny zapísať.": "Trwający zapis może się jeszcze zakończyć i zapisać zmiany.",
  "Prvé uloženie ešte beží a môže sa dokončiť. Počkajte a skúste to znova.": "Pierwszy zapis nadal trwa i może się zakończyć. Poczekaj i spróbuj ponownie.",
  "Súbor už na disku nie je (zmazaný, presunutý alebo premenovaný).": "Pliku nie ma już na dysku (usunięty, przeniesiony lub przemianowany).",
- "Nový súbor sa stane slovníkom tohto jazyka.": "Nowy plik stanie się słownikiem tego języka."
+ "Nový súbor sa stane slovníkom tohto jazyka.": "Nowy plik stanie się słownikiem tego języka.",
+ "Mazanie sa prerušilo pre chybu. Nespracované položky: %@": "Usuwanie przerwał błąd. Elementy nieprzetworzone: %@",
+ "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Zatrzymano. Folder „%@” usunięto tylko częściowo. Elementy usunięte w całości: %@ z %@",
+ "Z klávesnice zmažete natrvalo len skratkou %@.": "Z klawiatury usuniesz trwale tylko skrótem %@.",
+ "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Połączenie (junction) wskazuje na cały dysk lub folder systemowy, dlatego nie zostanie tu usunięte – usuń je w Eksploratorze plików.",
+ "Mazanie sa prerušilo pre chybu.": "Usuwanie przerwał błąd.",
+ "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Folder „%@” mógł zostać usunięty tylko częściowo.",
+ "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Wynik dla „%@” nie jest pewny – sprawdź ten element.",
+ "Pomocný proces na presun do Koša neočakávane skončil.": "Proces pomocniczy przenoszący do kosza nieoczekiwanie się zakończył.",
+ "AI": "AI",
+ "MB/s": "MB/s"
 }

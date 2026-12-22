@@ -312,7 +312,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
                      (security, "security", L("Bezpečnosť")), (terminal, "terminal", L("Terminál")),
                      (inner([(page(aiPane.view), "ai", L("Základ")), (page(apiPane.view), "aiapi", L("AI s kľúčom")),
                              (page(mcpPane.view), "mcp", "MCP"), (page(whisperPane.view), "whisper", L("Prepis reči")),
-                             (ScrollPage(page(translatePane.view)), "translate", L("Preklad"))]), "aiTabs", "AI")]
+                             (ScrollPage(page(translatePane.view)), "translate", L("Preklad"))]), "aiTabs", L("AI"))]
         for (view, id, label) in pages {
             let item = NSTabViewItem(identifier: id)
             item.label = label

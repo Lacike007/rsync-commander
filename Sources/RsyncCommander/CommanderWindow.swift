@@ -943,12 +943,12 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     /// Prepísať a zmazať (okrem vymazaní zariadení, tie stráži zámok disku), otvorené porovnanie priečinkov, rozbaľovanie z archívu.
     private func deviceWorkActivity() -> (paths: [String], unknown: Bool, any: Bool) {
         let active = (jobs?() ?? []).filter { $0.state.isActive }
-        var paths: [String] = []
+        var paths = Deletions.activePaths
         for job in active { paths += job.options.sources + [job.options.destination] }
         let shredding = ShredTasks.all.contains { $0.isActive && !$0.isDeviceWipe }
         let comparing = compare?.isComparing == true
         let unknown = shredding || comparing || extracting > 0
-        return (paths, unknown, !active.isEmpty || unknown)
+        return (paths, unknown, !active.isEmpty || unknown || Deletions.isActive)
     }
 
     private func deviceIsBusy(mountPoints: [String]) -> Bool {
@@ -1929,6 +1929,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         var list = names.prefix(8).map { "• \($0)" }.joined(separator: "\n")
         if names.count > 8 { list += L("\n… a ďalších \(names.count - 8)") }
 
+        // Čo presne sa schvaľuje: zisťuje sa pred otázkou, zmazanie natrvalo to porovná.
+        let approved = IdentitySnapshot(paths)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = paths.count == 1 ? L("Zmazať „\(names[0])“?") : L("Zmazať položky (\(paths.count))?")
@@ -1966,9 +1968,9 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             }
             // Beží na pozadí (Deletions): panely sa dajú ďalej prechádzať, po skončení sa obnovia.
             if permanent {
-                Deletions.permanent(paths, host: self.window)
+                Deletions.permanent(paths, host: self.window, snapshot: approved)
             } else {
-                Deletions.trash(paths, host: self.window, offerPermanent: true)
+                Deletions.trash(paths, host: self.window, offerPermanent: true, snapshot: approved)
             }
             pane.focus()
         }

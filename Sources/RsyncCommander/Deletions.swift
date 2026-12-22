@@ -8,11 +8,65 @@ struct DeleteIdentity: Equatable {
     let device: dev_t
     let inode: ino_t
     let type: mode_t
+    /// Nadradený priečinok: ten istý názov cesty musí viesť do toho istého priečinka.
+    let parentDevice: dev_t
+    let parentInode: ino_t
+    let empty: Bool
 
-    static func of(_ path: String) -> DeleteIdentity? {
+    /// `parents`: pamäť priečinkov pri veľa položkách.
+    static func of(_ path: String, parents: inout [String: (dev_t, ino_t)]) -> DeleteIdentity? {
         var st = stat()
         guard lstat(path, &st) == 0 else { return nil }
-        return DeleteIdentity(device: st.st_dev, inode: st.st_ino, type: st.st_mode & S_IFMT)
+        let folder = (path as NSString).deletingLastPathComponent
+        var parent = parents[folder]
+        if parent == nil {
+            var found = stat()
+            guard stat(folder, &found) == 0 else { return nil }
+            parent = (found.st_dev, found.st_ino)
+            parents[folder] = parent
+        }
+        return DeleteIdentity(device: st.st_dev, inode: st.st_ino, type: st.st_mode & S_IFMT,
+                              parentDevice: parent!.0, parentInode: parent!.1,
+                              empty: st.st_mode & S_IFMT == S_IFREG && st.st_size == 0)
+    }
+
+    static func of(_ path: String) -> DeleteIdentity? {
+        var parents: [String: (dev_t, ino_t)] = [:]
+        return of(path, parents: &parents)
+    }
+
+    static func map(_ paths: [String]) -> [String: DeleteIdentity] {
+        var parents: [String: (dev_t, ino_t)] = [:]
+        var found: [String: DeleteIdentity] = [:]
+        for path in paths { found[path] = of(path, parents: &parents) }
+        return found
+    }
+
+    /// Je to stále to, čo sa schválilo? Prázdne súbory nemajú na FAT/exFAT (a niektorých diskoch cez FUSE) stále číslo
+    /// (inode), preto pri nich iné číslo v tom istom priečinku nevadí.
+    func matches(_ now: DeleteIdentity) -> Bool {
+        self == now || (empty && now.empty && device == now.device && parentDevice == now.parentDevice && parentInode == now.parentInode)
+    }
+}
+
+/// Zisťovanie identít na pozadí už pri zobrazení otázky (pomalý disk tak nezdrží okno): zmazanie natrvalo ich porovná,
+/// že je to stále to, čo používateľ videl a schválil. Mazanie počká, kým sú zistené.
+final class IdentitySnapshot {
+    private let group = DispatchGroup()
+    private var found: [String: DeleteIdentity] = [:]
+
+    init(_ paths: [String]) {
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            self.found = DeleteIdentity.map(paths)
+            self.group.leave()
+        }
+    }
+
+    /// Len z vlákna mazania (čaká).
+    func value() -> [String: DeleteIdentity] {
+        group.wait()
+        return found
     }
 }
 
@@ -28,6 +82,8 @@ final class DeleteJob {
         /// Len položky, ktoré sa naozaj skúšali.
         var failed: [(path: String, error: String)] = []
         var stopped = false
+        /// Priečinok, v ktorom Zastaviť nechalo mazanie rozrobené.
+        var partial: String?
         var finished = false
     }
 
@@ -40,11 +96,23 @@ final class DeleteJob {
     let kind: Kind
     let paths: [String]
     private(set) var identities: [String: DeleteIdentity]?
+    private let snapshot: IdentitySnapshot?
+    /// Presun do Koša: identity treba len vtedy, keď sa po neúspechu môže ponúknuť zmazanie natrvalo.
+    private let needsIdentities: Bool
+    /// Kontrola celého výberu vo vlákne pred prvou položkou (duplicity); false = nič sa nespraví.
+    private let preflight: (() -> Bool)?
+    /// Smie sa položka ešte presunúť? Volá sa vo vlákne tesne pred ňou (duplicity).
+    private let guardItem: ((String) -> Bool)?
     private let lock = NSLock()
     private var shared = State()
     private var cancelRequested = false
 
-    init(kind: Kind, paths: [String], identities: [String: DeleteIdentity]? = nil) {
+    init(kind: Kind, paths: [String], identities: [String: DeleteIdentity]? = nil, snapshot: IdentitySnapshot? = nil,
+         needsIdentities: Bool = true, preflight: (() -> Bool)? = nil, guardItem: ((String) -> Bool)? = nil) {
+        self.snapshot = snapshot
+        self.needsIdentities = needsIdentities
+        self.preflight = preflight
+        self.guardItem = guardItem
         self.kind = kind
         self.paths = paths
         self.identities = identities
@@ -71,14 +139,14 @@ final class DeleteJob {
         KeepAwake.acquire(for: self)
         let trash = Self.trashItem
         DispatchQueue.global(qos: .userInitiated).async {
-            if self.identities == nil {
-                var found: [String: DeleteIdentity] = [:]
-                for path in self.paths { found[path] = DeleteIdentity.of(path) }
-                self.identities = found
+            if self.identities == nil, self.needsIdentities || self.kind == .permanent {
+                self.identities = self.snapshot?.value() ?? DeleteIdentity.map(self.paths)
             }
-            switch self.kind {
-            case .trash: self.runTrash(trash)
-            case .permanent: self.runPermanent()
+            if self.preflight?() ?? true {
+                switch self.kind {
+                case .trash: self.runTrash(trash)
+                case .permanent: self.runPermanent()
+                }
             }
             KeepAwake.release(for: self)
             self.update { $0.finished = true }
@@ -90,6 +158,10 @@ final class DeleteJob {
             if isCancelled { update { $0.stopped = true }; return }
             update { $0.current = path }
             autoreleasepool {
+                if let guardItem, !guardItem(path) {
+                    update { $0.failed.append((path, L("medzitým sa zmenil, nezmazaný"))); $0.processed += 1 }
+                    return
+                }
                 do {
                     try trash(path)
                     update { $0.succeeded.append(path); $0.processed += 1 }
@@ -110,24 +182,41 @@ final class DeleteJob {
             let now = DeleteIdentity.of(path)
             if now == nil, companions.contains(path) {
                 update { $0.succeeded.append(path); $0.processed += 1 }   // „._meno“ zmizlo spolu so svojím súborom
-            } else if now == nil || now != identities?[path] {
+            } else if now == nil || identities?[path]?.matches(now!) != true {
                 update { $0.failed.append((path, L("medzitým sa zmenil, nezmazaný"))); $0.processed += 1 }
-            } else if now?.type == S_IFLNK {
-                // Zmaže sa len odkaz sám, nech ukazuje kamkoľvek (aj na celý disk či domovský priečinok).
-                let error = unlink(path) == 0 ? nil : String(cString: strerror(errno))
-                update {
-                    if let error { $0.failed.append((path, error)) } else { $0.succeeded.append(path) }
-                    $0.processed += 1
-                }
-            } else {
-                let plan = Shred.plan([path])
-                companions.formUnion(plan.companions)
+            } else if let approved = identities?[path], let now {
+                let full = (path as NSString).standardizingPath
+                let folder = (now.parentDevice, now.parentInode)
+                // Odkaz: len on sám, nech ukazuje kamkoľvek (aj na celý disk či domovský priečinok), cez overený priečinok.
+                var plan = approved.type == S_IFLNK
+                    ? Shred.Plan(items: [Shred.Item(path: full, kind: .link, dev: now.device, ino: now.inode, parent: folder)])
+                    : Shred.plan([path])
                 var errors = plan.problems
+                if let top = plan.items.first(where: { $0.path == full }) {
+                    // Vymenené medzi overením a plánom: z plánu sa nezmaže nič.
+                    let sameFile = top.ino == approved.inode || (approved.empty && top.kind == .file && top.size == 0)
+                    if top.dev != approved.device || !sameFile || top.parent != folder {
+                        errors = [L("medzitým sa zmenil, nezmazaný")]
+                        plan = Shred.Plan()
+                    }
+                } else {
+                    if errors.isEmpty { errors = [L("medzitým sa zmenil, nezmazaný")] }
+                    plan = Shred.Plan()
+                }
+                companions.formUnion(plan.companions)
+                var removed = 0
                 for item in plan.items {
                     // Zastaviť platí aj vnútri veľkého priečinka (po súbore): čo sa nezmazalo, ostane.
-                    if isCancelled { update { $0.stopped = true }; return }
+                    if isCancelled {
+                        update { $0.stopped = true; if removed > 0 { $0.partial = path } }
+                        return
+                    }
                     update { $0.current = item.path }
-                    autoreleasepool { errors += Shred.run(Shred.Plan(items: [item]), overwrite: false).errors }
+                    autoreleasepool {
+                        let problems = Shred.run(Shred.Plan(items: [item], sidecars: plan.sidecars), overwrite: false).errors
+                        if problems.isEmpty { removed += 1 }
+                        errors += problems
+                    }
                 }
                 update {
                     if errors.isEmpty { $0.succeeded.append(path) } else { $0.failed.append((path, errors.prefix(3).joined(separator: "; "))) }
@@ -144,6 +233,9 @@ final class DeleteJob {
     var resultText: String {
         let now = state
         let done = now.succeeded.count
+        if let partial = now.partial {
+            return L("Zastavené. Priečinok „\((partial as NSString).lastPathComponent)“ je zmazaný len čiastočne. Celé zmazané položky: \(done) z \(paths.count)")
+        }
         if now.stopped {
             return kind == .trash ? L("Zastavené. Presunuté do Koša: \(done) z \(paths.count)")
                 : L("Zastavené. Zmazané natrvalo: \(done) z \(paths.count)")
@@ -294,20 +386,90 @@ enum Deletions {
     /// Okná s výsledkom po zastavení (ostávajú, kým ich používateľ nezavrie).
     private static var results: [DeleteProgressPanel] = []
 
-    /// Otázka po neúspešnom presune do Koša (test ju nahradí).
+    /// Appka končí: žiadne ďalšie otázky ani nové mazania.
+    static var quitting = false
+    /// Po akom čase sa zapne „Zmazať natrvalo“, aby ho netrafil rozbehnutý klik.
+    static var armDelay: TimeInterval = 0.8
+    /// Zobrazená otázka na zmazanie natrvalo (naraz len jedna) a čakajúce za ňou.
+    private(set) static var question: NSAlert?
+    private static var waiting: [(failed: [String], host: NSWindow?, answer: (Bool) -> Void)] = []
+    private static var retrying = false
+
+    /// Otázka po neúspešnom presune do Koša (test ju nahradí). Môže vyskočiť, kým používateľ pracuje v paneloch, preto
+    /// ju bežné klávesy (šípky, Tab, medzerník, Enter, ⌘⌫) nikdy nepotvrdia: Enter a Esc = Zrušiť; natrvalo len myšou
+    /// (VoiceOver: stlačením tlačidla) alebo skratkou ⌥⌘⌫. Preto tu nie je AlertKeys (runKeyed/beginKeyedSheet).
     static var askPermanent: (_ failed: [String], _ host: NSWindow?, _ answer: @escaping (Bool) -> Void) -> Void = { failed, host, answer in
+        waiting.append((failed, host, answer))
+        showNextQuestion()
+    }
+
+    /// Ukáže ďalšiu otázku, až keď ju naozaj bude vidno: za iným listom by len čakala v poradí, čas do zapnutia tlačidla
+    /// by uplynul bez toho, aby ju niekto videl, a vyskočila by už zapnutá.
+    private static func showNextQuestion() {
+        guard !quitting, question == nil, let next = waiting.first else { return }
+        let window = [next.host, NSApp.mainWindow].compactMap({ $0 }).first { $0.isVisible && !$0.isMiniaturized }
+        if NSApp.isHidden || NSApp.modalWindow != nil || window?.attachedSheet != nil {
+            guard !retrying else { return }
+            retrying = true
+            let timer = Timer(timeInterval: 0.1, repeats: false) { _ in
+                retrying = false
+                showNextQuestion()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            return
+        }
+        waiting.removeFirst()
+        present(permanent: next.failed, window, next.answer)
+    }
+
+    private static func present(permanent failed: [String], _ window: NSWindow?, _ answer: @escaping (Bool) -> Void) {
         var list = failed.prefix(8).map { "• " + ($0 as NSString).lastPathComponent }.joined(separator: "\n")
         if failed.count > 8 { list += "\n…" }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = L("Kôš nie je k dispozícii")
         alert.informativeText = L("Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?") + "\n\n" + list
-        // Predvolené (Enter) aj Esc je Zrušiť.
-        alert.addButton(withTitle: L("Zmazať natrvalo")).hasDestructiveAction = true
-        alert.addButton(withTitle: L("Zrušiť"))
-        alert.buttons[0].keyEquivalent = ""
-        alert.buttons[1].keyEquivalent = "\r"
-        present(alert, host) { answer($0 == .alertFirstButtonReturn) }
+        alert.informativeText += "\n\n" + L("Z klávesnice zmažete natrvalo len skratkou \("⌥⌘⌫").")
+        let remove = alert.addButton(withTitle: L("Zmazať natrvalo"))
+        remove.hasDestructiveAction = true
+        let cancel = alert.addButton(withTitle: L("Zrušiť"))
+        alert.layout()
+        remove.keyEquivalent = ""
+        cancel.keyEquivalent = "\r"
+        remove.refusesFirstResponder = true
+        remove.isEnabled = false
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak alert, weak remove, weak cancel] event in
+            guard let alert, event.window === alert.window else { return event }
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            switch event.keyCode {
+            case 53, 36, 76: cancel?.performClick(nil)                       // Esc, Enter
+            case 51 where flags == [.command, .option] && !event.isARepeat: remove?.performClick(nil)
+            case 51, 117: break
+            default: if flags.contains(.command) { return event }            // napr. ⌘Q
+            }
+            return nil   // ani šípky, Tab či medzerník nepresunú výber a nič nestlačia
+        }
+        question = alert
+        let done: (NSApplication.ModalResponse) -> Void = { response in
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            question = nil
+            answer(response == .alertFirstButtonReturn && !quitting)
+            DispatchQueue.main.async { showNextQuestion() }
+        }
+        // Čas do zapnutia beží od zobrazenia: list (pred ním už žiadny nie je) sa ukáže volaním beginSheetModal, ktoré
+        // môže trvať aj s animáciou, preto časovač až po ňom; okno bez rodiča sa ukáže až v runModal.
+        func arm() {
+            let timer = Timer(timeInterval: armDelay, repeats: false) { _ in remove.isEnabled = true }
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: done)
+            arm()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            arm()
+            done(alert.runModal())
+        }
     }
 
     static var warn: (_ title: String, _ text: String, _ host: NSWindow?) -> Void = { title, text, host in
@@ -375,10 +537,30 @@ enum Deletions {
 
     // MARK: - Spustenie
 
-    /// Bez ciest, ktoré práve spracúva iné mazanie.
-    private static func free(_ paths: [String], _ host: NSWindow?) -> [String] {
+    /// Bez opakovaných a bez položiek, ktorých priečinok je vybraný tiež (zmaže sa s ním). Odkaz nad položkou sa
+    /// neráta: jeho zmazanie cieľ nezmaže.
+    static func withoutNested(_ paths: [String]) -> [String] {
         var seen = Set<String>()
         let unique = paths.filter { seen.insert($0).inserted }
+        // lstat len na priečinky nad položkou, ktoré sú samy vybrané (nie na celý výber).
+        var chosen: [String: String] = [:]
+        for path in unique { chosen[key(path)] = path }
+        var folders: [String: Bool] = [:]
+        func realFolder(_ key: String) -> Bool {
+            guard let path = chosen[key] else { return false }
+            if let known = folders[key] { return known }
+            var st = stat()
+            let folder = lstat(path, &st) == 0 && st.st_mode & S_IFMT == S_IFDIR
+            folders[key] = folder
+            return folder
+        }
+        return unique.filter { path in !chain(key(path)).dropFirst().contains(where: realFolder) }
+    }
+
+    /// Bez ciest, ktoré práve spracúva iné mazanie.
+    private static func free(_ paths: [String], _ host: NSWindow?) -> [String] {
+        guard !quitting else { return [] }
+        let unique = withoutNested(paths)
         let busy = busyFilter()
         let result = unique.filter { !busy($0) }
         if result.isEmpty { warn(L("Tieto položky sa už mažú."), "", host) }
@@ -389,10 +571,12 @@ enum Deletions {
     /// `completion(zmazané, neúspešné)` príde úplne na konci. false = nič sa nespustilo.
     @discardableResult
     static func trash(_ paths: [String], host: NSWindow?, offerPermanent: Bool,
+                      snapshot: IdentitySnapshot? = nil, preflight: (() -> Bool)? = nil, guardItem: ((String) -> Bool)? = nil,
                       completion: (([String], [String]) -> Void)? = nil) -> Bool {
         let list = free(paths, host)
         guard !list.isEmpty else { return false }
-        start(DeleteJob(kind: .trash, paths: list)) { [weak host] job in
+        start(DeleteJob(kind: .trash, paths: list, snapshot: snapshot, needsIdentities: offerPermanent,
+                        preflight: preflight, guardItem: guardItem)) { [weak host] job in
             let now = job.state
             let failed = now.failed.map(\.path)
             guard offerPermanent, !failed.isEmpty else {
@@ -416,10 +600,11 @@ enum Deletions {
 
     /// Zmazanie natrvalo (používateľ ho už potvrdil).
     @discardableResult
-    static func permanent(_ paths: [String], host: NSWindow?, completion: (([String], [String]) -> Void)? = nil) -> Bool {
+    static func permanent(_ paths: [String], host: NSWindow?, snapshot: IdentitySnapshot? = nil,
+                          completion: (([String], [String]) -> Void)? = nil) -> Bool {
         let list = free(paths, host)
         guard !list.isEmpty else { return false }
-        startPermanent(DeleteJob(kind: .permanent, paths: list), host, completion: completion)
+        startPermanent(DeleteJob(kind: .permanent, paths: list, snapshot: snapshot), host, completion: completion)
         return true
     }
 
@@ -476,7 +661,7 @@ enum Deletions {
             }
         }
         // Otázky až mimo časovača.
-        DispatchQueue.main.async { entry.completion(entry.job) }
+        DispatchQueue.main.async { if !quitting { entry.completion(entry.job) } }
     }
 
     /// Text do stavového riadka, kým mazanie trvá dlhšie (aj po „Skryť“); nil = nič neukazovať.
@@ -488,8 +673,28 @@ enum Deletions {
 
     static func showPanels() { entries.forEach { $0.panel?.show() } }
 
+    /// Ukončenie appky: kým sa dokončí rozrobená položka, ozve sa `reply` (najneskôr po `limit` sekundách, aby mŕtvy
+    /// disk appku nedržal). false = nič nebeží, netreba čakať a `reply` sa nezavolá.
+    static func replyWhenIdle(limit: TimeInterval, _ reply: @escaping () -> Void) -> Bool {
+        guard jobs.contains(where: { $0.isActive }) else { return false }
+        let deadline = Date().addingTimeInterval(limit)
+        let wait = Timer(timeInterval: 0.1, repeats: true) { timer in
+            if !jobs.contains(where: { $0.isActive }) || Date() > deadline {
+                timer.invalidate()
+                reply()
+            }
+        }
+        RunLoop.main.add(wait, forMode: .common)
+        return true
+    }
+
     /// Ukončenie appky: ďalšie položky sa nezačnú.
     static func cancelAll() {
+        quitting = true
+        waiting = []
+        if let window = question?.window {
+            if let parent = window.sheetParent { parent.endSheet(window, returnCode: .cancel) } else { NSApp.stopModal(withCode: .cancel) }
+        }
         jobs.forEach { $0.cancel() }
         entries.forEach { $0.panel?.hide() }
     }

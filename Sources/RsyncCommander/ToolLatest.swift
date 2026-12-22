@@ -160,7 +160,7 @@ enum ToolLatest {
         for tool in Dependencies.tools() {
             guard let spec = ToolUpdates.spec(named: tool.name), tool.path != nil, !tool.version.isEmpty else { continue }
             entries.append((tool.name, ToolUpdates.detectManager(path: tool.path ?? "", spec: spec)))
-            installed[tool.name] = ToolUpdates.format(tool.version)
+            installed[tool.name] = ToolUpdates.format(tool.version, tool.name)
         }
         return (entries, installed)
     }
