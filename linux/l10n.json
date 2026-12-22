@@ -2908,7 +2908,9 @@
 "Z klávesnice zmažete natrvalo len skratkou %@.": "Au clavier, la suppression définitive n’est possible qu’avec le raccourci %@.",
 "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "La jonction pointe vers un disque entier ou un dossier système, elle n’est donc pas supprimée ici – supprimez-la dans l’Explorateur de fichiers.",
 "Mazanie sa prerušilo pre chybu.": "La suppression a été interrompue par une erreur.",
-"Priečinok „%@“ môže byť zmazaný len čiastočne.": "Le dossier « %@ » n’a peut-être été supprimé qu’en partie."
+"Priečinok „%@“ môže byť zmazaný len čiastočne.": "Le dossier « %@ » n’a peut-être été supprimé qu’en partie.",
+"Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Le résultat pour « %@ » n’est pas certain : vérifiez-le.",
+"Pomocný proces na presun do Koša neočakávane skončil.": "Le processus auxiliaire de mise à la corbeille s’est arrêté de façon inattendue."
 },
 "es": {
 "Zvuk a video": "Audio y vídeo",
@@ -5819,7 +5821,9 @@
 "Z klávesnice zmažete natrvalo len skratkou %@.": "Con el teclado, solo se puede eliminar definitivamente con el atajo %@.",
 "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "La unión apunta a un disco entero o a una carpeta del sistema, por eso no se elimina aquí: elimínela en el Explorador de archivos.",
 "Mazanie sa prerušilo pre chybu.": "La eliminación se interrumpió por un error.",
-"Priečinok „%@“ môže byť zmazaný len čiastočne.": "Es posible que la carpeta «%@» solo se haya eliminado en parte."
+"Priečinok „%@“ môže byť zmazaný len čiastočne.": "Es posible que la carpeta «%@» solo se haya eliminado en parte.",
+"Výsledok položky „%@“ nie je istý – skontrolujte ju.": "El resultado de «%@» no es seguro: compruébelo.",
+"Pomocný proces na presun do Koša neočakávane skončil.": "El proceso auxiliar que mueve a la papelera terminó inesperadamente."
 },
 "cs": {
 "Zvuk a video": "Zvuk a video",
@@ -8730,7 +8734,9 @@
 "Z klávesnice zmažete natrvalo len skratkou %@.": "Z klávesnice smažete natrvalo jen zkratkou %@.",
 "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Spojení (junction) ukazuje na celý disk nebo systémovou složku, proto se tu nesmaže – smažte ho v Průzkumníku.",
 "Mazanie sa prerušilo pre chybu.": "Mazání přerušila chyba.",
-"Priečinok „%@“ môže byť zmazaný len čiastočne.": "Složka „%@“ může být smazána jen částečně."
+"Priečinok „%@“ môže byť zmazaný len čiastočne.": "Složka „%@“ může být smazána jen částečně.",
+"Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Výsledek položky „%@“ není jistý – zkontrolujte ji.",
+"Pomocný proces na presun do Koša neočakávane skončil.": "Pomocný proces pro přesun do Koše neočekávaně skončil."
 },
 "pl": {
 "Zvuk a video": "Dźwięk i wideo",
@@ -11641,6 +11647,8 @@
 "Z klávesnice zmažete natrvalo len skratkou %@.": "Z klawiatury usuniesz trwale tylko skrótem %@.",
 "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Połączenie (junction) wskazuje na cały dysk lub folder systemowy, dlatego nie zostanie tu usunięte – usuń je w Eksploratorze plików.",
 "Mazanie sa prerušilo pre chybu.": "Usuwanie przerwał błąd.",
-"Priečinok „%@“ môže byť zmazaný len čiastočne.": "Folder „%@” mógł zostać usunięty tylko częściowo."
+"Priečinok „%@“ môže byť zmazaný len čiastočne.": "Folder „%@” mógł zostać usunięty tylko częściowo.",
+"Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Wynik dla „%@” nie jest pewny – sprawdź ten element.",
+"Pomocný proces na presun do Koša neočakávane skončil.": "Proces pomocniczy przenoszący do kosza nieoczekiwanie się zakończył."
 }
 }

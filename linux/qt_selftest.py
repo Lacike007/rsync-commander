@@ -813,6 +813,7 @@ def progress_windows(parent=None):
     return [w for w in (parent or window).findChildren(rc.DeleteProgressDialog) if w.isVisible()]
 
 
+rc.TRASH_HELPER = False   # náhrada koša platí len v tomto procese; pomocníka preverujú samostatné testy nižšie
 rc.move_to_trash_one = fake_to_trash
 _slow, slow_files = made_up("invoices", 30)
 _other, _ = made_up("notes", 2, "note")
@@ -1105,9 +1106,8 @@ check(rc.same_identity(_empty_a, (1, 9, 32768, 0, 1, 2, True)) and not rc.same_i
 
 _pre, pre_files = made_up("preflight", 2)
 _before = len(del_calls)
-_job = run_job(rc.DeleteJob("trash", list(pre_files), preflight=lambda: False, needs_identities=False))
-check(len(del_calls) == _before and all(map(os.path.exists, pre_files)) and _job.identities is None,
-      "kontrola celého výberu pred presunom: nič sa nepresunie a identity sa nezisťujú")
+_job = run_job(rc.DeleteJob("trash", list(pre_files), preflight=lambda: False))
+check(len(del_calls) == _before and all(map(os.path.exists, pre_files)), "kontrola celého výberu pred presunom: nič sa nepresunie")
 
 _seen: list = []
 rc.in_background(window, lambda: threading.current_thread() is threading.main_thread(), _seen.append)
@@ -1208,6 +1208,132 @@ wait(lambda: False, 0.3)
 check(not _results, "ukončenie počas mazania: po ňom sa už nič neotvára")
 check(window.deletions.quitting and not window.deletions.trash(quit_files[-1:]), "ukončenie: nové mazanie sa už nezačne")
 window.deletions.quitting = False
+# Pomocný proces na presun do Koša: skutočný protokol (rsc_trash.serve), presun nahrádza priečinok testu
+import subprocess as _sp  # noqa: E402
+
+import rsc_trash  # noqa: E402
+
+_fake_helper = del_base / "fake helper.py"
+_fake_helper.write_text(f"""import os, sys, time
+sys.path.insert(0, {os.path.dirname(os.path.abspath(rsc_trash.__file__))!r})
+import rsc_trash
+def trash(path):
+    name = os.path.basename(path)
+    if "slow" in name:
+        time.sleep(2)
+    if "die" in name:
+        os._exit(3)
+    if "locked" in name:
+        return False
+    os.replace(path, os.path.join({str(del_bin)!r}, "helper-" + str(time.monotonic_ns())))
+    return True
+incoming, outgoing = rsc_trash._standard_streams()
+rsc_trash.serve(incoming, outgoing, trash)
+""", encoding="utf-8")
+rc.TRASH_HELPER, rc.TRASH_HELPER_COMMAND = True, [sys.executable, str(_fake_helper)]
+rc.move_to_trash_one = _no_trash_here = lambda path: check(False, f"presun mal ísť cez pomocníka: {path}")
+
+_odd, _ = made_up("helper odd", 0)
+_names = ["quo'te.txt", "žltý kôň ✓.txt", "slow one.txt", "plain.txt"]
+if not WIN:   # Windows tieto znaky v mene nedovolí
+    _names += ["quo\"te.txt", "new\nline.txt", "back\\slash.txt"]
+_long = _odd
+for _ in range(1 if WIN else 4):   # Windows bez dlhých ciest dovolí okolo 260 znakov
+    _long = _long / ("long folder name " * 6).strip()
+_long.mkdir(parents=True)
+_files = [str(_odd / n) for n in _names] + [str(_long / ("x" * (20 if WIN else 150) + ".txt"))]
+for _file in _files:
+    Path(_file).write_bytes(b"x")
+_beat = {"last": time.monotonic(), "max": 0.0}
+
+
+def _tick_beat():
+    now = time.monotonic()
+    _beat["max"], _beat["last"] = max(_beat["max"], now - _beat["last"]), now
+
+
+_beats = QTimer()
+_beats.timeout.connect(_tick_beat)
+_beats.start(10)
+wait(lambda: False, 0.1)
+_beat.update(max=0.0, last=time.monotonic())
+_began = time.monotonic()
+_results.clear()
+window.deletions.trash(_files, finished=lambda r, f: _results.append((r, f)))
+check(wait(lambda: progress_windows(), 3) and time.monotonic() - _began < 1.5, "pomocník: okno priebehu do chvíle aj pri pomalej položke")
+check(wait(lambda: _results, 20) and _results[0] == (_files, []) and not any(map(os.path.exists, _files)),
+      f"pomocník: zvláštne aj veľmi dlhé mená sa presunú ({_results and _results[0][1]})")
+_beats.stop()
+check(_beat["max"] < 0.25, f"pomocník: okno počas 2 s položky nestojí (najdlhšia pauza {_beat['max']:.3f} s)")
+
+_dies, _ = made_up("helper dies", 0)
+_files = [str(_dies / n) for n in ("first.txt", "die.txt", "third.txt")]
+for _file in _files:
+    Path(_file).write_bytes(b"x")
+_job = run_job(rc.DeleteJob("trash", list(_files)))
+check(_job.succeeded == _files[:1] and _job.processed == 2 and _job.uncertain == _files[1] and os.path.exists(_files[2])
+      and "die.txt" in rc.delete_result_text(_job), f"pomocník skončil: jedna neistá, zvyšok nespracovaný ({rc.delete_result_text(_job)})")
+_boxes.clear()
+_warned.clear()
+window.warn = lambda title, text="": _warned.append(text)
+_results.clear()
+QMessageBox.exec = del_box_exec
+Path(_files[0]).write_bytes(b"x")
+window.deletions.trash(_files, offer_permanent=True, finished=lambda r, f: _results.append((r, f)))
+check(wait(lambda: _results, 20) and not _boxes and len(_warned) == 1 and os.path.exists(_files[1]),
+      "pomocník skončil: zmazanie natrvalo sa neponúkne")
+QMessageBox.exec, window.warn = _patched_exec, _real_warn
+
+_stop, _ = made_up("helper stop", 0)
+_files = [str(_stop / n) for n in ("slow first.txt", "second.txt")]
+for _file in _files:
+    Path(_file).write_bytes(b"x")
+_job = rc.DeleteJob("trash", list(_files))
+_job.start()
+wait(lambda: _job.current, 10)
+wait(lambda: False, 0.5)
+_job.cancel()
+_job.thread.join(20)
+check(_job.stopped and _job.succeeded == _files[:1] and os.path.exists(_files[1]), "pomocník: Zastaviť dokončí len rozrobenú")
+
+# Zmenená položka: pomocník ju tesne pred presunom odmietne
+_chg, chg_files = made_up("helper changed", 1)
+_approved = rc.item_identities(chg_files)
+Path(chg_files[0] + ".new").write_bytes(b"another file")
+os.replace(chg_files[0] + ".new", chg_files[0])
+_job = run_job(rc.DeleteJob("trash", list(chg_files), _approved))
+check(os.path.exists(chg_files[0]) and _job.failed and not _job.succeeded, "pomocník: zmenená položka sa nepresunie")
+
+# Appka spadne (vstup sa zavrie): pomocník dokončí najviac rozrobenú a skončí
+_orphan, _ = made_up("helper orphan", 0)
+Path(_orphan / "slow.txt").write_bytes(b"x")
+_process = _sp.Popen([sys.executable, str(_fake_helper)], stdin=_sp.PIPE, stdout=_sp.PIPE, **rsc_trash.NO_WINDOW)
+_process.stdout.readline()
+_process.stdin.write(json.dumps({"path": str(_orphan / "slow.txt"), "check": False}).encode() + b"\n")
+_process.stdin.close()
+_process.stdout.close()
+check(_process.wait(15) == 0 and not os.listdir(_orphan), "pomocník: po zatvorení vstupu dokončí rozrobenú a skončí")
+
+# Pomocník sa nedá spustiť: presun sa spraví priamo v appke
+rc.move_to_trash_one = fake_to_trash
+for _program in ([str(del_base / "no such program")], [sys.executable, "-c", "raise SystemExit(1)"]):
+    rc.TRASH_HELPER_COMMAND = _program
+    _back, back_files = made_up(f"helper fallback {len(_program)}", 2)
+    _job = run_job(rc.DeleteJob("trash", list(back_files)))
+    check(_job.succeeded == back_files and not _job.aborted, "pomocník sa nespustil: presunie sa priamo")
+
+# Skutočný skrytý režim: odpovie, nič bez príznaku nerobí, neotvorí okno (nič sa tu nepresúva – položka „sa zmenila“)
+for _program in (rsc_trash.command(), [sys.executable, str(Path(rc.__file__)), rsc_trash.FLAG]):
+    _began = time.monotonic()
+    _helper = rsc_trash.Helper(_program)
+    check(_helper.trash(str(del_base / "not there"), True, None) == {"ok": False, "changed": True},
+          f"skrytý režim {os.path.basename(_program[-2])}: odpovedá ({time.monotonic() - _began:.2f} s)")
+    _helper.close()
+    check(_helper.process.wait(10) == 0, "skrytý režim: po zatvorení vstupu skončí")
+check(_sp.run([sys.executable, rsc_trash.__file__], input=b"", capture_output=True, **rsc_trash.NO_WINDOW).returncode == 2,
+      "bez príznaku pomocník nerobí nič")
+rc.TRASH_HELPER, rc.TRASH_HELPER_COMMAND = sys.platform != "darwin", None
+
 rc.move_to_trash_one = _real_to_trash
 window.set_active(window.right)
 

@@ -3094,5 +3094,7 @@
  "Z klávesnice zmažete natrvalo len skratkou %@.": "Z klávesnice smažete natrvalo jen zkratkou %@.",
  "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Spojení (junction) ukazuje na celý disk nebo systémovou složku, proto se tu nesmaže – smažte ho v Průzkumníku.",
  "Mazanie sa prerušilo pre chybu.": "Mazání přerušila chyba.",
- "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Složka „%@“ může být smazána jen částečně."
+ "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Složka „%@“ může být smazána jen částečně.",
+ "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Výsledek položky „%@“ není jistý – zkontrolujte ji.",
+ "Pomocný proces na presun do Koša neočakávane skončil.": "Pomocný proces pro přesun do Koše neočekávaně skončil."
 }

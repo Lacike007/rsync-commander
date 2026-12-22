@@ -3094,5 +3094,7 @@
  "Z klávesnice zmažete natrvalo len skratkou %@.": "Au clavier, la suppression définitive n’est possible qu’avec le raccourci %@.",
  "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "La jonction pointe vers un disque entier ou un dossier système, elle n’est donc pas supprimée ici – supprimez-la dans l’Explorateur de fichiers.",
  "Mazanie sa prerušilo pre chybu.": "La suppression a été interrompue par une erreur.",
- "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Le dossier « %@ » n’a peut-être été supprimé qu’en partie."
+ "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Le dossier « %@ » n’a peut-être été supprimé qu’en partie.",
+ "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Le résultat pour « %@ » n’est pas certain : vérifiez-le.",
+ "Pomocný proces na presun do Koša neočakávane skončil.": "Le processus auxiliaire de mise à la corbeille s’est arrêté de façon inattendue."
 }

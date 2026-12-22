@@ -1,0 +1,208 @@
+"""Presun do Koša v samostatnom procese (okno Qt na Linuxe a Windowse).
+
+PySide6 pri QFile.moveToTrash drží zámok interpretra (GIL), takže ani samostatné vlákno nepomôže: kým sa presúva veľký
+priečinok, stojí celé okno. Appka preto spustí samu seba v skrytom režime (FLAG) a cestu po ceste mu ju pošle na vstup.
+
+Protokol (riadky JSON): pomocník najprv pošle {"ready": true}; požiadavka {"path", "check", "expect"} dostane práve jednu
+odpoveď {"ok", "changed"?, "error"?}. Ďalšia sa posiela až po odpovedi: Zastaviť teda dokončí len rozrobenú položku a keď
+appka skončí či spadne, vstup sa zavrie, pomocník dokončí najviac tú jednu a skončí. Pomocník neberie cesty z príkazového
+riadka ani z prostredia, nevytvára okná, nesiaha na nastavenia a bez FLAG nerobí nič."""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import queue
+import stat
+import subprocess
+import sys
+import threading
+
+FLAG = "--rsc-trash-worker"
+ON_WINDOWS = sys.platform == "win32"
+NO_WINDOW: dict = {"creationflags": 0x08000000} if ON_WINDOWS else {}
+
+
+def item_identity(path: str, parents: dict | None = None) -> tuple | None:
+    """Zariadenie, číslo položky a druh bez sledovania odkazov (aj spojení Windows) a za nimi zariadenie a číslo
+    nadradeného priečinka; None = položka tam nie je. `parents`: pamäť priečinkov pri veľa položkách."""
+    try:
+        info = os.lstat(path)
+        folder = os.path.dirname(os.path.abspath(path))
+        parent = parents.get(folder) if parents is not None else None
+        if parent is None:
+            found = os.stat(folder)
+            parent = (found.st_dev, found.st_ino)
+            if parents is not None:
+                parents[folder] = parent
+    except (OSError, ValueError):
+        return None
+    empty = stat.S_ISREG(info.st_mode) and info.st_size == 0
+    return (info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode), getattr(info, "st_reparse_tag", 0), *parent, empty)
+
+
+def same_identity(approved: tuple | None, now: tuple) -> bool:
+    """Je to stále to, čo sa schválilo? Prázdne súbory nemajú na FAT/exFAT (a niektorých diskoch cez FUSE) stále číslo
+    (inode), preto pri nich iné číslo v tom istom priečinku nevadí."""
+    if approved is None:
+        return False
+    return approved == now or (approved[6] and now[6] and approved[0] == now[0] and approved[4:6] == now[4:6])
+
+
+@contextlib.contextmanager
+def com_apartment():
+    """Windows: Kôš ide cez COM (IFileOperation), vlákno či proces s mazaním si ho preto pripraví ako STA a po sebe uvoľní."""
+    result = -1
+    if ON_WINDOWS:
+        try:
+            import ctypes
+            result = ctypes.windll.ole32.CoInitializeEx(None, 0x2 | 0x4)   # APARTMENTTHREADED | DISABLE_OLE1DDE
+        except (OSError, AttributeError):
+            pass
+    try:
+        yield
+    finally:
+        if result >= 0:
+            ctypes.windll.ole32.CoUninitialize()
+
+
+# MARK: - Pomocník
+
+def serve(incoming, outgoing, trash) -> None:
+    """Obslúži požiadavky zo vstupu (binárne prúdy). `trash(cesta) -> bool` je samotný presun."""
+    def say(answer: dict) -> bool:
+        try:
+            outgoing.write(json.dumps(answer).encode("ascii") + b"\n")
+            outgoing.flush()
+        except (OSError, ValueError):
+            with contextlib.suppress(OSError, ValueError):
+                outgoing.close()   # appka už nepočúva; nech sa pri skončení nič nedopisuje
+            return False
+        return True
+    if not say({"ready": True}):
+        return
+    for line in incoming:
+        try:
+            request = json.loads(line)
+            path, check, expect = request["path"], bool(request["check"]), request.get("expect")
+            if check:
+                now = item_identity(path)
+                if now is None or not same_identity(tuple(expect) if expect else None, now):
+                    if not say({"ok": False, "changed": True}):
+                        return
+                    continue
+            answer = {"ok": bool(trash(path))}
+        except Exception as error:  # noqa: BLE001 – chyba jednej položky sa ohlási, pomocník beží ďalej
+            answer = {"ok": False, "error": str(error)}
+        if not say(answer):
+            return
+
+
+def _standard_streams():
+    """Vstup a výstup priamo z popisovačov procesu: zabalená appka bez konzoly má na Windowse sys.stdin aj sys.stdout None."""
+    if ON_WINDOWS:
+        import ctypes
+        import msvcrt
+        get = ctypes.windll.kernel32.GetStdHandle
+        get.restype = ctypes.c_void_p
+        handles = [get(-10), get(-11)]
+        if any(h in (None, 0, ctypes.c_void_p(-1).value) for h in handles):
+            raise OSError("no standard handles")
+        incoming = msvcrt.open_osfhandle(handles[0], os.O_RDONLY)
+        outgoing = msvcrt.open_osfhandle(handles[1], 0)
+        msvcrt.setmode(incoming, os.O_BINARY)
+        msvcrt.setmode(outgoing, os.O_BINARY)
+    else:
+        incoming, outgoing = 0, os.dup(1)
+        silent = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(silent, 1)   # nič iné (výpisy knižníc) sa do odpovedí nezamieša
+    return open(incoming, "rb", closefd=False), open(outgoing, "wb", closefd=False)
+
+
+def worker_main() -> int:
+    # Nič nesmie vyletieť von: zabalená appka bez konzoly by pri neošetrenej chybe ukázala okno a ostala visieť.
+    try:
+        incoming, outgoing = _standard_streams()
+        from PySide6.QtCore import QCoreApplication, QFile
+        application = QCoreApplication.instance() or QCoreApplication(sys.argv[:1])  # noqa: F841 – bez okien
+        with com_apartment():
+            # Tá istá funkcia Qt ako v appke: čo by sa do Koša nezmestilo, odmietne, nikdy nezmaže natrvalo.
+            serve(incoming, outgoing, QFile.moveToTrash)
+    except Exception:  # noqa: BLE001 – appka uvidí koniec výstupu
+        return 2
+    return 0
+
+
+# MARK: - Appka
+
+class Unavailable(Exception):
+    """Pomocník sa nespustil; nič sa mu neposlalo."""
+
+
+class Died(Exception):
+    """Pomocník skončil. sent: dostal práve túto položku, takže jej výsledok nie je istý."""
+
+    def __init__(self, sent: bool) -> None:
+        super().__init__()
+        self.sent = sent
+
+
+def command() -> list[str]:
+    if getattr(sys, "frozen", False):
+        return [sys.executable, FLAG]
+    options = (["-I"] if sys.flags.isolated else []) + (["-B"] if sys.dont_write_bytecode else [])
+    return [sys.executable, *options, os.path.abspath(__file__), FLAG]
+
+
+class Helper:
+    """Spustený pomocník; používa ho jedno vlákno mazania."""
+
+    def __init__(self, program: list[str], ready_timeout: float = 20.0) -> None:
+        try:
+            self.process = subprocess.Popen(program, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, **NO_WINDOW)
+        except (OSError, ValueError) as error:
+            raise Unavailable(str(error)) from error
+        self.answers: queue.Queue = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+        try:
+            first = self.answers.get(timeout=ready_timeout)
+        except queue.Empty:
+            first = None
+        if not first or first.get("ready") is not True:
+            self.process.kill()   # ešte nič nedostal, ukončiť ho je bezpečné
+            self.close()
+            raise Unavailable("no answer")
+
+    def _read(self) -> None:
+        try:
+            for line in self.process.stdout:
+                try:
+                    answer = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(answer, dict):
+                    self.answers.put(answer)
+        finally:
+            self.answers.put(None)
+
+    def trash(self, path: str, check: bool, expect: tuple | None) -> dict:
+        try:
+            self.process.stdin.write(json.dumps({"path": path, "check": check, "expect": expect}).encode("ascii") + b"\n")
+            self.process.stdin.flush()
+        except (OSError, ValueError) as error:
+            raise Died(sent=False) from error
+        answer = self.answers.get()
+        if answer is None:
+            raise Died(sent=True)
+        return answer
+
+    def close(self) -> None:
+        """Zavrie vstup: pomocník dokončí, čo má rozrobené, a skončí sám (nikdy sa nezabíja uprostred presunu)."""
+        with contextlib.suppress(OSError, ValueError):
+            self.process.stdin.close()
+        threading.Thread(target=self.process.wait, daemon=True).start()
+
+
+if __name__ == "__main__":
+    sys.exit(worker_main() if sys.argv[1:] == [FLAG] else 2)
