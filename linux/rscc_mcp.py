@@ -2768,6 +2768,7 @@ def anchored_excludes(folder: str, prefix: str, dirs: list[str] | None = None, w
     slashes = (lambda t: t.replace("\\", "/")) if core.ON_WINDOWS else (lambda t: t)
     raw_folder = slashes(_rp(folder)).rstrip("/")
     patterns: list[str] = []
+    seen: set[str] = set()   # cieľ v koreni disku dá desaťtisíce vzorov: hľadanie v zozname by trvalo minúty
     if dirs is None:
         dirs = _path_dirs(raw=True) + [slashes(_rp(str(Path.home() / "bin")))]
     else:
@@ -2775,7 +2776,8 @@ def anchored_excludes(folder: str, prefix: str, dirs: list[str] | None = None, w
 
     def add(new: list[str]) -> None:
         for pattern in new:
-            if pattern not in patterns:
+            if pattern not in seen:
+                seen.add(pattern)
                 patterns.append(pattern)
     # Miesto pod iným miestom zo zoznamu, ktoré tiež dostane vzor (leží pod koreňom prenosu), netreba: vzor nadradeného miesta
     # vynechá všetko pod ním (napr. Library/Preferences pokrýva Library/Preferences/<appka>.plist). Dôkaz: vzory sú zakotvené

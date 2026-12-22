@@ -6090,9 +6090,14 @@ class TranslateServe(CastServe):
         descriptor = -1
         foreign = False
         try:
+            before = os.lstat(given)
+            if stat.S_ISLNK(before.st_mode):   # Windows nemá O_NOFOLLOW: odkaz by sa inak nasledoval
+                foreign = True
+                raise OSError("a link")
             descriptor = os.open(given, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
             info = os.fstat(descriptor)
-            if not stat.S_ISREG(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()):
+            if (not stat.S_ISREG(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid())
+                    or (before.st_ino and info.st_ino and (before.st_dev, before.st_ino) != (info.st_dev, info.st_ino))):
                 foreign = True
                 raise OSError("not our regular file")
             if info.st_size > limit:
@@ -6108,6 +6113,8 @@ class TranslateServe(CastServe):
             text = data.decode("utf-8")
         except (OSError, UnicodeDecodeError):
             if descriptor >= 0 and not foreign:   # súbor je náš, len zlý obsah alebo veľkosť: zmaže sa
+                os.close(descriptor)   # Windows otvorený súbor zmazať nedovolí
+                descriptor = -1
                 with contextlib.suppress(OSError):
                     os.remove(given)
             raise ValueError(T("Súbor sa nedá otvoriť: %s") % os.path.basename(given)[:60]) from None

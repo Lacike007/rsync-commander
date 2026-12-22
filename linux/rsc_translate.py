@@ -2229,7 +2229,8 @@ class ZipDoc:
             folded = unicodedata.normalize("NFC", name).casefold()
             if info.flag_bits & 0x1:
                 raise bad(T("šifrovaná súčasť"))
-            if _unsafe_name(name) or folded in seen:
+            # orig_filename: zipfile vo Windowse mení „\\“ v mene na „/“, kontroluje sa teda aj meno tak, ako je v súbore
+            if _unsafe_name(name) or _unsafe_name(info.orig_filename) or folded in seen:
                 raise bad(T("nebezpečné alebo opakované meno súčasti"))
             seen.add(folded)
             if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
