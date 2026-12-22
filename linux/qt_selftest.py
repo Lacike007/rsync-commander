@@ -7296,7 +7296,8 @@ _s.on_status({"state": "playing", "index": 1, "count": 4, "title": "Fotky z dovo
 check(wait(lambda: cw.clock.text() == "1:05 / 10:00", 10), f"TV: čas a dĺžka zo stavu ({cw.clock.text()})")
 check("Fotky z dovolenky" in cw.title.text() and "(2/4)" in cw.title.text() and cw.volume.value() == 30 and cw.mute.isChecked()
       and cw.position.maximum() == 600 and cw.position.value() == 65, "TV: názov, n/m, hlasitosť, ticho a poloha podľa stavu")
-check(cw.playlist.count() == 4 and cw.playlist.currentRow() == 1, "TV: zoznam položiek ukazuje aktuálnu")
+check(wait(lambda: cw.playlist.count() == 4 and cw.playlist.currentRow() == 1, 10),
+      f"TV: zoznam položiek ukazuje aktuálnu ({cw.playlist.count()}, {cw.playlist.currentRow()})")
 check(cw.status_line.text() == "Prehráva sa", f"TV: stavový riadok ({cw.status_line.text()})")
 
 
