@@ -1143,6 +1143,44 @@ if (modeFlag("--pane-selftest") != nil) {
         check(ranInside, "hlásenia: hlavná fronta počas otvoreného okna beží ďalej")
         check(log == ["1 začiatok", "1 koniec", "2", "3"], "hlásenia: po jednom, v poradí, žiadne sa nestratí \(log)")
     }
+    // Cudzie modálne okno (napr. „Preložiť“) a otázka prenosu nad ním: nič ju nesmie „zodpovedať“ za používateľa.
+    do {
+        let saved = (ModalState.modalWindow, ModalState.sheetOpen, ModalState.visible, ModalState.stopModal)
+        defer { (ModalState.modalWindow, ModalState.sheetOpen, ModalState.visible, ModalState.stopModal) = saved }
+        func window() -> NSWindow { NSWindow(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled], backing: .buffered, defer: true) }
+        let translate = window(), question = window(), gone = window()
+        var stack = [translate, question]
+        var sheet = false
+        var answered: [(NSWindow, NSApplication.ModalResponse)] = []
+        ModalState.modalWindow = { stack.last }
+        ModalState.sheetOpen = { sheet }
+        ModalState.visible = { $0 !== gone }
+        ModalState.stopModal = { code in answered.append((stack.removeLast(), code)) }
+        func spin(_ seconds: Double = 0.3) {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+        }
+        ModalStop.stop(translate, code: .alertFirstButtonReturn)
+        ModalStop.stop(gone, code: .alertFirstButtonReturn)
+        spin()
+        check(answered.isEmpty && stack.count == 2, "cudzia odpoveď na pozadí nezodpovie otázku navrchu")
+        stack.removeLast()   // používateľ zodpovedal otázku
+        spin()
+        check(answered.count == 1 && answered.first?.0 === translate && answered.first?.1 == .alertFirstButtonReturn && stack.isEmpty,
+              "po zatvorení otázky sa zavrie presne okno, ktorému odpoveď patrí (\(answered.count))")
+        var shown: [Int] = [], notes: [Int] = []
+        stack = [translate]
+        for n in 1...3 { ModalQueue.run(onWait: { notes.append(n) }) { shown.append(n) } }
+        spin()
+        check(shown.isEmpty && notes == [1, 2, 3], "nad cudzím modálnym oknom sa otázka neotvorí a každý prenos ohlási, že čaká \(shown) \(notes)")
+        stack = []
+        sheet = true
+        spin()
+        check(shown.isEmpty, "ani nad listom, ktorý čaká na odpoveď")
+        sheet = false
+        spin()
+        check(shown == [1, 2, 3] && notes == [1, 2, 3], "po zatvorení sa ukážu v poradí, žiadna sa nestratí \(shown) \(notes)")
+    }
     exit(failed == 0 ? 0 : 1)
 }
 
@@ -2155,7 +2193,7 @@ if (modeFlag("--translate-selftest") != nil) {
             // „Preložiť“ slovník overí znova: zlý nechá okno otvorené s chybou, po oprave súboru sa pokračuje.
             let realFinish = TranslateDialog.finish
             var pressed = 0
-            TranslateDialog.finish = { pressed += 1 }
+            TranslateDialog.finish = { _ in pressed += 1 }
             write(newFile, "bez oddelovaca\n")
             window.translateClicked()
             spin(20) { !window.glossaryShown.checking }

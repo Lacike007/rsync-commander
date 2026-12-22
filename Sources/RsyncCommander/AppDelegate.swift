@@ -518,7 +518,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             // Pri kopírovaní, kde už v cieli všetko je, to povieme rovno – inak by to vyzeralo, že sa nič nestalo.
             if let result, result.nothingToDo, options.mode == .copy {
                 self.commander?.showStatus(L("V cieli už všetko je – nebolo čo kopírovať."))
-                ModalQueue.run {
+                self.askInTurn(options.shortTitle) {
                     NSApp.activate(ignoringOtherApps: true)
                     let alert = NSAlert()
                     alert.messageText = L("V cieli už všetko je")
@@ -540,7 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             // K odlišným súborom ešte zistíme veľkosti na oboch stranách, aby bolo vidno, čo sa čím prepíše.
             OverwriteCheck.details(result, options: options) { [weak self] target, source in
                 // Po jednom a mimo hlavnej fronty; odpoveď platí pre tento prenos (options), bez nej sa nič nespustí.
-                ModalQueue.run { [weak self] in
+                self?.askInTurn(options.shortTitle) { [weak self] in
                     guard let self else { return }
                     var final = options
                     guard let skipped = OverwriteCheck.askEach(result, options: options, target: target, source: source) else {
@@ -562,6 +562,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             }
         }
         return true
+    }
+
+    /// Otázka k prenosu cez `ModalQueue`: kým sa nedá ukázať (otvorené je iné okno), stavový riadok a výpis povedia,
+    /// ktorý prenos čaká na odpoveď.
+    private func askInTurn(_ title: String, _ block: @escaping () -> Void) {
+        var noted = false
+        ModalQueue.run(onWait: { [weak self] in
+            noted = true
+            self?.commander?.showWaiting(L("„\(title)“ čaká na vašu odpoveď – zatvorte najprv otvorené okno."))
+        }) { [weak self] in
+            if noted { self?.commander?.showStatus("") }
+            block()
+        }
     }
 
     enum StartChoice { case now, queue }
@@ -744,7 +757,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             if job.options.viaSSH != true, SSHFallback.failedForMissingRsync(job),
                let host = SSHFallback.remoteHost(job.options) {
                 RemoteLister.hostsWithoutRsync.insert(host)
-                ModalQueue.run {
+                askInTurn(job.options.shortTitle) {
                     NSApp.activate(ignoringOtherApps: true)
                     _ = SSHFallback.offer(job.options, host: host) { [weak self] ssh in self?.start(ssh) }
                 }

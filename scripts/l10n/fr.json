@@ -3128,5 +3128,6 @@
  "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "%@ est introuvable, le mot de passe administrateur ne peut donc pas être demandé. Exécutez dans le Terminal :\n\n%@",
  "„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "« %@ » : le nom contient des caractères qui ne peuvent pas être traités ici. Renommez-le.",
  "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Le nom contient des caractères qui empêchent la mise à la corbeille : l’outil gio est absent.",
- "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Le nom contient des caractères qui empêchent la mise à la corbeille."
+ "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Le nom contient des caractères qui empêchent la mise à la corbeille.",
+ "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "« %@ » attend votre réponse : fermez d’abord la fenêtre ouverte."
 }

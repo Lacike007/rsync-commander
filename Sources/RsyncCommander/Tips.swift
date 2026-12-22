@@ -275,17 +275,17 @@ final class TipsWindow: NSObject {
         skip.isHidden = last && !offersFeatures
     }
 
-    @objc private func skipTapped() { NSApp.stopModal() }
+    @objc private func skipTapped() { ModalStop.stop(panel) }
     @objc private func backTapped() { index = max(0, index - 1); show() }
     @objc private func nextTapped() {
         if index >= cards.count - 1 {
             if cards[index].action == "features" { TipsWindow.openFeaturesRequested = true }
-            NSApp.stopModal()
+            ModalStop.stop(panel)
         } else { index += 1; show() }
     }
 }
 
 extension TipsWindow: NSWindowDelegate {
-    func windowWillClose(_ notification: Notification) { NSApp.stopModal() }
+    func windowWillClose(_ notification: Notification) { ModalStop.stop(panel) }
 }
 #endif

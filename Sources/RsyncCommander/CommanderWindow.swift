@@ -592,6 +592,12 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         statusLabel.stringValue = text
     }
 
+    /// Prenos čaká na odpoveď: v stavovom riadku aj vo výpise (stav sa môže prepísať, výpis ostane).
+    func showWaiting(_ text: String) {
+        showStatus(text)
+        logPane.append("\n" + text + "\n")
+    }
+
     // MARK: - Odchod panela zo sieťového disku
 
     /// Posledná cesta každého panela – na zistenie, z ktorého disku panel odišiel.

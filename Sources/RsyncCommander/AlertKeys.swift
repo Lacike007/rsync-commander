@@ -111,28 +111,96 @@ enum ModalLater {
     }
 }
 
+/// Čo je práve na obrazovke (v teste sa nahradí).
+enum ModalState {
+    static var modalWindow: () -> NSWindow? = { NSApp.modalWindow }
+    static var sheetOpen: () -> Bool = { NSApp.windows.contains { $0.isVisible && $0.attachedSheet != nil } }
+    static var visible: (NSWindow) -> Bool = { $0.isVisible }
+    static var stopModal: (NSApplication.ModalResponse) -> Void = { NSApp.stopModal(withCode: $0) }
+    /// Je otvorené modálne okno alebo list, ktorý čaká na odpoveď.
+    static var blocked: Bool { modalWindow() != nil || sheetOpen() }
+}
+
+/// Skúša svoje čakajúce veci pred každým zaspaním hlavnej slučky (aj v modálnom režime), kým sa nepodaria.
+/// Žiadny časovač: po zatvorení okna sa slučka aj tak prebudí. Keď nič nečaká, pozorovateľ sa odstráni.
+enum WhenFree {
+    private static var waiting: [() -> Bool] = []
+    private static var observer: CFRunLoopObserver?
+
+    /// `attempt` vráti true, keď je hotovo. Volá sa z hlavného vlákna.
+    static func add(_ attempt: @escaping () -> Bool) {
+        waiting.append(attempt)
+        guard observer == nil else { return }
+        observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in
+            let current = waiting
+            waiting = []
+            waiting = current.filter { !$0() } + waiting
+            if waiting.isEmpty, let active = observer {
+                CFRunLoopObserverInvalidate(active)
+                observer = nil
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+}
+
+/// `stopModal` zo zvneska (odpoveď na pozadí, ukončenie appky) zavrie vždy len to okno, ktorému patrí. Holé
+/// `NSApp.stopModal` by ukončilo najvrchnejšie okno – napríklad otázku prenosu otvorenú nad ním, ktorú by tým
+/// „zodpovedalo“ prvým tlačidlom. Kým je navrchu iné okno, počká sa; keď okno medzitým zaniklo, nič sa nestane.
+enum ModalStop {
+    static func stop(_ window: NSWindow, code: NSApplication.ModalResponse = .stop) {
+        let attempt: () -> Bool = {
+            if ModalState.modalWindow() === window {
+                ModalState.stopModal(code)
+                return true
+            }
+            return !ModalState.visible(window)
+        }
+        if !attempt() { WhenFree.add(attempt) }
+    }
+}
+
 /// Otázky a hlásenia, ktoré prichádzajú samy (výsledok prenosu, prepísanie, nová verzia).
 /// Okno otvorené priamo z bloku hlavnej fronty by ju celú zastavilo – ostatné prenosy by neukazovali priebeh a
 /// nespustili by ďalšiu fázu, kým ho niekto nezavrie. Preto idú cez `ModalLater` (slučka udalostí) a po jednom:
-/// ďalšie sa otvorí až po zatvorení predošlého, v poradí, v akom prišli, a žiadne sa nestratí.
+/// ďalšie sa otvorí až po zatvorení predošlého, v poradí, v akom prišli, a žiadne sa nestratí. Nad cudzím
+/// modálnym oknom alebo listom sa neotvoria – počkajú, kým sa zavrie.
 /// Volá sa z hlavného vlákna.
 enum ModalQueue {
-    private static var waiting: [() -> Void] = []
+    private static var waiting: [(block: () -> Void, onWait: (() -> Void)?)] = []
     private static var busy = false
 
-    static func run(_ block: @escaping () -> Void) {
-        waiting.append(block)
+    /// `onWait`: zavolá sa (najviac raz), keď sa otázka nedá ukázať hneď.
+    static func run(onWait: (() -> Void)? = nil, _ block: @escaping () -> Void) {
+        var note = onWait
+        if busy || ModalState.blocked {
+            note?()
+            note = nil
+        }
+        waiting.append((block, note))
         next()
     }
 
     private static func next() {
         guard !busy, !waiting.isEmpty else { return }
         busy = true
-        ModalLater.run {
-            waiting.removeFirst()()
-            busy = false
-            next()
+        ModalLater.run(present)
+    }
+
+    private static func present() {
+        if ModalState.blocked {
+            waiting[0].onWait?()
+            waiting[0].onWait = nil
+            WhenFree.add {
+                if ModalState.blocked { return false }
+                ModalLater.run(present)
+                return true
+            }
+            return
         }
+        waiting.removeFirst().block()
+        busy = false
+        next()
     }
 }
 

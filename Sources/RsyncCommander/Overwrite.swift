@@ -246,7 +246,7 @@ enum OverwriteCheck {
         var answer = 0
         let handler = ButtonHandler { tag in
             answer = tag
-            NSApp.stopModal()
+            ModalStop.stop(panel)
         }
         func button(_ title: String, _ tag: Int) -> NSButton {
             let b = NSButton(title: title, target: handler, action: #selector(ButtonHandler.tapped(_:)))

@@ -694,7 +694,7 @@ enum Deletions {
         quitting = true
         waiting = []
         if let window = question?.window {
-            if let parent = window.sheetParent { parent.endSheet(window, returnCode: .cancel) } else { NSApp.stopModal(withCode: .cancel) }
+            if let parent = window.sheetParent { parent.endSheet(window, returnCode: .cancel) } else { ModalStop.stop(window, code: .cancel) }
         }
         jobs.forEach { $0.cancel() }
         entries.forEach { $0.panel?.hide() }
