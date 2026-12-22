@@ -100,10 +100,12 @@ check(not tu.winget_listed("Gyan.FFmpeg", WG, lambda a, **k: Done(1, "No install
 check(not tu.winget_listed("Gyan.FFmpeg", WG, lambda a, **k: Done(0, "No installed package found matching input criteria.")), "winget: kód 0, ale id vo výpise chýba")
 check(not tu.winget_listed("x; calc", WG, lambda a, **k: Done(0, "x; calc")), "winget: nebezpečné id")
 check(not tu.winget_listed("Gyan.FFmpeg", WG, no_dpkg), "winget: chýba winget")
-cmd = tu.winget_update_command("Gyan.FFmpeg", "/x/winget.exe")
-check(cmd == ["/x/winget.exe", "upgrade", "--id", "Gyan.FFmpeg", "-e", "--source", "winget", "--accept-package-agreements",
+# Od Pythonu 3.13 na Windowse „/x“ bez písmena disku nie je úplná cesta.
+WINGET = "C:\\x\\winget.exe" if os.name == "nt" else "/x/winget.exe"
+cmd = tu.winget_update_command("Gyan.FFmpeg", WINGET)
+check(cmd == [WINGET, "upgrade", "--id", "Gyan.FFmpeg", "-e", "--source", "winget", "--accept-package-agreements",
               "--accept-source-agreements"], "winget: presný príkaz")
-check(tu.winget_update_command("--all", "/x/winget.exe") is None and tu.winget_update_command("Gyan.FFmpeg", "winget") is None,
+check(tu.winget_update_command("--all", WINGET) is None and tu.winget_update_command("Gyan.FFmpeg", "winget") is None,
       "winget: nebezpečné id a relatívna cesta sa odmietnu")
 check(tu.command_text(["/a b/winget", "upgrade"]) == '"/a b/winget" upgrade', "zobrazenie príkazu s medzerou")
 
@@ -230,9 +232,9 @@ check(tu.parse_winget_upgrade("a Gyan.FFmpeg 1.0 " + "9" * 500 + " w", "Gyan.FFm
 check(tu.parse_winget_upgrade("x\n" * 100000 + WGTABLE, "ArtifexSoftware.GhostScript") is None, "winget: obrovský výstup – číta sa len začiatok")
 for code, expect in ((0, tu.Latest("current")), (tu.WINGET_NO_UPGRADE, tu.Latest("current")), (1, tu.UNKNOWN), (None, tu.UNKNOWN),
                      (-1978335189, tu.Latest("current"))):
-    check(tu.winget_latest("Gyan.FFmpeg", "/x/winget.exe", lambda c, t, cap=0, env=None, code=code: (code, "Nenájdené"),) == expect, f"winget: kód {code} bez riadka")
+    check(tu.winget_latest("Gyan.FFmpeg", WINGET, lambda c, t, cap=0, env=None, code=code: (code, "Nenájdené"),) == expect, f"winget: kód {code} bez riadka")
 seen_env = {}
-check(tu.winget_latest("ArtifexSoftware.GhostScript", "/x/winget.exe", lambda c, t, cap=0, env=None: seen_env.update(env or {}) or (0, WGTABLE))
+check(tu.winget_latest("ArtifexSoftware.GhostScript", WINGET, lambda c, t, cap=0, env=None: seen_env.update(env or {}) or (0, WGTABLE))
       == tu.Latest("newer", "10.04.0") and "PYTHONPATH" not in seen_env, "winget: výsledok a minimálne prostredie")
 check(tu.winget_latest("x; calc", WG, lambda *a, **k: (0, "")) == tu.UNKNOWN and tu.winget_latest("Gyan.FFmpeg", "winget", lambda *a, **k: (0, "")) == tu.UNKNOWN,
       "winget: nebezpečné id a relatívna cesta")

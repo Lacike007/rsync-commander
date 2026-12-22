@@ -5,6 +5,7 @@ výpočet stavu z falošných stavov, skladanie príkazov (nič sa nespúšťa),
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -89,12 +90,14 @@ check(f.manual_command(T["ffmpeg"], "mac") == ["brew", "install", "ffmpeg"] and 
 check(f.manual_command(T["MKVToolNix"], "windows") == ["winget", "install", "-e", "--id", "MoritzBunkus.MKVToolNix"] and f.manual_command(T["whisper.cpp"], "windows") is None, "ručný príkaz windows")
 check(f.manual_command(T["LibreOffice"], "linux") == ["sudo", "apt", "install", "libreoffice-writer", "libreoffice-calc", "libreoffice-impress"] and f.manual_command(T["Ollama"], "linux") is None, "ručný príkaz linux")
 state = f.group_state(by_id["transcribe"], data, "mac", {"whisper.cpp": st(False), "ffmpeg": st(False)})
-plan = f.install_plan(by_id["transcribe"], data, "mac", state, brew="/opt/homebrew/bin/brew")
-check(plan["run"] == [["/opt/homebrew/bin/brew", "install", "whisper-cpp", "ffmpeg"]] and plan["settings"] and plan["manual"] == [], f"plán mac {plan}")
+# Od Pythonu 3.13 na Windowse „/opt“ bez písmena disku nie je úplná cesta.
+BREW = ("C:" if os.name == "nt" else "") + "/opt/homebrew/bin/brew"
+plan = f.install_plan(by_id["transcribe"], data, "mac", state, brew=BREW)
+check(plan["run"] == [[BREW, "install", "whisper-cpp", "ffmpeg"]] and plan["settings"] and plan["manual"] == [], f"plán mac {plan}")
 check(f.install_plan(by_id["transcribe"], data, "mac", state, brew=None)["run"] == [] and f.install_plan(by_id["transcribe"], data, "mac", state, brew="brew")["run"] == []
       and f.install_plan(by_id["transcribe"], data, "mac", state, brew=None)["manual"] == ["whisper.cpp", "ffmpeg"], "bez brew s plnou cestou sa nič nespustí")
 state = f.group_state(by_id["office"], data, "mac", {"LibreOffice": st(False)})
-check(f.install_plan(by_id["office"], data, "mac", state, brew="/usr/local/bin/brew")["run"] == [["/usr/local/bin/brew", "install", "--cask", "libreoffice"]], "cask")
+check(f.install_plan(by_id["office"], data, "mac", state, brew=BREW)["run"] == [[BREW, "install", "--cask", "libreoffice"]], "cask")
 state = f.group_state(by_id["pdf"], data, "linux", {"Ghostscript": st(False), "qpdf": st(False), "pdfunite": st(True)})
 plan = f.install_plan(by_id["pdf"], data, "linux", state, apt_installer=["/usr/bin/pkexec", "/usr/bin/apt-get", "install", "-y"])
 check(plan["run"] == [["/usr/bin/pkexec", "/usr/bin/apt-get", "install", "-y", "ghostscript", "qpdf"]] and plan["show"] == plan["run"], f"plán linux {plan}")
