@@ -43,22 +43,30 @@
 <main>
 <section id="g1">
   <div class="wrap">
-    <h2>Všetko, čo vie</h2>
-    <p class="intro">Rsync Commander je bezplatný dvojpanelový správca súborov nad rsyncom pre macOS, Linux a Windows, s tým istým jadrom aj v termináli (<code>rscc</code>). AI je voliteľná a predvolene vypnutá. Ak funkcia nie je na všetkých systémoch, riadok to hovorí; inak funguje všade. Postupy krok za krokom sú v <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/HOWTO.sk.md">návode</a>.</p>
+    <h1 class="page">Všetko, čo vie</h1>
+    <p class="intro">Rsync Commander je bezplatný dvojpanelový správca súborov nad rsyncom pre macOS, Linux a Windows, s tým istým jadrom aj v termináli (<code>rscc</code>). AI je voliteľná a predvolene vypnutá. Ak funkcia nie je na všetkých systémoch, je to pri nej uvedené; inak funguje všade. Postupy krok za krokom sú v <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/HOWTO.sk.md">návode</a>.</p>
+    <ul class="toc">
+      <li><a href="#g1">Prenosy a synchronizácia · Panely a pohyb</a></li>
+      <li><a href="#g2">Servery · Nástroje</a></li>
+      <li><a href="#g3">Plánovanie a uložené úlohy · Terminál</a></li>
+      <li><a href="#g4">Voliteľná AI (predvolene vypnutá) · Bezpečnosť</a></li>
+      <li><a href="#g5">Systémy a inštalácia · Jazyky</a></li>
+      <li><a href="#testing">Ako sa testuje</a></li>
+    </ul>
     <div class="panes">
       <div class="pane">
         <div class="pane-title">Prenosy a synchronizácia</div>
         <ul>
           <li>Kopírovanie, presun, zrkadlenie (cieľ sa stane presnou kópiou; nadbytočné súbory v ňom sa zmažú) a overenie kontrolnými súčtami. Presun zmaže zdroj až po overení kópie.</li>
           <li>Pred prepísaním vypíše súbory, ktoré v cieli už sú a líšia sa, s veľkosťami na oboch stranách.</li>
-          <li>Pozastavenie, zrušenie a naviazanie na prerušený prenos; limit rýchlosti sa dá meniť aj počas prenosu.</li>
+          <li>Pozastavenie, zrušenie a pokračovanie v prerušenom prenose; limit rýchlosti sa dá meniť aj počas prenosu.</li>
           <li>Zostávajúci čas pri každom prenose, počíta ho appka sama (spočiatku pesimisticky, ak časť cieľa už existuje).</li>
-          <li>Priebeh v okne, v okne Prenosy a v menu lište alebo oznamovacej oblasti; na Macu aj na ikone v Docku a v Termináli. Tlačidlo Prenosy… v hlavnom okne je zvýraznené, kým niečo beží.</li>
+          <li>Priebeh v okne, v okne Prenosy a v hornej lište alebo v oznamovacej oblasti; na Macu aj na ikone v Docku a v Termináli. Tlačidlo Prenosy… v hlavnom okne je zvýraznené, kým niečo beží.</li>
           <li>Fronta prenosov: keď už niečo beží, vyberiete, či nový prenos zaradiť do fronty, alebo spustiť popri ňom; čakajúci prenos sa dá spustiť hneď alebo posunúť vo fronte; z bežiaceho prenosu sa dá vynechať jeden súbor.</li>
           <li>Skúšobný beh, vzory na vynechanie, len novšie súbory, preskočenie existujúcich, kompresia, vlastné argumenty rsyncu a náhľad presného príkazu.</li>
           <li>Porovnanie priečinkov s náhľadom: pri každom súbore si zvolíte, či a ktorým smerom sa prenesie.</li>
           <li>Uložené úlohy: pravidelný prenos alebo záloha na jeden klik.</li>
-          <li>Služby Findera na Macu: Kopírovať do, Presunúť do, Zrkadliť do, Overiť voči z kontextového menu.</li>
+          <li>Služby Findera na Macu: Kopírovať do, Presunúť do, Zrkadliť do, Overiť voči z kontextovej ponuky.</li>
         </ul>
       </div>
       <div class="pane">
@@ -76,8 +84,8 @@
           <li>Rýchle akcie: komprimovať do ZIP, 7z alebo tar.gz, previesť obrázky (JPEG, PNG, HEIC, TIFF, PDF), otočiť, vytvoriť PDF z obrázkov a dokumentov (dokumenty potrebujú LibreOffice, vo Windowse aj Microsoft Office).</li>
           <li>Terminál alebo SSH v otvorenom priečinku.</li>
           <li>Svetlý a tmavý vzhľad, téma Norton / Volkov Commander, ďalšie hotové témy a vlastné farby.</li>
-          <li>Ikona v menu lište (v oznamovacej oblasti na Linuxe a vo Windowse) alebo bežná appka v Docku.</li>
-          <li>Informácie o súbore alebo priečinku (⌘I na Macu, Alt+Enter na Linuxe a Windowse aj v <code>rscc ui</code>): cesta, typ, presná veľkosť, dátumy, oprávnenia a vlastník (na Windowse atribúty), cieľ odkazu, disk a jeho voľné miesto. Veľkosť priečinka a počty sa zisťujú na pozadí; dĺžku, zvukové stopy a titulky videa dodá ffprobe, ak je nainštalovaný ffmpeg; pri obrázkoch sú rozmery a dátum nasnímania. Pri priečinku, ktorý je pracovnou kópiou Gitu, pribudne sekcia Git: vetva, počet commitov pred a za podľa posledného fetch, počty zmenených, pripravených a nesledovaných súborov, posledný commit; nikdy nerobí fetch a nespúšťa filtre ani háky samotného repozitára. Servery a archívy ukážu len to, čo vie výpis. Nové v 3.4.0.</li>
+          <li>Ikona v hornej lište (v oznamovacej oblasti na Linuxe a vo Windowse) alebo bežná appka v Docku.</li>
+          <li>Informácie o súbore alebo priečinku (⌘I na Macu, Alt+Enter na Linuxe, vo Windowse aj v <code>rscc ui</code>): cesta, veľkosť, dátumy, oprávnenia, cieľ odkazu a voľné miesto. Veľkosť priečinka sa počíta na pozadí; pri videu uvidíte dĺžku a stopy, ak je nainštalovaný ffmpeg, pri obrázku rozmery. Pri pracovnej kópii Gitu pribudne vetva a zmeny, bez toho, aby appka spustila fetch či háky repozitára.</li>
         </ul>
       </div>
     </div>
@@ -95,9 +103,9 @@
           <li>Import miest z FileZilly.</li>
           <li>Sieťové disky: SMB, AFP a NFS na Macu a Linuxe, SMB vo Windowse.</li>
           <li>Pre sieťové zariadenia: TFTP na nahratie a stiahnutie (firmvér, konfigurácie) a sériová konzola cez USB kábel.</li>
-          <li>Voľné miesto v pätičke panela: pri serveroch cez SSH (zisťuje sa príkazom <code>df</code> na pozadí cez otvorené spojenie, bez pýtania hesla; ak server do 5 sekúnd neodpovie, nezobrazí sa nič), ale aj pri USB kľúčoch, sieťových diskoch a pri otvorenom archíve je to disk, na ktorom leží. Pred nahraním viac, než je voľné miesto, upozorní okno s voľbou Pokračovať aj tak. Na Windowse server, ktorý prijíma len heslo (bez kľúča), voľné miesto neukáže. Nové v 3.4.0.</li>
-          <li>Okno Pripojiť sa k serveru ukáže, či port SSH servera odpovedá (obyčajné spojenie, bez prihlásenia, nič sa neposiela); server za skokovým serverom sa neoveruje. Nové v 3.4.0.</li>
-          <li>Cloudové úložiská cez rclone (voliteľný externý nástroj): S3, OneDrive, Dropbox, Google Drive a Proton Drive (experimentálne) sa otvoria v paneli ako <code>cloud://nazov/priecinok</code>; prihlásite sa sami v prehliadači. F5 kopíruje oboma smermi a riadok o výsledku poctivo povie, či sa porovnali kontrolné súčty, alebo len veľkosti. Presun, zrkadlenie, plánované úlohy a AI sa cloudu nedotknú. Aj <code>rscc cloud</code>. Google Drive cez rclone nemusí fungovať (o prihlásení rozhoduje Google); na Macu a Windowse odporúčame vlastnú aplikáciu Google. Nové v 3.5.0.</li>
+          <li>Voľné miesto v pätičke panela: na serveroch cez SSH, USB kľúčoch a sieťových diskoch. Ak by sa nahrávané súbory nezmestili, okno vás upozorní a ponúkne Pokračovať aj tak. Na Windowse server, ktorý prijíma len heslo, voľné miesto neukáže.</li>
+          <li>Okno Pripojiť sa k serveru ukáže, či port SSH servera odpovedá (obyčajné spojenie, bez prihlásenia, nič sa neposiela); server za skokovým serverom sa neoveruje.</li>
+          <li>Cloudové úložiská cez rclone (voliteľný externý nástroj): S3, OneDrive, Dropbox, Google Drive a Proton Drive (experimentálne) sa otvoria v paneli ako <code>cloud://nazov/priecinok</code>; prihlásite sa sami v prehliadači. F5 kopíruje oboma smermi a riadok o výsledku poctivo povie, či sa porovnali kontrolné súčty, alebo len veľkosti. Presun, zrkadlenie, plánované úlohy a AI sa cloudu nedotknú. Aj <code>rscc cloud</code>. Google Drive cez rclone nemusí fungovať (o prihlásení rozhoduje Google); na Macu a Windowse odporúčame vlastnú aplikáciu Google.</li>
         </ul>
       </div>
       <div class="pane">
@@ -111,18 +119,18 @@
           <li>Dátum a atribúty hromadne: dátum zmeny (aj z EXIF fotky), len na čítanie, skrytý, spustiteľný.</li>
           <li>Čo zaberá miesto: najväčšie položky priečinka, aj na serveri; dá sa ísť hlbšie, ukázať v paneli, presunúť do Koša.</li>
           <li>Rozpoznanie textu (OCR) v obrázkoch a skenovaných PDF; beží len na tomto počítači (Mac: Vision, Windows: Windows OCR, Linux: tesseract).</li>
-          <li>Prepis reči na text pre zvuk a video cez lokálny whisper.cpp; zvuk sa nikam neposiela. Modely sa sťahujú a spravujú v Nastaveniach. Text sa objavuje naživo a každá dokončená veta sa uloží; Stop ho zachová a môžete pokračovať neskôr.</li>
+          <li>Prepis reči na text pre zvuk a video cez lokálny whisper.cpp; zvuk sa nikam neposiela. Modely sa sťahujú a spravujú v Nastaveniach. Text sa objavuje naživo a každá dokončená veta sa uloží; Zastaviť ho zachová a môžete pokračovať neskôr.</li>
           <li>Prepísať a zmazať (F8): súbory sa pred odstránením prepíšu. Spoľahlivé na USB kľúčoch, pamäťových kartách a pevných diskoch; na SSD, súborových systémoch s kopírovaním pri zápise, sieťových diskoch a cloudových priečinkoch appka úprimne povie, že nezaručuje nič. Priebeh je v okne Prenosy.</li>
           <li>Vymazať celý USB kľúč, kartu alebo externý disk: vyberiete spôsob, <em>len naformátovať (rýchle)</em> alebo <em>prepísať všetko a naformátovať (pomalé, predvolené)</em>. Ponúkajú sa USB kľúče, karty a externé USB pevné disky a SSD, nikdy interné, systémové ani zálohové disky, do 2 TiB. Aj <code>rscc wipe-device</code>.</li>
           <li>Premenovať USB kľúč, kartu alebo externý disk: zmení sa len meno zväzku, bez formátovania; okno skontroluje meno podľa pravidiel súborového systému. Aj <code>rscc label-device</code>.</li>
-          <li>Vysypanie Koša z menu Súbor (Linux, Windows).</li>
+          <li>Vysypanie Koša z ponuky Súbor (Linux, Windows).</li>
           <li>Okno Pomocné nástroje: ukáže, ktoré pomocné programy sú nainštalované, načo slúžia a aký príkaz ich nainštaluje.</li>
-          <li>Nástroje pre PDF: rozdeliť na strany, vybrať strany, otočiť, zmenšiť, zamknúť heslom na otvorenie a odomknúť; výsledkom je nový súbor vedľa originálu. Na Macu to robí PDFKit, na Linuxe a Windowse knižnica pypdf (na Windowse pribalená) alebo qpdf; zmenšenie potrebuje Ghostscript (AGPL), ak si ho nainštalujete, a appka ho len volá. Aj <code>rscc pdf</code> a F9 v <code>rscc ui</code>. Nové v 3.4.0.</li>
-          <li>Zvukové stopy a titulky filmov MKV (aj MKA, MKS, WebM): odškrtnite dabingy a titulky, ktoré nechcete, zvoľte predvolené stopy a uložte nový súbor vedľa originálu, alebo uložte titulky zvlášť. Viac filmov naraz s jedným výberom jazykov. Práca beží ako riadok v Prenosoch a dá sa zastaviť. Treba MKVToolNix, ktorý appka len volá a nepribaľuje. Aj <code>rscc mkv</code> a F9 v <code>rscc ui</code>. Nové v 3.4.0.</li>
-          <li>Poslať do TV alebo projektora bez kábla: videá, hudba, fotky, PDF a prezentácie idú na zariadenia DLNA/UPnP a Chromecast v tej istej sieti; zariadenia sa nájdu samy. Súbory sa podávajú len tomu zariadeniu z jednorazovej adresy a prehrávanie sa ovláda z počítača (pauza, ±10 s, ±1 min, skok na čas, predošlé a ďalšie, hlasitosť). Čo zariadenie neprehrá, preženie ffmpeg. Pre projektory len s Miracastom je tu Zrkadliť obrazovku (panel Cast vo Windowse, AirPlay na Macu, GNOME Network Displays na Linuxe). Aj <code>rscc cast</code> a F9 v <code>rscc ui</code>. Nové v 3.4.0. Film 4K alebo HDR pre Chromecast sa automaticky prevedie na 1080p SDR, odmietnutý súbor dostane jasnú správu a každé odoslanie zapíše súkromný záznam.</li>
-          <li>Preklad offline (menu AI alebo pravé tlačidlo): dokumenty a titulky (txt, md, srt, vtt, docx, odt, epub), titulky vo filme MKV a text z PDF a obrázkov preloží model bežiaci lokálne v Ollame do ktoréhokoľvek z 51 jazykov. Nič neopustí počítač, originál sa nikdy neprepíše a preklad sa priebežne ukladá, dá sa uložiť čiastočne a pokračovať. Appka vie Ollamu nainštalovať a modely stiahnuť či zmazať, vždy len po vašom potvrdení; na preklad ju sama spustí a potom zastaví. Nové v 3.5.0.</li>
-          <li>Funkcie a doplnky (menu Pomocník): jedno okno zoraďuje voliteľné funkcie podľa toho, čo chcete robiť, ukáže, čo je pripravené alebo chýba, chýbajúci program nainštaluje až po zobrazení presného príkazu a vašom potvrdení a vie skryť menu, ktoré nepoužívate; inštalátor pre Windows má na to vlastnú stránku. Pomocné nástroje ukazujú verziu každého nástroja, označia príliš staré, ponúknu Aktualizovať cez správcu balíkov a kontrolu novších verzií. Krátka prehliadka pri prvom spustení a Čo je nové po aktualizácii. Nové v 3.5.0.</li>
-          <li>Time Machine na Macu: pripojený záložný disk ponúka Zálohovať teraz, Zastaviť a Otvoriť zálohy (zo záloh sa dá kopírovať von, nikdy dovnútra). Vysunutie vysunie všetky zväzky jedného disku spolu a keď disk niečo drží, napíše, ktorý program ho používa. Nové v 3.5.0.</li>
+          <li>Nástroje pre PDF: rozdeliť na strany, vybrať strany, otočiť, zmenšiť, zamknúť heslom na otvorenie a odomknúť; výsledkom je nový súbor vedľa originálu. Na Macu to robí PDFKit, na Linuxe a Windowse knižnica pypdf (na Windowse pribalená) alebo qpdf; zmenšenie potrebuje Ghostscript (AGPL), ak si ho nainštalujete, a appka ho len volá. Aj <code>rscc pdf</code> a F9 v <code>rscc ui</code>.</li>
+          <li>Zvukové stopy a titulky filmov MKV (aj MKA, MKS, WebM): odškrtnite dabingy a titulky, ktoré nechcete, zvoľte predvolené stopy a uložte nový súbor vedľa originálu, alebo uložte titulky zvlášť. Viac filmov naraz s jedným výberom jazykov. Práca beží ako riadok v Prenosoch a dá sa zastaviť. Treba MKVToolNix, ktorý appka len volá a nepribaľuje. Aj <code>rscc mkv</code> a F9 v <code>rscc ui</code>.</li>
+          <li>Poslať do TV alebo projektora bez kábla: videá, hudba, fotky, PDF a prezentácie idú na zariadenia DLNA/UPnP a Chromecast v tej istej sieti a prehrávanie ovládate z počítača. Čo zariadenie neprehrá, prevedie ffmpeg (film 4K alebo HDR pre Chromecast na 1080p). Pre projektory len s Miracastom je tu Zrkadliť obrazovku. Aj <code>rscc cast</code> a F9 v <code>rscc ui</code>.</li>
+          <li>Preklad offline (ponuka AI alebo pravé tlačidlo): dokumenty a titulky (txt, md, srt, vtt, docx, odt, epub), titulky vo filme MKV a text z PDF a obrázkov preloží model bežiaci lokálne v Ollame do ktoréhokoľvek z 51 jazykov. Nič neopustí počítač, originál sa nikdy neprepíše a preklad sa priebežne ukladá, dá sa uložiť čiastočne a pokračovať. Appka vie Ollamu nainštalovať a modely stiahnuť či zmazať, vždy len po vašom potvrdení; na preklad ju sama spustí a potom zastaví.</li>
+          <li>Funkcie a doplnky (ponuka Pomocník): jedno okno ukáže voliteľné funkcie, čo je pripravené a čo chýba. Chýbajúci program nainštaluje až po zobrazení presného príkazu a vašom potvrdení a ponuky, ktoré nepoužívate, sa dajú skryť. Pomocné nástroje ukazujú verzie a ponúkajú aktualizácie.</li>
+          <li>Time Machine na Macu: pripojený záložný disk ponúka Zálohovať teraz, Zastaviť a Otvoriť zálohy (zo záloh sa dá kopírovať von, nikdy dovnútra). Vysunutie vysunie všetky zväzky jedného disku spolu a keď disk niečo drží, napíše, ktorý program ho používa.</li>
         </ul>
       </div>
     </div>
@@ -137,13 +145,13 @@
           <li>Naplánované prenosy a zálohy: o N minút, v čase, každý deň, vo vybrané dni alebo každých N hodín.</li>
           <li>Tri spôsoby uloženia: jedna aktuálna kópia; kópia a staré verzie bokom; snímky s dátumom (pevné odkazy, posledných N; čistia sa len snímky, ktoré vytvorila appka).</li>
           <li>Opakovanie, keď server alebo disk nie je k dispozícii; Test spojenia pred uložením; počítač nezaspí počas naplánovaného či bežiaceho prenosu alebo vymazania.</li>
-          <li>Uložené úlohy sa dajú spustiť z menu Úlohy a neskôr naplánovať. So zapnutou AI môžete plán opísať vetou a formulár sa vyplní na vašu kontrolu.</li>
+          <li>Uložené úlohy sa dajú spustiť z ponuky Úlohy a neskôr naplánovať. So zapnutou AI môžete plán opísať vetou a formulár sa vyplní na vašu kontrolu.</li>
         </ul>
       </div>
       <div class="pane">
         <div class="pane-title">Terminál</div>
         <ul>
-          <li><code>rscc</code> (na Linuxových serveroch balík <code>rsync-commander-cli</code>): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, cast, pdf, mkv, policy, mcp, ui. To isté jadro, obľúbené položky a heslá ako okno. cast, pdf a mkv sú nové.</li>
+          <li><code>rscc</code> (na linuxových serveroch balík <code>rsync-commander-cli</code>): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, cast, pdf, mkv, translate, transcribe, cloud, tools, policy, mcp, ui. To isté jadro, obľúbené položky a heslá ako okno.</li>
           <li>Pre skripty a cron: návratové kódy (0 hotovo, 1 chyba, 2 rozdiely, 3 zlé použitie, 4 server nedostupný, 130 prerušené), priebeh <code>--json</code>, <code>--dry-run</code>, <code>--yes</code> na zrkadlenie bez terminálu.</li>
           <li><code>rscc rm</code> maže do Koša, natrvalo (<code>--permanent</code>) alebo s prepísaním (<code>--overwrite</code>).</li>
           <li><code>rscc ui</code>: dva panely ako v Midnight Commanderi, aj cez ssh. Kopírovanie, presun, premenovanie, nový priečinok, mazanie (aj s prepísaním), fronta, archívy ako priečinky, porovnanie, hromadné premenovanie, duplicity, kontrolné súčty, hľadanie súborov, TFTP, sériová konzola, zrkadlenie, overenie, štyri farebné témy. V 3.4.0 pribudli informácie o súbore, Poslať do TV, nástroje pre PDF a zvukové stopy a titulky MKV.</li>
@@ -161,11 +169,12 @@
         <div class="pane-title">Voliteľná AI (predvolene vypnutá)</div>
         <ul>
           <li>Nič sa nikam neposiela, kým AI nezapnete, a súbory sa posielajú, až keď kliknete na Odoslať; okno najprv ukáže, čo ide kam.</li>
-          <li>Menu AI: opýtať sa Claude, ChatGPT, Gemini alebo Copilota na označené súbory v prehliadači (bez kľúča, appka sama nič neposiela), alebo otvoriť AI agenta (Claude Code, Gemini CLI, Codex, GitHub Copilot CLI) v priečinku.</li>
+          <li>Ponuka AI: opýtať sa Claude, ChatGPT, Gemini alebo Copilota na označené súbory v prehliadači (bez kľúča, appka sama nič neposiela), alebo otvoriť AI agenta (Claude Code, Gemini CLI, Codex, GitHub Copilot CLI) v priečinku.</li>
           <li>S vlastným kľúčom API (Claude, OpenAI, Gemini) alebo vlastným serverom (Ollama, LM Studio) sa odpovede zobrazia priamo v appke. Kľúče sú v systémovej peňaženke, nikdy v súbore nastavení.</li>
           <li>Čo s označenými? (AI): poviete, čo chcete, a AI navrhne najviac šesť krokov z pevného zoznamu (ZIP, PDF, prevod obrázkov, rozpoznanie textu, kontrolné súčty, nový priečinok, premenovanie, kopírovanie do druhého panela). Posielajú sa len názvy, druhy a veľkosti. Každý krok vidíte; čo nechcete, odškrtnete, a nič sa nemaže ani neprepisuje.</li>
           <li>Roztriediť priečinok (AI) s Späť, zhrnutie porovnania priečinkov, vysvetlenie zlyhaného prenosu, návrh názvov v Hromadnom premenovaní a vyplnenie formulárov z vety (hľadanie súborov, vynechania, plán).</li>
-          <li>Server MCP (<code>rscc mcp</code>): Claude Desktop a Claude Code môžu prehliadať, hľadať, porovnávať, počítať kontrolné súčty, kopírovať a overovať a prečítať, ktorý prenos zlyhal a prečo. Presun a zrkadlenie len s <code>--allow-changes</code>. Nikdy nečíta ani nezapisuje miesta s prihlasovacími údajmi (kľúče SSH a GPG, tokeny, profily prehliadačov, správcovia hesiel, história príkazov) ani miesta, ktoré sa spúšťajú pri prihlásení či štarte; spozná ich podľa miesta aj podľa identity súboru, nielen podľa názvu. Bežný režim ostáva v domovskom priečinku, dočasnom priečinku a na externých diskoch. Servery len cez SSH, nikdy démon rsyncu. Heslá k serverom len zo systémovej peňaženky. Prenosy spustené AI sa zrušia, keď sa odpojí. V 3.3.0 sa ochrana sprísnila v 17 nezávislých kolách kontroly. Citeľne rýchlejšie hľadanie a spúšťanie prenosov; čo je chránené, sa nezmenilo. Nové v 3.4.0.</li>
+          <li>Server MCP (<code>rscc mcp</code>): Claude Desktop a Claude Code môžu prehliadať, hľadať, porovnávať, počítať kontrolné súčty, kopírovať, overovať a zistiť, ktorý prenos zlyhal a prečo. Presun a zrkadlenie len s <code>--allow-changes</code>.</li>
+          <li>Server MCP nikdy nečíta ani nezapisuje miesta s prihlasovacími údajmi (kľúče SSH a GPG, tokeny, profily prehliadačov, správcovia hesiel, história príkazov) ani miesta spúšťané pri prihlásení či štarte; spozná ich podľa umiestnenia aj podľa identity súboru, nielen podľa názvu. Predvolene ostáva v domovskom a dočasnom priečinku a na externých diskoch, na servery chodí len cez SSH a po odpojení svoje prenosy zruší.</li>
           <li>Server MCP nevie vymazať zariadenie ani spustiť prenos zo servera na server.</li>
         </ul>
       </div>
@@ -197,15 +206,14 @@
           <li>Inštalácia jedným príkazom pre macOS a Linux; inštalátor pre Windows; repozitár apt; balíky <code>.deb</code> vrátane balíka len pre terminál; tar.gz pre ostatné distribúcie.</li>
           <li>Aktualizácie: jeden klik vo Windowse, systémový aktualizátor na Linuxe, nový zip na Macu; denná kontrola novej verzie, ktorú možno vypnúť.</li>
           <li>Zadarmo a s otvoreným kódom (MIT).</li>
-          <li>Prenosné verzie pre Windows (zip) a Linux (tar.gz): rozbaliť a spustiť, aj z USB kľúča. Nastavenia, obľúbené, logy a modely na prepis reči ostanú v priečinku <code>data</code> vedľa programu, uložené heslá k serverom sú predvolene vypnuté a appka o novej verzii len povie, sama nič neaktualizuje. Každá je aj v menšej verzii len pre terminál (<code>rscc</code> s dvoma panelmi, bez okna). Verzia s oknom pre Linux potrebuje PySide6 z distribúcie. Balíky pre Windows sú tiež menšie než predtým. Nové v 3.4.0.</li>
-          <li>Windows na ARM (ARM64) má vlastný natívny inštalátor a prenosné zipy a Linux má AppImage: jeden súbor s vlastným Pythonom a Qt. Nové v 3.5.0.</li>
+          <li>Prenosné verzie pre Windows (zip) a Linux (tar.gz): stačí rozbaliť a spustiť, aj z USB kľúča. Nastavenia a údaje ostávajú v priečinku <code>data</code> vedľa programu, ukladanie hesiel k serverom je predvolene vypnuté a nič sa neaktualizuje samo. Každá existuje aj v menšej verzii len pre terminál. Okno na Linuxe potrebuje PySide6 z distribúcie.</li>
+          <li>Windows na ARM (ARM64) má vlastný natívny inštalátor a prenosné zipy a Linux má AppImage: jeden súbor s vlastným Pythonom a Qt.</li>
         </ul>
       </div>
       <div class="pane">
         <div class="pane-title">Jazyky</div>
         <ul>
-          <li>Slovenčina, angličtina, čeština, francúzština, španielčina a poľština, prepínateľné za behu; predvolene podľa jazyka systému. Francúzštinu, španielčinu, češtinu a poľštinu preložila AI.</li>
-          <li><code>rscc</code> hovorí rovnakými jazykmi.</li>
+          <li>Slovenčina, angličtina, čeština, francúzština, španielčina a poľština, prepínateľné za behu; predvolene podľa jazyka systému. Francúzštinu, španielčinu, češtinu a poľštinu preložila AI. <code>rscc</code> hovorí rovnakými jazykmi.</li>
         </ul>
       </div>
     </div>
@@ -216,16 +224,14 @@
     <h2>Ako sa testuje</h2>
     <p class="intro">Správcovi súborov, ktorý kopíruje, presúva a maže vaše súbory, treba dôverovať, a dôvera
       potrebuje dôkazy. Každá zmena prejde tými istými automatickými kontrolami na macOS, Linuxe aj vo Windowse
-      a GitHub ich pri každom pushi pustí znova pre všetky tri systémy.</p>
+      a GitHub ich po každom nahratí zmien spustí znova pre všetky tri systémy.</p>
     <div class="panes">
       <div class="pane">
         <div class="pane-title">~/kazda-zmena</div>
         <dl>
-          <dt>Asi 2&nbsp;800 kontrol v zdrojových kódoch</dt>
-          <dd>Testy jadra (asi 680), okno Qt (869), <code>rscc</code> so serverom MCP (543),
-            <code>rscc ui</code> (155), vymazanie zariadenia (334), premenovanie zväzku (145), Prepísať a zmazať (46).
-            Kontrola v cykle sa vykoná viackrát, takže pri jednom behu ich prebehne ešte viac.</dd>
-          <dt>Skutočná práca, nielen testy jednotiek</dt>
+          <dt>Viac ako 2&nbsp;700 kontrol v zdrojových kódoch</dt>
+          <dd>Testy jadra, okna Qt, <code>rscc</code> so serverom MCP, <code>rscc ui</code>, vymazania zariadenia, premenovania zväzku a funkcie Prepísať a zmazať.</dd>
+          <dt>Skutočná práca, nielen jednotkové testy</dt>
           <dd>Hlavný testovací skript má asi 40 krokov: skutočné prenosy medzi priečinkami, naviazanie na prerušené
             prenosy, overenie, falošný server AI, falošný server TFTP a kontrola, že vo Windowse nebliká okno konzoly.</dd>
           <dt>Aj balíky</dt>
@@ -236,9 +242,9 @@
       <div class="pane">
         <div class="pane-title">~/vydanie-3.3.0</div>
         <dl>
-          <dt>22 hodín testovacích behov za dva a pol dňa</dt>
+          <dt>22 hodín testov za dva a pol dňa</dt>
           <dd>Medzi 3.2.1 a 3.3.0 sa sada testov pustila 28-krát na vlastných strojoch projektu, z toho 21-krát na
-            macOS, Linuxe a vo Windowse naraz, k tomu 16 úplných behov na GitHube. Od 12. decembra: 127 behov, asi 32 hodín.</dd>
+            macOS, Linuxe a vo Windowse naraz, k tomu 16 úplných behov na GitHube.</dd>
           <dt>17 nezávislých kôl bezpečnostnej kontroly</dt>
           <dd>Len pri ochrane servera AI, k tomu osobitné kontroly aplikácie pre Mac, okna Qt a kódu, ktorý maže
             a premenúva zariadenia. Každé zistenie sa opravilo a znova otestovalo; kontrola skončila, až keď
@@ -253,8 +259,8 @@
       <h3>Čo testy našli</h3>
       <p>Rsync, ktorý je súčasťou macOS, pri presune maže symbolické odkazy v zdroji, hoci ich neskopíroval, takže
         ich appka z presunu teraz vynecháva. Po zrušenom prepisovaní macOS ešte niekoľko minút zapisuje na kľúč,
-        preto appka nechá zariadenie zamknuté, kým naň macOS naozaj neprestane zapisovať. Názvy súborov s opačnou lomkou vo vzoroch
-        na vynechanie sa nezhodovali presne. Testy nedokazujú, že chyby nie sú: ak nejakú nájdete,
+        preto appka nechá zariadenie zamknuté, kým na kľúč macOS neprestane zapisovať. Vzory na vynechanie sa pri názvoch so spätnou lomkou
+        nezhodovali presne. Testy nedokazujú, že chyby nie sú: ak nejakú nájdete,
         <a href="https://github.com/Lacike007/rsync-commander/issues/new/choose">nahláste ju</a>.
         <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/DEVELOPMENT.sk.md">Spustite si testy sami</a></p>
     </div>

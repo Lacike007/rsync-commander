@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rsync Commander – two-pane file manager built on rsync, with AI when you want it</title>
-<meta name="description" content="A two-pane file manager built on rsync for macOS, Linux and Windows: verified transfers, optional AI (off by default), servers over SSH, scheduled backups, secure delete. Free and open source (MIT).">
-<meta property="og:title" content="Rsync Commander">
-<meta property="og:description" content="Two-pane file manager built on rsync for macOS, Linux and Windows.">
+<title>Rsync Commander – copy files and know they arrived</title>
+<meta name="description" content="Copy files and know they arrived. A two-pane file manager built on rsync for macOS, Linux and Windows. With AI when you want it: it is optional and off by default.">
+<meta property="og:title" content="Rsync Commander – copy files and know they arrived">
+<meta property="og:description" content="A two-pane file manager built on rsync for macOS, Linux and Windows. Copies are checked by checksum.">
 <meta property="og:image" content="https://lacike007.github.io/rsync-commander/assets/social-preview.png">
 <meta property="og:url" content="https://lacike007.github.io/rsync-commander/">
 <meta name="twitter:card" content="summary_large_image">
@@ -44,18 +44,16 @@
 <div class="hero">
   <div class="wrap">
     <div class="hero-text">
-      <h1>A two-pane file manager built on rsync, with AI when you want it</h1>
-      <p class="lede">Copy, move and back up files between your computer, disks and servers, and check that every file
-        arrived intact. For macOS, Linux and Windows, and in the terminal.</p>
-      <p class="lede">AI is optional and off by default. If you turn it on, it suggests what to do with the selected files
-        and answers questions about them, with your own key or a model on your own computer.</p>
+      <h1><span class="name">Rsync Commander</span> <span class="headline">Copy files and know they arrived</span></h1>
+      <p class="lede">A two-pane file manager built on rsync, for macOS, Linux, Windows and the terminal. It compares checksums to make sure every file arrived intact.</p>
+      <p class="ai-note">With AI when you want it: it is optional and off by default.</p>
       <p class="cta">
         <a class="button" id="hero-download" href="#download"
            data-macos="Download for macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/RsyncCommander.zip"
            data-windows="Download for Windows" data-windows-href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-x64-setup.exe"
            data-linux="Install on Linux" data-linux-href="#install">Download</a>
         <a class="other" href="#download">Other systems</a>
-        <span class="version">Version @VERSION@, free and open source (MIT)</span>
+        <span class="version">Version @VERSION@, free and open source (MIT), no account</span>
       </p>
     </div>
     <figure class="hero-shot">
@@ -64,6 +62,38 @@
     </figure>
   </div>
 </div>
+
+<section id="why">
+  <div class="wrap">
+    <h2>What you can rely on</h2>
+    <dl class="strengths">
+      <div>
+        <dt>Copies are checked</dt>
+        <dd>After an rsync transfer the app compares checksums (on by default) and lists what is missing or different. With that check on, Move deletes the source only after it passes.</dd>
+      </div>
+      <div>
+        <dt>Interrupted? Carry on</dt>
+        <dd>Pause a transfer or lose the connection, then run it again: rsync skips what is already there and continues the half-copied file.</dd>
+      </div>
+      <div>
+        <dt>Disks and servers together</dt>
+        <dd>Your computer, USB and network disks, and servers over SSH in the same two panes, also straight from one server to another.</dd>
+      </div>
+      <div>
+        <dt>Backups on schedule</dt>
+        <dd>At a set time, every day or on chosen weekdays, keeping old versions aside or dated snapshots.</dd>
+      </div>
+      <div>
+        <dt>Three systems and the terminal</dt>
+        <dd>One app for macOS, Linux and Windows. <code>rscc</code> brings the same engine and favorites to scripts, cron and SSH.</dd>
+      </div>
+      <div>
+        <dt>Your files stay with you</dt>
+        <dd>Translation and speech to text run on your computer with free add-ons. No account, no usage tracking: on its own the app only checks for a new version, and you can turn that off.</dd>
+      </div>
+    </dl>
+  </div>
+</section>
 
 <section id="ai" class="ai">
   <div class="wrap">
@@ -111,49 +141,34 @@
         <p>Over MCP (<code>rscc mcp</code>), Claude Desktop and Claude Code can back up, copy and verify, and check
           which transfer failed today and why, only in folders they are allowed to use.</p>
       </div>
-      <div>
-        <h3>Speech to text, locally</h3>
-        <p>Recordings and videos become text files with whisper on your own computer. The models are downloaded and
-          managed in Settings; no audio is uploaded.</p>
-      </div>
     </div>
   </div>
 </section>
 
 <section id="features">
   <div class="wrap">
-    <h2>What it does</h2>
-    <p class="intro">Everything you would expect from a commander, with rsync doing the copying: transfers resume where
-      they stopped, and a checksum comparison tells you the copy is really identical.</p>
+    <h2>And more for everyday work</h2>
     <div class="panes">
       <div class="pane">
         <div class="pane-title">~/files</div>
         <dl>
-          <dt>Transfers you can trust</dt>
-          <dd>Copy, move and mirror with checksum verification. Pause, cancel and resume, and change the speed limit while it runs.</dd>
-          <dt>Servers over SSH</dt>
-          <dd>Browse, upload and download right in a pane, transfer from server to server, and open SMB, AFP and NFS shares. The footer shows the server's free space, and Connect to Server shows whether its SSH port answers.</dd>
           <dt>Tools</dt>
           <dd>Compare folders and files, find files and duplicates, checksums, what takes up space, batch rename, information about a file or folder (Git status included).</dd>
-          <dt>Scheduled backups</dt>
-          <dd>At a time, daily or on chosen weekdays, keeping old versions aside or dated snapshots.</dd>
           <dt>PDF and films</dt>
           <dd>Split, extract pages, rotate, reduce, lock and unlock PDFs. Keep chosen audio tracks and subtitles of MKV films, also of several films at once. The free Ghostscript and MKVToolNix are only called, not bundled.</dd>
+          <dt>Made to feel at home</dt>
+          <dd>Tabs, favorites, drag and drop, preview and editing; six languages, light and dark themes and a Norton / Volkov Commander theme.</dd>
         </dl>
       </div>
       <div class="pane">
         <div class="pane-title">~/everything-else</div>
         <dl>
-          <dt>Overwrite and delete</dt>
+          <dt>Overwrite and Delete</dt>
           <dd>Delete files so they are hard to recover (<code>F8</code>), erase a whole USB stick, memory card or external disk (format only, or overwrite first), or rename it.</dd>
           <dt>TV and projector</dt>
           <dd>Send videos, music, photos and slides to a TV or projector without a cable (DLNA, Chromecast), controlled from the computer; Mirror Screen for devices with Miracast or AirPlay.</dd>
-          <dt>Terminal</dt>
-          <dd><code>rscc</code> for scripts and cron, and <code>rscc ui</code> with two panes like mc, also over ssh.</dd>
           <dt>Network devices</dt>
           <dd>Serial console and TFTP upload and download for routers and switches.</dd>
-          <dt>Made to feel at home</dt>
-          <dd>Tabs, favorites, drag and drop, preview and editing; six languages, light and dark themes and a Norton / Volkov Commander theme.</dd>
         </dl>
       </div>
     </div>
@@ -161,7 +176,15 @@
 
     <div class="news">
       <h3>New in 3.5</h3>
-      <p>Offline translation of documents, subtitles (also from MKV films), PDFs and images through a local Ollama model, speech to text that saves every sentence and can continue, cloud storage through rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive – experimental) with honest verification, a Features and add-ons window, versions and updates of helper tools, a short tour at the first start, Time Machine on the Mac, ejecting all volumes of a disk, 4K films on Chromecast converted to 1080p, a native Windows ARM64 build and an AppImage for Linux. <a href="https://github.com/Lacike007/rsync-commander/releases/latest">Release notes</a></p>
+      <ul>
+        <li>Offline translation of documents, subtitles (also from MKV films), PDFs and images with a local Ollama model</li>
+        <li>Speech to text that saves every finished sentence and can be continued later</li>
+        <li>Cloud storage through rclone: S3, OneDrive, Dropbox, Google Drive and Proton Drive (experimental). The result says what was compared; Google Drive may not work</li>
+        <li>A Features and add-ons window, helper tool updates and a short tour at the first start</li>
+        <li>Time Machine on the Mac, ejecting all volumes of a disk, 4K films converted to 1080p for Chromecast</li>
+        <li>A native Windows ARM64 build and an AppImage for Linux</li>
+      </ul>
+      <p><a href="https://github.com/Lacike007/rsync-commander/releases/latest">Release notes</a></p>
     </div>
   </div>
 </section>
@@ -246,8 +269,10 @@
           <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-x64-cli-portable.zip">Terminal only, portable (zip)</a>
             <span class="file">rsync-commander-@VERSION@-windows-x64-cli-portable.zip</span></li>
         </ul>
-        <p>Windows on ARM (ARM64, for example Snapdragon laptops) – native build. The bundled rsync and ssh are x64 programs that Windows runs emulated:</p>
-        <ul>
+        <details class="arm">
+          <summary>Windows on ARM (ARM64)</summary>
+          <p>Native build. The bundled rsync and ssh are x64 programs that Windows runs emulated.</p>
+          <ul>
           <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-arm64-setup.exe">Download the installer</a>
             <span class="file">rsync-commander-@VERSION@-windows-arm64-setup.exe</span></li>
           <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-arm64-portable.zip">Portable, no installation (zip)</a>
@@ -255,6 +280,7 @@
           <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-arm64-cli-portable.zip">Terminal only, portable (zip)</a>
             <span class="file">rsync-commander-@VERSION@-windows-arm64-cli-portable.zip</span></li>
         </ul>
+        </details>
         <p>Later updates: Help → Check for Updates… → Update Now.</p>
         <p class="first-run"><b>First start:</b> the installer is not yet code-signed, so Windows shows “Windows protected your PC”. Click <b>More info → Run anyway</b>. <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.md#windows">Step by step</a></p>
       </div>
@@ -287,12 +313,12 @@
       <div>
         <h3>macOS and Linux, one command</h3>
         <p>Downloads the latest version, checks its checksum and installs it for your user. On Ubuntu 24.04 and Mint 22 (no PySide6 packages there) it installs from the tar.gz with its own Python environment; the app then announces new versions and opens the release page, or run the command again to update (no apt updates).</p>
-        <div class="cmd"><button type="button" data-copied="Copied">Copy</button><pre>curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh</pre></div>
+        <div class="cmd"><button type="button" data-copied="Copied">Copy</button><pre tabindex="0">curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh</pre></div>
       </div>
       <div>
         <h3>Debian 13+, Ubuntu 25.04+, KDE neon: apt repository</h3>
         <p>Manual steps, only for systems that ship PySide6 packages (not Ubuntu 24.04 or Mint 22: use the one command above). Updates then come with the regular system updates (Discover, <code>apt upgrade</code>).</p>
-        <div class="cmd"><button type="button" data-copied="Copied">Copy</button><pre>sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
+        <div class="cmd"><button type="button" data-copied="Copied">Copy</button><pre tabindex="0">sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
 gpg --show-keys /usr/share/keyrings/rsync-commander.gpg
 sudo curl -fsSLo /etc/apt/sources.list.d/rsync-commander.sources https://lacike007.github.io/rsync-commander/rsync-commander.sources
 sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
@@ -336,14 +362,15 @@ sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
 </footer>
 
 <nav class="keybar" aria-label="Sections">
-  <a href="#ai"><b>1</b><span>AI</span></a>
-  <a href="#features"><b>2</b><span>Features</span></a>
-  <a href="#screens"><b>3</b><span>Screens</span></a>
-  <a href="#download"><b>4</b><span>Download</span></a>
-  <a href="#install"><b>5</b><span>Install</span></a>
-  <a href="#docs"><b>6</b><span>Help</span></a>
-  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>7</b><span>Releases</span></a>
-  <a href="#lang"><b>8</b><span>Language</span></a>
+  <a href="#why"><b>1</b><span>Benefits</span></a>
+  <a href="#ai"><b>2</b><span>AI</span></a>
+  <a href="#features"><b>3</b><span>Features</span></a>
+  <a href="#screens"><b>4</b><span>Screens</span></a>
+  <a href="#download"><b>5</b><span>Download</span></a>
+  <a href="#install"><b>6</b><span>Install</span></a>
+  <a href="#docs"><b>7</b><span>Help</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>8</b><span>Releases</span></a>
+  <a href="#lang"><b>9</b><span>Language</span></a>
   <a href="https://github.com/Lacike007/rsync-commander"><b>10</b><span>GitHub</span></a>
 </nav>
 

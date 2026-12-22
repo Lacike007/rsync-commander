@@ -20,12 +20,12 @@ pomáha s tým, čo so súbormi aj tak robíte – a nikdy nekoná sama.
 
 - **Čo s označenými?** Napíšte, čo chcete („priprav to na odoslanie zákazníkovi“), a AI navrhne kroky z pevného
   zoznamu toho, čo appka vie – nový priečinok, ZIP, PDF, prevod obrázkov, rozpoznanie textu, kontrolné súčty, kópia do
-  druhého panela. Skontrolujete a odznačíte; nič sa nemaže ani neprepisuje. Posielajú sa len mená, druhy a veľkosti.
-- **Odpovede priamo v appke:** zhrnúť, preložiť, popísať fotky, mená podľa obsahu v Hromadnom premenovaní, roztriediť
+  druhého panela. Skontrolujete a odznačíte; nič sa nemaže ani neprepisuje. Posielajú sa len názvy, druhy a veľkosti.
+- **Odpovede priamo v appke:** zhrnúť, preložiť, popísať fotky, názvy podľa obsahu v Hromadnom premenovaní, roztriediť
   neporiadok v priečinku (s možnosťou vrátiť), zhrnúť porovnanie priečinkov, vysvetliť zlyhaný prenos; hľadanie,
   vylúčenia či plán zálohy stačí opísať slovami a AI vyplní formulár.
 - **Váš kľúč, vaša voľba:** Claude, OpenAI alebo Gemini s vlastným API kľúčom, alebo lokálny model (Ollama, LM Studio),
-  a potom počítač neopustí nič. Bez kľúča: Claude, ChatGPT alebo Gemini v prehliadači, alebo Claude Code, Gemini CLI,
+  a vtedy z počítača neodíde nič. Bez kľúča: Claude, ChatGPT alebo Gemini v prehliadači, alebo Claude Code, Gemini CLI,
   Codex v priečinku. Vypnutá, kým ju nezapnete; súbory sa pošlú až po kliknutí na Odoslať.
 - **Claude môže appku používať** cez MCP (`rscc mcp`): zálohovať, kopírovať, overiť, „ktorý prenos dnes zlyhal a prečo?“
 - **Prepis reči na text** cez lokálny whisper – zvuk sa nikam neposiela.

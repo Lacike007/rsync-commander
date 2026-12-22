@@ -2,9 +2,9 @@
 
 # Rsync Commander
 
-Dvoupanelový správce souborů (ve stylu Total Commanderu) postavený nad `rsync`, pro **macOS**, **Linux** a **Windows**, **s AI, když ji chcete**.
+Dvoupanelový správce souborů (ve stylu Total Commanderu) postavený nad `rsync`, pro **macOS**, **Linux** a **Windows**, **s AI na přání**.
 Přenosy s ověřením, servery přes SSH, plánované zálohy a bezpečné mazání – v okně i v terminálu.
-AI je volitelná a ve výchozím stavu vypnutá; když ji zapnete, navrhne, co s vybranými soubory, a odpovídá na otázky o nich. Web: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
+AI je volitelná a ve výchozím stavu vypnutá; když ji zapnete, navrhne, co s vybranými soubory, a odpovídá na otázky o nich. Web: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/cs/)**
 
 **[English](README.md)** · **[Slovensky](README.sk.md)** · Čeština · **[Français](README.fr.md)** · **[Español](README.es.md)** · **[Polski](README.pl.md)**
 
