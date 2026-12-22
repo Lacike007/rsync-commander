@@ -243,6 +243,47 @@ enum Cloud {
         }
     }
 
+    /// Len pre --cloud-selftest: iný príkaz namiesto `rscc cloud list`.
+    nonisolated(unsafe) static var testRefreshCommand: (executable: String, arguments: [String])?
+    nonisolated(unsafe) private static var storagesRefreshed = false
+
+    /// Konfigurácia rclone appky existuje, ale zoznam úložísk chýba alebo je starší (úložiská nastavené staršou verziou).
+    static func storagesOutdated(folder: String) -> Bool {
+        func changed(_ name: String) -> Date? { (try? FileManager.default.attributesOfItem(atPath: folder + "/" + name))?[.modificationDate] as? Date }
+        guard let config = changed("rclone.conf") else { return false }
+        guard let list = changed("storages.json") else { return true }
+        return list < config
+    }
+
+    /// Po štarte, na pozadí a raz za spustenie: `rscc cloud list` doplní zoznam pre ponuku priečinkov. Bez konfigurácie sa nespustí
+    /// nič (ani Kľúčenka); výstup aj chyby sa zahadzujú.
+    @discardableResult
+    static func refreshStoragesIfOutdated(folder: String = FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Application Support/RsyncCommander/cloud",
+                                          done: (() -> Void)? = nil) -> Bool {
+        guard !storagesRefreshed, storagesOutdated(folder: folder) else { return false }
+        var command = testRefreshCommand
+        if command == nil, let engine = CastClient.engineCommand() { command = (engine.python, [engine.script, "cloud", "list", "--json"]) }
+        guard let command else { return false }
+        storagesRefreshed = true
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: command.executable)
+        process.arguments = command.arguments
+        var environment = ProcessInfo.processInfo.environment
+        environment["RSCC_CLOUD_PASS"] = nil
+        environment["RSYNCCOMMANDER_LANG"] = Lang.current
+        process.environment = environment
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { _ in done?() }
+        guard (try? process.run()) != nil else { return false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { if process.isRunning { process.terminate() } }
+        return true
+    }
+
+    /// Len pre --cloud-selftest.
+    static func testResetRefresh() { storagesRefreshed = false }
+
     static func serviceTitle(_ id: String) -> String {
         switch id {
         case "s3": return L("S3 (Amazon, MinIO, Wasabi, Cloudflare R2…)")

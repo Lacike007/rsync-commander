@@ -7668,6 +7668,10 @@ forward = rc.CloudAddDialog(window, [])
 window.showMinimized()
 forward.running = True
 forward._finished("chyba", False)
+check(forward.came_forward == 0, "do popredia: bez otvoreného prehliadača sa popredie neberie")
+forward.sign_in_seen = True
+forward.running = True
+forward._finished("chyba", False)
 check(forward.came_forward == 1 and not window.isMinimized(), "do popredia: po prihlásení sa obnoví aj minimalizované okno")
 forward.running = True
 forward._finished("", True)
@@ -7770,6 +7774,16 @@ rsc_cloudui.ready = _real_ready
 wait(lambda: bool(fake.hard_cancelled), 5)   # tvrdé zrušenie z čakania vyššie beží vo vlákne
 fake.hard_cancelled.clear()
 check(rc.google_drive_disks([("C:\\", "Windows"), ("G:\\", "Google Drive")]) == [("GoogleDrive", "", "G:\\")], "Windows: disk Google Drive for desktop sa pozná podľa menovky")
+_real_labels = rc.windows_fixed_drive_labels
+rc.windows_fixed_drive_labels = lambda: (time.sleep(1.0), [("G:\\", "Google Drive")])[1]
+_before = time.monotonic()
+rc.refresh_drive_labels()
+rc.refresh_drive_labels()
+check(time.monotonic() - _before < 0.5 and rc.DRIVE_LABELS["labels"] == [], "Windows: zisťovanie diskov ponuku nezdrží")
+rc.DRIVE_LABELS["thread"].join(5)
+check(rc.DRIVE_LABELS["labels"] == [("G:\\", "Google Drive")], "Windows: ponuka potom použije posledný známy výsledok")
+rc.windows_fixed_drive_labels = _real_labels
+rc.DRIVE_LABELS["labels"] = []
 proton = rc.CloudAddDialog(dialog, [])
 proton.service.setCurrentIndex(proton.services.index("protondrive"))
 check("experimentálne" in proton.service.currentText(), "Proton Drive je označený ako experimentálny")

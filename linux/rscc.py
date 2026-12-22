@@ -3683,7 +3683,8 @@ Cloudové úložiská cez rclone (voliteľný nástroj, appka ho nebalí: rclone
   rscc cloud status                        nájdený rclone a jeho verzia
   rscc cloud add s3 MENO --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KĽÚČ
                   [--endpoint URL] [--region R] [--secret-stdin]      tajný kľúč sa pýta na výzvu (alebo z stdin)
-  rscc cloud add onedrive|dropbox|drive MENO [--client-id X --client-secret Y]
+  rscc cloud add onedrive|dropbox|drive MENO [--client-id X]
+                                           client_secret sa potom opýta bez zobrazenia (alebo ho pošlite jedným riadkom na stdin); --client-secret Y funguje, ale vidno ho v zozname procesov
                                            prihlásenie v prehliadači (heslo nevidíme; client-id aj secret idú cez rozhranie rclone, nie cez argumenty)
   rscc cloud add protondrive MENO --user ÚČET [--2fa KÓD] [--secret-stdin]     EXPERIMENTÁLNE (rclone ho má v beta verzii)
   rscc cloud remove MENO [--yes]           odstráni zdroj z appky (súbory v cloude ostanú)
@@ -3694,7 +3695,7 @@ Cloudové úložiská cez rclone (voliteľný nástroj, appka ho nebalí: rclone
   rscc cloud mkdir MENO:cesta | rename MENO:cesta NOVÉ_MENO | delete MENO:cesta [--yes] | about MENO
 Google Drive: cez rclone nemusí fungovať (rozhoduje Google a rclone). Na macOS a Windows odporúčame appku Google Drive
 (https://www.google.com/drive/download/). Cez rclone použite vlastný client_id a client_secret z Google Cloud Console
-(--client-id, --client-secret; postup: docs/HOWTO.sk.md). Bez nich sa použije spoločný kľúč rclone, ktorý Google môže odmietnuť.
+(--client-id, secret na výzvu; postup: docs/HOWTO.sk.md). Bez nich sa použije spoločný kľúč rclone, ktorý Google môže odmietnuť.
 Heslá sa nikdy nezadávajú ako argument príkazu. Kód 0 = hotovo, 1 = zlyhalo, 2 = po kopírovaní sa súbory nezhodujú, 3 = zlé použitie.""",
         "transcribe-serve": """rscc transcribe-serve
 Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
@@ -3939,7 +3940,8 @@ or cloud://NAME/path (NAME = a storage from `rscc cloud list`).
   rscc cloud status                        the rclone found and its version
   rscc cloud add s3 NAME --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KEY
                   [--endpoint URL] [--region R] [--secret-stdin]      the secret key is asked at the prompt (or read from stdin)
-  rscc cloud add onedrive|dropbox|drive NAME [--client-id X --client-secret Y]
+  rscc cloud add onedrive|dropbox|drive NAME [--client-id X]
+                                           client_secret is then asked for without echo (or send it as one line on stdin); --client-secret Y works but shows in the process list
                                            browser sign-in (we never see your password; client id and secret go through rclone's interface, not arguments)
   rscc cloud add protondrive NAME --user ACCOUNT [--2fa CODE] [--secret-stdin]     EXPERIMENTAL (rclone has it in beta)
   rscc cloud remove NAME [--yes]           removes the storage from the app (the files in the cloud stay)
@@ -3950,7 +3952,7 @@ or cloud://NAME/path (NAME = a storage from `rscc cloud list`).
   rscc cloud mkdir NAME:path | rename NAME:path NEW_NAME | delete NAME:path [--yes] | about NAME
 Google Drive: through rclone it may not work (Google and rclone decide). On macOS and Windows we recommend the Google Drive app
 (https://www.google.com/drive/download/). With rclone use your own client_id and client_secret from the Google Cloud Console
-(--client-id, --client-secret; step by step: docs/HOWTO.md). Without them rclone's shared key is used, which Google may refuse.
+(--client-id, the secret at the prompt; step by step: docs/HOWTO.md). Without them rclone's shared key is used, which Google may refuse.
 Passwords are never given as a command argument. Code 0 = done, 1 = failed, 2 = the files differ after copying, 3 = bad usage.""",
         "transcribe-serve": """rscc transcribe-serve
 For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
@@ -4134,7 +4136,8 @@ cloud://NOM/chemin (NOM = un stockage de `rscc cloud list`).
   rscc cloud status                        rclone trouvé et sa version
   rscc cloud add s3 NOM --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key CLÉ
                   [--endpoint URL] [--region R] [--secret-stdin]      la clé secrète est demandée (ou lue sur stdin)
-  rscc cloud add onedrive|dropbox|drive NOM [--client-id X --client-secret Y]
+  rscc cloud add onedrive|dropbox|drive NOM [--client-id X]
+                                           client_secret est alors demandé sans écho (ou envoyez-le sur une ligne via stdin) ; --client-secret Y marche mais se voit dans la liste des processus
                                            connexion dans le navigateur (nous ne voyons jamais votre mot de passe ; client id et secret
                                            passent par l’interface de rclone, pas par les arguments)
   rscc cloud add protondrive NOM --user COMPTE [--2fa CODE] [--secret-stdin]     EXPÉRIMENTAL (rclone l’a en version bêta)
@@ -4146,7 +4149,7 @@ cloud://NOM/chemin (NOM = un stockage de `rscc cloud list`).
   rscc cloud mkdir NOM:chemin | rename NOM:chemin NOUVEAU_NOM | delete NOM:chemin [--yes] | about NOM
 Google Drive : via rclone, cela peut ne pas fonctionner (Google et rclone décident). Sous macOS et Windows nous recommandons
 l’application Google Drive (https://www.google.com/drive/download/). Avec rclone, utilisez vos propres client_id et client_secret
-(--client-id, --client-secret ; voir docs/HOWTO.md). Sans eux, la clé commune de rclone est utilisée et Google peut la refuser.
+(--client-id, le secret à l’invite ; voir docs/HOWTO.md). Sans eux, la clé commune de rclone est utilisée et Google peut la refuser.
 Les mots de passe ne sont jamais donnés en argument. Code 0 = terminé, 1 = échec, 2 = les fichiers diffèrent après la copie, 3 = mauvaise utilisation.""",
         "transcribe-serve": """rscc transcribe-serve
 Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
@@ -4331,7 +4334,8 @@ cloud://NOMBRE/ruta (NOMBRE = un almacenamiento de `rscc cloud list`).
   rscc cloud status                        rclone encontrado y su versión
   rscc cloud add s3 NOMBRE --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key CLAVE
                   [--endpoint URL] [--region R] [--secret-stdin]      la clave secreta se pide (o se lee de stdin)
-  rscc cloud add onedrive|dropbox|drive NOMBRE [--client-id X --client-secret Y]
+  rscc cloud add onedrive|dropbox|drive NOMBRE [--client-id X]
+                                           client_secret se pide después sin mostrarlo (o envíelo en una línea por stdin); --client-secret Y funciona, pero se ve en la lista de procesos
                                            inicio de sesión en el navegador (nunca vemos su contraseña; client id y secret
                                            pasan por la interfaz de rclone, no por argumentos)
   rscc cloud add protondrive NOMBRE --user CUENTA [--2fa CÓDIGO] [--secret-stdin]     EXPERIMENTAL (rclone lo tiene en beta)
@@ -4343,7 +4347,7 @@ cloud://NOMBRE/ruta (NOMBRE = un almacenamiento de `rscc cloud list`).
   rscc cloud mkdir NOMBRE:ruta | rename NOMBRE:ruta NUEVO_NOMBRE | delete NOMBRE:ruta [--yes] | about NOMBRE
 Google Drive: mediante rclone puede no funcionar (lo deciden Google y rclone). En macOS y Windows recomendamos la aplicación
 Google Drive (https://www.google.com/drive/download/). Con rclone use su propio client_id y client_secret
-(--client-id, --client-secret; guía: docs/HOWTO.md). Sin ellos se usa la clave común de rclone, que Google puede rechazar.
+(--client-id, el secreto en la pregunta; guía: docs/HOWTO.md). Sin ellos se usa la clave común de rclone, que Google puede rechazar.
 Las contraseñas nunca se dan como argumento. Código 0 = hecho, 1 = falló, 2 = los archivos difieren tras copiar, 3 = uso incorrecto.""",
         "transcribe-serve": """rscc transcribe-serve
 Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
@@ -4525,7 +4529,8 @@ Cloudová úložiště přes rclone (volitelný nástroj, který aplikace nebal�
   rscc cloud status                        nalezený rclone a jeho verze
   rscc cloud add s3 JMÉNO --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KLÍČ
                   [--endpoint URL] [--region R] [--secret-stdin]      tajný klíč se zeptá (nebo čte ze stdin)
-  rscc cloud add onedrive|dropbox|drive JMÉNO [--client-id X --client-secret Y]
+  rscc cloud add onedrive|dropbox|drive JMÉNO [--client-id X]
+                                           na client_secret se pak zeptá bez zobrazení (nebo ho pošlete jedním řádkem na stdin); --client-secret Y funguje, ale je vidět v seznamu procesů
                                            přihlášení v prohlížeči (heslo nikdy nevidíme; client id i secret
                                            jdou přes rozhraní rclone, ne přes argumenty)
   rscc cloud add protondrive JMÉNO --user ÚČET [--2fa KÓD] [--secret-stdin]     EXPERIMENTÁLNÍ (rclone ho má v beta verzi)
@@ -4537,7 +4542,7 @@ Cloudová úložiště přes rclone (volitelný nástroj, který aplikace nebal�
   rscc cloud mkdir JMÉNO:cesta | rename JMÉNO:cesta NOVÉ_JMÉNO | delete JMÉNO:cesta [--yes] | about JMÉNO
 Google Drive: přes rclone nemusí fungovat (rozhoduje Google a rclone). Na macOS a Windows doporučujeme aplikaci Google Drive
 (https://www.google.com/drive/download/). S rclone použijte vlastní client_id a client_secret
-(--client-id, --client-secret; návod: docs/HOWTO.md). Bez nich se použije sdílený klíč rclone, který Google může odmítnout.
+(--client-id, secret na výzvu; návod: docs/HOWTO.md). Bez nich se použije sdílený klíč rclone, který Google může odmítnout.
 Hesla se nikdy nezadávají jako argument příkazu. Kód 0 = hotovo, 1 = selhalo, 2 = po kopírování se soubory neshodují, 3 = špatné použití.""",
         "transcribe-serve": """rscc transcribe-serve
 Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
@@ -4719,7 +4724,8 @@ cloud://NAZWA/ścieżka (NAZWA = magazyn z `rscc cloud list`).
   rscc cloud status                        znaleziony rclone i jego wersja
   rscc cloud add s3 NAZWA --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KLUCZ
                   [--endpoint URL] [--region R] [--secret-stdin]      tajny klucz jest pytany (lub czytany ze stdin)
-  rscc cloud add onedrive|dropbox|drive NAZWA [--client-id X --client-secret Y]
+  rscc cloud add onedrive|dropbox|drive NAZWA [--client-id X]
+                                           o client_secret zapyta potem bez wyświetlania (albo podaj go w jednym wierszu na stdin); --client-secret Y działa, ale widać go na liście procesów
                                            logowanie w przeglądarce (nigdy nie widzimy hasła; client id i secret
                                            idą przez interfejs rclone, nie przez argumenty)
   rscc cloud add protondrive NAZWA --user KONTO [--2fa KOD] [--secret-stdin]     EKSPERYMENTALNE (rclone ma go w wersji beta)
@@ -4731,7 +4737,7 @@ cloud://NAZWA/ścieżka (NAZWA = magazyn z `rscc cloud list`).
   rscc cloud mkdir NAZWA:ścieżka | rename NAZWA:ścieżka NOWA_NAZWA | delete NAZWA:ścieżka [--yes] | about NAZWA
 Google Drive: przez rclone może nie działać (decydują Google i rclone). W macOS i Windows zalecamy aplikację Google Drive
 (https://www.google.com/drive/download/). Z rclone użyj własnych client_id i client_secret
-(--client-id, --client-secret; poradnik: docs/HOWTO.md). Bez nich używany jest wspólny klucz rclone, który Google może odrzucić.
+(--client-id, sekret na pytanie; poradnik: docs/HOWTO.md). Bez nich używany jest wspólny klucz rclone, który Google może odrzucić.
 Hasła nigdy nie są podawane jako argument polecenia. Kod 0 = gotowe, 1 = niepowodzenie, 2 = po kopiowaniu pliki się różnią, 3 = złe użycie.""",
         "transcribe-serve": """rscc transcribe-serve
 Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
@@ -6329,6 +6335,16 @@ def read_secret(from_stdin: bool) -> str:
         raise UsageError(T("Na vstupe nie je tajný údaj.")) from stop
 
 
+def read_oauth_secret() -> str:
+    """client_secret bez zobrazenia na termináli, inak jeden riadok zo stdin; prázdne = bez tajomstva (verejná aplikácia)."""
+    if not is_terminal(sys.stdin):
+        return sys.stdin.readline().strip()
+    try:
+        return getpass.getpass("client_secret: ").strip()
+    except EOFError:
+        return ""
+
+
 def cmd_cloud(args: list[str]) -> int:
     old = terminate_as_interrupt()
     try:
@@ -6541,7 +6557,10 @@ def cloud_add(cloud, engine, positional: list[str], options: dict, last) -> int:
             print(T("Bez prípravy, ale Google pre tento kľúč obmedzuje nové prihlásenia a počas roka 2026 ho ruší, takže vás môže odmietnuť."), file=sys.stderr)
             print(T("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč.") + " (Ctrl+C)", file=sys.stderr)
         print(T("Prehliadač sa otvorí sám; prihláste sa a povoľte prístup. Potom sa vráťte sem."), file=sys.stderr)
-        cloud.add_oauth(name, service, last("--client-id"), last("--client-secret"),
+        secret = last("--client-secret")
+        if last("--client-id") and not secret:   # bez argumentu: tajomstvo neukáže zoznam procesov
+            secret = read_oauth_secret()
+        cloud.add_oauth(name, service, last("--client-id"), secret,
                         on_url=lambda url: (print(T("Otvorte tento odkaz v prehliadači a prihláste sa: %s") % safe(url), file=sys.stderr),
                                             open_local_url(url)), ask=cloud_ask)
     print(T("Zdroj „%s“ je pridaný.") % safe(name))
