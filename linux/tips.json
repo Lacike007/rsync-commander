@@ -250,20 +250,20 @@
    },
    {
     "title": {
-     "sk": "Windows: menu Vysunúť",
-     "en": "Windows: Eject menu",
-     "fr": "Windows : menu Éjecter",
-     "es": "Windows: menú Expulsar",
-     "cs": "Windows: nabídka Vysunout",
-     "pl": "Windows: menu Wysuń"
+     "sk": "Windows: vysunutie disku",
+     "en": "Windows: ejecting disks",
+     "fr": "Windows : éjecter un disque",
+     "es": "Windows: expulsar discos",
+     "cs": "Windows: vysunutí disku",
+     "pl": "Windows: wysuwanie dysków"
     },
     "text": {
-     "sk": "Vo Windowse pribudlo menu Vysunúť na bezpečné odpojenie USB kľúčov a diskov priamo z appky.",
-     "en": "Windows now has an Eject menu for safely removing USB sticks and disks right from the app.",
-     "fr": "Windows dispose désormais d'un menu Éjecter pour retirer en toute sécurité les clés USB et les disques depuis l'application.",
-     "es": "Windows incluye ahora un menú Expulsar para quitar de forma segura memorias USB y discos desde la aplicación.",
-     "cs": "Ve Windows přibyla nabídka Vysunout pro bezpečné odpojení USB disků a médií přímo z aplikace.",
-     "pl": "W Windows pojawiło się menu Wysuń do bezpiecznego odłączania pendrive'ów i dysków prosto z aplikacji."
+     "sk": "USB kľúče a disky sa dajú bezpečne odpojiť priamo z appky: ikonou ⏏ pri názve disku v ponuke priečinka alebo klávesmi Ctrl+E.",
+     "en": "USB sticks and disks can be safely removed right from the app: with the ⏏ icon next to the disk's name in the folder menu, or with Ctrl+E.",
+     "fr": "Les clés USB et les disques peuvent être retirés en toute sécurité depuis l'application : avec l'icône ⏏ à côté du nom du disque dans le menu du dossier, ou avec Ctrl+E.",
+     "es": "Las memorias USB y los discos se pueden quitar de forma segura desde la aplicación: con el icono ⏏ junto al nombre del disco en el menú de la carpeta o con Ctrl+E.",
+     "cs": "USB disky a další média lze bezpečně odpojit přímo z aplikace: ikonou ⏏ u názvu disku v nabídce složky nebo klávesami Ctrl+E.",
+     "pl": "Pendrive'y i dyski można bezpiecznie odłączyć prosto z aplikacji: ikoną ⏏ przy nazwie dysku w menu folderu albo klawiszami Ctrl+E."
     }
    },
    {
@@ -276,12 +276,12 @@
      "pl": "Magazyny w chmurze przez rclone"
     },
     "text": {
-     "sk": "Súbor → Cloudové úložisko…: S3, OneDrive, Dropbox, Google Drive a (experimentálne) Proton Drive sa otvoria v paneli ako cloud://názov/ a kopírujú sa oboma smermi s overením kontrolným súčtom. Potrebný je program rclone (Pomocné nástroje).",
-     "en": "File → Cloud Storage…: S3, OneDrive, Dropbox, Google Drive and (experimental) Proton Drive open in a pane as cloud://name/ and copy both ways with checksum verification. It needs the rclone program (Helper Tools).",
-     "fr": "Fichier → Stockage cloud… : S3, OneDrive, Dropbox, Google Drive et (expérimental) Proton Drive s'ouvrent dans un panneau sous la forme cloud://nom/ et se copient dans les deux sens avec vérification par somme de contrôle. Le programme rclone est nécessaire (Outils auxiliaires).",
-     "es": "Archivo → Almacenamiento en la nube…: S3, OneDrive, Dropbox, Google Drive y (experimental) Proton Drive se abren en un panel como cloud://nombre/ y se copian en ambos sentidos con verificación por suma de comprobación. Hace falta el programa rclone (Herramientas auxiliares).",
-     "cs": "Soubor → Cloudové úložiště…: S3, OneDrive, Dropbox, Google Drive a (experimentálně) Proton Drive se otevřou v panelu jako cloud://název/ a kopírují se oběma směry s ověřením kontrolním součtem. Je potřeba program rclone (Pomocné nástroje).",
-     "pl": "Plik → Magazyn w chmurze…: S3, OneDrive, Dropbox, Google Drive i (eksperymentalnie) Proton Drive otwierają się w panelu jako cloud://nazwa/ i są kopiowane w obie strony z weryfikacją sumą kontrolną. Potrzebny jest program rclone (Narzędzia pomocnicze)."
+     "sk": "Pripojiť sa k serveru → Cloud: S3, OneDrive, Dropbox, Google Drive a (experimentálne) Proton Drive sa otvoria v paneli a kopíruje sa oboma smermi; výsledok povie, či sa overili kontrolné súčty, alebo len veľkosti. Google Drive cez rclone nemusí fungovať. Potrebný je program rclone (Pomocné nástroje).",
+     "en": "Connect to Server → Cloud: S3, OneDrive, Dropbox, Google Drive and (experimental) Proton Drive open in a pane and you can copy both ways; the result says whether checksums or only sizes were verified. Google Drive through rclone may not work. It needs the rclone program (Helper Tools).",
+     "fr": "Se connecter au serveur → Cloud : S3, OneDrive, Dropbox, Google Drive et (expérimental) Proton Drive s'ouvrent dans un panneau et la copie se fait dans les deux sens ; le résultat indique si les sommes de contrôle ou seulement les tailles ont été vérifiées. Google Drive via rclone peut ne pas fonctionner. Le programme rclone est nécessaire (Outils auxiliaires).",
+     "es": "Conectar al servidor → Nube: S3, OneDrive, Dropbox, Google Drive y (experimental) Proton Drive se abren en un panel y se puede copiar en ambos sentidos; el resultado indica si se verificaron las sumas de comprobación o solo los tamaños. Es posible que Google Drive no funcione con rclone. Hace falta el programa rclone (Herramientas auxiliares).",
+     "cs": "Připojit se k serveru → Cloud: S3, OneDrive, Dropbox, Google Drive a (experimentálně) Proton Drive se otevřou v panelu a kopíruje se oběma směry; výsledek řekne, zda se ověřily kontrolní součty, nebo jen velikosti. Google Drive přes rclone nemusí fungovat. Je potřeba program rclone (Pomocné nástroje).",
+     "pl": "Połącz z serwerem → Chmura: S3, OneDrive, Dropbox, Google Drive i (eksperymentalnie) Proton Drive otwierają się w panelu i można kopiować w obie strony; wynik podaje, czy sprawdzono sumy kontrolne, czy tylko rozmiary. Google Drive przez rclone może nie działać. Potrzebny jest program rclone (Narzędzia pomocnicze)."
     }
    },
    {
