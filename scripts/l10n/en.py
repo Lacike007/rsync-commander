@@ -1898,7 +1898,7 @@ EN = {
 "nebeží – spustite ju: ollama serve": "not running – start it: ollama serve",
 "Prekladový model": "Translation model",
 "preklad súborov bez internetu; zisťujem…": "translating files without the internet; checking…",
-"preklad súborov bez internetu; %@": "translating files without the internet; %@",
+"preklad súborov bez internetu. %@": "translating files without the internet. %@",
 "Preložiť (%@)…": "Translate (%@)…",
 "Preložiť…": "Translate…",
 "Ako nainštalovať prekladač…": "How to Install the Translator…",

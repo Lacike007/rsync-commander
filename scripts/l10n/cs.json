@@ -2575,7 +2575,7 @@
  "Pamäť RAM: %@ · nestačí ani na najmenší model z katalógu": "Paměť RAM: %@ · nestačí ani na nejmenší model z katalogu",
  "Pamäť RAM: %@ · odporúčaný model: %@": "Paměť RAM: %@ · doporučený model: %@",
  "Prekladový model": "Překladový model",
- "preklad súborov bez internetu; %@": "překlad souborů bez internetu; %@",
+ "preklad súborov bez internetu. %@": "překlad souborů bez internetu. %@",
  "program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)": "program, ve kterém běží překladový model (rychlá akce Přeložit…; vše zůstává na tomto počítači)",
  "verzia %@": "verze %@",
  "beží": "běží",

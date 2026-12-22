@@ -941,7 +941,7 @@ if not rc.ON_WINDOWS:
         rc.Prefs.set("toolPaths", "")
 
 # Okno Pomocné nástroje: karty, jeden zoznam na karte aj po opakovanom naplnení, veľkosť na malej obrazovke, obnova
-from PySide6.QtCore import QRect as _QRect  # noqa: E402
+from PySide6.QtCore import Qt, QRect as _QRect  # noqa: E402
 
 check(rc.DependenciesDialog.tab_of("rsync") == "base" and rc.DependenciesDialog.tab_of("bsdtar") == "base"
       and all(rc.DependenciesDialog.tab_of(i) == "docs" for i in ("LibreOffice", "Ghostscript", "qpdf", "tesseract"))
@@ -1005,6 +1005,23 @@ try:
         _d.close()
         _d._apply_enrichment(_d._generation, [])
         check(_d._closed, f"karty {_w}×{_h}: po zavretí sa výsledok ignoruje")
+    # Text, ktorý vyzerá ako značky (výstup nástroja, cesta, meno modelu z portu Ollamy), sa vypíše doslova
+    _mark = '<b>x</b><img src="//server/a.png">'
+    rc.DependenciesDialog.tools = staticmethod(lambda: [
+        {"name": _mark, "purpose": _mark, "found": _mark, "warning": _mark, "hint": _mark, "custom": (_mark, None)},
+        {"name": "qpdf", "purpose": _mark, "found": None, "hint": _mark, "custom": (None, rc.rsc_paths.problem_of(rc.rsc_paths.R_RELATIVE))}])
+    _d = rc.DependenciesDialog(window)
+    for _ in range(4):
+        app.processEvents()
+    _labels = [l for r in _d.rows_of("base") + _d.rows_of("docs") for l in r.findChildren(rc.QLabel)]
+    _rich = [l for l in _labels if l.textFormat() == Qt.TextFormat.RichText]
+    check(len(_rich) == 2 and all(l.textFormat() == Qt.TextFormat.PlainText for l in _labels if l not in _rich), "značky: popisy bez zámerného HTML sú obyčajný text")
+    check(all("<img" not in l.text() and "<b>x" not in l.text() and "&lt;" in l.text() for l in _rich), "značky: v zámernom HTML sú hodnoty escapované")
+    _tips = [l.toolTip() for l in _labels if l.toolTip()]
+    check(_tips and all("<img" not in t and "<b>" not in t for t in _tips), "značky: bublinové nápovede sú escapované")
+    check(any(l.text() == _mark for l in _labels), "značky: názov a účel sa vypíšu doslova")
+    _d.close()
+    rc.DependenciesDialog.tools = staticmethod(lambda: [dict(t) for t in _fake_rows])
     _d = rc.DependenciesDialog(window, "net")
     check(_d.tabs.currentIndex() == 3, "karty: hlásenie cloudu otvorí kartu Preklad a cloud")
     _d.close()

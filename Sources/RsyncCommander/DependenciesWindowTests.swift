@@ -123,6 +123,56 @@ enum ToolsWindowTests {
             check(controller.closed, "\(size): Esc okno zavrie")
             check(!controller.finish(finishedList, generation: newer), "\(size): po zavretí sa výsledok ignoruje")
         }
+        // Kláves Tab: tlačidlá riadkov vytvorených neskorším naplnením sú v slučke, na každej karte.
+        let keys = ToolsWindowController(visible: NSRect(x: 0, y: 0, width: 1280, height: 800))
+        func rowButtons(_ tab: String) -> [NSButton] { descendants(keys.lists[tab]!).compactMap { $0 as? NSButton } }
+        func chain() -> Set<ObjectIdentifier> {
+            var seen = Set<ObjectIdentifier>()
+            var view: NSView? = keys.closeButton
+            while let current = view, seen.insert(ObjectIdentifier(current)).inserted { view = current.nextKeyView }
+            return seen
+        }
+        keys.finish(finishedList, generation: keys.begin(pendingList))
+        keys.finish(finishedList, generation: keys.begin(pendingList))
+        for tab in Dependencies.tabIDs {
+            keys.select(tab)
+            layout(keys)
+            let loop = chain(), buttons = rowButtons(tab)
+            check(!buttons.isEmpty && buttons.allSatisfy { loop.contains(ObjectIdentifier($0)) },
+                  "Tab \(tab): všetky tlačidlá riadkov sú v slučke po obnove (\(buttons.filter { loop.contains(ObjectIdentifier($0)) }.count)/\(buttons.count))")
+        }
+        keys.select("base")
+        layout(keys)
+        if let target = rowButtons("base").last(where: { $0.identifier?.rawValue == "pick" }) {
+            let row = sequence(first: target.superview, next: { $0?.superview }).compactMap { $0 as? ToolRowView }.first!.toolID
+            check(keys.window.makeFirstResponder(target), "zameranie na tlačidle riadku")
+            keys.finish(finishedList, generation: keys.begin(pendingList))
+            let now = keys.window.firstResponder as? NSButton
+            let nowRow = sequence(first: now?.superview, next: { $0?.superview }).compactMap { $0 as? ToolRowView }.first?.toolID
+            check(now != nil && now !== target && now?.identifier?.rawValue == "pick" && nowRow == row,
+                  "po obnove ostane zameranie na tlačidle toho istého nástroja")
+        } else {
+            check(false, "karta Základ má tlačidlo Vybrať cestu…")
+        }
+
+        // Otvorený výber súboru alebo otázka: nič iné sa nedá stlačiť a okno sa nezavrie, ani po obnove zoznamu.
+        var done: (() -> Void)?
+        keys.whileAsking { done = $0 }
+        var second = false
+        keys.whileAsking { _ in second = true }
+        check(keys.asking && !second, "druhý výber súboru sa neotvorí")
+        keys.finish(finishedList, generation: keys.begin(pendingList))
+        check(!rowButtons("base").isEmpty && rowButtons("base").allSatisfy { !$0.isEnabled } && !keys.closeButton.isEnabled,
+              "počas výberu sú tlačidlá vypnuté (aj po obnove)")
+        keys.window.performClose(nil)
+        _ = keys.window.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: keys.window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
+        check(!keys.closed && keys.windowShouldClose(keys.window) == false, "počas výberu sa okno nezavrie")
+        done?()
+        check(!keys.asking && keys.closeButton.isEnabled && rowButtons("base").allSatisfy { $0.isEnabled } && keys.windowShouldClose(keys.window),
+              "po výbere sa tlačidlá zapnú")
+        keys.window.close()
+
         let close = ToolsWindowController(visible: NSRect(x: 0, y: 0, width: 1280, height: 800))
         let commandW = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: close.window.windowNumber,
                                         context: nil, characters: "w", charactersIgnoringModifiers: "w", isARepeat: false, keyCode: 13)!
