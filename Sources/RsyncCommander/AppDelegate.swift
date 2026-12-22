@@ -437,6 +437,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         commander?.show(sources: sources, mode: mode, folder: folder)
     }
 
+    /// Ukáže vytvorené súbory v aktívnom paneli hlavného okna (zatvorené okno sa najprv otvorí).
+    func showInPane(_ paths: [String]) {
+        openCommander(mode: nil, sources: [])
+        commander?.reveal(paths)
+    }
+
     /// Pri deštruktívnych režimoch sa najprv opýta. Vráti true, ak sa úloha spustila.
     private func confirmAndStart(_ original: JobOptions, choice: StartChoice? = nil) -> Bool {
         var options = original

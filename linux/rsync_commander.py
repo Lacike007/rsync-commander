@@ -1077,6 +1077,9 @@ EN = {
     "Rovnaký obsah v priečinku %s a jeho podpriečinkoch": "Identical content in %s and its subfolders",
     "Skupín: %d, navyše zaberajú %s": "Groups: %d, wasting %s",
     "Ukázať v paneli": "Show in Pane",
+    "Uložené: %s": "Saved: %s",
+    "Kopírovať text": "Copy Text",
+    "Vytvorený súbor sa v priečinku už nenašiel.": "The created file is no longer in the folder.",
     "V každej skupine ostane neoznačený najstarší súbor (zvyčajne originál).": "In every group the oldest file (usually the original) stays unmarked.",
     "V niektorej skupine sú označené všetky súbory": "All Files Are Marked in Some Group",
     "Z koša ich ešte môžete vrátiť.": "You can still restore them from the Trash.",
@@ -4712,6 +4715,8 @@ class TranscribeSession:
         self.state = "waiting"   # waiting, running, finished, stopped, failed
         self.message = ""
         self.outputs: list[str] = []
+        # Súbory, ktoré naposledy vznikli (hotový prepis alebo „Uložiť doterajší prepis…“): okno ich ukazuje ako „Uložené: …“.
+        self.saved_files: list[str] = []
         self.task: MediaTask | None = None
         self.window: QDialog | None = None
 
@@ -5007,6 +5012,29 @@ class TranscribeWindow(QDialog):
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        # Čo sa uložilo a kam (skryté, kým sa nič neuložilo).
+        self.listed: list[str] = []
+        self.saved_box = QWidget()
+        saved_layout = QVBoxLayout(self.saved_box)
+        saved_layout.setContentsMargins(0, 0, 0, 0)
+        saved_layout.setSpacing(4)
+        self.saved_names = ElidedPathLabel("")
+        self.saved_folder = ElidedPathLabel("")
+        saved_layout.addWidget(self.saved_names)
+        saved_layout.addWidget(self.saved_folder)
+        reveal_row = QHBoxLayout()
+        self.reveal_button = QPushButton(T("Ukázať v paneli"))
+        self.reveal_button.setAutoDefault(False)
+        self.reveal_button.clicked.connect(self.reveal)
+        reveal_row.addWidget(self.reveal_button)
+        self.missing_note = QLabel(T("Vytvorený súbor sa v priečinku už nenašiel."))
+        self.missing_note.setWordWrap(True)
+        self.missing_note.hide()
+        reveal_row.addWidget(self.missing_note, 3)
+        reveal_row.addStretch(1)
+        saved_layout.addLayout(reveal_row)
+        self.saved_box.hide()
+        layout.addWidget(self.saved_box)
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setTextVisible(False)
@@ -5019,7 +5047,7 @@ class TranscribeWindow(QDialog):
         self.text.setMinimumSize(520, 260)
         layout.addWidget(self.text, 1)
         buttons = QHBoxLayout()
-        self.copy_button = QPushButton(T("Kopírovať"))
+        self.copy_button = QPushButton(T("Kopírovať text"))
         self.copy_button.clicked.connect(self.copy_text)
         self.stop_button = QPushButton(T("Zastaviť"))
         self.stop_button.clicked.connect(self.stop)
@@ -5044,6 +5072,32 @@ class TranscribeWindow(QDialog):
 
     def copy_text(self) -> None:
         QApplication.clipboard().setText(self.session.text())
+
+    def show_saved_files(self) -> None:
+        files = list(self.session.saved_files)
+        if files == self.listed:
+            return
+        self.listed = files
+        self.saved_box.setVisible(bool(files))
+        self.missing_note.hide()
+        if files:
+            names = [AIAPI.visible_only(os.path.basename(p)) for p in files]
+            self.saved_names.set_full("\n".join([T("Uložené: %s") % names[0], *names[1:]]))
+            self.saved_folder.set_full(AIAPI.visible_only(os.path.dirname(files[0])))
+
+    def reveal(self) -> None:
+        """Priečinok sa otvorí v aktívnom paneli hlavného okna a vytvorené súbory sa označia."""
+        existing = [p for p in self.session.saved_files if os.path.exists(p)]
+        self.missing_note.setVisible(not existing)
+        if not existing:
+            return
+        window = self.pane.window_ref
+        pane = window.active
+        folder = os.path.dirname(existing[0])
+        pane.navigate(folder, {os.path.basename(p) for p in existing if os.path.dirname(p) == folder})
+        window.raise_()
+        window.activateWindow()
+        pane.table.setFocus()
 
     def stop(self) -> None:
         task = self.session.task
@@ -5082,9 +5136,10 @@ class TranscribeWindow(QDialog):
         elif running:
             line = T("Prepisujem…") + " " + (f"{session.percent} %" if session.percent is not None else transcribe_clock(session.done_ms))
         else:
-            line = session.message or ""
+            line = "" if state == "finished" else session.message or ""   # po dokončení to hovorí riadok „Uložené: …“
         if session.duration_ms:
-            line += f" · {transcribe_clock(session.done_ms)} / {transcribe_clock(session.duration_ms)}"
+            line += (" · " if line else "") + f"{transcribe_clock(session.done_ms)} / {transcribe_clock(session.duration_ms)}"
+        self.show_saved_files()
         self.status.setText((line + " · " if line else "") + T("Segmentov: %d") % len(segments))
         if running and session.percent is None:
             self.progress.setRange(0, 0)
@@ -8115,6 +8170,7 @@ class Pane(QWidget):
                 mine.set()   # aj keď práca nikdy nebežala (zrušená/zlyhaná úloha), ďalší súbor sa nezasekne
                 session.outputs = list(result.get("paths") or [])
                 if result.get("ok"):
+                    session.saved_files = list(session.outputs)
                     session.state, session.message = "finished", result.get("text", "")
                 elif result.get("cancelled"):
                     session.state, session.message = "stopped", result.get("text", "")
@@ -8166,6 +8222,9 @@ class Pane(QWidget):
                 plain_warning(self.window_ref, T("Prepísať reč na text"),
                               str(value) if isinstance(value, rsc_transcribe.TranscribeError) else f"{type(value).__name__}: {value}")
                 return
+            session.saved_files = list(value)
+            if session.window is not None:
+                session.window.refresh()
             if self.path == folder:
                 self.pending_select = {os.path.basename(v) for v in value}
                 self.load()
@@ -23895,17 +23954,27 @@ class ElidedPathLabel(QLabel):
         self.full = full
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.setMinimumWidth(1)
+        self.setTextFormat(Qt.TextFormat.PlainText)
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.setToolTip("<p>" + html.escape(full) + "</p>")
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
         copy = QAction(T("Kopírovať"), self)
         copy.triggered.connect(lambda: QApplication.clipboard().setText(self.full))
         self.addAction(copy)
-        self.setText(full)
+        self.set_full(full)
+
+    def set_full(self, full: str) -> None:
+        self.full = full
+        self.setToolTip("<p>" + html.escape(full).replace("\n", "<br>") + "</p>")
+        self.elide()
+
+    def elide(self) -> None:
+        """Každý riadok sa skracuje zvlášť, aby pri viacerých súboroch ostal každý vidno."""
+        width = max(1, self.contentsRect().width() - 2)
+        self.setText("\n".join(self.fontMetrics().elidedText(line, Qt.TextElideMode.ElideMiddle, width) for line in self.full.split("\n")))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        self.setText(self.fontMetrics().elidedText(self.full, Qt.TextElideMode.ElideMiddle, max(1, self.contentsRect().width() - 2)))
+        self.elide()
 
 
 class DependenciesDialog(QDialog):

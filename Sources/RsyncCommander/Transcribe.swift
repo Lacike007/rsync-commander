@@ -264,6 +264,8 @@ final class TranscribeSession {
     var state: State = .waiting
     var message = ""
     var outputs: [String] = []
+    /// Súbory, ktoré naposledy vznikli (hotový prepis alebo „Uložiť doterajší prepis…“): okno ich ukazuje ako „Uložené: …“.
+    var savedFiles: [String] = []
     var task: ShredTask?
     /// Zmena segmentov alebo stavu: okno sa prekreslí.
     var onChange: (() -> Void)?
@@ -411,6 +413,7 @@ final class TranscribeController {
                 task.state = .succeeded
                 session.state = .finished
                 session.outputs = outputs
+                session.savedFiles = outputs
                 session.message = task.resultText ?? ""
                 session.onChange?()
                 self.complete(connection, pending, outputs: outputs)

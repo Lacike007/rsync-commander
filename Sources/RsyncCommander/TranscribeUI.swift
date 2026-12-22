@@ -7,6 +7,8 @@ import AppKit
 enum TranscribeUI {
     /// Čo sa stane s novými súbormi (obnoviť panel a vybrať ich); platí pre posledné spustenie, používa ho aj „Pokračovať“ v okne.
     static var onMade: (([String]) -> Void) = { _ in }
+    /// „Ukázať v paneli“: otvorí priečinok v aktívnom paneli hlavného okna a označí súbory.
+    static var showInPane: (([String]) -> Void) = { (NSApp.delegate as? AppDelegate)?.showInPane($0) }
 
     static func begin(paths: [String], window: NSWindow?, done: @escaping ([String]) -> Void) {
         let files = paths.filter(Whisper.isAudio)
@@ -261,11 +263,18 @@ final class TranscribeDialog: NSObject {
 /// prepis. Okno sa dá zavrieť; prepis beží ďalej a tlačidlo v riadku Prenosov ho ukáže znova.
 final class TranscribeWindowController: NSObject, NSWindowDelegate {
     let session: TranscribeSession
-    private let window: NSWindow
+    let window: NSWindow
     private let status = NSTextField(wrappingLabelWithString: "")
+    /// Čo sa uložilo a kam: riadky s menami, pod nimi priečinok a „Ukázať v paneli“ (skryté, kým sa nič neuložilo).
+    private let savedBox = NSStackView()
+    private let savedNames = NSStackView()
+    private let savedFolder = NSTextField(labelWithString: "")
+    private let revealButton = NSButton(title: L("Ukázať v paneli"), target: nil, action: nil)
+    private let missingNote = NSTextField(wrappingLabelWithString: "")
+    private var listed: [String] = []
     private let progress = NSProgressIndicator()
     private let textView = NSTextView()
-    private let copyButton = NSButton(title: L("Kopírovať"), target: nil, action: nil)
+    private let copyButton = NSButton(title: L("Kopírovať text"), target: nil, action: nil)
     private let stopButton = NSButton(title: L("Zastaviť"), target: nil, action: nil)
     private let continueButton = NSButton(title: L("Pokračovať"), target: nil, action: nil)
     private let partialButton = NSButton(title: L("Uložiť doterajší prepis…"), target: nil, action: nil)
@@ -304,7 +313,7 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
         scroll.borderType = .bezelBorder
         scroll.documentView = textView
         for (button, action) in [(copyButton, #selector(copyText)), (stopButton, #selector(stop)), (continueButton, #selector(resume)),
-                                 (partialButton, #selector(savePartial)), (closeButton, #selector(closeWindow))] {
+                                 (partialButton, #selector(savePartial)), (revealButton, #selector(reveal)), (closeButton, #selector(closeWindow))] {
             button.target = self
             button.action = action
             button.bezelStyle = .rounded
@@ -314,16 +323,38 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
         let buttons = NSStackView(views: [copyButton, stopButton, continueButton, partialButton, spacer, closeButton])
         buttons.orientation = .horizontal
         buttons.spacing = 8
-        let column = NSStackView(views: [title, status, progress, scroll, buttons])
+        savedNames.orientation = .vertical
+        savedNames.alignment = .leading
+        savedNames.spacing = 2
+        oneLine(savedFolder)
+        savedFolder.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        savedFolder.textColor = .secondaryLabelColor
+        revealButton.controlSize = .small
+        revealButton.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        missingNote.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        missingNote.textColor = .systemOrange
+        missingNote.isHidden = true
+        missingNote.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let revealRow = NSStackView(views: [revealButton, missingNote])
+        revealRow.spacing = 8
+        savedBox.orientation = .vertical
+        savedBox.alignment = .leading
+        savedBox.spacing = 4
+        for view in [savedNames, savedFolder, revealRow] as [NSView] {
+            savedBox.addArrangedSubview(view)
+            view.widthAnchor.constraint(lessThanOrEqualTo: savedBox.widthAnchor).isActive = true
+        }
+        savedBox.isHidden = true
+        let column = NSStackView(views: [title, status, savedBox, progress, scroll, buttons])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 8
         column.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
-        for view in [status, progress, scroll, buttons] as [NSView] {
+        for view in [status, savedBox, progress, scroll, buttons] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             view.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -32).isActive = true
         }
-        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
+        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 140).isActive = true
         window.contentView = column
         session.onChange = { [weak self] in self?.refresh() }
         refresh()
@@ -340,6 +371,41 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
         NSPasteboard.general.setString(session.text, forType: .string)
     }
 
+    /// Meno je cudzie: jeden riadok obyčajného textu, skrátený uprostred, celý v bublinovej nápovede, dá sa označiť.
+    private func oneLine(_ field: NSTextField) {
+        field.isSelectable = true
+        field.lineBreakMode = .byTruncatingMiddle
+        field.cell?.usesSingleLineMode = true
+        field.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    }
+
+    private func showSavedFiles() {
+        guard session.savedFiles != listed else { return }
+        listed = session.savedFiles
+        savedBox.isHidden = listed.isEmpty
+        missingNote.isHidden = true
+        for view in savedNames.arrangedSubviews { view.removeFromSuperview() }
+        guard let first = listed.first else { return }
+        for (index, path) in listed.enumerated() {
+            let name = AIAPI.visibleOnly((path as NSString).lastPathComponent)
+            let field = NSTextField(labelWithString: index == 0 ? L("Uložené: \(name)") : name)
+            oneLine(field)
+            field.toolTip = name
+            savedNames.addArrangedSubview(field)
+            field.widthAnchor.constraint(lessThanOrEqualTo: savedNames.widthAnchor).isActive = true
+        }
+        let folder = AIAPI.visibleOnly((first as NSString).deletingLastPathComponent)
+        savedFolder.stringValue = folder
+        savedFolder.toolTip = folder
+    }
+
+    @objc private func reveal() {
+        let existing = session.savedFiles.filter { FileManager.default.fileExists(atPath: $0) }
+        missingNote.stringValue = L("Vytvorený súbor sa v priečinku už nenašiel.")
+        missingNote.isHidden = !existing.isEmpty
+        if !existing.isEmpty { TranscribeUI.showInPane(existing) }
+    }
+
     @objc private func stop() { TranscribeController.shared.stop(session) }
 
     @objc private func resume() {
@@ -348,10 +414,23 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
     }
 
     @objc private func savePartial() {
-        TranscribeController.shared.savePartial(path: session.path, options: session.options, done: TranscribeUI.onMade)
+        TranscribeController.shared.savePartial(path: session.path, options: session.options) { [weak self] made in
+            guard let self else { return }
+            self.session.savedFiles = made
+            self.refresh()
+            TranscribeUI.onMade(made)
+        }
     }
 
     @objc private func closeWindow() { window.orderOut(nil) }
+
+    /// Len pre --transcribe-selftest: čo okno ukazuje o uložených súboroch.
+    var testSaved: (hidden: Bool, lines: [String], folder: String, tooltip: String, missing: String?) {
+        (savedBox.isHidden, savedNames.arrangedSubviews.compactMap { ($0 as? NSTextField)?.stringValue }, savedFolder.stringValue,
+         savedFolder.toolTip ?? "", missingNote.isHidden ? nil : missingNote.stringValue)
+    }
+    var testCopyTitle: String { copyButton.title }
+    func testReveal() { revealButton.performClick(nil) }
 
     func refresh() {
         // Nové segmenty sa pripájajú na koniec; ak je okno dole, ostane dole. Text je vždy obyčajný (nikdy HTML ani odkazy).
@@ -374,8 +453,10 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
         if running, session.task?.isCancelled == true { line = L("Ruším…") }
         else if session.state == .waiting { line = L("Čaká na rad…") }
         else if running { line = L("Prepisujem…") + " " + (session.percent.map { "\($0) %" } ?? Transcribe.clock(session.doneMs)) }
-        else { line = session.message }
+        else { line = session.state == .finished ? "" : session.message }   // po dokončení to hovorí riadok „Uložené: …“
         if let duration = session.durationMs { line += " · \(Transcribe.clock(session.doneMs)) / \(Transcribe.clock(duration))" }
+        if line.hasPrefix(" · ") { line.removeFirst(3) }
+        showSavedFiles()
         status.stringValue = (line.isEmpty ? "" : line + " · ") + L("Segmentov: \(segments.count)")
         if running, session.percent == nil {
             progress.isIndeterminate = true

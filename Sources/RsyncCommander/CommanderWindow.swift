@@ -439,6 +439,21 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         DispatchQueue.main.async { RsyncInstaller.promptIfNeeded() }
     }
 
+    /// Priečinok prvého súboru sa otvorí v aktívnom paneli a súbory z neho sa označia.
+    func reveal(_ paths: [String]) {
+        guard let first = paths.first else { return }
+        let folder = (first as NSString).deletingLastPathComponent
+        let names = Set(paths.filter { ($0 as NSString).deletingLastPathComponent == folder }.map { ($0 as NSString).lastPathComponent })
+        if names.contains(where: { $0.hasPrefix(".") }), hiddenToggle.state != .on {
+            hiddenToggle.state = .on
+            left.showHidden = true
+            right.showHidden = true
+        }
+        active.navigate(to: folder, select: names)
+        window.makeKeyAndOrderFront(nil)
+        active.focus()
+    }
+
     private func highlight(_ mode: JobMode?) {
         highlighted = mode
         for (key, button) in buttons {

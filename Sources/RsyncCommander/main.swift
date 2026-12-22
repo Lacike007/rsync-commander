@@ -183,6 +183,27 @@ if let flag = modeFlag("--dialog-snapshots"), flag + 1 < CommandLine.arguments.c
     window(FileDiffController(left: work.appendingPathComponent(names[2]).path, right: work.appendingPathComponent(names[0]).path).panel, "filediff")
     window(AskAIController(paths: [work.appendingPathComponent(names[2]).path]).panel, "ask-ai")
     window(FavoritesEditor().panel, "favorites")
+    do {
+        // Okno prepisu po dokončení (dlhé meno a cesta, na najmenšej šírke).
+        let session = TranscribeSession(path: folder + "/prednaska.m4a", options: TranscribeOptions(model: "/m/ggml-tiny.bin"))
+        for index in 0..<8 { session.addSegment(index: index, start: index * 4000, end: index * 4000 + 4000, text: "Toto je veta číslo \(index + 1) z prepisu.") }
+        session.state = .finished
+        session.doneMs = 32_000
+        session.durationMs = 32_000
+        let deep = folder + "/Archív prednášok/Jarný semester/Nahrávky zo seminárov a z prednášok s veľmi dlhým názvom priečinka"
+        session.savedFiles = [deep + "/prednaska.txt", deep + "/prednaska 2.srt", deep + "/prednaska s veľmi dlhým názvom, ktorý sa do okna na šírku určite nezmestí celý (2).vtt"]
+        let controller = TranscribeWindowController(session: session)
+        for (suffix, width) in [("", CGFloat(640)), ("-small", CGFloat(480))] {
+            controller.window.setContentSize(NSSize(width: width, height: 460))
+            controller.window.appearance = NSAppearance(named: .aqua)
+            if let view = controller.window.contentView {
+                view.wantsLayer = true
+                view.layoutSubtreeIfNeeded()
+                controller.window.appearance?.performAsCurrentDrawingAppearance { view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
+                snap(view, "transcribe-finished" + suffix)
+            }
+        }
+    }
     window(SavedJobsEditor().panel, "saved-jobs")
     do {
         // Okno Prenosy s bežiacou a dokončenou úlohou „Prepísať a zmazať“.
@@ -2910,6 +2931,24 @@ if (modeFlag("--transcribe-selftest") != nil) {
     ShredTasks.all.last?.cancel()
     spin(5) { !(ShredTasks.all.last?.isActive ?? false) }
     check(sessions[0].isRunning == false, "relácie dokončených súborov nie sú v behu")
+    // Okno: čo sa uložilo a kam, „Ukázať v paneli“.
+    check(sessions[0].savedFiles == [base + "/quick.wav.txt", base + "/quick.wav.srt"] && sessions[1].savedFiles.isEmpty, "uložené súbory: po dokončení áno, po zastavení nie")
+    var revealed: [[String]] = []
+    TranscribeUI.showInPane = { revealed.append($0) }
+    check(TranscribeWindowController(session: sessions[1]).testSaved.hidden, "okno: kým sa nič neuložilo, riadok Uložené a tlačidlo sú skryté")
+    let view = TranscribeWindowController(session: sessions[0])
+    var info = view.testSaved
+    check(!info.hidden && info.lines == [L("Uložené: \("quick.wav.txt")"), "quick.wav.srt"] && info.folder == base && info.tooltip == base && info.missing == nil
+          && view.testCopyTitle == L("Kopírovať text"), "okno: Uložené s menami všetkých súborov, priečinok aj v nápovede, Kopírovať text")
+    view.testReveal()
+    check(revealed.isEmpty && view.testSaved.missing == L("Vytvorený súbor sa v priečinku už nenašiel."), "Ukázať v paneli: zmazaný súbor to povie jednou vetou")
+    try? Data("x".utf8).write(to: URL(fileURLWithPath: base + "/quick.wav.srt"))
+    view.testReveal()
+    check(revealed == [[base + "/quick.wav.srt"]] && view.testSaved.missing == nil, "Ukázať v paneli: otvorí priečinok a označí existujúce súbory")
+    sessions[0].savedFiles = [base + "/zla\u{202E}\n\u{1B}mena (čiastočný).txt"]
+    view.refresh()
+    info = view.testSaved
+    check(info.lines == [L("Uložené: \("zlamena (čiastočný).txt")")], "okno: riadiace a smerové znaky v mene sa neukážu (\(info.lines))")
     ShredTasks.removeFinished()
     exit(failed == 0 ? 0 : 1)
 }

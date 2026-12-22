@@ -3898,6 +3898,12 @@ enum Translations {
         "uložená skutočná cesta: %@": "the real path was saved: %@",
         "Zvuk a video": "Audio and Video",
         "Preklad a cloud": "Translation and Cloud",
+        "Uložené: %@":
+            "Saved: %@",
+        "Kopírovať text":
+            "Copy Text",
+        "Vytvorený súbor sa v priečinku už nenašiel.":
+            "The created file is no longer in the folder.",
     ]
     static let fr: [String: String] = [
         "Ďalej": "Suivant",
@@ -6288,6 +6294,9 @@ enum Translations {
         "uložená skutočná cesta: %@": "chemin réel enregistré : %@",
         "Zvuk a video": "Audio et vidéo",
         "Preklad a cloud": "Traduction et cloud",
+        "Uložené: %@": "Enregistré : %@",
+        "Kopírovať text": "Copier le texte",
+        "Vytvorený súbor sa v priečinku už nenašiel.": "Le fichier créé n’est plus dans le dossier.",
     ]
     static let es: [String: String] = [
         "Ďalej": "Siguiente",
@@ -8678,6 +8687,9 @@ enum Translations {
         "uložená skutočná cesta: %@": "se guardó la ruta real: %@",
         "Zvuk a video": "Audio y vídeo",
         "Preklad a cloud": "Traducción y nube",
+        "Uložené: %@": "Guardado: %@",
+        "Kopírovať text": "Copiar texto",
+        "Vytvorený súbor sa v priečinku už nenašiel.": "El archivo creado ya no está en la carpeta.",
     ]
     static let cs: [String: String] = [
         "Ďalej": "Dále",
@@ -11068,6 +11080,9 @@ enum Translations {
         "uložená skutočná cesta: %@": "uložená skutečná cesta: %@",
         "Zvuk a video": "Zvuk a video",
         "Preklad a cloud": "Překlad a cloud",
+        "Uložené: %@": "Uloženo: %@",
+        "Kopírovať text": "Kopírovat text",
+        "Vytvorený súbor sa v priečinku už nenašiel.": "Vytvořený soubor už ve složce není.",
     ]
     static let pl: [String: String] = [
         "Ďalej": "Dalej",
@@ -13458,6 +13473,9 @@ enum Translations {
         "uložená skutočná cesta: %@": "zapisano rzeczywistą ścieżkę: %@",
         "Zvuk a video": "Dźwięk i wideo",
         "Preklad a cloud": "Tłumaczenie i chmura",
+        "Uložené: %@": "Zapisano: %@",
+        "Kopírovať text": "Kopiuj tekst",
+        "Vytvorený súbor sa v priečinku už nenašiel.": "Utworzonego pliku nie ma już w folderze.",
     ]
 
     static func table(_ language: String) -> [String: String] {

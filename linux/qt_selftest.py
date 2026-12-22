@@ -2767,6 +2767,7 @@ if not WIN:
         _sess.state = "stopped"
         _win.refresh()
         check("Prva veta." in _win.text.toPlainText() and not _win.continue_button.isHidden() and _win.copy_button.isEnabled(), "prepis reči: okno ukazuje text doteraz a Pokračovať")
+        check(_win.saved_box.isHidden() and _win.copy_button.text() == rc.T("Kopírovať text"), "prepis reči: kým sa nič neuložilo, riadok Uložené je skrytý; tlačidlo Kopírovať text")
         _win.copy_text()
         check(QApplication.clipboard().text().startswith("Prva veta.\n"), "prepis reči: Kopírovať dá čistý text")
         _win.deleteLater()
@@ -2776,6 +2777,27 @@ if not WIN:
         _res2 = rc.transcribe_one(_sess2, lambda pc, note: None, threading.Event())
         check(_res2["ok"] and [Path(x).name for x in _res2["paths"]] == ["hlas.txt", "hlas.srt"] and len(_sess2.segments) == 3
               and Path(_res2["paths"][0]).read_text(encoding="utf-8") == "Prva veta.\nDruha veta.\nTretia veta.\n", "prepis reči: pokračovanie dokončí všetky segmenty")
+        # Okno: čo sa uložilo a kam, „Ukázať v paneli“.
+        _sess2.state, _sess2.saved_files = "finished", list(_res2["paths"])
+        _win2 = rc.TranscribeWindow(window, _sess2, window.left)
+        check(not _win2.saved_box.isHidden() and _win2.saved_names.full == rc.T("Uložené: %s") % "hlas.txt" + "\nhlas.srt"
+              and _win2.saved_folder.full == str(_tdir) and str(_tdir) in _win2.saved_folder.toolTip().replace("&#x27;", "'")
+              and _win2.missing_note.isHidden(), "prepis reči: okno ukazuje Uložené s menami a priečinkom")
+        _before = window.active.path
+        _win2.reveal()
+        _end = time.time() + 10
+        while time.time() < _end and {e.name for e in window.active.selected_entries()} != {"hlas.txt", "hlas.srt"}:
+            QApplication.processEvents()
+            time.sleep(0.02)
+        check(window.active.path == str(_tdir) and {e.name for e in window.active.selected_entries()} == {"hlas.txt", "hlas.srt"},
+              "prepis reči: Ukázať v paneli otvorí priečinok a označí súbory")
+        _sess2.saved_files = [str(_tdir / "nie\u202e\n-je (čiastočný).txt")]
+        _win2.refresh()
+        _win2.reveal()
+        check(_win2.saved_names.full == rc.T("Uložené: %s") % "nie-je (čiastočný).txt" and not _win2.missing_note.isHidden(),
+              "prepis reči: riadiace znaky v mene sa neukážu a chýbajúci súbor sa povie vetou")
+        window.active.navigate(_before)
+        _win2.deleteLater()
     finally:
         rc.whisper_tool, rc.whisper_installed_models, rc.whisper_model, rc.data_dir = _saved_t
 
