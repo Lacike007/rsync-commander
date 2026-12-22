@@ -3567,8 +3567,12 @@ Tesne pred zápisom sa overí, že je to stále ten istý zväzok. Bez potvrdzov
         "translate": """rscc translate SÚBOR… --to JAZYK [voľby]
 rscc translate --tracks FILM… [--json]
 rscc translate --status [--json]
+rscc translate --models [--json]
+rscc translate --pull MODEL [--yes]
+rscc translate --remove MODEL [--yes]
 Preklad súborov úplne offline cez Ollamu na tomto počítači (127.0.0.1; text nikam neodíde, modely „v cloude“ sa odmietnu).
-Ollamu ani model appka neinštaluje ani nesťahuje: --status povie, či Ollama beží, či je model a čo nainštalovať. Formáty:
+Ollamu ani modely appka sama neinštaluje ani nesťahuje: --status povie, či Ollama beží, či je model a čo nainštalovať;
+model z katalógu stiahne --pull a zmaže --remove, oboje až po potvrdení. Formáty:
 srt, vtt (čísla a časy sa nemenia), txt, md, docx, odt, epub (formátovanie ostáva). Výsledok je nový súbor vedľa originálu
 („zmluva (en).docx“, obsadené meno dostane číslo), originál sa nikdy neprepíše.
 Film MKV (mkv, mks, webm): preloží sa jedna TEXTOVÁ stopa titulkov (SRT, ASS/SSA, WebVTT; obrazové PGS a VobSub nie) a výsledok je
@@ -3584,6 +3588,11 @@ je TEXTOVÝ súbor „zmluva (en).txt“ so stranami oddelenými riadkom „--- 
   --track ČÍSLO     film: číslo stopy s titulkami (zoznam: --tracks); inak predvolená
   --tracks          vypíše titulkové stopy filmov (textové sa dajú preložiť, obrazové s dôvodom) a skončí
   --status          stav Ollamy a modelov, odporúčanie podľa pamäte RAM a grafickej karty a poznámka ku každému modelu
+  --models          modely katalógu: stav (nainštalovaný alebo nie), veľkosť a voľné miesto na disku
+  --pull MODEL      stiahne model z katalógu cez lokálnu Ollamu (napr. translategemma:12b); najprv ukáže veľkosť, voľné miesto a podmienky
+                    modelu a spýta sa (bez terminálu treba --yes); Ctrl+C sťahovanie preruší
+  --remove MODEL    zmaže nainštalovaný model (opýta sa; prídu oň aj iné programy, ktoré používajú Ollamu); kým Ollamu niekto používa, odmietne
+  --yes             neopýtať sa (--pull, --remove)
   --no-start-ollama Ollamu nespúšťať ani nezastavovať (predvolene ju appka spustí na čas prekladu a potom zastaví, ak ju nespustil niekto iný)
   --resume          pokračovať v rozpracovanom preklade toho istého súboru do toho istého jazyka (film: tej istej stopy)
   --save-partial    nepreloží nič nové: doterajší preklad uloží ako súbor „zmluva (en, čiastočný).docx“ (nepreložené úseky ostanú
@@ -3822,6 +3831,9 @@ Right before writing it checks that it is still the same volume. No confirmation
         "translate": """rscc translate FILE… --to LANGUAGE [options]
 rscc translate --tracks FILM… [--json]
 rscc translate --status [--json]
+rscc translate --models [--json]
+rscc translate --pull MODEL [--yes]
+rscc translate --remove MODEL [--yes]
 Translates files fully offline through Ollama on this computer (127.0.0.1; the text never leaves it, models "in the cloud" are refused).
 The app neither installs nor downloads Ollama or a model: --status tells whether Ollama runs, whether a model is there and what to
 install. Formats: srt, vtt (numbers and timings are not changed), txt, md, docx, odt, epub (formatting is kept). The result is a new
@@ -3840,6 +3852,11 @@ tesseract) and the result is a TEXT file "contract (en).txt" with the pages sepa
   --track NUMBER    film: the number of the subtitle track (list: --tracks); otherwise the default one
   --tracks          lists the subtitle tracks of films (text ones can be translated, picture ones with the reason) and exits
   --status          state of Ollama and the models, recommendation by memory (RAM) and graphics card, and a note on each model
+  --models          the models of the catalog: state (installed or not), size and free disk space
+  --pull MODEL      downloads a catalog model through the local Ollama (e.g. translategemma:12b); first shows the size, the free space and
+                    the model's terms and asks (without a terminal --yes is required); Ctrl+C stops the download
+  --remove MODEL    deletes an installed model (asks; other programs that use Ollama lose it too); refused while Ollama is in use
+  --yes             do not ask (--pull, --remove)
   --no-start-ollama do not start or stop Ollama (by default the app starts it for the time of the translation and stops it afterwards, unless somebody else started it)
   --resume          continue the partial translation of the same file into the same language (film: of the same track)
   --save-partial    translates nothing new: saves what has been translated so far as a file "contract (en, čiastočný).docx"
@@ -5387,6 +5404,19 @@ def cmd_cast_serve(args: list[str]) -> int:
 
 
 TRANSLATE_EN = {
+    "translate: --models, --pull a --remove sa nedajú spojiť so súbormi ani s prekladom.": "translate: --models, --pull and --remove cannot be combined with files or a translation.",
+    "translate: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes.": "translate: cannot ask here. If you mean it, add --yes.",
+    "Modely z katalógu (voľné miesto na disku: %s):": "Catalog models (free disk space: %s):",
+    "nemožno stiahnuť odtiaľto": "cannot be downloaded from here",
+    "Model „%s“ už je nainštalovaný.": "Model “%s” is already installed.",
+    "Stiahne sa model %s (%s) do Ollamy na tomto počítači. Voľné miesto: %s.": "Model %s (%s) will be downloaded into Ollama on this computer. Free space: %s.",
+    "Upozornenie: model chce viac pamäte (RAM), než tento počítač má; bude veľmi pomalý alebo sa nespustí.": "Warning: the model needs more memory (RAM) than this computer has; it will be very slow or will not start.",
+    "Upozornenie: model chce grafickú kartu s aspoň 16 GB pamäte; bez nej bude veľmi pomalý.": "Warning: the model needs a graphics card with at least 16 GB of memory; without one it will be very slow.",
+    "Model podlieha podmienkam Gemma (Gemma Terms of Use): %s": "The model is subject to the Gemma Terms of Use: %s",
+    "Zmazať model %s (%s)? Prídu oň aj iné programy, ktoré používajú Ollamu. Sťahovať by ho bolo treba znova.": "Delete model %s (%s)? Other programs that use Ollama will lose it too. You would have to download it again.",
+    "Sťahujem %s: %d %% (%s z %s)": "Downloading %s: %d %% (%s of %s)",
+    "Model %s je stiahnutý a overený.": "Model %s has been downloaded and checked.",
+    "Model %s je zmazaný.": "Model %s has been deleted.",
     "Preklad: %d/%d": "Translating: %d/%d",
     ", zostáva približne %s": ", about %s left",
     "Použitie: rscc translate SÚBOR… --to JAZYK (pomoc: rscc translate --help)": "Usage: rscc translate FILE… --to LANGUAGE (help: rscc translate --help)",
@@ -5591,7 +5621,7 @@ def translate_ollama_hold(engine, auto: bool = True):
     return host, note
 
 
-def translate_ollama_drop(held) -> None:
+def translate_ollama_drop(held, release: bool = True) -> None:
     """Koniec prekladu v tomto procese: ak Ollamu spustila appka, zastaví sa hneď (príkaz sa o chvíľu skončí, výdrž by len čakala).
     Ak ju medzitým používa iný preklad, nezabije sa."""
     if held is None:
@@ -5600,10 +5630,102 @@ def translate_ollama_drop(held) -> None:
     def waiting() -> None:
         sys.stderr.write(safe(T("Ollamu ešte používa iný preklad; čaká sa na jeho koniec (Ctrl+C čakanie ukončí a Ollama ostane bežať).")) + "\n")
         sys.stderr.flush()
-    host.release()
+    if release:   # sťahovanie a mazanie modelu svoj zámok vracajú samy
+        host.release()
     if host.finish(waiting) == "left":
         sys.stderr.write(safe(T("Ollamu ešte používa iný preklad; zastaví sa, keď skončí.")) + "\n")
     host.remove_listener(note)
+
+
+def cmd_translate_models(engine, as_json: bool) -> int:
+    """`rscc translate --models`: modely katalógu, či sú nainštalované, veľkosť a voľné miesto."""
+    info = engine.status()
+    free = info.get("free")
+    if as_json:
+        print(json.dumps({"command": "translate models", "state": info["state"], "free": free, "models": info["catalog"]}, ensure_ascii=False))
+        return EXIT_OK
+    print(T("Modely z katalógu (voľné miesto na disku: %s):") % (human_size(free) if free is not None else T("neznáme")))
+    for item in info["catalog"]:
+        found = T("nainštalované ako %s") % item["installed_as"] if item["installed_as"] else T("nenainštalované")
+        if not item.get("name") and not item["installed_as"]:
+            found += ", " + T("nemožno stiahnuť odtiaľto")
+        print(safe(f"  {item.get('name') or item['label']}: {human_size(item.get('size') or item['disk'])}, {found}"))
+    return EXIT_OK
+
+
+def cmd_translate_model(engine, action: str, name: str, assume_yes: bool, auto: bool) -> int:
+    """`rscc translate --pull|--remove MODEL`: stiahnutie alebo zmazanie modelu z katalógu, vždy po potvrdení (alebo --yes)."""
+    info = engine.status()
+    try:
+        if action == "--pull":
+            entry = engine.catalog_model(name)
+        else:
+            entry = next((c for c in info["catalog"] if c["installed_as"] == name), None)
+    except engine.TranslateError as error:
+        raise UsageError(str(error)) from None
+    item = next((c for c in info["catalog"] if entry and c["id"] == entry["id"]), None)
+    if action == "--pull" and item and item["installed_as"] == name:
+        print(T("Model „%s“ už je nainštalovaný.") % name)
+        return EXIT_OK
+    if action == "--remove" and item is None:
+        fail(T("Model „%s“ nie je nainštalovaný.") % safe(name))
+        return EXIT_FAILED
+    if not assume_yes:
+        if not is_terminal(sys.stdin):
+            fail(T("translate: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes."))
+            return EXIT_USAGE
+        if action == "--pull":
+            free = info.get("free")
+            print(T("Stiahne sa model %s (%s) do Ollamy na tomto počítači. Voľné miesto: %s.")
+                  % (name, human_size(entry["disk"]), human_size(free) if free is not None else T("neznáme")))
+            if item and item.get("short_of"):
+                print(T("Upozornenie: model chce viac pamäte (RAM), než tento počítač má; bude veľmi pomalý alebo sa nespustí.")
+                      if item["short_of"] == "ram" else T("Upozornenie: model chce grafickú kartu s aspoň 16 GB pamäte; bez nej bude veľmi pomalý."))
+            print(T("Model podlieha podmienkam Gemma (Gemma Terms of Use): %s") % engine.GEMMA_TERMS_URL)
+        else:
+            print(safe(T("Zmazať model %s (%s)? Prídu oň aj iné programy, ktoré používajú Ollamu. Sťahovať by ho bolo treba znova.")
+                       % (name, human_size(item.get("size") or item["disk"]))))
+        try:
+            answer = input(T("Pokračovať? [a/N] "))
+        except EOFError:
+            answer = ""
+        if not yes(answer):
+            return EXIT_FAILED
+    host = translate_host(engine)
+
+    def note(state: str) -> None:
+        if state == "starting":
+            sys.stderr.write(safe(T("Spúšťam Ollamu…")) + "\n")
+            sys.stderr.flush()
+
+    def progress(done: int, total: int, percent: int) -> None:
+        if is_terminal(sys.stderr):
+            sys.stderr.write("\r\033[K" + safe(T("Sťahujem %s: %d %% (%s z %s)") % (name, percent, human_size(done), human_size(total))))
+            sys.stderr.flush()
+    host.add_listener(note)
+    try:
+        if action == "--pull":
+            try:
+                engine.pull_model(name, host, engine.Ollama(), progress, None, auto)
+            except KeyboardInterrupt:
+                sys.stderr.write("\n" + safe(T("Sťahovanie zrušené.") + " " + engine.partial_note()) + "\n")
+                raise
+            finally:
+                if is_terminal(sys.stderr):
+                    sys.stderr.write("\r\033[K")
+            print(T("Model %s je stiahnutý a overený.") % name)
+        else:
+            engine.delete_model(name, host, engine.Ollama(), None, auto)
+            print(safe(T("Model %s je zmazaný.") % name))
+        return EXIT_OK
+    except engine.OllamaDown as error:
+        fail(safe(str(error)) + ("" if action != "--pull" else " " + safe(engine.partial_note())))
+        return EXIT_CONNECTION
+    except (engine.TranslateError, OSError) as error:
+        fail(safe(str(error)))
+        return EXIT_FAILED
+    finally:
+        translate_ollama_drop((host, note), release=False)
 
 
 def translate_progress(job, done: int, total: int) -> None:
@@ -5623,11 +5745,23 @@ def cmd_translate_main(args: list[str]) -> int:
     if args[:1] in (["--help"], ["-h"], ["help"]) or {"--help", "-h"} & set(args):
         print(help_text("translate"))
         return EXIT_OK
-    positional, options = parse("translate", args, {"--json", "--status", "--resume", "--save-partial", "--tracks", "--no-start-ollama", "--help", "-h"},
-                                valued=("--to", "--from", "--tone", "--model", "--glossary", "--track"))
+    positional, options = parse("translate", args, {"--json", "--status", "--resume", "--save-partial", "--tracks", "--no-start-ollama", "--help", "-h",
+                                                    "--models", "--yes", "-y"},
+                                valued=("--to", "--from", "--tone", "--model", "--glossary", "--track", "--pull", "--remove"))
     engine = translate_engine()
     last = lambda name: (options.get(name) or [None])[-1]  # noqa: E731
     as_json = bool(options.get("--json"))
+    actions = [name for name in ("--models", "--pull", "--remove") if name in options]
+    if actions:   # voľby, nie slová: „rscc translate models“ ostáva prekladom súboru s týmto menom
+        allowed = {"--models": {"--json"}, "--pull": {"--yes", "-y", "--no-start-ollama"}, "--remove": {"--yes", "-y", "--no-start-ollama"}}
+        if positional or len(actions) > 1 or set(options) - {actions[0]} - allowed[actions[0]]:
+            raise UsageError(T("translate: --models, --pull a --remove sa nedajú spojiť so súbormi ani s prekladom."))
+        if actions[0] == "--models":
+            return cmd_translate_models(engine, as_json)
+        return cmd_translate_model(engine, actions[0], last(actions[0]), bool(options.get("--yes") or options.get("-y")),
+                                   not options.get("--no-start-ollama") and translate_ollama_auto())
+    if options.get("--yes") or options.get("-y"):
+        raise UsageError(T("translate: --models, --pull a --remove sa nedajú spojiť so súbormi ani s prekladom."))
     if options.get("--status"):
         if positional:
             raise UsageError(T("translate: --status sa nedá spojiť so súbormi."))
@@ -5767,6 +5901,8 @@ class TranslateServe(CastServe):
         self.lease_queue: "queue.Queue" = queue.Queue()
         self.lease_thread: threading.Thread | None = None
         self.job_auto = True
+        self.pull_cancel = threading.Event()
+        self.pull_thread: threading.Thread | None = None
         # Overovanie slovníka: najviac jeden pracovník naraz a najviac jedna čakajúca požiadavka (najnovšia vyhráva).
         self.glossary_lock = threading.Lock()
         self.glossary_pending: list | None = None
@@ -5818,6 +5954,7 @@ class TranslateServe(CastServe):
                     with contextlib.suppress(ValueError, OSError):
                         signal.signal(getattr(signal, name), signal.SIG_IGN)
         self.cancel.set()
+        self.pull_cancel.set()
         with self.hosts_lock:   # odteraz sa nič nespustí, ani v hostovi, ktorý ešte len vznikne
             self.closing = True
             hosts = list(self.hosts.values())
@@ -5835,6 +5972,8 @@ class TranslateServe(CastServe):
         worker = self.worker
         if worker is not None and worker is not threading.current_thread():
             worker.join(timeout=max(0.1, min(3.0, end - time.monotonic())))   # úloha pri zrušení uloží rozpracovaný stav
+        if self.pull_thread is not None and self.pull_thread is not threading.current_thread():
+            self.pull_thread.join(timeout=max(0.1, min(2.0, end - time.monotonic())))
         for thread in stoppers:
             thread.join(timeout=max(0.1, end - time.monotonic()))
 
@@ -5989,6 +6128,26 @@ class TranslateServe(CastServe):
         if cmd == "ollama_stop":
             self.lease_op(("stop",))
             return False
+        if cmd in ("pull", "remove"):   # len po potvrdení v okne appky
+            model = request.get("model")
+            if not isinstance(model, str) or not 0 < len(model) <= 200:
+                self.error(T("Neplatná hodnota: %s") % "model")
+                return False
+            auto = translate_ollama_auto(request.get("auto"))
+            if cmd == "remove":
+                threading.Thread(target=self.remove_model, args=(model, auto), daemon=True).start()
+                return False
+            if self.pull_thread is not None and self.pull_thread.is_alive():
+                self.emit({"event": "pull", "model": model, "state": "failed", "cancelled": False,
+                           "message": T("Už sa sťahuje iný model. Počkajte, kým sa skončí.")})
+                return False
+            self.pull_cancel = threading.Event()
+            self.pull_thread = threading.Thread(target=self.pull_model, args=(model, auto, self.pull_cancel), daemon=True)
+            self.pull_thread.start()
+            return False
+        if cmd == "pull_stop":
+            self.pull_cancel.set()
+            return False
         if cmd == "tracks":
             try:
                 path = self.source_file(request.get("path"))
@@ -6041,6 +6200,36 @@ class TranslateServe(CastServe):
             return False
         self.error(T("Neznámy príkaz: %s") % cmd[:40])
         return False
+
+    def pull_model(self, model: str, auto: bool, cancel: threading.Event) -> None:
+        engine = self.engine
+        last = [0.0, -1]
+
+        def progress(done: int, total: int, percent: int) -> None:
+            now = time.monotonic()
+            if percent != last[1] or now - last[0] >= 0.3:
+                last[:] = [now, percent]
+                self.emit({"event": "pull", "model": model, "state": "progress", "done": done, "total": total, "percent": percent})
+        try:
+            engine.pull_model(model, self.host, self.client or engine.Ollama(), progress, cancel, auto)
+        except Exception as problem:   # noqa: BLE001 – každá chyba sa ukáže ako udalosť
+            cancelled = isinstance(problem, engine.Cancelled) or cancel.is_set()
+            text = str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
+            if cancelled:
+                text = T("Sťahovanie zrušené.") + " " + engine.partial_note()
+            elif isinstance(problem, engine.OllamaDown):
+                text += " " + engine.partial_note()
+            self.emit({"event": "pull", "model": model, "state": "failed", "cancelled": cancelled, "message": text[:600]})
+            return
+        self.emit({"event": "pull", "model": model, "state": "finished"})
+
+    def remove_model(self, model: str, auto: bool) -> None:
+        engine, message = self.engine, ""
+        try:
+            engine.delete_model(model, self.host, self.client or engine.Ollama(), self.cancel, auto)
+        except Exception as problem:   # noqa: BLE001 – každá chyba sa ukáže ako udalosť
+            message = (str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}")[:600]
+        self.emit({"event": "removed", "model": model, "ok": not message, "message": message})
 
     def check_glossary(self, path) -> None:
         entries, message = 0, ""
