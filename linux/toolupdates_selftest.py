@@ -824,7 +824,8 @@ if sys.platform != "win32":
                 check(_rp.trust_problem(_gwf) == _rp.R_DIR, "Linux: ACL na priečinku so zápisom pre skupinu ruší výnimku")
             os.chmod(_t2 / "posix", 0o755)
             os.chmod(_gwf, 0o755)
-            with _mock.patch.object(_rp, "linux_acl_of", [lambda path: True]):
+            # len testovaný súbor a jeho priečinok: nadradené priečinky testu môžu mať podľa umask (002) zápis pre skupinu
+            with _mock.patch.object(_rp, "linux_acl_of", [lambda path: path in (os.path.realpath(_gwf), os.path.realpath(str(_t2 / "posix")))]):
                 check(_rp.trust_problem(_gwf) is None, "Linux: ACL bez zápisu pre skupinu (maska) nevadí")
         if sys.platform == "darwin":
             _af = _f2("acl/bin", "ffmpeg")
