@@ -5770,11 +5770,11 @@ try:
             _where.mkdir(parents=True, exist_ok=True)
             _far = _tp / "comp" / f"far-{_where.name}"
             _far.mkdir(parents=True)
-            (_far / "ffprobe").write_text("x")
-            (_where / "ffmpeg").write_text("x")
-            os.symlink(_far / "ffprobe", _where / "ffprobe")
-            _set_tools({"ffmpeg": str(_where / "ffmpeg")})
-            check(f"toolPaths: cieľ odkazu spoločníka je chránený ({_where.name})", bool(_refused(_far / "ffprobe")) and not _refused(_far / "notes.txt"))
+            (_far / ("ffprobe" + _exe)).write_text("x")
+            (_where / ("ffmpeg" + _exe)).write_text("x")
+            os.symlink(_far / ("ffprobe" + _exe), _where / ("ffprobe" + _exe))
+            _set_tools({"ffmpeg": str(_where / ("ffmpeg" + _exe))})
+            check(f"toolPaths: cieľ odkazu spoločníka je chránený ({_where.name})", bool(_refused(_far / ("ffprobe" + _exe))) and not _refused(_far / "notes.txt"))
         # Odkaz ukrytý v mieste so zástupným znakom (~/.local/lib/python*/site-packages, .cargo/config*)
         _sp = _th / ".local" / "lib" / "python3.12" / "site-packages"
         _sp.mkdir(parents=True, exist_ok=True)

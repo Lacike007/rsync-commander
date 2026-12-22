@@ -2138,6 +2138,11 @@ def _inner_links() -> tuple[list[str], list[tuple[str, str]], str | None]:
     return _scoped("inner", _collect_inner_links)
 
 
+def _link_loop(problem: Exception) -> bool:
+    """Slučka odkazov: POSIX ELOOP, Windows chyba 1921 (Python jej dá všeobecný errno)."""
+    return getattr(problem, "errno", None) == errno.ELOOP or getattr(problem, "winerror", None) == 1921
+
+
 def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]], str | None]:
     """Beží vo vlastnom vlákne s limitom (mŕtvy sieťový disk nezastaví server). Cieľ odkazu: chráni sa samotný súbor, jeho
     priečinok len keď je to priečinok s programami (bin) – odkaz z ~/bin do projektu nezakáže celý projekt. Cieľ-priečinok
@@ -2193,14 +2198,14 @@ def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]], str | None
                     except (FileNotFoundError, PermissionError):
                         continue   # medzitým zmizla, alebo sa do nej nedá vojsť: ostatné položky sa prezrú ďalej
                     except (OSError, ValueError) as problem:
-                        if getattr(problem, "errno", None) != errno.ELOOP:   # cez slučku odkazov sa nedá nič spustiť
+                        if not _link_loop(problem):   # cez slučku odkazov sa nedá nič spustiť
                             problems.append(f"{entry.path}: {getattr(problem, 'strerror', None) or problem}")
         except (FileNotFoundError, NotADirectoryError):
             return
         except PermissionError:
             targets[folder] = None
         except (OSError, ValueError) as problem:
-            if getattr(problem, "errno", None) != errno.ELOOP:
+            if not _link_loop(problem):
                 problems.append(f"{folder}: {getattr(problem, 'strerror', None) or problem}")
 
     def resolve(link: str, is_programs: bool) -> None:
