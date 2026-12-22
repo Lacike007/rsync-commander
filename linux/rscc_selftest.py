@@ -5904,6 +5904,55 @@ if os.name != "nt":
                           and "/tool" in "".join(rscc_mcp.anchored_excludes(str(_w), "", [], links=True)).replace("[tT]", "t")
                           .replace("[oO]", "o").replace("[lL]", "l"))
                 rscc.Settings._cache, rscc.Settings._loaded = {}, 0.0
+        # Odkazy PRIAMO v priečinku s programami a s nastaveniami: chráni sa aj to, na čo ukazujú
+        for _allow in (False, True):
+            _lk_case("odkaz v bin na program v .local", {".local/bin/tool": "../pipx/venvs/t/bin/tool"},
+                     {".local/pipx/venvs/t/bin/tool": "GENUINE", "src/tool": "EVIL-LONGER"}, ".local/bin",
+                     "src/tool", ".local/pipx/venvs/t/bin", ".local/bin/tool", _allow)
+            _lk_case("odkaz v bin cez verziu", {"apps/current": "v1", "bin/prog": "../apps/current/prog"},
+                     {"apps/v1/prog": "GENUINE", "src/current/prog": "EVIL-LONGER"}, "bin", "src/current", "apps",
+                     "bin/prog", _allow)
+            _lk_case("odkaz v bin, zápis do cieľa verzie", {"apps/current": "v1", "bin/prog": "../apps/current/prog"},
+                     {"apps/v1/prog": "GENUINE", "src/prog": "EVIL-LONGER"}, "bin", "src/prog", "apps/v1", "bin/prog", _allow)
+            _lk_case("odkaz v nastaveniach fish", {".config/fish/config.fish": "../../dotfiles/fish/config.fish"},
+                     {"dotfiles/fish/config.fish": "GENUINE", "src/config.fish": "EVIL-LONGER"}, "", "src/config.fish",
+                     "dotfiles/fish", ".config/fish/config.fish", _allow)
+            if sys.platform == "darwin":
+                _fl = _lk / f"firmlink-{int(_allow)}"
+                _lk_case("firmlink", {"real/current": "v1", "a": "/System/Volumes/Data" + str(_fl) + "/real"},
+                         {"real/v1/bin/prog": "GENUINE", "src/current/bin/prog": "EVIL-LONGER"}, "a/current/bin",
+                         "src/current", "real", "real/current/bin/prog", _allow)
+        _lk_case("bodky za odkazom v PATH", {"x/link": "../y/sub"}, {"y/bin/prog": "GENUINE", "y/sub/k": "k",
+                 "src/bin/prog": "EVIL-LONGER"}, "x/link/../bin", "src/bin", "y", "y/bin/prog", True)
+        _pr = _lk_case("odkaz v bin do projektu", {"bin/x": "../projects/p/x.py"},
+                       {"projects/p/x.py": "GENUINE", "src/x.py": "EVIL-LONGER"}, "bin", "src/x.py", "projects/p",
+                       "projects/p/x.py", True)
+        os.environ["PATH"] = f"{_pr / 'bin'}:/usr/bin"
+        with rscc_mcp.call_scope():
+            check("odkazy v bin: projekt sa nezakáže celý",
+                  not rscc_mcp.floor_refusal(str(_pr / "projects" / "p" / "other.py"), True)
+                  and not rscc_mcp.floor_refusal(str(_pr / "projects" / "p"), True))
+        for _i in range(40):
+            (_pr / "venvs" / f"v{_i}" / "bin").mkdir(parents=True)
+            (_pr / "venvs" / f"v{_i}" / "bin" / "t").write_text("GENUINE", encoding="utf-8")
+            os.symlink(f"../venvs/v{_i}/bin/t", _pr / "bin" / f"t{_i}")
+        with rscc_mcp.call_scope():
+            _floor = [d for d, _l in rscc_mcp.floor_locations()]
+            check("odkazy v bin: veľa podobných cieľov sa zlúči do jedného vzoru",
+                  str(_pr / "venvs" / "*" / "bin") in _floor and str(_pr / "venvs" / "v7" / "bin") not in _floor
+                  and rscc_mcp.floor_refusal(str(_pr / "venvs" / "v7" / "bin" / "t"), True)
+                  and not rscc_mcp.floor_refusal(str(_pr / "venvs" / "v7" / "lib"), True))
+        _limits = (rscc_mcp.INNER_LINKS, rscc_mcp.INNER_SECONDS)
+        try:
+            rscc_mcp.INNER_LINKS = 0
+            with rscc_mcp.call_scope():
+                _names = rscc_mcp.link_places()
+                check("odkazy v bin: nad limit sa chráni len meno nedoriešeného cieľa",
+                      str(_pr / "projects" / "p" / "x.py") in _names
+                      and not rscc_mcp.floor_refusal(str(_pr / "projects" / "p" / "other.py"), True)
+                      and rscc_mcp._is_link_place(str(_pr / "projects" / "p" / "x.py"), rscc_mcp._link_folds()))
+        finally:
+            rscc_mcp.INNER_LINKS, rscc_mcp.INNER_SECONDS = _limits
         (_h / "keep").mkdir()
         os.symlink("../dotfiles/config", _h / "keep" / "cur")
         os.environ["PATH"] = f"{_h / 'keep' / 'cur'}:/usr/bin"

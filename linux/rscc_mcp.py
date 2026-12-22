@@ -1663,7 +1663,10 @@ def _path_dirs(raw: bool = False) -> list[str]:
     """Priečinky z PATH (skutočné cesty): súbor v nich je príkaz, ktorý spustí terminál alebo skript."""
     dirs = []
     for entry in _path_entries():
-        for form in _place_forms(entry):
+        forms = _place_forms(entry)
+        if ".." in entry:   # „odkaz/../bin“: fyzický význam (.. po rozvinutí odkazu)
+            forms += _place_forms(os.path.realpath(entry))
+        for form in forms:
             dirs.append((form.replace("\\", "/") if core.ON_WINDOWS else form) if raw else _fold(form))
     return list(dict.fromkeys(dirs))
 
@@ -1870,6 +1873,11 @@ def floor_locations() -> list[tuple[str, str]]:
 
 
 def _floor_locations() -> list[tuple[str, str]]:
+    """_floor_base a k nim ciele odkazov, ktoré ležia priamo v nich a v priečinkoch s programami (_inner_links)."""
+    return _scoped("floor-base", _floor_base) + _inner_links()[1]
+
+
+def _floor_base() -> list[tuple[str, str]]:
     """Miesta, kam sa ani s --allow-changes nezapisuje: (cesta, popis) – kľúče a prihlasovacie údaje, súbory a priečinky
     spúšťané pri prihlásení alebo štarte (shell, autostart, LaunchAgents, systemd, Startup, profily PowerShellu),
     priečinky s programami (~/bin, PATH) a vlastné nastavenia a peňaženka appky."""
@@ -2043,8 +2051,21 @@ def _way_links(path: str) -> list[str]:
             continue   # posledná položka reťaze: skutočný súbor alebo priečinok
         parent = os.path.dirname(element)
         if os.path.dirname(parent) != parent:
-            found.append(element)
+            found += _element_forms(element)
     return found
+
+
+def _element_forms(element: str) -> list[str]:
+    """Odkaz tak, ako sa k nemu prišlo, a v kanonickom tvare (cieľ iného odkazu ho môže písať cez /System/Volumes/Data,
+    vo Windowse cez \\\\?\\, subst, krátke mená či junction)."""
+    forms = [element]
+    try:
+        forms.append(_nofollow(element))
+    except (ToolError, OSError, ValueError):
+        pass
+    if core.ON_MAC:
+        forms += [_ident_mac_strip(form) for form in list(forms)]
+    return list(dict.fromkeys(forms))
 
 
 def link_places() -> list[str]:
@@ -2061,7 +2082,7 @@ def _link_places() -> list[str]:
     places: dict[str, None] = {}
     for location in dict.fromkeys(written):
         try:
-            links = _way_links(os.path.abspath(location))
+            links = _way_links(location)   # bez abspath: „odkaz/..“ sa musí prejsť fyzicky
             places.update(dict.fromkeys(links))
             if links:
                 places[os.path.abspath(location)] = None
@@ -2079,7 +2100,162 @@ def _link_places() -> list[str]:
                 places.update(dict.fromkeys(_way_links(path)))
         except (ToolError, OSError, ValueError):
             continue
+    if IDENT_FLOOR and not core.ON_WINDOWS:   # bind mount a druhé pripojenie: podľa totožnosti známych priečinkov
+        for place in list(places):
+            try:
+                places[_ident_canon(place)[0]] = None
+            except (ToolError, OSError, ValueError):
+                pass
+    # Až po prepise podľa totožnosti: medzi nimi môžu byť nedoriešené ciele, na ktoré sa systému už nepýtame.
+    places.update(dict.fromkeys(_inner_links()[0]))
     return [_literal_place(place) for place in places]
+
+
+# Odkazy PRIAMO v priečinkoch s programami a v priečinkoch s nastaveniami spúšťanými pri prihlásení: to, na čo ukazujú, sa
+# spúšťa rovnako, ako keby tam ležalo.
+INNER_SECONDS = 2.0       # celá prehliadka; potom sa nedoriešené odkazy chránia len podľa textu cieľa (bez ďalších volaní)
+INNER_ENTRIES = 20000     # položiek jedného priečinka
+INNER_LINKS = 8000        # rozvinutých odkazov spolu
+INNER_DEPTH = 2           # priečinky s nastaveniami: ich položky a položky ich podpriečinkov
+BIN_NAMES = ("bin", "sbin", ".bin", "scripts")
+INNER_LABEL = "a program or settings file that a link in a protected folder points to"
+INNER_SYSTEM = ("/System/Library/", "/usr/bin/", "/usr/lib/", "/usr/libexec/", "/usr/share/", "/bin/", "/opt/homebrew/Cellar/", "/usr/local/Cellar/", "/snap/")   # chránené a plné odkazov
+
+
+def _inner_links() -> tuple[list[str], list[tuple[str, str]]]:
+    """(mená odkazov na ceste – len samotné meno, ciele na dno) z _collect_inner_links; raz za volanie nástroja."""
+    return _scoped("inner", _collect_inner_links)
+
+
+def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]]]:
+    """Beží vo vlastnom vlákne s limitom (mŕtvy sieťový disk nezastaví server). Cieľ odkazu: chráni sa samotný súbor, jeho
+    priečinok len keď je to priečinok s programami (bin) – odkaz z ~/bin do projektu nezakáže celý projekt. Cieľ-priečinok
+    sa chráni len z priečinka s nastaveniami. Každý odkaz na ceste k cieľu ide do mien odkazov. Čo sa nestihlo rozvinúť,
+    chráni sa textom cieľa (mená odkazov sa nikdy nerozvíjajú)."""
+    base = _scoped("floor-base", _floor_base)
+    home = str(Path.home())
+    anchors = [_real(home), _real(tempfile.gettempdir())]
+    deadline = time.monotonic() + INNER_SECONDS
+    programs = dict.fromkeys(_path_entries() + [os.path.join(home, "bin"), os.path.join(home, ".local", "bin")])
+    settings = [place for place, label in base
+                if place.startswith(home.rstrip("/\\") + "/") or core.ON_WINDOWS and _under(_fold(place), _fold(home))]
+    links: dict[str, None] = {}
+    targets: dict[str, None] = {}
+    seen_raw: dict[str, str] = {}   # odkaz -> text cieľa, kým nie je rozvinutý
+
+    def listing(folder: str, depth: int, is_programs: bool, found: list, visited: set) -> None:
+        if time.monotonic() > deadline:
+            return
+        try:
+            with os.scandir(folder) as entries:
+                for count, entry in enumerate(entries):
+                    if count >= INNER_ENTRIES or time.monotonic() > deadline:
+                        break
+                    link = entry.is_symlink() or _entry_is_junction(entry)
+                    if link:
+                        try:
+                            raw = os.readlink(entry.path)
+                        except (OSError, ValueError):
+                            continue
+                        if core.ON_WINDOWS and raw.startswith("\\\\?\\"):
+                            raw = raw[4:]
+                        raw = os.path.normpath(os.path.join(folder, raw))
+                        if raw.startswith(INNER_SYSTEM) or entry.path in seen_raw:
+                            continue
+                        seen_raw[entry.path] = raw
+                        found.append((entry.path, is_programs))
+                    if depth > 1 and entry.is_dir() and entry.path not in visited:
+                        visited.add(entry.path)
+                        listing(entry.path, depth - 1, is_programs, found, visited)
+        except OSError:
+            return
+
+    def resolve(link: str, is_programs: bool) -> None:
+        chain = _link_chain(link)
+        for element in chain[:-1]:
+            if element != link:
+                parent = os.path.dirname(element)
+                if os.path.dirname(parent) != parent:
+                    links.update(dict.fromkeys(_element_forms(element)))
+        final = chain[-1]
+        if os.path.isdir(final):
+            if not is_programs and not _broad_folder(final, anchors):
+                targets[final] = None
+        else:
+            targets[final] = None
+            folder = os.path.dirname(final)
+            if os.path.basename(folder).lower() in BIN_NAMES and not _broad_folder(folder, anchors):
+                targets[folder] = None
+        seen_raw.pop(link, None)
+
+    def work() -> None:
+        found: list[tuple[str, bool]] = []
+        for folder in programs:
+            try:
+                if not _broad_folder(folder, anchors):
+                    listing(folder, 1, True, found, set())
+            except (ToolError, OSError, ValueError):
+                continue
+        for folder in dict.fromkeys(settings):
+            if not _has_glob(folder.replace("\\", "/")):
+                listing(folder, INNER_DEPTH, False, found, set())
+        for link, is_programs in found[:INNER_LINKS]:
+            if time.monotonic() > deadline:
+                break
+            try:
+                resolve(link, is_programs)
+            except (ToolError, OSError, ValueError):
+                continue
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(INNER_SECONDS + 0.5)
+    # Nedoriešené (limit počtu či času): meno cieľa z textu odkazu – bez volaní systému, ktoré by sa mohli zaseknúť.
+    names = list(links.copy()) + list(seen_raw.copy().values())
+    covered = {_fold(place) for place, _label in base}
+    found = targets.copy()
+    covered |= {_fold(target) for target in found}   # súbor v chránenom priečinku s programami netreba zvlášť
+    listed = {_fold(place) for place, _label in base}
+    found = [_literal_place(t) for t in found if _fold(t) not in listed and not _covered(_fold(os.path.dirname(t)), covered)]
+    found = [(place, INNER_LABEL) for place in _grouped(found, home)]
+    if core.ON_WINDOWS:
+        found = [(place.replace("\\", "/"), label) for place, label in found]
+    return names, found
+
+
+INNER_GROUP = 20   # toľko cieľov líšiacich sa jedinou zložkou (venvs/*/bin) sa zapíše jedným vzorom
+
+
+def _grouped(places: list[str], home: str) -> list[str]:
+    """Tisíce cieľov pod domovom, ktoré sa líšia len jednou zložkou (pipx/venvs/<meno>/bin), sa zlúčia do jedného miesta
+    so zástupným znakom: inak by vzorov vynechania boli desaťtisíce. Posledná zložka sa nikdy nezlučuje."""
+    head = home.rstrip("/\\") + os.sep
+    rest = dict.fromkeys(places)
+    out = []
+    for depth in range(8, -1, -1):   # zložka od domova, ktorá sa líši
+        groups: dict[tuple, list[str]] = {}
+        for place in rest:
+            if place.startswith(head):
+                parts = place[len(head):].split(os.sep)
+                if len(parts) > depth + 1 and depth:
+                    groups.setdefault((tuple(parts[:depth]), tuple(parts[depth + 1:])), []).append(place)
+        for (before, after), members in groups.items():
+            if len(members) >= INNER_GROUP:
+                out.append(head + os.sep.join((*before, "*", *after)))
+                for member in members:
+                    rest.pop(member, None)
+    return out + list(rest)
+
+
+def _covered(folded: str, places: set[str]) -> bool:
+    """Leží cesta (v tvare _fold) v niektorom z miest alebo je ním? Prechádza len predkov (nie celý zoznam)."""
+    while True:
+        if folded in places:
+            return True
+        parent = folded.rsplit("/", 1)[0] or "/"
+        if parent == folded:
+            return False
+        folded = parent
 
 
 def _link_folds() -> frozenset[str]:
@@ -2708,12 +2884,35 @@ def _floor_text(path: str, write: bool, tree: bool) -> str | None:
     if not write:
         return None
     forms = {form for _raw, form in pairs}
-    for bases, label in _scoped("floor-bases", lambda: [({_fold(folder), _fold(_rp_place(folder))}, label)
-                                                         for folder, label in floor_locations()]):
-        for base in bases:
-            if any(_match_base(form, base) is not None for form in forms):
-                return label
-    return None
+    exact, globs = _scoped("floor-bases", _floor_bases)
+    best = None
+    for form in forms:
+        current = form
+        while True:
+            hit = exact.get(current)
+            if hit and (best is None or hit < best):
+                best = hit
+            parent = current.rsplit("/", 1)[0] or "/"
+            if parent == current:
+                break
+            current = parent
+    for hit, base in globs:
+        if (best is None or hit < best) and any(_match_base(form, base) is not None for form in forms):
+            best = hit
+    return best[1] if best else None
+
+
+def _floor_bases() -> tuple[dict, list]:
+    """Miesta dna pre _floor_text: presné (cesta → (poradie, popis)) a so zástupnými znakmi."""
+    exact: dict[str, tuple[int, str]] = {}
+    globs: list[tuple[tuple[int, str], str]] = []
+    for index, (folder, label) in enumerate(floor_locations()):
+        for base in {_fold(folder), _fold(_rp_place(folder))}:
+            if _has_glob(base):
+                globs.append(((index, label), base))
+            else:
+                exact.setdefault(base, (index, label))
+    return exact, globs
 
 
 def _move_refusal(source: str) -> str | None:
@@ -2950,8 +3149,8 @@ def anchored_excludes(folder: str, prefix: str, dirs: list[str] | None = None, w
     # vynechá všetko pod ním (napr. Library/Preferences pokrýva Library/Preferences/<appka>.plist). Dôkaz: vzory sú zakotvené
     # a vynechaný priečinok sa neprehľadáva; nadradené miesto bez zástupných znakov a nie samotný koreň prenosu.
     folds = [_fold(d) for d in dirs]
-    covering = [f for f in folds if not _has_glob(f) and f != real and _under(f, real)]
-    dirs = [d for d, f in zip(dirs, folds) if not any(c != f and _under(f, c) for c in covering)]
+    covering = {f for f in folds if f != real and _under(f, real) and not _has_glob(f)}
+    dirs = [d for d, f in zip(dirs, folds) if f == "/" or not _covered(f.rsplit("/", 1)[0] or "/", covering)]
     for raw_area in dirs:
         area = _fold(raw_area)
         is_glob = _has_glob(area)
