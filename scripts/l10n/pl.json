@@ -3088,5 +3088,9 @@
  "Mazanie ešte beží": "Usuwanie jeszcze trwa",
  "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Jeśli zakończysz teraz, dokończony zostanie tylko bieżący element, a pozostałe zostaną na miejscu.",
  "Zastaviť a ukončiť": "Zatrzymaj i zakończ",
- "Počkajte, kým skončí mazanie.": "Poczekaj na zakończenie usuwania."
+ "Počkajte, kým skončí mazanie.": "Poczekaj na zakończenie usuwania.",
+ "Mazanie sa prerušilo pre chybu. Nespracované položky: %@": "Usuwanie przerwał błąd. Elementy nieprzetworzone: %@",
+ "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Zatrzymano. Folder „%@” usunięto tylko częściowo. Elementy usunięte w całości: %@ z %@",
+ "Z klávesnice zmažete natrvalo len skratkou %@.": "Z klawiatury usuniesz trwale tylko skrótem %@.",
+ "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Połączenie (junction) wskazuje na cały dysk lub folder systemowy, dlatego nie zostanie tu usunięte – usuń je w Eksploratorze plików."
 }

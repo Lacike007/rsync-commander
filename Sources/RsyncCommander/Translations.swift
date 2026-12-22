@@ -3973,6 +3973,7 @@ enum Translations {
         "Zastaviť a ukončiť": "Stop and Quit",
         "Kôš nie je k dispozícii": "The trash is not available",
         "Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?": "These items cannot be moved to the trash. Delete them permanently?",
+        "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Stopped. The folder “%@” was only partly deleted. Items deleted completely: %@ of %@",
     ]
     static let fr: [String: String] = [
         "Ďalej": "Suivant",
@@ -6435,6 +6436,7 @@ enum Translations {
         "Zastaviť a ukončiť": "Arrêter et quitter",
         "Kôš nie je k dispozícii": "La Corbeille n’est pas disponible",
         "Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?": "Ces éléments ne peuvent pas être placés dans la Corbeille. Les supprimer définitivement ?",
+        "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Arrêté. Le dossier « %@ » n’a été supprimé qu’en partie. Éléments entièrement supprimés : %@ sur %@",
     ]
     static let es: [String: String] = [
         "Ďalej": "Siguiente",
@@ -8897,6 +8899,7 @@ enum Translations {
         "Zastaviť a ukončiť": "Detener y salir",
         "Kôš nie je k dispozícii": "La papelera no está disponible",
         "Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?": "Estos ítems no se pueden mover a la papelera. ¿Eliminarlos permanentemente?",
+        "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Detenido. La carpeta «%@» solo se eliminó en parte. Elementos eliminados por completo: %@ de %@",
     ]
     static let cs: [String: String] = [
         "Ďalej": "Dále",
@@ -11359,6 +11362,7 @@ enum Translations {
         "Zastaviť a ukončiť": "Zastavit a ukončit",
         "Kôš nie je k dispozícii": "Koš není k dispozici",
         "Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?": "Tyto položky nelze přesunout do koše. Smazat je natrvalo?",
+        "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Zastaveno. Složka „%@“ je smazána jen částečně. Úplně smazané položky: %@ z %@",
     ]
     static let pl: [String: String] = [
         "Ďalej": "Dalej",
@@ -13821,6 +13825,7 @@ enum Translations {
         "Zastaviť a ukončiť": "Zatrzymaj i zakończ",
         "Kôš nie je k dispozícii": "Kosz jest niedostępny",
         "Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?": "Tych elementów nie można przenieść do kosza. Usunąć je trwale?",
+        "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Zatrzymano. Folder „%@” usunięto tylko częściowo. Elementy usunięte w całości: %@ z %@",
     ]
 
     static func table(_ language: String) -> [String: String] {

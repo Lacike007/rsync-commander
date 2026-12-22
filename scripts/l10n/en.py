@@ -2171,4 +2171,5 @@ EN = {
 "Zastaviť a ukončiť": "Stop and Quit",
 "Kôš nie je k dispozícii": "The trash is not available",
 "Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?": "These items cannot be moved to the trash. Delete them permanently?",
+"Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Stopped. The folder “%@” was only partly deleted. Items deleted completely: %@ of %@",
 }

@@ -718,6 +718,8 @@ Everything applies to the active pane. The same actions are in the right-click m
 
 When deleting you choose **Move to Trash** (can be undone) or **Delete Permanently** (cannot).
 Some network volumes have no Trash – only permanent deletion works there.
+When a move to the Trash fails, the app asks again before deleting permanently. Ordinary keys do not confirm that question
+(Enter and Esc cancel it): confirm it with the mouse, or from the keyboard with **⌥⌘⌫** (Linux and Windows **Ctrl+Shift+Delete**).
 Deleting runs in the background and you can keep browsing; if it takes longer, a small window shows the progress, with **Stop** (items not yet processed stay) and **Hide** (the status line keeps showing the progress).
 
 ### Overwrite and Delete

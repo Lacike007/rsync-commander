@@ -2596,6 +2596,10 @@ EN = {
     "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "If you quit now, only the item being processed is finished and the rest stay where they are.",
     "Zastaviť a ukončiť": "Stop and Quit",
     "Počkajte, kým skončí mazanie.": "Wait until deleting finishes.",
+    "Mazanie sa prerušilo pre chybu. Nespracované položky: %d": "Deleting was interrupted by an error. Items not processed: %d",
+    "Zastavené. Priečinok „%s“ je zmazaný len čiastočne. Celé zmazané položky: %d z %d": "Stopped. The folder “%s” was only partly deleted. Items deleted completely: %d of %d",
+    "Z klávesnice zmažete natrvalo len skratkou %s.": "From the keyboard, you can delete permanently only with the shortcut %s.",
+    "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "The junction points to a whole drive or a system folder, so it is not deleted here – delete it in File Explorer.",
 }
 
 
@@ -18575,13 +18579,69 @@ def com_apartment():
             ctypes.windll.ole32.CoUninitialize()
 
 
-def item_identity(path: str) -> tuple | None:
-    """Zariadenie, číslo položky a druh bez sledovania odkazov (aj spojení Windows); None = položka tam nie je."""
+def item_identity(path: str, parents: dict | None = None) -> tuple | None:
+    """Zariadenie, číslo položky a druh bez sledovania odkazov (aj spojení Windows) a za nimi zariadenie a číslo
+    nadradeného priečinka; None = položka tam nie je. `parents`: pamäť priečinkov pri veľa položkách."""
     try:
         info = os.lstat(path)
+        folder = os.path.dirname(os.path.abspath(path))
+        parent = parents.get(folder) if parents is not None else None
+        if parent is None:
+            found = os.stat(folder)
+            parent = (found.st_dev, found.st_ino)
+            if parents is not None:
+                parents[folder] = parent
     except (OSError, ValueError):
         return None
-    return info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode), getattr(info, "st_reparse_tag", 0)
+    return (info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode), getattr(info, "st_reparse_tag", 0), *parent)
+
+
+def item_identities(paths: list[str]) -> dict:
+    parents: dict = {}
+    return {path: item_identity(path, parents) for path in paths}
+
+
+def without_nested(paths: list[str]) -> list[str]:
+    """Bez položiek, ktorých priečinok je vybraný tiež (zmaže sa s ním). Odkaz či spojenie nad položkou sa neráta:
+    jeho zmazanie cieľ nezmaže."""
+    keys = {deletion_key(p): p for p in paths}
+
+    def real_folder(path: str) -> bool:
+        try:
+            info = os.lstat(path)
+        except OSError:
+            return False
+        return stat.S_ISDIR(info.st_mode) and not getattr(info, "st_reparse_tag", 0)
+    checked: dict = {}
+
+    def covered(key: str) -> bool:
+        for part in list(key_chain(key))[1:]:
+            if part in keys:
+                if part not in checked:
+                    checked[part] = real_folder(keys[part])
+                if checked[part]:
+                    return True
+        return False
+    return [p for p in paths if not covered(deletion_key(p))]
+
+
+def remove_trashed_folder(path: str, cancelled) -> bool:
+    """Priečinok z koša aj s obsahom (bez nástroja systému): odkazy sa nesledujú a Zastaviť platí aj vnútri.
+    False = zastavené."""
+    for _root, folders, files, descriptor in os.fwalk(path, topdown=False):
+        for name in files:
+            if cancelled():
+                return False
+            os.unlink(name, dir_fd=descriptor)
+        for name in folders:
+            if cancelled():
+                return False
+            if stat.S_ISLNK(os.stat(name, dir_fd=descriptor, follow_symlinks=False).st_mode):
+                os.unlink(name, dir_fd=descriptor)
+            else:
+                os.rmdir(name, dir_fd=descriptor)
+    os.rmdir(path)
+    return True
 
 
 def deletion_key(path: str) -> str:
@@ -18602,7 +18662,7 @@ class DeleteJob:
     """Jedno mazanie vo vlastnom vlákne. Zoznam ciest sa po potvrdení nemení. Vlákno nesiaha na okná ani neposiela signály:
     mení len tieto obyčajné premenné a okno si ich číta časovačom."""
 
-    def __init__(self, kind: str, paths: list[str], identities: dict | None = None) -> None:
+    def __init__(self, kind: str, paths: list[str], identities: dict | None = None, guard=None) -> None:
         self.kind = kind   # "trash", "permanent", "empty"
         self.paths = list(paths)
         self.identities = dict(identities) if identities is not None else None
@@ -18614,6 +18674,9 @@ class DeleteJob:
         self.stopped = False       # zastavené skôr, než sa spracovalo všetko
         self.cancel_event = threading.Event()
         self.finished = False
+        self.guard = guard                      # (cesta) -> smie sa ešte presunúť; volá sa vo vlákne tesne pred položkou
+        self.partial = ""                       # priečinok, v ktorom Zastaviť nechalo mazanie rozrobené
+        self.aborted = ""                       # neočakávaná chyba: ďalšie položky sa už neskúšali
         self.trash_folder: Path | None = None   # len "empty" mimo Windows
         self.left_in_trash = 0
         self.thread: threading.Thread | None = None
@@ -18639,21 +18702,28 @@ class DeleteJob:
             with com_apartment():
                 {"trash": self._trash, "permanent": self._permanent, "empty": self._empty}[self.kind]()
         except Exception as error:  # noqa: BLE001 – chyba vlákna sa ukáže, nikdy nevyzerá ako úspech
-            self.failed.append((self.current, f"{type(error).__name__}: {error}"))
+            self.aborted = f"{type(error).__name__}: {error}"
+            if self.kind != "empty" and self.processed < self.total:
+                self.failed.append((self.paths[self.processed], self.aborted))
+                self.processed += 1
+            elif self.kind == "empty":
+                self.failed.append((self.current, self.aborted))
         finally:
             self.finished = True
             ACTIVE_DELETIONS.discard(self)
 
     def _trash(self) -> None:
         if self.identities is None:
-            self.identities = {path: item_identity(path) for path in self.paths}
+            self.identities = item_identities(self.paths)
         for path in self.paths:
             if self.cancel_event.is_set():
                 self.stopped = True
                 return
             self.current = path
             try:
-                if move_to_trash_one(path):
+                if self.guard is not None and not self.guard(path):
+                    self.failed.append((path, T("medzitým sa zmenil, nezmazaný")))
+                elif move_to_trash_one(path):
                     self.succeeded.append(path)
                 else:
                     self.failed.append((path, ""))
@@ -18665,6 +18735,8 @@ class DeleteJob:
         """Rovnaké pravidlá ako „Prepísať a zmazať“ bez prepisovania (rsc_shred): odkaz a spojenie sa zmaže samo, do iného
         disku sa nevstupuje, každá položka sa tesne pred zmazaním overí."""
         companions: set[str] = set()
+        if self.identities is None:
+            self.identities = item_identities(self.paths)
         for path in self.paths:
             if self.cancel_event.is_set():
                 self.stopped = True
@@ -18673,26 +18745,41 @@ class DeleteJob:
             now = item_identity(path)
             if now is None and path in companions:
                 self.succeeded.append(path)   # „._meno“ zmizlo spolu so svojím súborom
-            elif now is None or (self.identities is not None and self.identities.get(path) != now):
+            elif now is None or self.identities.get(path) != now:
                 self.failed.append((path, T("medzitým sa zmenil, nezmazaný")))
-            elif stat.S_ISLNK(now[2]):
-                # Zmaže sa len odkaz sám, nech ukazuje kamkoľvek (aj na celý disk či domovský priečinok).
-                try:
-                    os.unlink(path)
-                    self.succeeded.append(path)
-                except OSError as error:
-                    self.failed.append((path, error.strerror or str(error)))
             else:
-                plan = rsc_shred.plan([path])
-                companions.update(plan.companions)
+                full = os.path.abspath(path)
+                approved, parent = now[:2], now[4:6]
+                if stat.S_ISLNK(now[2]):
+                    # Len odkaz sám, nech ukazuje kamkoľvek (aj na celý disk či domovský priečinok), cez overený priečinok.
+                    plan = rsc_shred.Plan(items=[rsc_shred.Item(full, "link", 0, *approved, parent)])
+                else:
+                    plan = rsc_shred.plan([path])
+                top = next((i for i in plan.items if i.path == full), None)
                 errors = list(plan.problems)
+                if top is not None and ((top.dev, top.ino) != approved or top.parent != parent):
+                    # Vymenené medzi overením a plánom: z plánu sa nezmaže nič.
+                    errors = [T("medzitým sa zmenil, nezmazaný")]
+                    plan = rsc_shred.Plan()
+                elif top is None:
+                    if now[3] == 0xA0000003:   # IO_REPARSE_TAG_MOUNT_POINT: odmietnuté pre cieľ spojenia
+                        errors = [T("Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.")]
+                    elif not errors:
+                        errors = [T("medzitým sa zmenil, nezmazaný")]
+                    plan = rsc_shred.Plan()
+                companions.update(plan.companions)
+                removed = 0
                 for item in plan.items:
                     # Zastaviť platí aj vnútri veľkého priečinka (po súbore): čo sa nezmazalo, ostane.
                     if self.cancel_event.is_set():
                         self.stopped = True
+                        if removed:
+                            self.partial = path
                         return
                     self.current = item.path
-                    errors += rsc_shred.run(rsc_shred.Plan(items=[item]), overwrite=False)[0]
+                    failed = rsc_shred.run(rsc_shred.Plan(items=[item]), overwrite=False)[0]
+                    removed += not failed
+                    errors += failed
                 if errors:
                     self.failed.append((path, "; ".join(errors[:3])))
                 else:
@@ -18740,7 +18827,8 @@ class DeleteJob:
                 target = folder / part / name
                 try:
                     if target.is_dir() and not target.is_symlink():
-                        shutil.rmtree(target)
+                        if not remove_trashed_folder(str(target), self.cancel_event.is_set):
+                            break
                     else:
                         target.unlink()
                 except OSError as error:
@@ -18763,6 +18851,11 @@ def delete_title(kind: str) -> str:
 
 def delete_result_text(job: DeleteJob) -> str:
     done = len(job.succeeded)
+    if job.aborted and job.kind != "empty":
+        return T("Mazanie sa prerušilo pre chybu. Nespracované položky: %d") % (job.total - job.processed)
+    if job.partial:
+        return T("Zastavené. Priečinok „%s“ je zmazaný len čiastočne. Celé zmazané položky: %d z %d") % (
+            os.path.basename(job.partial.rstrip("/\\")), done, job.total)
     if job.kind == "empty":
         if job.stopped:
             return T("Vysypávanie koša sa zastavilo – časť položiek v ňom ostala.")
@@ -18842,6 +18935,43 @@ class DeleteProgressDialog(QDialog):
         self.hide_button.setText(T("Zavrieť"))
 
 
+class PermanentDeleteBox(QMessageBox):
+    """Otázka, ktorá môže vyskočiť, kým používateľ pracuje v paneloch: bežné klávesy (šípky, Tab, medzerník, Enter) ju
+    nikdy nepotvrdia. Enter a Esc = Zrušiť; natrvalo len myšou (čítačka obrazovky: stlačením tlačidla) alebo skratkou
+    Ctrl+Shift+Delete (samotné Delete maže v paneloch). Tlačidlo sa zapne až po chvíľke, aby ho netrafil rozbehnutý klik."""
+
+    ARM_MS = 800
+
+    def __init__(self, text: str, parent: QWidget) -> None:
+        super().__init__(QMessageBox.Icon.Warning, T("Kôš nie je k dispozícii"), text, parent=parent)
+        self.setInformativeText(T("Z klávesnice zmažete natrvalo len skratkou %s.") % "Ctrl+Shift+Delete")
+        self.delete_button = self.addButton(T("Zmazať natrvalo"), QMessageBox.ButtonRole.DestructiveRole)
+        self.cancel_button = self.addButton(QMessageBox.StandardButton.Cancel)
+        self.delete_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.delete_button.setAutoDefault(False)
+        self.delete_button.setEnabled(False)
+        self.setDefaultButton(self.cancel_button)
+        self.setEscapeButton(self.cancel_button)
+        self.arm_timer = QTimer(self)
+        self.arm_timer.setSingleShot(True)
+        self.arm_timer.timeout.connect(self._arm)
+        self.arm_timer.start(self.ARM_MS)
+
+    def _arm(self) -> None:
+        self.delete_button.setEnabled(True)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        key = event.key()
+        if key in (Qt.Key.Key_Escape, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.cancel_button.click()
+        elif (key == Qt.Key.Key_Delete and not event.isAutoRepeat()
+              and event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+              == Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
+            if self.delete_button.isEnabled():
+                self.delete_button.click()
+        event.accept()   # nič iné: ani písmená (skratky tlačidiel), ani samotné Delete
+
+
 class Deletions(QObject):
     """Spoločné pre panely, „Čo zaberá miesto“, duplicity a vysypanie koša: spúšťa mazania na pozadí, ukazuje priebeh,
     po skončení raz obnoví dotknuté panely a ohlási výsledok."""
@@ -18851,6 +18981,8 @@ class Deletions(QObject):
         self.window_ = window
         self.entries: list[dict] = []
         self.pending_callbacks = 0
+        self.quitting = False   # appka končí: žiadne ďalšie otázky ani nové mazania
+        self.question: QMessageBox | None = None   # otvorená otázka na zmazanie natrvalo (pre testy)
         self.timer = QTimer(self)
         self.timer.setInterval(DELETE_TICK_MS)
         self.timer.timeout.connect(self._tick)
@@ -18895,7 +19027,8 @@ class Deletions(QObject):
     def _emptying(self) -> bool:
         return any(job.kind == "empty" for job in self.jobs)
 
-    def trash(self, paths: list[str], host: QWidget | None = None, offer_permanent: bool = False, finished=None) -> bool:
+    def trash(self, paths: list[str], host: QWidget | None = None, offer_permanent: bool = False, finished=None,
+              identities: dict | None = None, guard=None) -> bool:
         """Presun do koša. Po skončení sa pri `offer_permanent` raz spýta na zmazanie neúspešných natrvalo.
         `finished(zmazané, neúspešné)` sa zavolá úplne na konci. False = nič sa nespustilo."""
         host = host or self.window_
@@ -18906,17 +19039,23 @@ class Deletions(QObject):
         free = self._free(paths, host)
         if not free:
             return False
-        self._start(DeleteJob("trash", free), host, lambda job: self._after_trash(job, host, offer_permanent, finished))
+        if identities is not None:
+            identities = {p: identities.get(p) for p in free}
+        self._start(DeleteJob("trash", free, identities, guard), host,
+                    lambda job: self._after_trash(job, host, offer_permanent, finished))
         return True
 
     def _free(self, paths: list[str], host: QWidget) -> list[str]:
         """Bez ciest, ktoré práve spracúva iné mazanie."""
+        if self.quitting:
+            return []
         busy = self._busy()
-        free = [p for p in dict.fromkeys(paths) if not self.is_busy(p, busy)]
+        unique = without_nested(list(dict.fromkeys(paths)))
+        free = [p for p in unique if not self.is_busy(p, busy)]
         if not free:
             QMessageBox.warning(host, T("Mazanie"), T("Tieto položky sa už mažú."))
-        elif len(free) < len(dict.fromkeys(paths)):
-            self.window_.status(T("Položky, ktoré sa už mažú, sa vynechali: %d") % (len(dict.fromkeys(paths)) - len(free)))
+        elif len(free) < len(unique):
+            self.window_.status(T("Položky, ktoré sa už mažú, sa vynechali: %d") % (len(unique) - len(free)))
         return free
 
     def empty(self) -> bool:
@@ -18938,26 +19077,27 @@ class Deletions(QObject):
             if finished is not None:
                 finished(removed, failed)
         failed = [path for path, _text in job.failed]
-        if not offer_permanent or not failed:
+        if job.aborted:
+            self.window_.warn(T("Nepodarilo sa"), delete_result_text(job) + "\n\n" + job.aborted[:600])
+        if not offer_permanent or not failed or job.aborted:
             report(job.succeeded, failed)
             return
         # Napr. na disku bez koša (USB kľúč, sieťový disk): natrvalo len po ďalšom potvrdení.
         names = "\n".join("• " + os.path.basename(p) for p in failed[:8]) + ("\n…" if len(failed) > 8 else "")
-        box = QMessageBox(QMessageBox.Icon.Warning, T("Kôš nie je k dispozícii"),
-                          T("Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?") + "\n\n" + names,
-                          parent=host if host.isVisible() else self.window_)
-        go = box.addButton(T("Zmazať natrvalo"), QMessageBox.ButtonRole.DestructiveRole)
-        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(cancel)
-        box.setEscapeButton(cancel)
+        box = PermanentDeleteBox(T("Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?") + "\n\n" + names,
+                                 host if host.isVisible() else self.window_)
+        self.question = box
         box.exec()
-        free = self._free(failed, self.window_) if box.clickedButton() is go else []
+        self.question = None
+        free = self._free(failed, self.window_) if box.clickedButton() is box.delete_button and not self.quitting else []
         if not free:
             report(job.succeeded, failed)
             return
 
         def after(second: DeleteJob) -> None:
-            if second.failed:
+            if second.aborted:
+                self.window_.warn(T("Nepodarilo sa"), delete_result_text(second) + "\n\n" + second.aborted[:600])
+            elif second.failed:
                 self.window_.warn(T("Nepodarilo sa"), "\n".join(f"{os.path.basename(p)}: {text}" for p, text in second.failed)[:800])
             report(job.succeeded + second.succeeded, [p for p in failed if p not in set(second.succeeded)])
         self._start(DeleteJob("permanent", free, job.identities), self.window_, after)
@@ -19026,7 +19166,8 @@ class Deletions(QObject):
 
         def call() -> None:
             try:
-                entry["callback"](job)
+                if not self.quitting:
+                    entry["callback"](job)
             finally:
                 self.pending_callbacks -= 1
         QTimer.singleShot(0, call)
@@ -19044,6 +19185,9 @@ class Deletions(QObject):
 
     def stop_all(self, seconds: float = DELETE_QUIT_WAIT) -> None:
         """Ukončenie appky: ďalšie položky sa nezačnú, na rozrobenú sa chvíľu počká."""
+        self.quitting = True
+        if self.question is not None:
+            self.question.reject()
         self.timer.stop()
         for entry in self.entries:
             entry["job"].cancel()
@@ -19266,6 +19410,16 @@ class SpaceDialog(QDialog):
         super().done(result)
 
 
+def duplicate_unchanged(item) -> bool:
+    """Položka z hľadania duplicít (cesta, veľkosť, čas[, zariadenie, číslo]) je stále ten istý nezmenený súbor."""
+    try:
+        info = os.lstat(item[0])
+    except OSError:
+        return False
+    return (stat.S_ISREG(info.st_mode) and info.st_size == item[1] and int(info.st_mtime) == int(item[2])
+            and (len(item) < 5 or (info.st_dev, info.st_ino) == (item[3], item[4])))
+
+
 class DuplicatesDialog(QDialog):
     found = Signal(int, object)
     progressed = Signal(int, str)
@@ -19452,6 +19606,21 @@ class DuplicatesDialog(QDialog):
         self.target = (os.path.dirname(path), os.path.basename(path))
         self.accept()
 
+    @staticmethod
+    def stale_groups(groups: list, marked: set, busy) -> str:
+        """Prečo sa mazať nesmie: "busy" = v skupine neostáva súbor, ktorý práve nemaže iné mazanie; "changed" =
+        označený sa zmenil alebo v skupine neostal nezmenený neoznačený súbor; "" = v poriadku."""
+        for group in groups:
+            chosen = [item for item in group if item[0] in marked]
+            if not chosen:
+                continue
+            others = [item for item in group if item[0] not in marked and not busy(item[0])]
+            if not others:
+                return "busy"
+            if not all(duplicate_unchanged(item) for item in chosen) or not any(duplicate_unchanged(item) for item in others):
+                return "changed"
+        return ""
+
     def trash(self) -> None:
         if self.deleting:
             return
@@ -19475,22 +19644,22 @@ class DuplicatesDialog(QDialog):
         box.setEscapeButton(cancel)
         self.trash_box = box   # pre testy
         box.exec()
+        if box.clickedButton() is not go and (shred is None or box.clickedButton() is not shred):
+            return
+        # Kým bola otázka otvorená, mohol sa zoznam zmeniť (iné okno, iná appka, iné mazanie).
+        groups = [[tuple(item) for item in g] for g in self.groups]
+        marked = set(self.marked)
+        busy = deletions._busy()
+        stale = self.stale_groups(groups, marked, lambda path: deletions.is_busy(path, busy))
+        if stale:
+            if stale == "busy":
+                QMessageBox.warning(self, T("V niektorej skupine sú označené všetky súbory"),
+                                    T("Aspoň jeden súbor z každej skupiny musí ostať. Odznačte ho a skúste znova."))
+            else:
+                plain_warning(self, T("medzitým sa zmenil, nezmazaný"), "")
+            return
         if shred is not None and box.clickedButton() is shred:
             paths = sorted(self.marked)
-
-            def unchanged(item) -> bool:
-                try:
-                    info = os.lstat(item[0])
-                except OSError:
-                    return False
-                return (stat.S_ISREG(info.st_mode) and info.st_size == item[1] and int(info.st_mtime) == int(item[2])
-                        and (len(item) < 5 or (info.st_dev, info.st_ino) == (item[3], item[4])))
-            for group in self.groups:
-                if any(item[0] in self.marked for item in group) and (
-                        not all(unchanged(item) for item in group if item[0] in self.marked)
-                        or not any(unchanged(item) for item in group if item[0] not in self.marked)):
-                    plain_warning(self, T("medzitým sa zmenil, nezmazaný"), "")
-                    return
 
             def reloaded() -> None:
                 gone = {path for path in paths if not os.path.lexists(path)}
@@ -19504,8 +19673,15 @@ class DuplicatesDialog(QDialog):
                     main.right.reload()
             ShredDialog.start(self.parent(), paths, reloaded)
             return
-        if box.clickedButton() is not go:
-            return
+
+        group_of = {item[0]: group for group in groups for item in group}
+
+        def still_safe(path: str) -> bool:
+            """Vo vlákne mazania, tesne pred presunom: označený sa nezmenil a z jeho skupiny stále ostáva súbor."""
+            group = group_of[path]
+            return (all(duplicate_unchanged(item) for item in group if item[0] == path)
+                    and any(duplicate_unchanged(item) for item in group if item[0] not in marked))
+
         def finished(removed: list[str], failed: list[str]) -> None:
             self.deleting = False
             gone = set(removed)
@@ -19518,7 +19694,7 @@ class DuplicatesDialog(QDialog):
             if failed:
                 self.status.setText(T("Do koša sa nepodarilo presunúť: %d") % len(failed))
         paths = [item[0] for group in self.groups for item in group if item[0] in self.marked]
-        if deletions.trash(paths, host=self, finished=finished):
+        if deletions.trash(paths, host=self, finished=finished, guard=still_safe):
             self.deleting = True
             self._lock_marks()
             self.update_buttons()
@@ -22047,7 +22223,7 @@ def device_work_running(window) -> bool:
     """Beží v hlavnom okne prenos alebo „Prepísať a zmazať“? Stráž vymazania a premenovania zariadenia – kontroluje sa pri
     otvorení dialógu aj znova tesne pred spustením (medzitým sa mohol rozbehnúť prenos, napr. z plánovača)."""
     transfers = getattr(window, "transfers", None)
-    return bool(transfers is not None and (transfers.busy or transfers.working))
+    return bool(transfers is not None and (transfers.busy or transfers.working or transfers.delete_jobs()))
 
 
 def work_wait_text(tasks: list, transfers_running: bool = False) -> str:
@@ -22070,7 +22246,10 @@ def device_work_text(window) -> str:
     if transfers is None:
         return T("Počkajte, kým skončí prebiehajúci prenos.")
     shred = any(t.active for t in transfers.shred_tasks)
-    return work_wait_text([t for t in transfers.media_tasks if t.active], bool(transfers.busy or shred))
+    tasks = [t for t in transfers.media_tasks if t.active]
+    if not (transfers.busy or shred or tasks) and transfers.delete_jobs():
+        tasks = transfers.delete_jobs()
+    return work_wait_text(tasks, bool(transfers.busy or shred))
 
 
 class RenameVolumeDialog(QDialog):
@@ -30668,6 +30847,8 @@ class MainWindow(QMainWindow):
             self.cloud_delete(pane, entries)
             return
         names = "\n".join("• " + e.name for e in entries[:8]) + ("\n…" if len(entries) > 8 else "")
+        # Čo presne sa schvaľuje: zisťuje sa pred otázkou, neskoršie zmazanie natrvalo to porovná.
+        approved = None if pane.remote else item_identities([e.path for e in entries])
         box = QMessageBox(QMessageBox.Icon.Warning, T("Zmazať položky (%d)?") % len(entries),
                           (T("Na serveri sa zmažú natrvalo:") if pane.remote else T("Položky pôjdu do koša.")) + "\n\n" + names,
                           parent=self)
@@ -30697,7 +30878,7 @@ class MainWindow(QMainWindow):
                 pane.reload()
             self._ssh_async(host, "rm -rf -- " + " ".join(self._remote_arg(p) for p in paths), deleted)
             return
-        self.deletions.trash([e.path for e in entries], offer_permanent=True)
+        self.deletions.trash([e.path for e in entries], offer_permanent=True, identities=approved)
 
     # Kôš
 

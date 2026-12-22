@@ -2902,7 +2902,11 @@
 "Mazanie ešte beží": "La suppression est encore en cours",
 "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Si vous quittez maintenant, seul l’élément en cours est terminé et les autres restent à leur place.",
 "Zastaviť a ukončiť": "Arrêter et quitter",
-"Počkajte, kým skončí mazanie.": "Attendez la fin de la suppression."
+"Počkajte, kým skončí mazanie.": "Attendez la fin de la suppression.",
+"Mazanie sa prerušilo pre chybu. Nespracované položky: %@": "La suppression a été interrompue par une erreur. Éléments non traités : %@",
+"Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Arrêté. Le dossier « %@ » n’a été supprimé qu’en partie. Éléments entièrement supprimés : %@ sur %@",
+"Z klávesnice zmažete natrvalo len skratkou %@.": "Au clavier, la suppression définitive n’est possible qu’avec le raccourci %@.",
+"Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "La jonction pointe vers un disque entier ou un dossier système, elle n’est donc pas supprimée ici – supprimez-la dans l’Explorateur de fichiers."
 },
 "es": {
 "Zvuk a video": "Audio y vídeo",
@@ -5807,7 +5811,11 @@
 "Mazanie ešte beží": "La eliminación sigue en curso",
 "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Si sale ahora, solo se terminará el elemento en curso y los demás se quedarán donde están.",
 "Zastaviť a ukončiť": "Detener y salir",
-"Počkajte, kým skončí mazanie.": "Espere a que termine la eliminación."
+"Počkajte, kým skončí mazanie.": "Espere a que termine la eliminación.",
+"Mazanie sa prerušilo pre chybu. Nespracované položky: %@": "La eliminación se interrumpió por un error. Elementos sin procesar: %@",
+"Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Detenido. La carpeta «%@» solo se eliminó en parte. Elementos eliminados por completo: %@ de %@",
+"Z klávesnice zmažete natrvalo len skratkou %@.": "Con el teclado, solo se puede eliminar definitivamente con el atajo %@.",
+"Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "La unión apunta a un disco entero o a una carpeta del sistema, por eso no se elimina aquí: elimínela en el Explorador de archivos."
 },
 "cs": {
 "Zvuk a video": "Zvuk a video",
@@ -8712,7 +8720,11 @@
 "Mazanie ešte beží": "Mazání ještě běží",
 "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Pokud appku ukončíte teď, dokončí se už jen právě zpracovávaná položka a ostatní zůstanou na místě.",
 "Zastaviť a ukončiť": "Zastavit a ukončit",
-"Počkajte, kým skončí mazanie.": "Počkejte, až skončí mazání."
+"Počkajte, kým skončí mazanie.": "Počkejte, až skončí mazání.",
+"Mazanie sa prerušilo pre chybu. Nespracované položky: %@": "Mazání přerušila chyba. Nezpracované položky: %@",
+"Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Zastaveno. Složka „%@“ je smazána jen částečně. Úplně smazané položky: %@ z %@",
+"Z klávesnice zmažete natrvalo len skratkou %@.": "Z klávesnice smažete natrvalo jen zkratkou %@.",
+"Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Spojení (junction) ukazuje na celý disk nebo systémovou složku, proto se tu nesmaže – smažte ho v Průzkumníku."
 },
 "pl": {
 "Zvuk a video": "Dźwięk i wideo",
@@ -11617,6 +11629,10 @@
 "Mazanie ešte beží": "Usuwanie jeszcze trwa",
 "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Jeśli zakończysz teraz, dokończony zostanie tylko bieżący element, a pozostałe zostaną na miejscu.",
 "Zastaviť a ukončiť": "Zatrzymaj i zakończ",
-"Počkajte, kým skončí mazanie.": "Poczekaj na zakończenie usuwania."
+"Počkajte, kým skončí mazanie.": "Poczekaj na zakończenie usuwania.",
+"Mazanie sa prerušilo pre chybu. Nespracované položky: %@": "Usuwanie przerwał błąd. Elementy nieprzetworzone: %@",
+"Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Zatrzymano. Folder „%@” usunięto tylko częściowo. Elementy usunięte w całości: %@ z %@",
+"Z klávesnice zmažete natrvalo len skratkou %@.": "Z klawiatury usuniesz trwale tylko skrótem %@.",
+"Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Połączenie (junction) wskazuje na cały dysk lub folder systemowy, dlatego nie zostanie tu usunięte – usuń je w Eksploratorze plików."
 }
 }

@@ -318,10 +318,53 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
         }
     }
 
+    /// Súbor má stále veľkosť a čas zmeny z hľadania.
+    static func unchanged(_ file: Duplicates.File) -> Bool {
+        guard let values = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return false }
+        return Int64(values.fileSize ?? -1) == file.size && (values.contentModificationDate ?? .distantPast) == file.modified
+    }
+
+    /// Zoznam mohol zostarnúť: každý označený súbor musí byť nezmenený a z jeho skupiny musí ostať nezmenený
+    /// neoznačený súbor, ktorý práve nemaže iné mazanie.
+    static func stale(_ groups: [[Duplicates.File]], marked: Set<String>, busy: (String) -> Bool) -> Bool {
+        groups.contains { group in
+            group.contains { marked.contains($0.path) }
+                && (group.contains { marked.contains($0.path) && !unchanged($0) }
+                    || !group.contains { !marked.contains($0.path) && !busy($0.path) && unchanged($0) })
+        }
+    }
+
+    private func refuse(_ message: String, _ detail: String = "") {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = detail
+        alert.addButton(withTitle: "OK")
+        alert.beginSheetModal(for: panel)
+    }
+
     func trashMarked() {
         guard !deleting else { return }
+        // Kým bola otázka otvorená, mohol sa zoznam zmeniť (iné okno, iná appka, iné mazanie).
+        let busy = Deletions.busyFilter()
+        if Self.wouldLoseGroup(groups.map { $0.map(\.path) }, marked: marked, busy: busy) {
+            refuse(L("V niektorej skupine sú označené všetky súbory"), L("Aspoň jeden súbor z každej skupiny musí ostať. Odznačte ho a skúste znova."))
+            return
+        }
+        if Self.stale(groups, marked: marked, busy: busy) {
+            refuse(L("medzitým sa zmenil, nezmazaný"))
+            return
+        }
         let paths = groups.flatMap { $0.map(\.path) }.filter { marked.contains($0) }
-        let started = Deletions.trash(paths, host: panel, offerPermanent: false) { [weak self] removed, failed in
+        let snapshot = groups, chosen = marked
+        // Vo vlákne mazania, tesne pred každým súborom: nezmenil sa a z jeho skupiny stále ostáva súbor.
+        var groupOf: [String: [Duplicates.File]] = [:]
+        for group in snapshot { for file in group { groupOf[file.path] = group } }
+        let stillSafe: (String) -> Bool = { path in
+            guard let group = groupOf[path] else { return false }
+            return group.contains { $0.path == path && Self.unchanged($0) }
+                && group.contains { !chosen.contains($0.path) && Self.unchanged($0) }
+        }
+        let started = Deletions.trash(paths, host: panel, offerPermanent: false, guardItem: stillSafe) { [weak self] removed, failed in
             guard let self else { return }
             self.deleting = false
             let gone = Set(removed)
@@ -370,21 +413,8 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
                     busy.beginSheetModal(for: self.panel)
                     return
                 }
-                // Zoznam mohol zostarnúť: každý označený súbor musí mať stále veľkosť a čas zmeny z hľadania
-                // a z každej skupiny musí ostať existujúci neoznačený súbor.
-                func unchanged(_ file: Duplicates.File) -> Bool {
-                    guard let values = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return false }
-                    return Int64(values.fileSize ?? -1) == file.size && (values.contentModificationDate ?? .distantPast) == file.modified
-                }
-                let stale = self.groups.contains { group in
-                    group.contains { self.marked.contains($0.path) && !unchanged($0) }
-                        || (group.contains { self.marked.contains($0.path) } && !group.contains { !self.marked.contains($0.path) && unchanged($0) })
-                }
-                if stale {
-                    let warn = NSAlert()
-                    warn.messageText = L("medzitým sa zmenil, nezmazaný")
-                    warn.addButton(withTitle: "OK")
-                    warn.beginSheetModal(for: self.panel)
+                if Self.stale(self.groups, marked: self.marked, busy: Deletions.busyFilter()) {
+                    self.refuse(L("medzitým sa zmenil, nezmazaný"))
                     return
                 }
                 DispatchQueue.main.async {

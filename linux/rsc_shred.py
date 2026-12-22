@@ -352,21 +352,27 @@ def _overwrite(parent: _Parent, item: Item, progress: Callable[[int], None], can
         os.close(fd)
 
 
-def _remove(parent: _Parent, item: Item) -> None:
-    """Overí, že meno v priečinku je stále tá istá položka, premenuje ju na náhodné meno (pôvodné meno neostane
-    v adresári) a zmaže."""
+def _remove(parent: _Parent, item: Item, scrub: bool = True) -> None:
+    """Overí, že meno v priečinku je stále tá istá položka (zariadenie + inode, aj pri odkaze), a zmaže ju. scrub
+    (prepisovanie): predtým ju premenuje na náhodné meno, aby pôvodné meno neostalo v adresári. Bez neho (obyčajné
+    zmazanie) sa maže pod pôvodným menom – prerušené mazanie tak nenechá súbory s náhodnými menami."""
     st = parent.lstat(parent.name)
+    changed = T(CHANGED) if scrub else T("medzitým sa zmenil, nezmazaný")
     if item.kind == "link":
-        if not (stat.S_ISLNK(st.st_mode) or _is_reparse(st)):
-            raise OSError(T(CHANGED))
+        if not (stat.S_ISLNK(st.st_mode) or _is_reparse(st)) or not _same(st, item):
+            raise OSError(changed)
     elif not _same(st, item) or stat.S_ISLNK(st.st_mode):
-        raise OSError(T(CHANGED))
-    target = parent.random_name()
-    parent.check_again(item)
-    parent.rename(parent.name, target)
+        raise OSError(changed)
     is_dir = item.kind == "dir"
     if item.kind == "link" and _is_reparse(st) and stat.S_ISDIR(st.st_mode):
         is_dir = True   # Windows: spojenie (junction) na priečinok sa maže ako priečinok, cieľ ostane
+    if not scrub:
+        parent.check_again(item)
+        parent.unlink(parent.name, is_dir)
+        return
+    target = parent.random_name()
+    parent.check_again(item)
+    parent.rename(parent.name, target)
     try:
         parent.unlink(target, is_dir)
     except BaseException:
@@ -414,7 +420,7 @@ def run(the_plan: Plan, progress: Callable[[int, str], None] | None = None,
                     errors.append(f"{item.path}: {error.strerror or error}")
                     return errors, item.path
             # Odkaz, špeciálny súbor, druhé meno pevného odkazu: zmaže sa len meno, obsah sa neprepisuje.
-            _remove(parent, item)
+            _remove(parent, item, scrub=overwrite)
         except OSError as error:
             errors.append(f"{item.path}: {error.strerror or error}")
         finally:

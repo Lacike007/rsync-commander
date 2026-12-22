@@ -3088,5 +3088,9 @@
  "Mazanie ešte beží": "Mazání ještě běží",
  "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Pokud appku ukončíte teď, dokončí se už jen právě zpracovávaná položka a ostatní zůstanou na místě.",
  "Zastaviť a ukončiť": "Zastavit a ukončit",
- "Počkajte, kým skončí mazanie.": "Počkejte, až skončí mazání."
+ "Počkajte, kým skončí mazanie.": "Počkejte, až skončí mazání.",
+ "Mazanie sa prerušilo pre chybu. Nespracované položky: %@": "Mazání přerušila chyba. Nezpracované položky: %@",
+ "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Zastaveno. Složka „%@“ je smazána jen částečně. Úplně smazané položky: %@ z %@",
+ "Z klávesnice zmažete natrvalo len skratkou %@.": "Z klávesnice smažete natrvalo jen zkratkou %@.",
+ "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Spojení (junction) ukazuje na celý disk nebo systémovou složku, proto se tu nesmaže – smažte ho v Průzkumníku."
 }

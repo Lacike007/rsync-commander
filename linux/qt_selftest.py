@@ -802,6 +802,8 @@ answers["box"] = None
 check(time.monotonic() - _began < 0.5 and window.deletions.active and not progress_windows(),
       "mazanie: volanie nečaká na koniec a okno priebehu ešte nie je")
 check(window.deletions.affects(str(_slow)) and not window.deletions.affects(str(_other)), "mazanie: dotknutý je len priečinok, v ktorom sa maže")
+check(rc.device_work_running(window) and rc.device_work_text(window) == rc.T("Počkajte, kým skončí mazanie."),
+      "mazanie: formátovanie a menovka disku čakajú, kým skončí")
 check(not window.deletions.trash([slow_files[-1]]) and not window.deletions.trash([str(_slow)]),
       "mazanie: tá istá cesta ani priečinok nad ňou sa nezačne mazať druhýkrát")
 check(wait(lambda: progress_windows(), 3), "mazanie: po pol sekunde sa ukáže nemodálne okno priebehu")
@@ -866,10 +868,11 @@ _replace = [False]
 
 def del_box_exec(self):
     _boxes.append((self.text(), self.defaultButton().text() if self.defaultButton() else "", [b.text() for b in self.buttons()]))
-    if _replace[0]:   # kým je otázka otvorená, súbor nahradí priečinok s rovnakým menom
-        os.remove(_locked[1])
-        os.mkdir(_locked[1])
-        Path(_locked[1], "keep.txt").write_bytes(b"x")
+    if _replace[0]:   # kým je otázka otvorená, súbor nahradí iný súbor s rovnakým menom
+        Path(_locked[1] + ".new").write_bytes(b"another file")
+        os.replace(_locked[1] + ".new", _locked[1])
+    if hasattr(self, "delete_button"):
+        self._arm()   # čakanie pred zapnutím tlačidla preveruje samostatný test okna
     for button in self.buttons():
         if (self.standardButton(button) == QMessageBox.StandardButton.Cancel) == (_press[0] == "cancel"):
             button.click()
@@ -891,18 +894,160 @@ _warned: list = []
 _real_warn = window.warn
 window.warn = lambda title, text="": _warned.append(text)
 window.deletions.trash(_locked, offer_permanent=True, finished=lambda r, f: _results.append((r, f)))
-check(wait(lambda: _results, 10) and not os.path.exists(_locked[0]) and os.path.exists(os.path.join(_locked[1], "keep.txt"))
+check(wait(lambda: _results, 10) and not os.path.exists(_locked[0]) and Path(_locked[1]).read_bytes() == b"another file"
       and _results[0] == ([_locked[0]], [_locked[1]]) and len(_warned) == 1,
       f"mazanie: po potvrdení natrvalo; medzitým nahradená položka sa nezmaže ({_results})")
 check(all(map(os.path.exists, safe_files)), "mazanie: odkaz vnútri sa nesledoval, cieľ ostal")
-QMessageBox.exec = _patched_exec
 window.warn = _real_warn
+_replace[0] = False
 if not WIN:
     os.symlink(_safe, _mixed / "locked link")
     _results.clear()
     window.deletions.trash([str(_mixed / "locked link")], offer_permanent=True, finished=lambda r, f: _results.append((r, f)))
     check(wait(lambda: _results, 10) and not os.path.lexists(_mixed / "locked link") and all(map(os.path.exists, safe_files)),
           "mazanie: označený odkaz sa zmaže sám, cieľ ostane")
+QMessageBox.exec = _patched_exec
+
+# Skutočná otázka na zmazanie natrvalo: bežné klávesy ju nikdy nepotvrdia
+def real_question(keys, armed=True):
+    """Otvorí okno (nie exec), pošle klávesy tomu, čo má práve zameranie, a vráti, či sa stlačilo „Zmazať natrvalo“."""
+    box = rc.PermanentDeleteBox("made-up list", window)
+    clicked: list = []
+    box.buttonClicked.connect(clicked.append)
+    box.show()
+    box.activateWindow()
+    box.cancel_button.setFocus()
+    wait(lambda: False, 0.05)
+    if armed:
+        check(wait(box.delete_button.isEnabled, 3), "otázka: tlačidlo sa po chvíľke zapne")
+    for key, modifiers in keys:
+        if not box.isVisible():
+            break
+        QTest.keyClick(QApplication.focusWidget() or box, key, modifiers)
+    result = (box.delete_button in clicked, box.cancel_button in clicked)
+    box.close()
+    return result
+
+
+_none = Qt.KeyboardModifier.NoModifier
+_ctrl = Qt.KeyboardModifier.ControlModifier
+_both = _ctrl | Qt.KeyboardModifier.ShiftModifier
+_K = Qt.Key
+_navigation = [(k, _none) for k in (_K.Key_Left, _K.Key_Right, _K.Key_Up, _K.Key_Down, _K.Key_Tab, _K.Key_Backtab, _K.Key_Delete,
+                                     _K.Key_Backspace, _K.Key_PageDown, _K.Key_Home, _K.Key_Y, _K.Key_Z)]
+_navigation += [(_K.Key_Delete, _ctrl), (_K.Key_Delete, Qt.KeyboardModifier.ShiftModifier)]
+for _move in (_K.Key_Left, _K.Key_Right, _K.Key_Up, _K.Key_Down, _K.Key_Tab, _K.Key_Backtab):
+    check(not real_question([(_move, _none), (_K.Key_Space, _none)])[0] and not real_question([(_move, _none), (_K.Key_Return, _none)])[0],
+          f"otázka: {_move.name} a potom medzerník či Enter nič nezmaže")
+check(real_question(_navigation) == (False, False), "otázka: navigačné klávesy nestlačia nič")
+for _key in (_K.Key_Return, _K.Key_Enter, _K.Key_Escape):
+    check(real_question([(_key, _none)]) == (False, True), f"otázka: {_key.name} = Zrušiť")
+check(real_question([(_K.Key_Delete, _both)]) == (True, False), "otázka: Ctrl+Shift+Delete zmaže")
+check(real_question([(_K.Key_Delete, _both)], armed=False) == (False, False), "otázka: hneď po otvorení nezmaže ani skratka")
+
+# Obyčajné zmazanie nepremenúva, vnorený výber, rozrobený priečinok, chyba úlohy, výmena pod rukami
+import rsc_shred  # noqa: E402
+
+
+def run_job(job):
+    job.start()
+    job.thread.join(20)
+    return job
+
+
+_nest, nest_files = made_up("nested", 3)
+check(rc.without_nested([nest_files[0], str(_nest), nest_files[1]]) == [str(_nest)], "vnorený výber: ostane len priečinok")
+if not WIN:
+    os.symlink(_nest, del_base / "nest link")
+    _through = str(del_base / "nest link" / os.path.basename(nest_files[0]))
+    check(rc.without_nested([str(del_base / "nest link"), _through]) == [str(del_base / "nest link"), _through],
+          "vnorený výber: odkaz nad položkou sa neráta")
+
+_partial, partial_files = made_up("partial", 5)
+_real_run = rsc_shred.run
+_job = rc.DeleteJob("permanent", [str(_partial)])
+
+
+def _stop_after_first(plan, *args, **kwargs):
+    result = _real_run(plan, *args, **kwargs)
+    _job.cancel()
+    return result
+
+
+rsc_shred.run = _stop_after_first
+run_job(_job)
+rsc_shred.run = _real_run
+check(_job.stopped and _job.partial == str(_partial) and sum(map(os.path.exists, partial_files)) == 4
+      and "partial" in rc.delete_result_text(_job), f"Zastaviť v priečinku: výsledok povie, že je zmazaný len čiastočne ({rc.delete_result_text(_job)})")
+
+_abort, abort_files = made_up("aborted", 4)
+
+
+def _broken(path):
+    if path == abort_files[1]:
+        raise RuntimeError("made-up failure")
+    return fake_to_trash(path)
+
+
+rc.move_to_trash_one = _broken
+_job = run_job(rc.DeleteJob("trash", list(abort_files)))
+rc.move_to_trash_one = fake_to_trash
+check(len(_job.succeeded) == 1 and _job.processed == 2 and _job.failed[0][0] == abort_files[1]
+      and rc.delete_result_text(_job) == rc.T("Mazanie sa prerušilo pre chybu. Nespracované položky: %d") % 2,
+      f"chyba v úlohe: zvyšok sa ohlási ako nespracovaný ({rc.delete_result_text(_job)})")
+
+# Priečinok okolo položky sa po schválení vymenil: súbor je ten istý, cesta vedie inam
+_holder, held = made_up("holder", 1)
+_approved = rc.item_identities(held)
+os.rename(_holder, del_base / "holder moved")
+_holder.mkdir()
+os.rename(del_base / "holder moved" / os.path.basename(held[0]), held[0])
+_job = run_job(rc.DeleteJob("permanent", list(held), _approved))
+check(os.path.exists(held[0]) and _job.failed and not _job.succeeded, "natrvalo: po výmene nadradeného priečinka sa nezmaže")
+
+# Výmena medzi overením a plánom
+_swap, swap_files = made_up("swap", 1)
+_real_plan = rsc_shred.plan
+
+
+def _swapping_plan(paths, *args, **kwargs):
+    Path(swap_files[0] + ".new").write_bytes(b"another file")
+    os.replace(swap_files[0] + ".new", swap_files[0])
+    return _real_plan(paths, *args, **kwargs)
+
+
+rsc_shred.plan = _swapping_plan
+_job = run_job(rc.DeleteJob("permanent", list(swap_files), rc.item_identities(swap_files)))
+rsc_shred.plan = _real_plan
+check(Path(swap_files[0]).read_bytes() == b"another file" and _job.failed and not _job.succeeded,
+      "natrvalo: výmena medzi overením a plánom sa zistí")
+
+if not WIN:
+    _deep, deep_files = made_up("deep-trash", 3)
+    _calls: list = []
+    check(not rc.remove_trashed_folder(str(_deep), lambda: bool(_calls.append(1)) or len(_calls) > 1)
+          and sum(map(os.path.exists, deep_files)) == 2, "kôš: Zastaviť platí aj vnútri priečinka")
+
+# Duplicity: ostávajúci súbor zmizol, zmenil sa alebo ho maže iné mazanie
+_dupe_folder, dupe_files = made_up("kept", 2)
+
+
+def _dupe_item(path):
+    info = os.lstat(path)
+    return (path, info.st_size, info.st_mtime, info.st_dev, info.st_ino)
+
+
+_group = [_dupe_item(p) for p in dupe_files]
+_stale = rc.DuplicatesDialog.stale_groups
+_marked = {dupe_files[0]}
+check(_stale([_group], _marked, lambda p: False) == "", "duplicity: nezmenené sa mazať dajú")
+check(_stale([_group], _marked, lambda p: p == dupe_files[1]) == "busy", "duplicity: ostávajúci práve maže iné mazanie")
+Path(dupe_files[1]).write_bytes(b"edited meanwhile")
+check(_stale([_group], _marked, lambda p: False) == "changed", "duplicity: ostávajúci sa zmenil")
+os.remove(dupe_files[1])
+check(_stale([_group], _marked, lambda p: False) == "changed", "duplicity: ostávajúci zmizol")
+_guard = run_job(rc.DeleteJob("trash", [dupe_files[0]], guard=lambda p: False))
+check(os.path.exists(dupe_files[0]) and _guard.failed, "duplicity: kontrola tesne pred presunom zabráni presunu")
 
 # Čo zaberá miesto a Duplicity: okno priebehu patrí oknu; po jeho zatvorení prejde pod hlavné a mazanie pokračuje
 _space, _ = made_up("space", 4)
@@ -987,6 +1132,8 @@ check(_job.finished and _job.stopped and len(del_calls) == _job.processed < 20 a
       f"ukončenie počas mazania: dokončí sa len rozrobená položka ({_job.processed} z 20)")
 wait(lambda: False, 0.3)
 check(not _results, "ukončenie počas mazania: po ňom sa už nič neotvára")
+check(window.deletions.quitting and not window.deletions.trash(quit_files[-1:]), "ukončenie: nové mazanie sa už nezačne")
+window.deletions.quitting = False
 rc.move_to_trash_one = _real_to_trash
 window.set_active(window.right)
 

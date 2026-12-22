@@ -3088,5 +3088,9 @@
  "Mazanie ešte beží": "La suppression est encore en cours",
  "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Si vous quittez maintenant, seul l’élément en cours est terminé et les autres restent à leur place.",
  "Zastaviť a ukončiť": "Arrêter et quitter",
- "Počkajte, kým skončí mazanie.": "Attendez la fin de la suppression."
+ "Počkajte, kým skončí mazanie.": "Attendez la fin de la suppression.",
+ "Mazanie sa prerušilo pre chybu. Nespracované položky: %@": "La suppression a été interrompue par une erreur. Éléments non traités : %@",
+ "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Arrêté. Le dossier « %@ » n’a été supprimé qu’en partie. Éléments entièrement supprimés : %@ sur %@",
+ "Z klávesnice zmažete natrvalo len skratkou %@.": "Au clavier, la suppression définitive n’est possible qu’avec le raccourci %@.",
+ "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "La jonction pointe vers un disque entier ou un dossier système, elle n’est donc pas supprimée ici – supprimez-la dans l’Explorateur de fichiers."
 }

@@ -220,14 +220,20 @@ enum Shred {
         if fcntl(fd, F_FULLFSYNC) != 0 { fsync(fd) }
     }
 
-    /// Overí, že meno je stále tá istá položka, premenuje ju na náhodné meno a zmaže.
-    private static func remove(_ parent: Parent, _ item: Item) throws {
-        let changed = ShredError(text: L("súbor sa medzitým zmenil – neprepísaný"))
+    /// Overí, že meno je stále tá istá položka (zariadenie + inode, aj pri odkaze), a zmaže ju. scrub (prepisovanie):
+    /// predtým ju premenuje na náhodné meno, aby pôvodné meno neostalo v adresári. Bez neho (obyčajné zmazanie) sa
+    /// maže pod pôvodným menom – prerušené mazanie tak nenechá súbory s náhodnými menami.
+    private static func remove(_ parent: Parent, _ item: Item, scrub: Bool) throws {
+        let changed = ShredError(text: scrub ? L("súbor sa medzitým zmenil – neprepísaný") : L("medzitým sa zmenil, nezmazaný"))
         guard let st = parent.lstat(parent.name) else { throw ShredError(text: errorText()) }
         if item.kind == .link {
-            guard st.st_mode & S_IFMT == S_IFLNK else { throw changed }
+            guard st.st_mode & S_IFMT == S_IFLNK, same(st, item) else { throw changed }
         } else {
             guard same(st, item), st.st_mode & S_IFMT != S_IFLNK else { throw changed }
+        }
+        if !scrub {
+            guard unlinkat(parent.fd, parent.name, item.kind == .dir ? AT_REMOVEDIR : 0) == 0 else { throw ShredError(text: errorText()) }
+            return
         }
         let target = try parent.randomName()
         guard renameat(parent.fd, parent.name, parent.fd, target) == 0 else { throw ShredError(text: errorText()) }
@@ -263,7 +269,7 @@ enum Shred {
                     }
                 }
                 // Odkaz, špeciálny súbor, druhé meno pevného odkazu: zmaže sa len meno.
-                try remove(parent, item)
+                try remove(parent, item, scrub: doOverwrite)
             } catch let error as ShredError {
                 errors.append("\(item.path): \(error.text)")
             } catch {

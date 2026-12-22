@@ -295,7 +295,12 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
         (base / "F").mkdir()
         (base / "F" / "b.txt").write_bytes(b"x")
         (base / "F" / "skratka").symlink_to(base / "von")
+        _renames = []
+        _real_rename = rsc_shred._Parent.rename
+        rsc_shred._Parent.rename = lambda self, a, b: (_renames.append(a), _real_rename(self, a, b))
         problems = rsc_shred.remove_permanently([str(base / "F")])
+        rsc_shred._Parent.rename = _real_rename
+        check(not _renames, "zmazať natrvalo: maže sa pod pôvodným menom, bez premenovania")
         check(problems == [] and not (base / "F").exists() and (base / "von" / "ostane.txt").read_bytes() == SECRET,
               "zmazať natrvalo: odkaz sa nesleduje, cieľ ostane")
 

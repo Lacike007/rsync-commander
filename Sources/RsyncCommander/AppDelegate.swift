@@ -394,16 +394,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         // Rozrobená položka mazania sa dokončí (ďalšia sa už nezačne); najviac minútu, aby mŕtvy disk appku nedržal.
-        guard Deletions.jobs.contains(where: { $0.isActive }) else { return .terminateNow }
+        guard Deletions.replyWhenIdle(limit: 60, { sender.reply(toApplicationShouldTerminate: true) }) else { return .terminateNow }
         sender.windows.forEach { $0.orderOut(nil) }
-        let limit = Date().addingTimeInterval(60)
-        let wait = Timer(timeInterval: 0.1, repeats: true) { timer in
-            if !Deletions.jobs.contains(where: { $0.isActive }) || Date() > limit {
-                timer.invalidate()
-                sender.reply(toApplicationShouldTerminate: true)
-            }
-        }
-        RunLoop.main.add(wait, forMode: .common)
         return .terminateLater
     }
 
