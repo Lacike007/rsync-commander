@@ -2032,9 +2032,9 @@ def _link_chain(path: str) -> list[str]:
     return found + [current]
 
 
-def _way_links(path: str, anchors: list[str]) -> list[str]:
-    """Odkazy cestou k chránenému miestu, ktorých výmena by zmenila, čo sa pod jeho menom nájde. Ako pri nástrojoch sa
-    vynechá systémový odkaz v koreni (/tmp, /bin) a odkaz na široký priečinok."""
+def _way_links(path: str) -> list[str]:
+    """Odkazy cestou k chránenému miestu, ktorých výmena by zmenila, čo sa pod jeho menom nájde – aj keď vedú do širokého
+    priečinka (~/cur -> ~/Documents). Vynechá sa len systémový odkaz priamo v koreni (/tmp, /bin)."""
     found = []
     for element in _link_chain(path):
         try:
@@ -2042,25 +2042,32 @@ def _way_links(path: str, anchors: list[str]) -> list[str]:
         except (OSError, ValueError):
             continue   # posledná položka reťaze: skutočný súbor alebo priečinok
         parent = os.path.dirname(element)
-        if os.path.dirname(parent) == parent or os.path.isdir(element) and _broad_folder(element, anchors):
-            continue
-        found.append(element)
+        if os.path.dirname(parent) != parent:
+            found.append(element)
     return found
 
 
 def link_places() -> list[str]:
-    """Odkazy cestou ku všetkým chráneným miestam (dno, prihlasovacie údaje, PATH, ~/bin) a k tomu položky PATH a ~/bin
-    tak, ako sú zapísané. Chráni sa SAMOTNÉ meno (nie to, kam vedie): zapisovať cez odkaz sa smie, nahradiť ho priečinkom
-    nie (vzory vynechania cieľa, anchored_excludes s links=True). Zisťuje sa raz za volanie nástroja."""
+    """Odkazy cestou ku všetkým chráneným miestam (dno, prihlasovacie údaje, PATH, ~/bin, nastavené nástroje) a k tomu
+    položky PATH, ~/bin a cesty nástrojov tak, ako sú zapísané. Každá položka chráni LEN SAMOTNÉ meno: nikdy sa nerozvíja
+    na cieľ (inak by ~/cur -> ~/Documents zakázal celé Documents) a zapisovať cez odkaz sa smie, nahradiť ho nie
+    (anchored_excludes s links=True, _dest_plan a _is_link_place, _move_refusal). Zisťuje sa raz za volanie nástroja."""
     return list(_scoped("links", _link_places))
 
 
 def _link_places() -> list[str]:
-    anchors = [_real(str(Path.home())), _real(tempfile.gettempdir())]
-    written = [entry for entry in dict.fromkeys(_path_entries() + [str(Path.home() / "bin")])
-               if not any(_under(anchor, _fold(_rp_place(entry))) for anchor in anchors)]
+    written = _path_entries() + [str(Path.home() / "bin")]
+    written += [stored for stored in rsc_paths.tool_paths().values() if "\0" not in stored and os.path.isabs(stored)]
     places: dict[str, None] = {}
-    for location in dict.fromkeys(written + [d for d, _label in floor_locations()] + key_locations()):
+    for location in dict.fromkeys(written):
+        try:
+            links = _way_links(os.path.abspath(location))
+            places.update(dict.fromkeys(links))
+            if links:
+                places[os.path.abspath(location)] = None
+        except (ToolError, OSError, ValueError):
+            continue
+    for location in dict.fromkeys([d for d, _label in floor_locations()] + key_locations()):
         try:
             paths = [location]
             if _has_glob(location.replace("\\", "/")):
@@ -2069,13 +2076,24 @@ def _link_places() -> list[str]:
                 first = next((i for i, part in enumerate(parts) if "*" in part or "?" in part), len(parts))
                 paths = ["/".join(parts[:first]) or "/", *_existing(location)]
             for path in paths:
-                links = _way_links(path, anchors)
-                places.update(dict.fromkeys(links))
-                if links and location in written:
-                    places[os.path.abspath(path)] = None
+                places.update(dict.fromkeys(_way_links(path)))
         except (ToolError, OSError, ValueError):
             continue
     return [_literal_place(place) for place in places]
+
+
+def _link_folds() -> frozenset[str]:
+    return _scoped("link-folds", lambda: frozenset(_fold(place) for place in link_places()))
+
+
+def _is_link_place(path: str, folds: frozenset[str]) -> bool:
+    """Je `path` sám niektorý z chránených odkazov (tak, ako je napísaný, alebo kanonický rodič + meno)?"""
+    forms = [os.path.abspath(path)]
+    try:
+        forms.append(_nofollow(path))
+    except (ToolError, OSError, ValueError):
+        pass
+    return any(_fold(form) in folds for form in forms)
 
 
 def _literal_place(path: str, force: bool = False) -> str:
@@ -3318,6 +3336,8 @@ def _dest_plan(destination: str, write: bool) -> _Node | None:
     targets = [str(p) for p, _l, _a, _f in credential_locations()] + ([d for d, _l in floor_locations()] if write else [])
     for target in targets:
         bases |= {_fold(target), _fold(_rp_place(target))}
+    if write:
+        bases |= _link_folds()   # odkaz sám: bez rozvinutia na cieľ
     root = _Node()
     found = False
     for form in forms:
@@ -3694,6 +3714,8 @@ def _scan_links(sources: list[str], job: dict | None = None, state: dict | None 
     table = _ident_table() if job and IDENT_FLOOR else None   # prehliadka beží vo vlastnom vlákne: dostane tabuľku tohto volania
     targets = _link_targets() if job else None                # a ciele odkazov (credential_locations() ich zahŕňa)
 
+    state["link_folds"] = _link_folds() if job and job.get("write") else frozenset()
+
     def work() -> None:
         if targets is not None:
             _IDENT.scope, _IDENT.targets = 1, targets
@@ -3740,7 +3762,9 @@ def _scan_links_work(sources: list[str], state: dict, job: dict | None = None) -
         matched = [n for node in nodes for n in node.match(folded)]
         if not matched:
             return None, False
-        if any(n.end for n in matched) and floor_refusal(os.path.join(destination, *rel, name), write, not write):
+        target = os.path.join(destination, *rel, name)
+        if any(n.end for n in matched) and (floor_refusal(target, write, not write)
+                                            or write and _is_link_place(target, state["link_folds"])):
             if len(state["hits"]) >= TREE_HITS_LIMIT:
                 state["hits_over"] = True
             else:
@@ -3767,6 +3791,7 @@ def _scan_links_work(sources: list[str], state: dict, job: dict | None = None) -
         else:
             refused = protected(target) or (floor_refusal(target, write, not write) if kind == "dst"
                                             else floor_refusal(target, False, True))
+        refused = refused or kind == "dst" and write and _is_link_place(target, state["link_folds"])
         if not refused:
             found = state["lookalike"]
             found["count"] += 1

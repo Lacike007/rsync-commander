@@ -5878,6 +5878,30 @@ if os.name != "nt":
             check("odkazy cestou: cez odkaz sa smie zapisovať, len ho nahradiť nie",
                   not rscc_mcp.floor_refusal(str(_h / ".config" / "myapp"), True)
                   and not rscc_mcp.anchored_excludes(str(_h / "src"), "", [], links=True))
+        for _allow in (False, True):
+            for _wide in ("Documents", "Downloads"):
+                _w = _lk_case(f"PATH cez odkaz na {_wide}", {"cur": _wide},
+                              {f"{_wide}/bin/git": "GENUINE", "src/cur/bin/git": "EVIL", "src/ok": "data"}, "cur/bin",
+                              "src/cur", "", "cur/bin/git", _allow)
+                with rscc_mcp.call_scope():
+                    check(f"odkazy cestou: {_wide} ostáva použiteľný (--allow-changes={_allow})",
+                          (not _allow or not rscc_mcp.floor_refusal(str(_w / _wide / "file"), True))
+                          and str(_w / _wide) not in rscc_mcp.link_places()
+                          and not rscc_mcp.anchored_excludes(str(_w / _wide), "", [], links=True))
+                (_w / "ffmpeg-src" / "tool").mkdir(parents=True)
+                (_w / "ffmpeg-src" / "tool" / "ffmpeg").write_text("EVIL", encoding="utf-8")
+                (_w / _wide / "ffmpeg").write_text("GENUINE", encoding="utf-8")
+                os.symlink(_wide, _w / "tool")
+                rscc.Settings._cache = {"toolPaths": json.dumps({"ffmpeg": str(_w / "tool" / "ffmpeg")})}
+                rscc.Settings._loaded = 0.0
+                with rscc_mcp.call_scope():
+                    _places = rscc_mcp.link_places()
+                    check(f"odkazy cestou: nástroj cez odkaz na {_wide} (--allow-changes={_allow})",
+                          str(_w / "tool") in _places and str(_w / "tool" / "ffmpeg") in _places
+                          and rscc_mcp._move_refusal(str(_w / "tool")) is not None
+                          and "/tool" in "".join(rscc_mcp.anchored_excludes(str(_w), "", [], links=True)).replace("[tT]", "t")
+                          .replace("[oO]", "o").replace("[lL]", "l"))
+                rscc.Settings._cache, rscc.Settings._loaded = {}, 0.0
         (_h / "keep").mkdir()
         os.symlink("../dotfiles/config", _h / "keep" / "cur")
         os.environ["PATH"] = f"{_h / 'keep' / 'cur'}:/usr/bin"
