@@ -2314,19 +2314,26 @@ def cmd_rm(args: list[str]) -> int:
             state["crash"] = f"{type(problem).__name__}: {problem}"
         finally:
             finished.set()
-    worker = threading.Thread(target=work, daemon=True)
-    worker.start()
-    show = is_terminal(sys.stderr) and total > 0
-    running = True
-    while running:
-        # Ctrl+C (aj opakované) len požiada o zrušenie; čaká sa, kým vlákno dopíše blok a povie, čo stihlo.
-        try:
-            running = not finished.wait(0.2)
+    # Ctrl+C, SIGTERM aj SIGHUP (aj opakované) len požiadajú o zrušenie; čaká sa, kým vlákno dopíše blok a povie, čo stihlo.
+    # Vlastná obsluha namiesto výnimky: tá by mohla padnúť medzi riadky slučky a program by skončil uprostred prepisovania.
+    before = {}
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is not None and signal.getsignal(number) != signal.SIG_IGN:
+            with contextlib.suppress(ValueError, OSError):   # mimo hlavného vlákna sa obsluha nedá nastaviť
+                before[number] = signal.signal(number, lambda *_: state.__setitem__("cancel", True))
+    try:
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        show = is_terminal(sys.stderr) and total > 0
+        while not finished.wait(0.2):
             if show:
-                sys.stderr.write("\r" + T("Prepisujem: %s / %s") % (human_size(state["done"]), human_size(total)) + "   ")
-                sys.stderr.flush()
-        except KeyboardInterrupt:
-            state["cancel"] = True
+                with contextlib.suppress(OSError, ValueError):   # zatvorený terminál nesmie prerušiť čakanie
+                    sys.stderr.write("\r" + T("Prepisujem: %s / %s") % (human_size(state["done"]), human_size(total)) + "   ")
+                    sys.stderr.flush()
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler if handler is not None else signal.SIG_DFL)
     if show:
         sys.stderr.write("\r" + " " * 60 + "\r")
     if state.get("crash") or state["result"] is None:
