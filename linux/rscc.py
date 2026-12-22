@@ -3683,8 +3683,8 @@ Cloudové úložiská cez rclone (voliteľný nástroj, appka ho nebalí: rclone
   rscc cloud status                        nájdený rclone a jeho verzia
   rscc cloud add s3 MENO --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KĽÚČ
                   [--endpoint URL] [--region R] [--secret-stdin]      tajný kľúč sa pýta na výzvu (alebo z stdin)
-  rscc cloud add onedrive|dropbox|drive MENO [--client-id X]
-                                           client_secret sa potom opýta bez zobrazenia (alebo ho pošlite jedným riadkom na stdin); --client-secret Y funguje, ale vidno ho v zozname procesov
+  rscc cloud add onedrive|dropbox|drive MENO [--client-id X] [--secret-stdin]
+                                           client_secret sa potom opýta bez zobrazenia (bez terminálu ho pošlite jedným riadkom na stdin s --secret-stdin); --client-secret Y funguje, ale vidno ho v zozname procesov
                                            prihlásenie v prehliadači (heslo nevidíme; client-id aj secret idú cez rozhranie rclone, nie cez argumenty)
   rscc cloud add protondrive MENO --user ÚČET [--2fa KÓD] [--secret-stdin]     EXPERIMENTÁLNE (rclone ho má v beta verzii)
   rscc cloud remove MENO [--yes]           odstráni zdroj z appky (súbory v cloude ostanú)
@@ -3940,8 +3940,8 @@ or cloud://NAME/path (NAME = a storage from `rscc cloud list`).
   rscc cloud status                        the rclone found and its version
   rscc cloud add s3 NAME --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KEY
                   [--endpoint URL] [--region R] [--secret-stdin]      the secret key is asked at the prompt (or read from stdin)
-  rscc cloud add onedrive|dropbox|drive NAME [--client-id X]
-                                           client_secret is then asked for without echo (or send it as one line on stdin); --client-secret Y works but shows in the process list
+  rscc cloud add onedrive|dropbox|drive NAME [--client-id X] [--secret-stdin]
+                                           client_secret is then asked for without echo (without a terminal send it as one line on stdin with --secret-stdin); --client-secret Y works but shows in the process list
                                            browser sign-in (we never see your password; client id and secret go through rclone's interface, not arguments)
   rscc cloud add protondrive NAME --user ACCOUNT [--2fa CODE] [--secret-stdin]     EXPERIMENTAL (rclone has it in beta)
   rscc cloud remove NAME [--yes]           removes the storage from the app (the files in the cloud stay)
@@ -4136,8 +4136,8 @@ cloud://NOM/chemin (NOM = un stockage de `rscc cloud list`).
   rscc cloud status                        rclone trouvé et sa version
   rscc cloud add s3 NOM --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key CLÉ
                   [--endpoint URL] [--region R] [--secret-stdin]      la clé secrète est demandée (ou lue sur stdin)
-  rscc cloud add onedrive|dropbox|drive NOM [--client-id X]
-                                           client_secret est alors demandé sans écho (ou envoyez-le sur une ligne via stdin) ; --client-secret Y marche mais se voit dans la liste des processus
+  rscc cloud add onedrive|dropbox|drive NOM [--client-id X] [--secret-stdin]
+                                           client_secret est alors demandé sans écho (sans terminal, envoyez-le sur une ligne via stdin avec --secret-stdin) ; --client-secret Y marche mais se voit dans la liste des processus
                                            connexion dans le navigateur (nous ne voyons jamais votre mot de passe ; client id et secret
                                            passent par l’interface de rclone, pas par les arguments)
   rscc cloud add protondrive NOM --user COMPTE [--2fa CODE] [--secret-stdin]     EXPÉRIMENTAL (rclone l’a en version bêta)
@@ -4334,8 +4334,8 @@ cloud://NOMBRE/ruta (NOMBRE = un almacenamiento de `rscc cloud list`).
   rscc cloud status                        rclone encontrado y su versión
   rscc cloud add s3 NOMBRE --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key CLAVE
                   [--endpoint URL] [--region R] [--secret-stdin]      la clave secreta se pide (o se lee de stdin)
-  rscc cloud add onedrive|dropbox|drive NOMBRE [--client-id X]
-                                           client_secret se pide después sin mostrarlo (o envíelo en una línea por stdin); --client-secret Y funciona, pero se ve en la lista de procesos
+  rscc cloud add onedrive|dropbox|drive NOMBRE [--client-id X] [--secret-stdin]
+                                           client_secret se pide después sin mostrarlo (sin terminal, envíelo en una línea por stdin con --secret-stdin); --client-secret Y funciona, pero se ve en la lista de procesos
                                            inicio de sesión en el navegador (nunca vemos su contraseña; client id y secret
                                            pasan por la interfaz de rclone, no por argumentos)
   rscc cloud add protondrive NOMBRE --user CUENTA [--2fa CÓDIGO] [--secret-stdin]     EXPERIMENTAL (rclone lo tiene en beta)
@@ -4529,8 +4529,8 @@ Cloudová úložiště přes rclone (volitelný nástroj, který aplikace nebal�
   rscc cloud status                        nalezený rclone a jeho verze
   rscc cloud add s3 JMÉNO --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KLÍČ
                   [--endpoint URL] [--region R] [--secret-stdin]      tajný klíč se zeptá (nebo čte ze stdin)
-  rscc cloud add onedrive|dropbox|drive JMÉNO [--client-id X]
-                                           na client_secret se pak zeptá bez zobrazení (nebo ho pošlete jedním řádkem na stdin); --client-secret Y funguje, ale je vidět v seznamu procesů
+  rscc cloud add onedrive|dropbox|drive JMÉNO [--client-id X] [--secret-stdin]
+                                           na client_secret se pak zeptá bez zobrazení (bez terminálu ho pošlete jedním řádkem na stdin s --secret-stdin); --client-secret Y funguje, ale je vidět v seznamu procesů
                                            přihlášení v prohlížeči (heslo nikdy nevidíme; client id i secret
                                            jdou přes rozhraní rclone, ne přes argumenty)
   rscc cloud add protondrive JMÉNO --user ÚČET [--2fa KÓD] [--secret-stdin]     EXPERIMENTÁLNÍ (rclone ho má v beta verzi)
@@ -4724,8 +4724,8 @@ cloud://NAZWA/ścieżka (NAZWA = magazyn z `rscc cloud list`).
   rscc cloud status                        znaleziony rclone i jego wersja
   rscc cloud add s3 NAZWA --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KLUCZ
                   [--endpoint URL] [--region R] [--secret-stdin]      tajny klucz jest pytany (lub czytany ze stdin)
-  rscc cloud add onedrive|dropbox|drive NAZWA [--client-id X]
-                                           o client_secret zapyta potem bez wyświetlania (albo podaj go w jednym wierszu na stdin); --client-secret Y działa, ale widać go na liście procesów
+  rscc cloud add onedrive|dropbox|drive NAZWA [--client-id X] [--secret-stdin]
+                                           o client_secret zapyta potem bez wyświetlania (bez terminala podaj go w jednym wierszu na stdin z --secret-stdin); --client-secret Y działa, ale widać go na liście procesów
                                            logowanie w przeglądarce (nigdy nie widzimy hasła; client id i secret
                                            idą przez interfejs rclone, nie przez argumenty)
   rscc cloud add protondrive NAZWA --user KONTO [--2fa KOD] [--secret-stdin]     EKSPERYMENTALNE (rclone ma go w wersji beta)
@@ -6335,10 +6335,13 @@ def read_secret(from_stdin: bool) -> str:
         raise UsageError(T("Na vstupe nie je tajný údaj.")) from stop
 
 
-def read_oauth_secret() -> str:
-    """client_secret bez zobrazenia na termináli, inak jeden riadok zo stdin; prázdne = bez tajomstva (verejná aplikácia)."""
-    if not is_terminal(sys.stdin):
+def read_oauth_secret(from_stdin: bool) -> str:
+    """client_secret: s --secret-stdin jeden riadok zo stdin, na termináli výzva bez zobrazenia, inak bez tajomstva (stdin môže
+    patriť okolitému cyklu). Prázdne = bez tajomstva (verejná aplikácia)."""
+    if from_stdin:
         return sys.stdin.readline().strip()
+    if not is_terminal(sys.stdin):
+        return ""
     try:
         return getpass.getpass("client_secret: ").strip()
     except EOFError:
@@ -6367,7 +6370,7 @@ def cmd_cloud_main(args: list[str]) -> int:
     if not args or args[0] in ("--help", "-h", "help") or (len(args) > 1 and args[-1] in ("--help", "-h")):
         print(help_text("cloud"))
         return EXIT_OK
-    actions = {"list", "status", "add", "remove", "ls", "copy", "mkdir", "rename", "delete", "about"}
+    actions = {"list", "status", "add", "remove", "ls", "copy", "mkdir", "rename", "delete", "about", "refresh-storages"}
     if args[0] not in actions:
         raise UsageError(T("Použitie: rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about (pomoc: rscc cloud --help)"))
     action = args[0]
@@ -6391,6 +6394,9 @@ def cmd_cloud_main(args: list[str]) -> int:
             else:
                 print(T("rclone: nenájdený"))
             return EXIT_OK if info["found"] and not info["too_old"] else EXIT_FAILED
+        if action == "refresh-storages":   # pre appku na macOS: tichá obnova zoznamu; pravidlá (kedy sa smie) sú v jadre
+            cloud.refresh_storages()
+            return EXIT_OK
         cloud.check_version()
         if action == "list":
             remotes = cloud.remotes() if cloud.config_state() != "missing" else []
@@ -6559,7 +6565,7 @@ def cloud_add(cloud, engine, positional: list[str], options: dict, last) -> int:
         print(T("Prehliadač sa otvorí sám; prihláste sa a povoľte prístup. Potom sa vráťte sem."), file=sys.stderr)
         secret = last("--client-secret")
         if last("--client-id") and not secret:   # bez argumentu: tajomstvo neukáže zoznam procesov
-            secret = read_oauth_secret()
+            secret = read_oauth_secret(stdin_secret)
         cloud.add_oauth(name, service, last("--client-id"), secret,
                         on_url=lambda url: (print(T("Otvorte tento odkaz v prehliadači a prihláste sa: %s") % safe(url), file=sys.stderr),
                                             open_local_url(url)), ask=cloud_ask)

@@ -1380,13 +1380,22 @@ class Cloud:
 
     def remotes(self) -> list[dict]:
         """[{name, type, service}] (zdroj s menom, ktoré nespĺňa pravidlá, sa zahodí; tajomstvá sa nikdy nevypisujú)."""
+        def stamp():
+            try:
+                found = os.stat(self.config)
+            except OSError:
+                return None
+            return found.st_mtime_ns, found.st_size
+        self.ensure_config()   # sám môže konfiguráciu založiť: pečiatka sa berie až po ňom
+        before = stamp()
         done = self.run_ok(["listremotes", "--long"], cap=1 << 20)
         out = []
         for line in done.out.decode("utf-8", "replace").splitlines():
             match = re.fullmatch(r"([^\s:]+):\s+(\S+)", line.strip())
             if match and valid_name(match.group(1)):
                 out.append({"name": match.group(1), "type": match.group(2), "service": service_of_type(match.group(2))})
-        self.remember_storages(out)
+        if stamp() == before:   # zmenená počas výpisu: zoznam zapíše ten, kto ju zmenil, starší ho neprepíše
+            self.remember_storages(out)
         return out
 
     def refresh_storages(self) -> bool:
@@ -1489,7 +1498,8 @@ class Cloud:
     # prihlásenie odmietol Google alebo rclone (nie obsadený port či sieť): len vtedy sa spomenie spoločný kľúč
     REFUSED = re.compile(r"(?i)access[_ ]denied|invalid_client|unauthorized_client|deleted_client|disabled_client|org_internal|"
                          r"admin_policy|invalid_grant|invalid_request|rate.?limit|auth error|failed to (get|fetch) token|couldn't fetch token")
-    NETWORK = re.compile(r"(?i)dial tcp|no such host|network is (unreachable|down)|no route to host|connection (refused|reset)|i/o timeout|tls handshake|proxyconnect")
+    NETWORK = re.compile(r"(?i)dial tcp|no such host|network is (unreachable|down)|no route to host|connection (refused|reset)|i/o timeout|tls handshake|proxyconnect|"
+                         r"context deadline exceeded|timeout awaiting|x509|certificate")
     PORT_BUSY = re.compile(r"(?i)address already in use|only one usage of each socket address")
 
     @staticmethod

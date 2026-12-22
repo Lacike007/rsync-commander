@@ -4993,6 +4993,8 @@ class TranscribeWindow(QDialog):
     """Stavové okno prepisu: priebeh, text prepísaný DOTERAZ (naživo, dá sa označiť a skopírovať), Zastaviť, Pokračovať
     a Uložiť doterajší prepis. Okno sa dá zavrieť; prepis beží ďalej a riadok v Prenosoch ho ukáže znova."""
 
+    found = Signal(list)   # ktoré z uložených súborov ešte sú (zistené na pozadí)
+
     def __init__(self, parent: QWidget, session: TranscribeSession, pane) -> None:
         super().__init__(parent)
         self.session = session
@@ -5026,6 +5028,7 @@ class TranscribeWindow(QDialog):
         self.reveal_button = QPushButton(T("Ukázať v paneli"))
         self.reveal_button.setAutoDefault(False)
         self.reveal_button.clicked.connect(self.reveal)
+        self.found.connect(self._show_in_pane)
         reveal_row.addWidget(self.reveal_button)
         self.missing_note = QLabel(T("Vytvorený súbor sa v priečinku už nenašiel."))
         self.missing_note.setWordWrap(True)
@@ -5087,11 +5090,24 @@ class TranscribeWindow(QDialog):
 
     def reveal(self) -> None:
         """Priečinok sa otvorí v aktívnom paneli hlavného okna a vytvorené súbory sa označia."""
-        existing = [p for p in self.session.saved_files if os.path.exists(p)]
+        self.reveal_button.setEnabled(False)   # odpojený sieťový disk by okno zmrazil, preto sa zisťuje na pozadí
+        files = list(self.session.saved_files)
+
+        def work() -> None:
+            existing = [p for p in files if os.path.exists(p)]
+            with contextlib.suppress(RuntimeError):
+                self.found.emit(existing)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_in_pane(self, existing: list) -> None:
+        self.reveal_button.setEnabled(True)
         self.missing_note.setVisible(not existing)
         if not existing:
             return
-        window = self.pane.window_ref
+        window = WINDOWS[0] if WINDOWS else self.pane.window_ref   # po zmene jazyka je hlavné okno nové
+        if window.isMinimized():
+            window.showNormal()
+        window.show()   # mohlo byť schované v oblasti oznámení
         pane = window.active
         folder = os.path.dirname(existing[0])
         pane.navigate(folder, {os.path.basename(p) for p in existing if os.path.dirname(p) == folder})
@@ -25097,17 +25113,58 @@ def cloud_service_title(service: str) -> str:
             "protondrive": T("Proton Drive (experimentálne)")}.get(service, service)
 
 
-CLOUD_ADDS: list = []   # (zrušenie, vlákno) bežiacich pridávaní úložiska
+CLOUD_ADDS: list = []   # (zrušenie, vlákno, okno) bežiacich pridávaní úložiska
 
 
 def cancel_cloud_adds(timeout: float = 15.0) -> None:
     """Pri skončení appky: zruší pridávanie, ktoré čaká na prehliadač, a počká, kým sa rclone ukončí a polovičné úložisko zmaže."""
     deadline = time.monotonic() + timeout
-    for cancel, _worker in CLOUD_ADDS:
-        cancel.set()
-    for _cancel, worker in CLOUD_ADDS:
-        worker.join(max(0.0, deadline - time.monotonic()))
+    adds = list(CLOUD_ADDS)
     CLOUD_ADDS.clear()
+    for cancel, _worker, dialog in adds:
+        with contextlib.suppress(RuntimeError):   # okno už môže byť zrušené
+            dialog.abandoned.add(cancel)
+        cancel.set()
+    for cancel, worker, dialog in adds:
+        worker.join(max(0.0, deadline - time.monotonic()))
+        with contextlib.suppress(RuntimeError):
+            if dialog.running and dialog.cancel is cancel:   # okno, ktoré ešte „čaká“, by skončenie appky odmietlo
+                dialog.running = False
+                dialog.done(QDialog.DialogCode.Rejected)
+
+
+class QuitCleanup(QObject):
+    """Skončenie appky (app.quit, odhlásenie): pridávanie úložiska sa zruší skôr, než Qt začne zatvárať okná – okno čakajúce na
+    prehliadač by zatvorenie odmietlo a skončenie by sa stratilo."""
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Quit:
+            cancel_cloud_adds()
+        return False
+
+
+def terminate_gracefully(app) -> None:
+    """SIGTERM a SIGINT: bežiace rýchle akcie a prihlásenie do cloudu sa zrušia a upracú, až potom sa appka ukončí – aj keby
+    niektoré okno zatvorenie odmietlo."""
+    for each in list(WINDOWS):
+        with contextlib.suppress(Exception):
+            each.cancel_media_tasks(4.0)
+    cancel_cloud_adds()
+    app.quit()
+    app.exit(0)
+
+
+def install_quit_handlers(app) -> None:
+    app.quit_cleanup = QuitCleanup(app)
+    app.installEventFilter(app.quit_cleanup)
+    app.aboutToQuit.connect(cancel_cloud_adds)
+    if not ON_WINDOWS:
+        # SIGTERM/SIGINT (odhlásenie, `kill`); časovač dáva Pythonu šancu spracovať signál.
+        signal.signal(signal.SIGTERM, lambda *_args: terminate_gracefully(app))
+        signal.signal(signal.SIGINT, lambda *_args: terminate_gracefully(app))
+        signal_timer = QTimer(app)
+        signal_timer.start(300)
+        signal_timer.timeout.connect(lambda: None)
 
 
 class CloudAddDialog(QDialog):
@@ -25426,7 +25483,7 @@ class CloudAddDialog(QDialog):
                     self.addFinished.emit(error, cancelled)
         worker = threading.Thread(target=work, daemon=True)
         CLOUD_ADDS[:] = [item for item in CLOUD_ADDS if item[1].is_alive()]
-        CLOUD_ADDS.append((cancel, worker))
+        CLOUD_ADDS.append((cancel, worker, self))
         worker.start()
 
     STOP_TIMEOUT_MS = 10_000   # tak dlho sa po „Zastaviť“ čaká na odpoveď jadra; potom sa okno zavrie samo
@@ -29276,7 +29333,6 @@ def main() -> int:
         # (zoznam sa najprv ukáže celý a až potom sa odvíja).
         app.setEffectEnabled(Qt.UIEffect.UI_AnimateCombo, False)
     app.aboutToQuit.connect(release_clipboard)
-    app.aboutToQuit.connect(cancel_cloud_adds)
     app.aboutToQuit.connect(lambda: delete_finished_portable_logs())
     app.aboutToQuit.connect(rsc_translate.ollama_shutdown_all)   # Ollama, ktorú spustila appka, sa zastaví pri skončení
     rsc_translate.ollama_host().add_listener(lambda _state: TRANSLATE_CACHE.update(time=0.0))   # po spustení či zastavení Ollamy sa stav zistí nanovo
@@ -29295,19 +29351,7 @@ def main() -> int:
     if ON_WINDOWS:   # Správca poverení sa nepýta: zoznam úložísk aj disky sa zistia hneď po štarte, na pozadí
         refresh_drive_labels()
         QTimer.singleShot(2000, lambda: rsc_cloudui.refresh_storages_once(data_dir() / "cloud"))
-    if not ON_WINDOWS:
-        # SIGTERM/SIGINT (odhlásenie, `kill`): bežiace prepisy, preklady a ďalšie rýchle akcie sa zrušia (uložia stav, zmažú nedokončené
-        # súbory a zabijú pomocné procesy) a až potom sa appka ukončí. Časovač dáva Pythonu šancu spracovať signál.
-        def terminate_gracefully(*_args) -> None:
-            for each in list(WINDOWS):
-                with contextlib.suppress(Exception):
-                    each.cancel_media_tasks(4.0)
-            app.quit()
-        signal.signal(signal.SIGTERM, terminate_gracefully)
-        signal.signal(signal.SIGINT, terminate_gracefully)
-        signal_timer = QTimer(app)
-        signal_timer.start(300)
-        signal_timer.timeout.connect(lambda: None)
+    install_quit_handlers(app)
     if instance is not None:
         # Druhé spustenie (napr. z menu aplikácií) len ukáže okno tejto bežiacej appky.
         notifier = QSocketNotifier(instance.fileno(), QSocketNotifier.Type.Read, app)
