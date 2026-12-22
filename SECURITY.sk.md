@@ -120,13 +120,26 @@ Hlásenie zostane súkromné, kým nevyjde oprava.
   v zozname nevidíte; zastaví sa pri prvom názve, ktorý je už obsadený.
 - **Názov súboru so zalomením riadku na serveri** sa ukáže so `\#012` namiesto zalomenia; nikdy
   sa z neho nestane druhá, vymyslená položka v zozname.
-- **Jediné spojenie mimo vašich serverov je kontrola aktualizácií.** Pri štarte, najviac raz
-  za deň, sa appka spýta verejného API GitHubu na číslo posledného vydania (`api.github.com`,
-  bez účtu a bez identifikátorov; GitHub vidí vašu IP adresu ako pri návšteve stránky). Na macOS
-  a Linuxe nič nesťahuje ani neinštaluje – len ponúkne otvoriť stránku vydania (na Windowse vie
-  aktualizáciu na požiadanie nainštalovať, pozri [Windows](docs/INSTALL.sk.md#windows)). Vypnete to v Nastaveniach
-  („Raz denne skontrolovať, či vyšla nová verzia“); **Skontrolovať aktualizácie…** v menu
-  funguje na požiadanie aj potom.
+- **Bez vašej žiadosti sa appka pripája len kvôli kontrole aktualizácií.** Pri štarte, najviac raz za deň, sa spýta
+  verejného API GitHubu na posledné vydanie (`api.github.com`, bez účtu a bez identifikátorov; GitHub vidí vašu IP
+  adresu ako pri návšteve stránky) a stiahne malý podpísaný manifest aktualizácie z toho vydania. Na macOS a Linuxe
+  sama nesťahuje ani neinštaluje žiadnu aktualizáciu – len ponúkne otvoriť stránku vydania (na Linuxe
+  nainštalovanom z apt repozitára a na Windowse vie aktualizáciu na požiadanie nainštalovať, pozri
+  [Inštalácia](docs/INSTALL.sk.md)). Vypnete to v Nastaveniach („Raz denne skontrolovať, či vyšla nová verzia“);
+  **Skontrolovať aktualizácie…** v menu funguje na požiadanie aj potom. Týždenná kontrola novších verzií pomocných
+  programov je predvolene vypnutá.
+- **Ostatné spojenia vznikajú len vtedy, keď funkciu použijete:** vaše servery, služby AI (po kliknutí na Odoslať),
+  cloudové úložisko, TV alebo projektor vo vašej sieti a sťahovania, ktoré potvrdíte (modely na prepis a preklad,
+  pomocné programy).
+- **Preklad offline:** text ide len do Ollamy na tomto počítači (`127.0.0.1`); modely označené ako cloudové appka
+  odmietne. Ollamu nainštaluje a model stiahne len po vašom potvrdení. Na počítači zdieľanom s inými používateľmi
+  by port Ollamy mohol obsadiť program iného používateľa a text dostať – tam si najprv spustite vlastnú Ollamu.
+- **Cloudové úložiská (rclone):** prihlasujete sa sami v prehliadači; appka má vlastnú šifrovanú konfiguráciu rclone
+  s heslom v systémovej kľúčenke, overuje, že program rclone nemohol vymeniť iný používateľ, a aplikáciám AI
+  (`rscc mcp`) prístup do cloudu nedáva.
+- **Pomocné programy** sa inštalujú a aktualizujú len po potvrdení zobrazeného príkazu. Vlastnú cestu k programu
+  appka prijme len vtedy, keď ho nemôže zmeniť nikto okrem vás alebo správcu (pozri
+  [Návody](docs/HOWTO.sk.md)).
 - **Zbaliť do ZIP / 7z / tar.gz** neukladá do archívu meno vášho účtu ani skupiny, ani rozšírené
   atribúty macOS (napríklad adresu, odkiaľ bol súbor stiahnutý). Archív vzniká najprv v skrytom
   priečinku a potom dostane voľné meno bez prepisovania, takže ho odkaz podstrčený pod týmto
@@ -134,5 +147,4 @@ Hlásenie zostane súkromné, kým nevyjde oprava.
 - **Appka nie je podpísaná** certifikátom Apple. Ak ju nechcete spúšťať ako stiahnutý
   binárny súbor, zostavte si ju zo zdrojového kódu.
 
-Bezpečnostnú chybu prosím nahláste cez
-[Issues](https://github.com/Lacike007/rsync-commander/issues/new/choose).
+Bezpečnostné problémy prosím hláste súkromne, ako popisuje [Nahlásenie zraniteľnosti](#nahlásenie-zraniteľnosti).

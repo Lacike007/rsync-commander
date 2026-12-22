@@ -40,7 +40,7 @@ it helps with what you already do with files – and it never acts on its own.
 
 - **Transfers:** copy, move, mirror (`--delete`), checksum verification, pause, cancel and resume, a speed limit you can change on the fly
 - **Servers over SSH:** browse, upload and download right in a pane, **server to server** transfer, SMB/AFP/NFS network shares; the free space of a server is shown
-- **Cloud storage** through rclone: S3, OneDrive, Dropbox, Google Drive and Proton Drive (experimental) open in a pane; copy both ways, and the result says honestly whether checksums or only sizes were verified
+- **Cloud storage** through rclone: S3, OneDrive, Dropbox, Google Drive and Proton Drive (experimental) open in a pane; copy both ways, and the result says honestly whether checksums or only sizes were verified (Google Drive through rclone may not work, [details](docs/HOWTO.md#google-drive-three-ways))
 - **Tools:** compare folders and files, find files and duplicates, checksums, space usage, batch rename
 - **Scheduled backups:** at a time, daily or on chosen weekdays, with old versions kept or dated snapshots
 - **Overwrite and Delete** (`F8`) and **erasing or renaming a whole USB stick, memory card or external disk**

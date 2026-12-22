@@ -41,7 +41,7 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 
 - **Transferencias:** copiar, mover, espejo (`--delete`), verificación por suma de comprobación, pausa, cancelación y reanudación, límite de velocidad que se puede cambiar sobre la marcha
 - **Servidores por SSH:** explorar, subir y descargar directamente en un panel, transferencia **de servidor a servidor**, recursos compartidos de red SMB/AFP/NFS; se muestra el espacio libre del servidor
-- **Almacenamiento en la nube** con rclone: S3, OneDrive, Dropbox, Google Drive y Proton Drive (experimental) se abren en un panel; copia en ambos sentidos, y el resultado dice con honestidad si se compararon sumas de comprobación o solo tamaños
+- **Almacenamiento en la nube** con rclone: S3, OneDrive, Dropbox, Google Drive y Proton Drive (experimental) se abren en un panel; copia en ambos sentidos, y el resultado dice con honestidad si se compararon sumas de comprobación o solo tamaños (Google Drive con rclone puede no funcionar, [detalles](docs/HOWTO.md#google-drive-three-ways))
 - **Herramientas:** comparar carpetas y archivos, buscar archivos y duplicados, sumas de comprobación, uso del espacio, renombrado por lotes
 - **Copias de seguridad programadas:** a una hora, a diario o en los días de la semana elegidos, conservando las versiones antiguas o con instantáneas fechadas
 - **Sobrescribir y eliminar** (`F8`) y **borrado o cambio de nombre de un lápiz USB, una tarjeta de memoria o un disco externo completos**

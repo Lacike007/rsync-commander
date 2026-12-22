@@ -41,7 +41,7 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
 
 - **Transfery:** kopiowanie, przenoszenie, kopia lustrzana (`--delete`), weryfikacja sumami kontrolnymi, wstrzymywanie, anulowanie i wznawianie, limit prędkości zmieniany w locie
 - **Serwery przez SSH:** przeglądanie, wysyłanie i pobieranie bezpośrednio w panelu, transfer **z serwera na serwer**, udziały sieciowe SMB/AFP/NFS; widać wolne miejsce na serwerze
-- **Chmura** przez rclone: S3, OneDrive, Dropbox, Google Drive i Proton Drive (eksperymentalnie) otwierają się w panelu; kopiowanie w obie strony, a wynik uczciwie mówi, czy porównano sumy kontrolne, czy tylko rozmiary
+- **Chmura** przez rclone: S3, OneDrive, Dropbox, Google Drive i Proton Drive (eksperymentalnie) otwierają się w panelu; kopiowanie w obie strony, a wynik uczciwie mówi, czy porównano sumy kontrolne, czy tylko rozmiary (Google Drive przez rclone może nie działać, [szczegóły](docs/HOWTO.md#google-drive-three-ways))
 - **Narzędzia:** porównywanie folderów i plików, wyszukiwanie plików i duplikatów, sumy kontrolne, co zajmuje miejsce, zbiorcza zmiana nazw
 - **Zaplanowane kopie zapasowe:** o wybranej godzinie, codziennie lub w wybrane dni tygodnia, ze starymi wersjami na boku albo migawkami z datą
 - **Nadpisz i usuń** (`F8`) oraz **wymazanie lub zmiana nazwy całego pendrive'a, karty pamięci lub dysku zewnętrznego**

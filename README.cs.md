@@ -40,7 +40,7 @@ pomáhá s tím, co se soubory už děláte – a nikdy nejedná sama.
 
 - **Přenosy:** kopírování, přesun, zrcadlení (`--delete`), ověření kontrolními součty, pozastavení, zrušení a navázání, limit rychlosti měnitelný za běhu
 - **Servery přes SSH:** procházení, nahrávání a stahování přímo v panelu, přenos **ze serveru na server**, síťová sdílení SMB/AFP/NFS; u serveru se zobrazí volné místo
-- **Cloudová úložiště** přes rclone: S3, OneDrive, Dropbox, Google Drive a Proton Drive (experimentální) se otevřou v panelu; kopírování oběma směry a výsledek poctivě řekne, zda se porovnaly kontrolní součty, nebo jen velikosti
+- **Cloudová úložiště** přes rclone: S3, OneDrive, Dropbox, Google Drive a Proton Drive (experimentální) se otevřou v panelu; kopírování oběma směry a výsledek poctivě řekne, zda se porovnaly kontrolní součty, nebo jen velikosti (Google Drive přes rclone nemusí fungovat, [podrobnosti](docs/HOWTO.md#google-drive-three-ways))
 - **Nástroje:** porovnání složek a souborů, hledání souborů a duplicit, kontrolní součty, co zabírá místo, hromadné přejmenování
 - **Plánované zálohy:** v daný čas, každý den nebo ve vybrané dny, se starými verzemi stranou nebo snímky s datem
 - **Přepsat a smazat** (`F8`) a **vymazání či přejmenování celého USB flash disku, paměťové karty nebo externího disku**
