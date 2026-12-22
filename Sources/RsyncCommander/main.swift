@@ -1775,6 +1775,15 @@ if (modeFlag("--translate-selftest") != nil) {
         Translate.autoOllama = true
         runningStatus = TranslateStatus.from(["state": "ready", "can_start": true])
         check(!runningStatus.autoStartable, "bežiaca Ollama sa nespúšťa znova")
+        // Ponuka Preložiť…: nebežiaca Ollama, ktorú appka spustí sama, ju nesmie vypnúť.
+        let idle = TranslateStatus.from(["state": "not_running", "can_start": true, "installed": ["translategemma:4b"]])
+        check(TranslateUI.menuState(idle).ready && TranslateUI.menuState(idle).suffix.isEmpty && TranslateUI.menuState(nil).ready
+              && TranslateUI.menuState(runningStatus).ready, "ponuka Preložiť…: zapnutá, keď Ollamu spustí appka sama")
+        check(!TranslateUI.menuState(TranslateStatus.from(["state": "missing"])).ready
+              && !TranslateUI.menuState(TranslateStatus.from(["state": "not_running"])).ready, "ponuka Preložiť…: vypnutá bez modelu a bez Ollamy")
+        Translate.autoOllama = false
+        check(!TranslateUI.menuState(idle).ready && !TranslateUI.menuState(idle).suffix.isEmpty, "ponuka Preložiť…: vypnutá, keď sa Ollama sama spúšťať nemá")
+        Translate.autoOllama = true
         check(TranslateEvent.from("ollama", ["state": "started_by_us"]) == .ollama(state: "started_by_us", cancelled: false, message: "")
               && TranslateEvent.from("ollama", ["state": "failed", "message": "x\u{1B}[31m", "cancelled": true]) == .ollama(state: "failed", cancelled: true, message: "x [31m".replacingOccurrences(of: " ", with: ""))
               && TranslateEvent.from("ollama", ["state": "bogus"]) == nil, "udalosť ollama: stavy sa overia, text sa vyčistí")

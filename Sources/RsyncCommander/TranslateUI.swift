@@ -6,9 +6,12 @@ import AppKit
 /// chýba model, ukáže sa Pomocné nástroje (Ollama a model zvlášť, s postupom); appka sama nič neinštaluje ani nesťahuje.
 enum TranslateUI {
     /// Položky ponuky Rýchle akcie: „Preložiť…“ (vypnuté, kým nie je Ollama a model) a „Ako nainštalovať prekladač…“.
-    static func menuState() -> (ready: Bool, suffix: String) {
-        let known = TranslateController.shared.statusPeek()
-        let ready = known == nil || known?.isReady == true   // kým stav nie je známy, položka je zapnutá a zistí sa po kliknutí
+    static func menuState() -> (ready: Bool, suffix: String) { menuState(TranslateController.shared.statusPeek()) }
+
+    /// Kým stav nie je známy, položka je zapnutá a zistí sa po kliknutí. Zapnutá je aj vtedy, keď Ollama nebeží, no appka ju na čas
+    /// prekladu spustí sama; ak by potom chýbal model, ukáže sa návod.
+    static func menuState(_ known: TranslateStatus?) -> (ready: Bool, suffix: String) {
+        let ready = known == nil || known?.isReady == true || known?.autoStartable == true
         if let problem = known?.engineProblem { return (false, " " + problem) }   // pomocník sa nedá spustiť: nie je to Ollama
         return (ready, ready ? "" : " " + L("(treba Ollamu a model)"))
     }

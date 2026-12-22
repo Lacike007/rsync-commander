@@ -7564,6 +7564,19 @@ try:
     window.update_ai_menu()
     check(window.ai_translate_action.isEnabled() and rc.T("(treba Ollamu a model)") not in window.ai_translate_action.text()
           and not window.ai_translate_help.isVisible(), "preklad: menu AI s pripravenou Ollamou – Preložiť… zapnuté bez dovetku")
+    # Nebežiaca Ollama, ktorú appka spustí sama, nesmie ponuku vypnúť (v menu AI ani v Rýchlych akciách).
+    _auto_was = rc.Prefs.flag("translateOllamaAuto")
+    for _auto in (True, False):
+        rc.Prefs.set("translateOllamaAuto", _auto)
+        rc.TRANSLATE_CACHE.update(time=rc.time.monotonic(), status={**_tr_down, "state": "not_running", "can_start": True}, busy=False)
+        window.update_ai_menu()
+        _quick = rc.QMenu()
+        _pane.add_translate_actions(_quick, [str(_tr_dir / "a.srt")])
+        check(window.ai_translate_action.isEnabled() == _auto and window.ai_translate_help.isVisible() != _auto and _quick.actions()[0].isEnabled() == _auto
+              and (rc.T("(treba Ollamu a model)") in _quick.actions()[0].text()) != _auto,
+              f"preklad: Ollama nebeží, automatické spúšťanie {'zapnuté – Preložiť… sa dá použiť' if _auto else 'vypnuté – Preložiť… je vypnuté'}")
+    rc.Prefs.set("translateOllamaAuto", _auto_was)
+    rc.TRANSLATE_CACHE.update(time=rc.time.monotonic(), status=_tr_ready, busy=False)
     check(len(rc.translate_languages()) >= 51 and [n.casefold() for _c, n in rc.translate_languages()] == sorted(n.casefold() for _c, n in rc.translate_languages()),
           "preklad: zoznam jazykov má všetkých 51 jazykov zoradených podľa názvu v jazyku rozhrania")
     _dlg = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)

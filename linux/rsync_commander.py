@@ -8136,7 +8136,7 @@ class Pane(QWidget):
         if quick.actions() and not quick.actions()[-1].isSeparator():
             quick.addSeparator()
         known = translate_status_peek()
-        ready = known is None or known.get("state") == "ready"
+        ready = translate_offered(known)
         title = T("Preložiť (%d)…") % len(translate_files) if len(translate_files) > 1 else T("Preložiť…")
         no_ocr = any(translate_needs_ocr(p) for p in translate_files)   # obrázok sa bez rozpoznávania textu nedá prečítať
         action = quick.addAction(title + ("" if ready else " " + T("(treba Ollamu a model)")) + (" " + T("(treba tesseract)") if no_ocr else ""))
@@ -23566,6 +23566,12 @@ def translate_ollama_wanted(status: dict) -> bool:
     return status.get("state") == "not_running" and bool(status.get("can_start")) and translate_ollama_auto()
 
 
+def translate_offered(known: dict | None) -> bool:
+    """Je „Preložiť…“ v ponuke zapnuté? Kým stav nie je známy, áno (zistí sa po kliknutí); tak isto, keď Ollama nebeží, no appka
+    ju na čas prekladu spustí sama – ak by potom chýbal model, ukáže sa návod."""
+    return known is None or known.get("state") == "ready" or translate_ollama_wanted(known)
+
+
 def translate_ollama_note() -> str:
     """Poznámka pod modelom: Ollamu spustila appka (a po preklade ju zastaví); inak prázdna."""
     return T("Ollamu spustila appka na čas prekladu; po preklade ju zastaví.") if rsc_translate.ollama_host().ours else ""
@@ -27316,7 +27322,7 @@ class MainWindow(QMainWindow):
     def update_ai_menu(self) -> None:
         """Stav položky Preložiť… (zisťuje sa na pozadí, menu nikdy nečaká): bez Ollamy a modelu vypnutá a s návodom pod ňou."""
         known = translate_status_peek()
-        ready = known is None or known.get("state") == "ready"
+        ready = translate_offered(known)
         pane = self.active
         count = len([e for e in pane.selected_entries() if not e.is_parent and not e.is_dir and is_translatable(e.path)])
         title = T("Preložiť (%d)…") % count if count > 1 else T("Preložiť…")
