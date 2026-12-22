@@ -3863,7 +3863,7 @@ tesseract) and the result is a TEXT file "contract (en).txt" with the pages sepa
   --no-start-ollama do not start or stop Ollama (by default the app starts it for the time of the translation and stops it afterwards, unless somebody else started it)
   --resume          continue the partial translation of the same file into the same language (film: of the same track)
   --save-partial    translates nothing new: saves what has been translated so far as a file "contract (en, partial).docx" (the word "partial" is in the interface language)
-                    (segments not translated yet stay in the original language; the name uses the Slovak word for "partial");
+                    (segments not translated yet stay in the original language);
                     the saved state stays, so --resume still works
   --json            one JSON object (for scripts)
 The translation is saved continuously (after every finished request, in a private folder of the app), so a crash or an interruption
