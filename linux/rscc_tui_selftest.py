@@ -609,6 +609,22 @@ async def main() -> int:
             check(not app.shred_tasks, "X v Prenosoch vymaže dokončené prepisovanie")
             await pilot.press("escape")
             await pilot.pause()
+            # pridaný obsah Koša nezahodí zoznam „._meno“ (idú pred svojím súborom a smú zmiznúť s ním)
+            class _Shred:
+                Plan = rscc_tui.shredder().Plan
+
+                @staticmethod
+                def plan(paths, include=()):
+                    return _Shred.Plan(sidecars={"/x/._trashed"})
+
+            merged: list = []
+            real_shredder, rscc_tui.shredder = rscc_tui.shredder, lambda: _Shred
+            try:
+                fake_app = type("FakeApp", (), {"call_from_thread": lambda _s, _f, _p, full, _x: merged.append(full), "_shred_run": None})()
+                rscc_tui.Commander._shred_start.__wrapped__(fake_app, None, _Shred.Plan(sidecars={"/x/._chosen"}), [], ["/x/trashed"], None)
+            finally:
+                rscc_tui.shredder = real_shredder
+            check(bool(merged) and merged[0].sidecars == {"/x/._chosen", "/x/._trashed"}, "Prepísať a zmazať s Košom: „._meno“ z oboch plánov ostanú")
             # ukončenie počas prepisovania sa pýta
             fake = rscc_tui.ShredTask("skúška", 10)
             app.shred_tasks.append(fake)

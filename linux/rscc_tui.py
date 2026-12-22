@@ -4364,7 +4364,7 @@ class Commander(App):
         if include:
             extra = shred.plan([], include=include)
             full = shred.Plan(items=plan.items + extra.items, problems=plan.problems + extra.problems,
-                              companions=plan.companions + extra.companions)
+                              companions=plan.companions + extra.companions, sidecars=plan.sidecars | extra.sidecars)
         self.call_from_thread(self._shred_run, pane, full, paths)
 
     def _shred_run(self, pane: Pane, plan, paths: list[str]) -> None:
