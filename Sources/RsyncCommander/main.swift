@@ -2369,6 +2369,8 @@ if (modeFlag("--translate-selftest") != nil) {
               && view.testStatus.contains(L("zostáva ~\("2 min")")) && view.testHeading.name == "live1.txt" && view.testHeading.target.contains("translategemma:4b")
               && view.testButtons.stop && !view.testButtons.resume && !view.testButtons.partial && view.testProgress == 50,
               "okno prekladu: súbor, poradie, počet úsekov, percentá, odhad a model (\(view.testStatus))")
+        check(view.testHeading.target.hasPrefix(L("Preložiť do") + ": Slovenčina · "),
+              "okno prekladu: cieľový jazyk je v jazyku rozhrania, nie po anglicky (\(view.testHeading.target))")
         view.testClose()
         check(!view.window.isVisible && first[0].isActive, "okno prekladu: Zavrieť zavrie len okno, preklad ide ďalej")
         first[0].openAction?.run()
@@ -2455,6 +2457,9 @@ if (modeFlag("--translate-selftest") != nil) {
                 }
                 let picture = TranslateWindowController(batch: group)
                 picture.window.layoutIfNeeded()
+                // Cieľový jazyk je v jazyku rozhrania (nie po anglicky v každom jazyku).
+                let language = ["sk": "Slovenčina", "en": "Slovak", "fr": "Slovaque", "es": "Eslovaco", "cs": "Slovenština", "pl": "Słowacki"][code] ?? "?"
+                if !picture.testHeading.target.contains(": \(language) · ") { cut.append("\(code) \(state): jazyk v nadpise \(picture.testHeading.target)") }
                 guard let content = picture.window.contentView else { continue }
                 if content.frame.width > 641 || content.frame.height > 461 { cut.append("\(code) \(state): okno \(content.frame.size)") }
                 func walk(_ view: NSView) {

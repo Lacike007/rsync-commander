@@ -7902,6 +7902,17 @@ try:
           and rc.T("zostáva ~%s") % "2 min" in _w.status.text() and _w.name_label.full == "live1.txt" and "translategemma:12b" in _w.target_label.text()
           and _w.stop_button.isVisibleTo(_w) and not _w.continue_button.isVisibleTo(_w) and _w.progress.value() == 50,
           f"okno prekladu: súbor, poradie, počet úsekov, percentá, odhad a model ({_w.status.text()})")
+    check(_w.target_label.text().startswith(f"{rc.T('Preložiť do')}: Slovenčina · "),
+          f"okno prekladu: cieľový jazyk je v jazyku rozhrania, nie po anglicky ({_w.target_label.text()})")
+    _saved_ui = (rc.LANG_CODE, rc.SLOVAK)
+    rc.LANG_CODE, rc.SLOVAK = "fr", False
+    _w.session = None   # nadpis sa skladá pri zmene súboru
+    _w.refresh()
+    _french = _w.target_label.text()
+    rc.LANG_CODE, rc.SLOVAK = _saved_ui
+    _w.session = None
+    _w.refresh()
+    check(": Slovaque · " in _french, f"okno prekladu: francúzske rozhranie ukáže cieľový jazyk po francúzsky ({_french})")
     _w.close()
     check(not _w.isVisible() and _l1.active, "okno prekladu: Zavrieť zavrie len okno, preklad ide ďalej")
     _l1.open_action[1]()
