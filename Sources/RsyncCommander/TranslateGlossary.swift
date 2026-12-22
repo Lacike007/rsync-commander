@@ -1,9 +1,8 @@
 // Slovníky prekladu: pre každý cieľový jazyk najviac jeden súbor. Ukladá sa len cesta; odobratie slovníka súbor nemaže.
 // Šablóna nového slovníka a „Upraviť“ sú spoločné pre okno Preložiť… a Nastavenia → AI → Preklad.
-import Foundation
+// Len macOS: okno pre Linux a Windows má to isté v linux/rsync_commander.py.
 #if canImport(AppKit)
 import AppKit
-#endif
 
 enum TranslateGlossary {
     private static let key = "translateGlossaries"
@@ -40,7 +39,6 @@ enum TranslateGlossary {
         return L("# Slovník pre preklad do jazyka: \(language)\n#\n# Na čo je: mená, odborné výrazy a slová, ktoré sa majú vždy preložiť rovnako.\n# Väčšinou ho netreba.\n#\n# Ako sa píše: na každý riadok jedna dvojica\n#     zdroj = cieľ\n# Najviac 200 položiek, každá strana najviac 100 znakov.\n# Riadky začínajúce # sú poznámky a nepoužijú sa.\n#\n# Príklady, ukazujú len zápis (ak chcete riadok použiť, zmažte na jeho začiatku #):\n# printer = tlačiareň\n# Mr. Smith = pán Smith\n# Green Valley = Green Valley\n#\n# Svoje riadky napíšte pod tento text, súbor uložte a potom spustite preklad.\n")
     }
 
-#if canImport(AppKit)
     /// Kam uložiť nový slovník (v teste sa nahradí; na prepísanie sa pýta samotné okno uloženia).
     static var askNewPath: (String) -> URL? = { name in
         let panel = NSSavePanel()
@@ -59,5 +57,5 @@ enum TranslateGlossary {
         openEditor(url)
         return url
     }
-#endif
 }
+#endif
