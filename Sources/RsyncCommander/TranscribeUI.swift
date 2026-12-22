@@ -344,6 +344,7 @@ final class TranscribeWindowController: NSObject, NSWindowDelegate {
             savedBox.addArrangedSubview(view)
             view.widthAnchor.constraint(lessThanOrEqualTo: savedBox.widthAnchor).isActive = true
         }
+        savedNames.widthAnchor.constraint(equalTo: savedBox.widthAnchor).isActive = true   // inak by šírku určil najkratší názov
         savedBox.isHidden = true
         let column = NSStackView(views: [title, status, savedBox, progress, scroll, buttons])
         column.orientation = .vertical
