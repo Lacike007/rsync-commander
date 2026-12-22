@@ -482,6 +482,10 @@ class Server:
             raise ToolError(f"rsync daemon addresses (rsync://, server::) are not allowed, use user@server:/path: {value!r}")
 
     def check_path(self, path: str, write: bool = False, tree: bool = False) -> None:
+        """Pravidlá miest (bez --allow-changes) pre všetky nástroje, aj tie, ktoré len čítajú; pravidlá serverov
+        platia vždy. S --allow-changes platí na tomto počítači pevné dno (floor_refusal): prihlasovacie údaje,
+        položky spúšťané pri prihlásení a nastavenia appky sa nezapisujú, súkromné kľúče sa nečítajú.
+        `write`: nástroj tam zapisuje alebo maže; `tree`: cesta je zdroj prenosu (aj priečinok, v ktorom kľúče sú)."""
         stream = _stream_refusal(path) if not core.is_remote(path) else None
         if stream:
             raise ToolError(f"{stream}: {path!r}")
@@ -490,10 +494,6 @@ class Server:
             if problem:
                 raise ToolError(f"nothing can be written on this computer: the check of links in program and settings "
                                 f"folders is incomplete ({problem}). Reading works; try again later.")
-        """Pravidlá miest (bez --allow-changes) pre všetky nástroje, aj tie, ktoré len čítajú; pravidlá serverov
-        platia vždy. S --allow-changes platí na tomto počítači pevné dno (floor_refusal): prihlasovacie údaje,
-        položky spúšťané pri prihlásení a nastavenia appky sa nezapisujú, súkromné kľúče sa nečítajú.
-        `write`: nástroj tam zapisuje alebo maže; `tree`: cesta je zdroj prenosu (aj priečinok, v ktorom kľúče sú)."""
         if self.allow_changes and not core.is_remote(path):
             reason = floor_refusal(path, write, tree) or (None if write else _hardlink_refusal(path))
             if reason:
@@ -2224,8 +2224,11 @@ def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]], str | None
     def work() -> None:
         found: list[tuple[str, bool]] = []
         for folder in dict.fromkeys(settings):   # najprv nastavenia: veľký priečinok v PATH im nesmie zjesť čas
-            if not _has_glob(folder.replace("\\", "/")):
-                listing(folder, INNER_DEPTH, False, found, set())
+            for place in _existing(folder) if _has_glob(folder.replace("\\", "/")) else (folder,):
+                if place != folder and os.path.islink(place) and place not in seen_raw:   # .cargo/config* ako odkaz
+                    seen_raw[place] = os.path.normpath(os.path.join(os.path.dirname(place), os.readlink(place)))
+                    found.append((place, False))
+                listing(place, INNER_DEPTH, False, found, set())
         for folder in programs:
             if not _has_glob(folder.replace("\\", "/")) and not _broad_folder(folder, anchors):
                 listing(folder, 1, True, found, set())

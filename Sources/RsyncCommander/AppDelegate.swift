@@ -386,6 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         media.forEach { $0.cancel(escalating: false) }
         quick.forEach { $0.cancel(escalating: false) }   // zabije aj nástroj (gs, qpdf…), práca a súbor s heslom sa upracú
         shredding.forEach { $0.cancel(escalating: false) }
+        quitting = true
         active.forEach { $0.cancel() }
         Deletions.cancelAll()
         // Vlákna zrušia po aktuálnom bloku; chvíľu na ne počkáme (najviac ~5 s).
@@ -750,7 +751,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     /// Spustí prvý prenos z fronty, keď skončilo všetko, na čo čaká, a nebeží iný prenos z fronty.
+    /// Pri ukončovaní sa prenosy rušia po jednom: ďalší z fronty sa medzitým nesmie spustiť.
+    private var quitting = false
+
     private func startNextQueued() {
+        guard !quitting else { return }
         queueOrder.removeAll { id in !jobs.contains { $0.id == id && $0.state == .queued } }
         guard !queueOrder.contains(where: queueAsking.contains),
               let id = queueOrder.first, let next = jobs.first(where: { $0.id == id }) else { return }

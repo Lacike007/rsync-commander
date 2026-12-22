@@ -4217,6 +4217,8 @@ foreach ($index in $indices) {
     $stream.Dispose()
     $page.Dispose()
 }
+[Console]::Out.WriteLine("@@rsc-done@@")
+[Console]::Out.Flush()
 '''
 
 
@@ -4235,7 +4237,9 @@ def ocr_pdf_pages(path: str, folder: str) -> list[tuple[str | None, str | None]]
             Path(script).write_text(WINDOWS_PDF_SCRIPT, encoding="utf-8-sig")
             done = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, path, folder,
                                    wanted], capture_output=True, timeout=600, **NO_WINDOW)
-            if done.returncode != 0:
+            # Na niektorých počítačoch PowerShell spadne až pri svojom ukončovaní (0xC0000005 po Windows.Data.Pdf), keď sú
+            # strany už hotové: rozhoduje potvrdenie z konca skriptu (každá chyba predtým ho zastaví), nie návratový kód.
+            if b"@@rsc-done@@" not in done.stdout:
                 raise RuntimeError(T("„%s“ sa nedá otvoriť.") % os.path.basename(path))
         rendered = sorted((int(n[5:-4]), n) for n in os.listdir(folder) if re.fullmatch(r"page-\d+\.png", n))
         if texts is None:
@@ -12829,14 +12833,12 @@ class Transfers(QWidget):
         if job.process is not None or job not in self.jobs:
             return
         if not ENGINE:
-            job.state, job.text = "failed", T("Jadro rsynccommander sa nenašlo")
-            self.changed.emit()
+            self.refuse(job, T("Jadro rsynccommander sa nenašlo"))
             return
         # Cesta s pomlčkou na začiatku (napr. z upravenej uloženej úlohy) by jadro vzalo ako voľbu.
         bad = next((p for p in [job.destination, *job.sources] if p.startswith("-")), None)
         if bad is not None:
-            job.state, job.text = "failed", T("Cesta nesmie začínať pomlčkou: %s") % bad
-            self.changed.emit()
+            self.refuse(job, T("Cesta nesmie začínať pomlčkou: %s") % bad)
             return
         problem = network_guard(job.network_roots, sources=job.network_sources)
         if problem:

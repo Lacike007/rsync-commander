@@ -2705,8 +2705,9 @@ try:
     _checked = time.perf_counter() - _t0
     check("mcp: prehliadka 20 000 súborov s kontrolou cieľa (strom chránených miest + inody) je v rovnakom rádovom čase ako len počítanie odkazov a prejde úplná",
           _plan is not None and _st["tree_ok"] and _st["complete"] and not _st["hits"]
-          # Dolná hranica 1 s: na Windowse je samotné počítanie odkazov od 3.3 veľmi rýchle (0,03 s), pomer by bol krehký.
-          and _checked < max(_plain * 1.5 + 0.3, 1.0),
+          # Dolná hranica: na Windowse je samotné počítanie odkazov od 3.3 veľmi rýchle (0,03 s), pomer by bol krehký;
+          # starší notebook so zaťaženým procesorom potrebuje na kontrolu 20 000 súborov okolo 1,5 s.
+          and _checked < max(_plain * 1.5 + 0.3, 3.0 if os.name == "nt" else 1.0),
           f"plain={_plain:.2f}s checked={_checked:.2f}s")
 
     # 3. Pevné odkazy na súbory s prihlasovacími údajmi
@@ -5774,6 +5775,16 @@ try:
             os.symlink(_far / "ffprobe", _where / "ffprobe")
             _set_tools({"ffmpeg": str(_where / "ffmpeg")})
             check(f"toolPaths: cieľ odkazu spoločníka je chránený ({_where.name})", bool(_refused(_far / "ffprobe")) and not _refused(_far / "notes.txt"))
+        # Odkaz ukrytý v mieste so zástupným znakom (~/.local/lib/python*/site-packages, .cargo/config*)
+        _sp = _th / ".local" / "lib" / "python3.12" / "site-packages"
+        _sp.mkdir(parents=True, exist_ok=True)
+        (_th / ".cargo").mkdir(exist_ok=True)
+        for _n in ("mod.py", "cargo.toml"):
+            (_tp / "comp" / _n).write_text("x")
+        os.symlink(_tp / "comp" / "mod.py", _sp / "mod.py")
+        os.symlink(_tp / "comp" / "cargo.toml", _th / ".cargo" / "config.toml")
+        check("odkazy v miestach so zástupným znakom: cieľ je chránený",
+              bool(_refused(_tp / "comp" / "mod.py")) and bool(_refused(_tp / "comp" / "cargo.toml")) and not _refused(_tp / "comp" / "other.py"))
         # Priečinok z PATH, ktorý je odkazom: chráni sa odkaz aj cieľ
         (_tp / "dotfiles" / "tools").mkdir(parents=True)
         os.symlink(_tp / "dotfiles" / "tools", _tp / "pathlink", target_is_directory=True)
