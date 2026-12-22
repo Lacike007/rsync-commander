@@ -61,8 +61,8 @@ human_size: Callable[[int], str] = rsc_pdf.human_size
 
 EN_TEXTS = {
     "Najmenší model; presný názov v Ollame si overte v jej knižnici.": "The smallest model; check its exact name in the Ollama library.",
-    "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Fast, but the quality is clearly weaker (Czech words, wrong genders).",
-    "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Recommended for documents and subtitles; nearly correct Slovak.",
+    "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Fast, but the quality is clearly weaker (in our Slovak test: Czech words, wrong genders).",
+    "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Recommended for documents and subtitles; nearly correct in our Slovak test.",
     "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": "Best style for demanding texts, but slow; needs 32 GB RAM and a graphics card with 16 GB of memory (on a Mac with an Apple chip 32 GB RAM is enough).",
     "Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje.": "Ollama is not running (or not installed). Install it from ollama.com and start it; the app does not install it by itself.",
     "Model „%s“ nie je nainštalovaný. Nainštalujte ho sami príkazom: ollama pull %s": "Model “%s” is not installed. Install it yourself with: ollama pull %s",

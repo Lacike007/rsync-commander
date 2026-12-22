@@ -422,8 +422,8 @@ EN = {
     "beží na tomto počítači": "running on this computer",
     "Chcete viac? Samostatný program %s prekladá bez internetu.": "Want more? The separate program %s translates without the internet.",
     "Najmenší model; presný názov v Ollame si overte v jej knižnici.": "The smallest model; check its exact name in the Ollama library.",
-    "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Fast, but the quality is clearly weaker (Czech words, wrong genders).",
-    "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Recommended for documents and subtitles; nearly correct Slovak.",
+    "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Fast, but the quality is clearly weaker (in our Slovak test: Czech words, wrong genders).",
+    "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Recommended for documents and subtitles; nearly correct in our Slovak test.",
     "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": "Best style for demanding texts, but slow; needs 32 GB RAM and a graphics card with 16 GB of memory (on a Mac with an Apple chip 32 GB RAM is enough).",
     "Sieťový disk %s nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.": "The network disk %s is not connected – the transfer did not start, so nothing is written to this computer.",
     "Na mieste sieťového disku %s je teraz pripojený iný server – prenos sa nespustil.": "A different server is now connected in place of the network disk %s – the transfer did not start.",
@@ -2585,6 +2585,16 @@ def _positional_template(template: str, specifiers: list):
     result = _Reordered("".join(out))
     result.order = tuple(order)
     return result
+
+
+QUOTE_MARKS = {"en": "“”", "fr": "«»", "es": "«»", "pl": "„”"}
+
+
+def quoted(text: str) -> str:
+    """Text v úvodzovkách podľa jazyka okna (francúzske s pevnou medzerou)."""
+    left, right = QUOTE_MARKS.get(LANG_CODE, "„“")
+    space = "\u00a0" if LANG_CODE == "fr" else ""
+    return f"{left}{space}{text}{space}{right}"
 
 
 def T(text: str) -> str:
@@ -4839,7 +4849,7 @@ class TranscribeDialog(QDialog):
         layout.addWidget(names)
         note = QLabel(T("Nový súbor vznikne vedľa originálu, originál ostane. Všetko beží na tomto počítači."))
         note.setWordWrap(True)
-        note.setStyleSheet("color: palette(mid);")
+        note.setStyleSheet("color: palette(placeholder-text)")
         layout.addWidget(note)
         form = QFormLayout()
         self.default_model = whisper_model()
@@ -4853,7 +4863,7 @@ class TranscribeDialog(QDialog):
         self.model_note = QLabel()
         self.model_note.setTextFormat(Qt.TextFormat.PlainText)
         self.model_note.setWordWrap(True)
-        self.model_note.setStyleSheet("color: palette(mid);")
+        self.model_note.setStyleSheet("color: palette(placeholder-text)")
         self.language = QComboBox()
         self.language.addItem(T("Automaticky"), "auto")
         for code, name in TRANSCRIBE_LANGUAGES:
@@ -4890,7 +4900,7 @@ class TranscribeDialog(QDialog):
         resume_layout.addWidget(self.resume_yes)
         resume_layout.addWidget(self.resume_no)
         resume_note = QLabel(T("Pokračovanie používa pôvodné voľby (model, jazyk, preklad)."))
-        resume_note.setStyleSheet("color: palette(mid);")
+        resume_note.setStyleSheet("color: palette(placeholder-text)")
         resume_note.setWordWrap(True)
         resume_layout.addWidget(resume_note)
         self.partial_button = QPushButton(T("Uložiť doterajší prepis…"))
@@ -4900,7 +4910,7 @@ class TranscribeDialog(QDialog):
         layout.addWidget(self.resume_box)
         self.resume_box.hide()
         self.check_label = QLabel(T("Kontrolujem uložený prepis…"))
-        self.check_label.setStyleSheet("color: palette(mid);")
+        self.check_label.setStyleSheet("color: palette(placeholder-text)")
         self.check_label.hide()
         layout.addWidget(self.check_label)
         self.resume_yes.toggled.connect(self.update_enabled)
@@ -5497,7 +5507,7 @@ class ConvertDialog(QDialog):
         row.addWidget(self.slider)
         row.addWidget(self.value)
         self.hint = QLabel()
-        self.hint.setStyleSheet("color: palette(mid);")
+        self.hint.setStyleSheet("color: palette(placeholder-text)")
         self.size = QComboBox()
         for side in CONVERT_SIZES:
             self.size.addItem(T("Najviac %d px na dlhšej strane") % side if side else T("Pôvodná veľkosť"), side)
@@ -14464,7 +14474,7 @@ class SearchDialog(QDialog):
         self.field.setText("" if found.masks == ["*"] else " ".join(found.masks))
         self.content_field.setText(found.text)
         self.search()
-        return " · ".join(p for p in (self.field.text(), f"„{found.text}“" if found.text else "", found.summary()) if p)
+        return " · ".join(p for p in (self.field.text(), quoted(found.text) if found.text else "", found.summary()) if p)
 
     @staticmethod
     def matcher(query: str):
@@ -14509,7 +14519,7 @@ class SearchDialog(QDialog):
         self.list.clear()
         self.go_button.setEnabled(False)
         self.panel_button.setEnabled(False)
-        self.query_text = " ".join(p for p in (query if query != "*" else "", f"„{content}“" if content else "") if p)
+        self.query_text = " ".join(p for p in (query if query != "*" else "", quoted(content) if content else "") if p)
         if criteria.is_filtered:
             self.query_text += (" · " if self.query_text else "") + criteria.summary()
         self.searching = True
@@ -17515,7 +17525,7 @@ class AIPlan:
 
     @staticmethod
     def describe(step: "AIPlan.Step", items: list) -> str:
-        names = ", ".join("„" + AIAPI.visible_only(items[i].name).replace("\n", " ") + "“" for i in step.items[:3])
+        names = ", ".join(quoted(AIAPI.visible_only(items[i].name).replace("\n", " ")) for i in step.items[:3])
         if len(step.items) > 3:
             names += " " + T("a ďalšie (%s)") % (len(step.items) - 3)
         if step.action == "folder":
@@ -23747,7 +23757,7 @@ class TranslateDialog(QDialog):
         layout.addWidget(names)
         note = QLabel(T("Nový súbor vznikne vedľa originálu, originál ostane. Všetko beží na tomto počítači."))
         note.setWordWrap(True)
-        note.setStyleSheet("color: palette(mid);")
+        note.setStyleSheet("color: palette(placeholder-text)")
         layout.addWidget(note)
         form = QFormLayout()
         self.target = QComboBox()
@@ -23782,7 +23792,7 @@ class TranslateDialog(QDialog):
         self.model_note = QLabel()
         self.model_note.setTextFormat(Qt.TextFormat.PlainText)
         self.model_note.setWordWrap(True)
-        self.model_note.setStyleSheet("color: palette(mid);")
+        self.model_note.setStyleSheet("color: palette(placeholder-text)")
         self.model.currentIndexChanged.connect(self.show_model_note)
         form.addRow(T("Preložiť do"), self.target)
         form.addRow(T("Z jazyka"), self.source)
@@ -23800,7 +23810,7 @@ class TranslateDialog(QDialog):
         self.source_note = QLabel()
         self.source_note.setTextFormat(Qt.TextFormat.PlainText)
         self.source_note.setWordWrap(True)
-        self.source_note.setStyleSheet("color: palette(mid);")
+        self.source_note.setStyleSheet("color: palette(placeholder-text)")
         form.addRow("", self.source_note)
         form.addRow(T("Tón"), self.tone)
         form.addRow(T("Model"), self.model)
@@ -23808,14 +23818,14 @@ class TranslateDialog(QDialog):
         self.ollama_note = QLabel(translate_ollama_note())
         self.ollama_note.setTextFormat(Qt.TextFormat.PlainText)
         self.ollama_note.setWordWrap(True)
-        self.ollama_note.setStyleSheet("color: palette(mid);")
+        self.ollama_note.setStyleSheet("color: palette(placeholder-text)")
         self.ollama_note.setVisible(bool(self.ollama_note.text()))
         form.addRow("", self.ollama_note)
         form.addRow("", self.language_note)
         glossary_row = QHBoxLayout()
         self.glossary_field = QLabel(T("Bez slovníka"))
         self.glossary_field.setTextFormat(Qt.TextFormat.PlainText)
-        self.glossary_field.setStyleSheet("color: palette(mid);")
+        self.glossary_field.setStyleSheet("color: palette(placeholder-text)")
         self.glossary_pick = QPushButton(T("Vybrať…"))
         self.glossary_pick.setAutoDefault(False)
         self.glossary_pick.clicked.connect(self.pick_glossary)
@@ -23844,7 +23854,7 @@ class TranslateDialog(QDialog):
         resume_layout.addWidget(self.resume_yes)
         resume_layout.addWidget(self.resume_no)
         self.resume_note = QLabel(T("Pokračovanie používa pôvodné voľby (jazyky, tón, model, slovník)."))
-        self.resume_note.setStyleSheet("color: palette(mid);")
+        self.resume_note.setStyleSheet("color: palette(placeholder-text)")
         self.resume_note.setWordWrap(True)
         resume_layout.addWidget(self.resume_note)
         self.partial_button = QPushButton(T("Uložiť doterajší preklad…"))
@@ -23853,7 +23863,7 @@ class TranslateDialog(QDialog):
         resume_layout.addWidget(self.partial_button, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self.resume_box)
         self.check_label = QLabel(T("Kontrolujem uložený preklad…"))
-        self.check_label.setStyleSheet("color: palette(mid);")
+        self.check_label.setStyleSheet("color: palette(placeholder-text)")
         self.check_label.hide()
         layout.addWidget(self.check_label)
         self.checking = 0   # počet bežiacich kontrol (uložený preklad / slovník) na pozadí
@@ -24080,6 +24090,7 @@ class TranslateSettingsTab(QWidget):
         self.models_label = small()
         self.hardware_label = small()
         self.default_model = QComboBox()
+        self.default_model.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)   # položky prídu až po zistení stavu
         self.default_target = QComboBox()
         self.default_target.addItem(T("podľa jazyka appky"), "")
         for code, name in translate_languages():
@@ -28978,7 +28989,7 @@ class MainWindow(QMainWindow):
                 return
             target = os.path.join(os.path.dirname(entry.path), name)
             if os.path.lexists(target) and not (name.lower() == old_name.lower() and same_item(entry.path, target)):
-                self.warn(T("Nepodarilo sa"), f"„{name}“ – " + T("už existuje"))
+                self.warn(T("Nepodarilo sa"), quoted(name) + " – " + T("už existuje"))
                 return
             try:
                 os.rename(entry.path, target)
@@ -28999,13 +29010,13 @@ class MainWindow(QMainWindow):
             check = "" if name.lower() == entry.name.lower() else f"if [ -e {self._remote_arg(new)} ] || [ -L {self._remote_arg(new)} ]; then exit 17; fi; "
             def renamed(code: int, message: str) -> None:
                 if code != 0:
-                    self.warn(T("Nepodarilo sa"), f"„{name}“ – " + T("už existuje") if code == 17 else (message or str(code)))
+                    self.warn(T("Nepodarilo sa"), quoted(name) + " – " + T("už existuje") if code == 17 else (message or str(code)))
                 pane.navigate(pane.path, {name}, remember=False)
             self._ssh_async(host, "sh -c " + shlex.quote(f"{check}mv -- {self._remote_arg(old)} {self._remote_arg(new)}"), renamed)
             return
         else:
             if os.path.lexists(target) and not (name.lower() == entry.name.lower() and same_item(entry.path, target)):
-                self.warn(T("Nepodarilo sa"), f"„{name}“ – " + T("už existuje"))
+                self.warn(T("Nepodarilo sa"), quoted(name) + " – " + T("už existuje"))
                 return
             try:
                 os.rename(entry.path, target)

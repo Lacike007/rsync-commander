@@ -3732,7 +3732,7 @@ check(all(rc.AIPlan.safe_name(n) is None for n in ("con.txt", "Faktúry.", "LPT1
 check(len(plan_steps([plan_step("folder", [0], "A"), plan_step("rename", [0], "B"), plan_step("folder", [1, 0], "C"),
                       plan_step("rename", [3], "D")])) == 2, "AI plán: položka sa presúva alebo premenúva najviac raz")
 check("1: ab (" in rc.AIPlan.prompt([rc.AIPlan.Item("x", False, 1), rc.AIPlan.Item("a\u202eb", False, 1)], "", None)
-      and "„ab“" in rc.AIPlan.describe(rc.AIPlan.Step("zip", (0,)), [rc.AIPlan.Item("a\u202eb\n", False, 1)]),
+      and rc.quoted("ab") in rc.AIPlan.describe(rc.AIPlan.Step("zip", (0,)), [rc.AIPlan.Item("a\u202eb\n", False, 1)]),
       "AI plán: mená v prompte a v popise bez skrytých znakov a nových riadkov")
 check(rc.AIPlan.steps({"steps": "zlé"}, plan_items, None) == [] and plan_steps([plan_step("pdf", [1]), plan_step("pdf", [0, 1, 3]),
       plan_step("checksum", [0, 2]), plan_step("ocr", [3])]) == [rc.AIPlan.Step("pdf", (0, 1, 3), "", "x"), rc.AIPlan.Step("checksum", (0,), "", "x")],
@@ -8592,6 +8592,8 @@ check(not rc.app_settings().contains("featuresHidden") or rc.features_hidden() =
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“
 window.quitting = window.signalled = True
+check('"color: palette(mid)' not in Path(rc.__file__).read_text(encoding="utf-8"),
+      "poznámky: farba textu nie je palette(mid) (v tmavom vzhľade je takmer neviditeľná)")
 window.close()
 check(not _asked and not window.isVisible(), "ukončenie signálom: hlavné okno sa zavrie bez otázok")
 check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie hlavného okna zastaví TV")
