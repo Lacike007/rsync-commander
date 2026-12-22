@@ -16,6 +16,7 @@ import base64
 import contextlib
 import errno
 import fnmatch
+import gc
 import glob
 import hashlib
 import http.client
@@ -32560,6 +32561,24 @@ def use_windows_trust_store() -> bool:
     return True
 
 
+def collect_garbage_in_gui_thread(app: QApplication, interval: int = 1000) -> QTimer:
+    """Upratovanie pamäte Pythonu len v hlavnom vlákne. Samo by sa spustilo v ktoromkoľvek vlákne (preklad, prenosy…), zrušilo by
+    tam zatvorené okno s kruhovými odkazmi a Qt by pri tom spadlo (SIGSEGV). Prahy ostávajú, len ich stráži časovač."""
+    limits = gc.get_threshold()
+    gc.disable()
+
+    def check() -> None:
+        counts = gc.get_count()
+        for generation in (2, 1, 0):
+            if limits[generation] and counts[generation] > limits[generation]:
+                gc.collect(generation)
+                return
+    timer = QTimer(app)
+    timer.timeout.connect(check)
+    timer.start(interval)
+    return timer
+
+
 def main() -> int:
     use_windows_trust_store()
     if "--version" in sys.argv:
@@ -32598,6 +32617,7 @@ def main() -> int:
     if instance is False:
         return 0
     app = QApplication(sys.argv)
+    collect_garbage_in_gui_thread(app)
     app.setApplicationName("Rsync Commander")
     app.setOrganizationName("rsync-commander")
     app.setDesktopFileName("rsync-commander")

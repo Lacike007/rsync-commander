@@ -164,12 +164,35 @@ with zipfile.ZipFile(work / "archív.zip", "w") as archive:
     archive.writestr("vnútri/dokument.txt", "z archívu\n")
     archive.writestr("koreň.txt", "koreň\n")
 
-QSettings("rsync-commander", "rsync-commander-selftest").clear()
+# Vlastné meno pre každý beh: na Windowse a macOS sú nastavenia spoločné a súbežný test by ich zmazal.
+SETTINGS_NAME = f"rsync-commander-selftest-{os.getpid()}"
+QSettings("rsync-commander", SETTINGS_NAME).clear()
 # Celý test si nastavenia (obľúbené, porty, voľby) píše do vlastného súboru, nie do používateľovho.
-rc.QSettings = lambda *a, **k: QSettings("rsync-commander", "rsync-commander-selftest")
+rc.QSettings = lambda *a, **k: QSettings("rsync-commander", SETTINGS_NAME)
 # Kôš vysýpa okno samo: nástroj systému by siahol aj na koše na iných diskoch.
 rc.TRASH_TOOLS = ()
 app = QApplication(sys.argv)
+# Upratovanie pamäte: kruh s oknom sa smie zrušiť len v hlavnom vlákne, aj keď odpad robí vlákno na pozadí.
+import gc  # noqa: E402
+rc.collect_garbage_in_gui_thread(app)
+_freed: list = []
+
+
+def _make_cycle() -> None:
+    class Cycle:
+        def __del__(self) -> None:
+            _freed.append(threading.current_thread() is threading.main_thread())
+    first = Cycle()
+    first.me = first
+
+
+for _ in range(3):
+    _make_cycle()
+_worker = threading.Thread(target=lambda: [[].append([{}]) or (lambda c: c.append(c))([]) for _ in range(20000)])
+_worker.start()
+_worker.join()
+check(not gc.isenabled() and not _freed, f"pamäť: vlákno na pozadí neupratuje ({_freed})")
+check(wait(lambda: len(_freed) == 3, 20) and all(_freed), f"pamäť: upratuje hlavné vlákno ({_freed})")
 window = rc.MainWindow()
 window.show()
 check(rc.ENGINE is not None, f"jadro nájdené: {rc.ENGINE}")
@@ -10058,6 +10081,15 @@ check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zat
 check(_stop_kwargs and all(k == (True, 5) for k in _stop_kwargs), f"TV: Stop relácie počká na zariadenie ({_stop_kwargs})")
 rc.release_clipboard()
 shutil.rmtree(base, ignore_errors=True)
-QSettings("rsync-commander", "rsync-commander-selftest").clear()
+_left = QSettings("rsync-commander", SETTINGS_NAME)
+_left.clear()
+_left.sync()
+if rc.ON_WINDOWS:
+    import winreg
+    with contextlib.suppress(OSError):
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, "Software\\rsync-commander\\" + SETTINGS_NAME)
+else:
+    with contextlib.suppress(OSError):
+        os.unlink(_left.fileName())
 print("Všetko prešlo." if failed == 0 else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)
