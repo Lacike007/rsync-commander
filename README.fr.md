@@ -73,6 +73,10 @@ Chromecast, une version native **Windows ARM64** et un **AppImage** pour Linux.
 | **Ce qui prend de la place** | **Recherche de doublons** par contenu |
 | ![Informations sur une vidéo : durée, résolution, pistes audio, sous-titres](docs/screenshots/fr/info.png) | ![Envoyer vers une TV ou un projecteur : liste des appareils](docs/screenshots/fr/send-tv.png) |
 | **Informations** sur un fichier (Alt+Entrée), ici une vidéo | **Envoyer vers une TV ou un projecteur** sans câble |
+| ![Traduction de sous-titres : langue cible, ton et modèle local](docs/screenshots/fr/translate.png) | ![Transcription terminée avec le texte, le fichier enregistré et le bouton Afficher dans le panneau](docs/screenshots/fr/transcribe.png) |
+| **Traduction hors ligne** de sous-titres et de documents | **La parole en texte,** sur votre ordinateur |
+| ![Un dossier du cloud dans le panneau de gauche, à côté d’une sauvegarde locale](docs/screenshots/fr/cloud-pane.png) | ![Fenêtre Fonctions et modules avec l’état de chaque groupe de fonctions](docs/screenshots/fr/features.png) |
+| **Un dossier du cloud dans un panneau,** copie dans les deux sens | **Fonctions et modules :** ce qui est prêt et ce qui manque |
 | ![rscc ui – deux panneaux dans le terminal](docs/screenshots/fr/terminal-panes.png) | ![Commandes rscc dans le terminal](docs/screenshots/fr/terminal-commands.png) |
 | **`rscc ui`** – deux panneaux dans le terminal, aussi via ssh | **`rscc`** dans les scripts et cron – copie et vérification par sommes de contrôle |
 

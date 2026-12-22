@@ -71,6 +71,10 @@ svazků disku, filmy 4K na Chromecastu převedené na 1080p, nativní verze pro 
 | **Co zabírá místo** | **Hledání duplicit** podle obsahu |
 | ![Informace o videu: délka, rozlišení, zvukové stopy, titulky](docs/screenshots/cs/info.png) | ![Poslat do TV nebo projektoru: seznam zařízení](docs/screenshots/cs/send-tv.png) |
 | **Informace** o souboru (Alt+Enter), tady video | **Poslat do TV nebo projektoru** bez kabelu |
+| ![Překlad titulků: cílový jazyk, tón a místní model](docs/screenshots/cs/translate.png) | ![Dokončený přepis řeči s textem, uloženým souborem a tlačítkem Zobrazit v panelu](docs/screenshots/cs/transcribe.png) |
+| **Offline překlad** titulků a dokumentů | **Přepis řeči na text** přímo na vašem počítači |
+| ![Složka z cloudu v levém panelu vedle místní zálohy](docs/screenshots/cs/cloud-pane.png) | ![Okno Funkce a doplňky se stavem každé skupiny funkcí](docs/screenshots/cs/features.png) |
+| **Složka z cloudu v panelu,** kopírování oběma směry | **Funkce a doplňky:** co je připravené a co chybí |
 | ![rscc ui – dva panely v terminálu](docs/screenshots/cs/terminal-panes.png) | ![příkazy rscc v terminálu](docs/screenshots/cs/terminal-commands.png) |
 | **`rscc ui`** – dva panely v terminálu, i přes ssh | **`rscc`** ve skriptech a v cronu – kopírování a ověření kontrolními součty |
 

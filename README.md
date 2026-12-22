@@ -72,6 +72,10 @@ for Linux.
 | **What takes up space** | **Find duplicates** by content |
 | ![Information about a video file: length, resolution, audio tracks, subtitles](docs/screenshots/en/info.png) | ![Send to a TV or projector: list of devices](docs/screenshots/en/send-tv.png) |
 | **Information** about a file (Alt+Enter), here a video | **Send to a TV or projector** without a cable |
+| ![Translate a subtitle file: target language, tone and local model](docs/screenshots/en/translate.png) | ![Finished speech to text window with the text, the saved file and Show in Pane](docs/screenshots/en/transcribe.png) |
+| **Offline translation** of subtitles and documents | **Speech to text** on your own computer |
+| ![A cloud folder open in the left pane next to a local backup](docs/screenshots/en/cloud-pane.png) | ![Features and Add-ons window with the state of each group of features](docs/screenshots/en/features.png) |
+| **A cloud folder in a pane,** copy it both ways | **Features and add-ons:** what is ready and what is missing |
 | ![rscc ui – two panes in the terminal](docs/screenshots/en/terminal-panes.png) | ![rscc commands in the terminal](docs/screenshots/en/terminal-commands.png) |
 | **`rscc ui`** – two panes in the terminal, also over ssh | **`rscc`** in scripts and cron – copy and verify with checksums |
 

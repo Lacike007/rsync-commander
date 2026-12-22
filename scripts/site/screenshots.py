@@ -8,6 +8,7 @@ kde <appka> je priečinok s rsync_commander.py (napr. /usr/lib/rsync-commander z
 Odpovede AI sú vymyslené ukážky – nič sa nikam neposiela (sieť v kontajneri je vypnutá).
 """
 import os
+import socket
 import sys
 import time
 from pathlib import Path
@@ -175,8 +176,10 @@ from PySide6.QtGui import QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QMenu  # noqa: E402
 
 import rsc_cast  # noqa: E402
+import rsc_cloudui  # noqa: E402
 import rsc_info  # noqa: E402
 import rsc_mkv  # noqa: E402
+import rsc_translate  # noqa: E402
 import rsync_commander as rc  # noqa: E402
 
 app = QApplication(sys.argv)
@@ -205,7 +208,9 @@ def scrub() -> None:
     for widget in app.allWidgets():
         try:
             widget.blockSignals(True)
-            if isinstance(widget, (QLabel, QLineEdit, QAbstractButton)) and SHOTS_ROOT in widget.text():
+            if isinstance(widget, rc.ElidedPathLabel):   # skrátený text: nahradiť treba celý
+                widget.set_full(clean(widget.full))
+            elif isinstance(widget, (QLabel, QLineEdit, QAbstractButton)) and SHOTS_ROOT in widget.text():
                 widget.setText(clean(widget.text()))
             elif isinstance(widget, QComboBox):
                 for row in range(widget.count()):
@@ -264,6 +269,158 @@ def fake_exec(self) -> int:
 
 
 QDialog.exec = fake_exec
+
+import json as _json  # noqa: E402
+
+# ---- Nové v 3.5: preklad súborov, prepis reči, cloud, Funkcie a doplnky, Pomocné nástroje, vysunutie disku ----
+# Ollama, rclone, disky a programy sa nepoužijú: ich stav je vymyslený, na snímkach sú len ukážkové dáta.
+NEW = {
+    "en": {"clouds": ("work", "family-archive"), "file": "Contract draft.docx",
+           "speech": ["Good morning and welcome to the meeting.", "First we look at the plan for next month.",
+                      "The new price list will be ready on Friday.", "Anna will send the photos to the customer.",
+                      "The backup runs every evening at eight.", "Thank you, see you next week."]},
+    "sk": {"clouds": ("praca", "rodinny-archiv"), "file": "Návrh zmluvy.docx",
+           "speech": ["Dobré ráno a vitajte na porade.", "Najprv sa pozrieme na plán na budúci mesiac.",
+                      "Nový cenník bude hotový v piatok.", "Anna pošle fotky zákazníkovi.",
+                      "Záloha sa spúšťa každý večer o ôsmej.", "Ďakujem, vidíme sa o týždeň."]},
+    "cs": {"clouds": ("prace", "rodinny-archiv"), "file": "Návrh smlouvy.docx",
+           "speech": ["Dobré ráno a vítejte na poradě.", "Nejprve se podíváme na plán na příští měsíc.",
+                      "Nový ceník bude hotový v pátek.", "Anna pošle fotky zákazníkovi.",
+                      "Záloha se spouští každý večer v osm.", "Děkuji, uvidíme se za týden."]},
+    "fr": {"clouds": ("travail", "archives-famille"), "file": "Projet de contrat.docx",
+           "speech": ["Bonjour et bienvenue à la réunion.", "Regardons d’abord le programme du mois prochain.",
+                      "La nouvelle liste de prix sera prête vendredi.", "Anna enverra les photos au client.",
+                      "La sauvegarde démarre chaque soir à vingt heures.", "Merci, à la semaine prochaine."]},
+    "es": {"clouds": ("trabajo", "archivo-familiar"), "file": "Borrador del contrato.docx",
+           "speech": ["Buenos días y bienvenidos a la reunión.", "Primero veremos el plan del mes que viene.",
+                      "La nueva lista de precios estará lista el viernes.", "Anna enviará las fotos al cliente.",
+                      "La copia de seguridad se hace cada tarde a las ocho.", "Gracias, hasta la semana que viene."]},
+    "pl": {"clouds": ("praca", "archiwum-rodzinne"), "file": "Projekt umowy.docx",
+           "speech": ["Dzień dobry, witam na spotkaniu.", "Najpierw spójrzmy na plan na przyszły miesiąc.",
+                      "Nowy cennik będzie gotowy w piątek.", "Anna wyśle zdjęcia do klienta.",
+                      "Kopia zapasowa uruchamia się codziennie o ósmej.", "Dziękuję, do zobaczenia za tydzień."]},
+}
+N = NEW.get(LANG, NEW["en"])
+
+
+# Nič z tohto počítača na snímkach (aj bez kontajnera): voľné miesto a disky sú vymyslené a sieť je zakázaná.
+def _no_network(sock, address):
+    if sock.family != socket.AF_UNIX:
+        raise OSError("network is disabled while taking screenshots")
+    return _connect(sock, address)
+
+
+_connect = socket.socket.connect
+socket.socket.connect = socket.socket.connect_ex = _no_network
+rc.local_free_bytes = lambda path: 231_000_000_000
+rc.office_others_note = lambda: ""
+
+
+class _Volume:
+    def __init__(self, root, label):
+        self.root, self.label = root, label
+
+    def rootPath(self):
+        return self.root
+
+    def displayName(self):
+        return self.label
+
+    name = displayName
+
+    def isValid(self):
+        return True
+
+    isReady = isValid
+
+    def fileSystemType(self):
+        return b"exfat"
+
+
+class _Storage(rc.QStorageInfo):
+    @staticmethod
+    def mountedVolumes():
+        return [_Volume("/media/anna/PHOTOS", "PHOTOS"), _Volume("/mnt/backup", "Backup")]
+
+
+rc.QStorageInfo = _Storage
+
+# Stav Ollamy a modelov: 32 GB RAM, nainštalovaný TranslateGemma 12B, Ollamu appka spustí sama.
+_RAM = 32 * (1 << 30)
+
+
+def _demo_status(*_args, **_ignored) -> dict:
+    catalog = [dict(item, installed_as="translategemma:12b" if item["id"] == "translategemma:12b" else None, short_of=None)
+               for item in rsc_translate.CATALOG]
+    return {"state": "ready", "model": "translategemma:12b", "installed": ["translategemma:12b"], "skipped_cloud": [], "ram": _RAM,
+            "recommended": "translategemma:12b", "message": "", "catalog": catalog, "can_start": True, "app_only": False,
+            "free": 231_000_000_000}
+
+
+def _demo_translate_status() -> dict:
+    status = _demo_status()
+    rc.TRANSLATE_CACHE.update(time=time.monotonic() + 3600, status=status, version="0.12.3")
+    return status
+
+
+rc.translate_status_now = _demo_translate_status
+rc.translate_version_now = lambda: "0.12.3"
+rc.ollama_installed = lambda: True
+_demo_translate_status()
+
+# Pomocné nástroje: texty sú z appky, nájdené programy vymyslené (nie to, čo je naozaj na stroji, kde snímky vznikajú).
+_tools_base = rc.DependenciesDialog.tools_base
+_MISSING = {"MKVToolNix"}
+
+
+def _demo_tools() -> list[dict]:
+    rows = _tools_base()
+    for row in rows:
+        name = row.get("id") or row["name"]
+        row.pop("warning", None)
+        row.pop("path", None)
+        if name in _MISSING:
+            row["found"] = None
+        elif name == "core":
+            row["found"] = "/usr/lib/rsync-commander/rsynccommander"
+        elif name == "rsync":
+            row["found"] = "3.4.1 – /usr/bin/rsync"
+        elif name == "Ollama":
+            row["found"] = rc.T("verzia %s") % "0.12.3" + " – /usr/local/bin/ollama · " + rc.T("beží")
+        elif name == "model:translate":
+            row["found"] = "translategemma:12b"
+        elif name == "LibreOffice":
+            row["found"] = "LibreOffice"
+        else:
+            program = {"Ghostscript": "gs", "7-Zip": "7z", "udisks2": "udisksctl", "exfatprogs": "mkfs.exfat", "dosfstools": "mkfs.vfat",
+                       "ntfs-3g": "ntfslabel", "libheif": "heif-convert", "whisper.cpp": "whisper-cli"}.get(name, name)
+            row["found"] = f"/usr/bin/{program}"
+    return rows
+
+
+rc.DependenciesDialog.tools_base = staticmethod(_demo_tools)
+rc.DependenciesDialog.enrich_prepare = lambda self, tools: []   # verzie programov sa nezisťujú
+
+# Cloud: dve vymyslené úložiská; výpis priečinka je vymyslený, rclone sa nespúšťa.
+_STORAGES = [{"name": N["clouds"][0], "type": "onedrive", "service": "onedrive"},
+             {"name": N["clouds"][1], "type": "s3", "service": "s3"}]
+rsc_cloudui.status = lambda: {"info": {"found": "/usr/bin/rclone", "too_old": False, "version": "1.71.2"},
+                              "remotes": list(_STORAGES), "message": ""}
+
+
+class _DemoCloud:
+    def list_dir(self, name, path="", cancel=None) -> dict:
+        entries = [{"name": str(year), "dir": True, "size": -1, "mtime": f"{year}-12-01T10:00:00Z"} for year in (2024, 2025)]
+        entries += [{"name": f"IMG_{4000 + n}.jpg", "dir": False, "size": 4_200_000 + n * 70_000,
+                     "mtime": f"2026-09-24T{14 + n // 4:02d}:{n % 4 * 13 + 5:02d}:00Z"} for n in range(1, 13)]
+        entries.append({"name": N["file"], "dir": False, "size": 38_000, "mtime": "2026-10-02T09:15:00Z"})
+        return {"entries": entries, "skipped": 0, "truncated": False}
+
+    def about(self, name, cancel=None) -> dict:
+        return {"free": 812_000_000_000}
+
+
+rsc_cloudui.ready = lambda: _DemoCloud()
 
 window = rc.MainWindow()
 window.resize(1200, 820)
@@ -498,4 +655,125 @@ def compose_pdf_menu() -> None:
 
 QTimer.singleShot(1500, compose_pdf_menu)
 window.left._context_menu(window.left.table.visualRect(window.left.model.index(row, 0)).center())
+QDialog.exec = fake_exec
+
+
+def fit_cards(dialog, scroll, count: int | None = None) -> None:
+    """Výška okna tak, aby posúvaný obsah končil celou kartou (prvých `count` kariet), alebo sa zmestil celý."""
+    content = scroll.widget()
+    if count is None:
+        need = content.heightForWidth(scroll.viewport().width()) if content.hasHeightForWidth() else content.sizeHint().height()
+    else:
+        frames = [content.layout().itemAt(i).widget() for i in range(content.layout().count())]
+        frames = [w for w in frames if isinstance(w, rc.QFrame) and w.frameShape() == rc.QFrame.Shape.StyledPanel]
+        need = frames[count - 1].geometry().bottom() + 4
+    dialog.resize(dialog.width(), dialog.height() + need - scroll.viewport().height())
+    settle(300)
+
+
+def shoot(dialog, name: str) -> None:
+    save(grab(dialog), name)
+    dialog.close()
+
+
+def new_in_35() -> None:
+    # Preložiť… – titulky, model 12B
+    subtitles = HOME / "Videos" / "Harbour Lights.en.srt"
+    subtitles.write_text("1\n00:00:01,000 --> 00:00:03,500\nThe harbour is quiet tonight.\n", encoding="utf-8")
+    translate = rc.TranslateDialog(window, [str(subtitles)], _demo_status())
+    translate.resize(560, 10)
+    translate.show()
+    translate.source.setCurrentIndex(translate.source.findData("en"))
+    if EN:   # anglické titulky sa neprekladajú do angličtiny
+        translate.target.setCurrentIndex(translate.target.findData("de"))
+    settle(1200)
+    translate.resize(560, translate.sizeHint().height())
+    settle(300)
+    shoot(translate, "translate")
+
+    # Nastavenia → AI → Preklad (katalóg modelov)
+    def whole_tab(dialog) -> None:
+        dialog.resize(max(dialog.width(), 800), dialog.height())
+        settle(300)
+        fit_cards(dialog, dialog.translate_tab.findChild(rc.QScrollArea))
+
+    pending["next"] = ("settings-translate", 900, whole_tab)
+    rc.SettingsDialog(window, "translate").exec()
+
+    # Prepis reči: hotový prepis, „Uložené: …“ a Ukázať v paneli
+    records = HOME / "Recordings"
+    records.mkdir(exist_ok=True)
+    fill(records / "meeting.m4a", 1_800_000)
+    session = rc.TranscribeSession(str(records / "meeting.m4a"), {})
+    session.segments = [(i * 7000, i * 7000 + 6500, text) for i, text in enumerate(N["speech"])]
+    session.duration_ms = session.done_ms = 42_000
+    session.percent, session.state = 100, "finished"
+    (records / "meeting.txt").write_text("\n".join(N["speech"]) + "\n", encoding="utf-8")
+    session.saved_files = [str(records / "meeting.txt")]
+    transcript = rc.TranscribeWindow(window, session, window.left)
+    transcript.resize(640, 440)
+    transcript.show()
+    settle(900)
+    shoot(transcript, "transcribe")
+
+    # Pripojiť sa k serveru → karta Cloud
+    def pick_first(dialog) -> None:
+        tab = dialog.findChild(rc.CloudStoragesTab)
+        dialog.resize(max(dialog.width(), 600), dialog.height())
+        tab.table.setColumnWidth(0, 220)
+        tab.table.selectRow(0)
+
+    pending["next"] = ("cloud", 1000, pick_first)
+    window.connect_dialog("cloud")
+
+    # Priečinok v cloude v ľavom paneli
+    window.right.navigate(str(BACKUP))
+    window.left.navigate(f"cloud://{N['clouds'][0]}/Iceland 2026")
+    settle(1500)
+    window.left._select({"IMG_4003.jpg", "IMG_4004.jpg", "IMG_4005.jpg"})
+    window.activateWindow()
+    window.left.table.setFocus()
+    window.left.update_footer()
+    settle(600)
+    save(grab(window), "cloud-pane")
+
+    # Funkcie a doplnky (päť celých kariet) a Pomocné nástroje (karta Preklad a cloud)
+    features = rc.FeaturesDialog(window)
+    features.resize(700, 800)
+    features.show()
+    settle(900)
+    fit_cards(features, features.findChild(rc.QScrollArea), 5)
+    shoot(features, "features")
+    helpers = rc.DependenciesDialog(window, "net")
+    helpers.resize(700, 600)
+    helpers.show()
+    settle(900)
+    fit_cards(helpers, helpers.scrolls["net"])
+    shoot(helpers, "helper-tools")
+
+    # Ponuka priečinkov a diskov: ⏏ pri vysunuteľnom disku (disky a úložiská sú vymyslené)
+    cloud_dir = rc.data_dir() / "cloud"
+    cloud_dir.mkdir(parents=True, exist_ok=True)
+    (cloud_dir / "storages.json").write_text(_json.dumps([{"name": s["name"], "type": s["type"]} for s in _STORAGES]), encoding="utf-8")
+    window.left.navigate(str(PICS))
+    main_window(SELECTED)
+    menu = window.left.favorites_menu
+    button = window.left.favorites_button
+    spot = button.mapTo(window, QPoint(0, button.height()))
+    menu.popup(window.mapToGlobal(spot))
+    settle(600)
+    stick = next((a for a, title, _root in window.left._eject_rows if title == "PHOTOS"), None)
+    if stick is None or stick not in menu.ejectable_actions():
+        raise SystemExit("eject button is missing in the folder menu")
+    menu.setActiveAction(stick)
+    settle(300)
+    image = grab(window)
+    painter = QPainter(image)
+    painter.drawPixmap(spot, grab(menu))
+    painter.end()
+    menu.hide()
+    save(image, "eject-menu")
+
+
+new_in_35()
 print("done", flush=True)

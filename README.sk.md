@@ -72,6 +72,10 @@ pre Linux.
 | **Čo zaberá miesto** | **Hľadanie duplicít** podľa obsahu |
 | ![Informácie o videu: dĺžka, rozlíšenie, zvukové stopy, titulky](docs/screenshots/sk/info.png) | ![Poslať do TV alebo projektora: zoznam zariadení](docs/screenshots/sk/send-tv.png) |
 | **Informácie** o súbore (Alt+Enter), tu video | **Poslať do TV alebo projektora** bez kábla |
+| ![Preklad titulkov: cieľový jazyk, tón a lokálny model](docs/screenshots/sk/translate.png) | ![Dokončený prepis reči s textom, uloženým súborom a tlačidlom Ukázať v paneli](docs/screenshots/sk/transcribe.png) |
+| **Offline preklad** titulkov a dokumentov | **Prepis reči na text** priamo na vašom počítači |
+| ![Priečinok z cloudu v ľavom paneli vedľa miestnej zálohy](docs/screenshots/sk/cloud-pane.png) | ![Okno Funkcie a doplnky so stavom každej skupiny funkcií](docs/screenshots/sk/features.png) |
+| **Priečinok z cloudu v paneli,** kopírovanie oboma smermi | **Funkcie a doplnky:** čo je pripravené a čo chýba |
 | ![rscc ui – dva panely v termináli](docs/screenshots/sk/terminal-panes.png) | ![príkazy rscc v termináli](docs/screenshots/sk/terminal-commands.png) |
 | **`rscc ui`** – dva panely v termináli, aj cez ssh | **`rscc`** v skriptoch a v crone – kopírovanie a overenie kontrolnými súčtami |
 

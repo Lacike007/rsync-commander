@@ -73,6 +73,10 @@ convertidas a 1080p para Chromecast, una versión nativa para **Windows ARM64** 
 | **Qué ocupa espacio** | **Buscar duplicados** por contenido |
 | ![Información de un vídeo: duración, resolución, pistas de audio, subtítulos](docs/screenshots/es/info.png) | ![Enviar a TV o proyector: lista de dispositivos](docs/screenshots/es/send-tv.png) |
 | **Información** de un archivo (Alt+Enter), aquí un vídeo | **Enviar a TV o proyector** sin cable |
+| ![Traducción de subtítulos: idioma de destino, tono y modelo local](docs/screenshots/es/translate.png) | ![Transcripción terminada con el texto, el archivo guardado y el botón Mostrar en el panel](docs/screenshots/es/transcribe.png) |
+| **Traducción sin conexión** de subtítulos y documentos | **Voz a texto** en tu propio ordenador |
+| ![Una carpeta de la nube en el panel izquierdo, junto a una copia local](docs/screenshots/es/cloud-pane.png) | ![Ventana Funciones y complementos con el estado de cada grupo de funciones](docs/screenshots/es/features.png) |
+| **Una carpeta de la nube en un panel,** copia en los dos sentidos | **Funciones y complementos:** qué está listo y qué falta |
 | ![rscc ui – two panes in the terminal](docs/screenshots/es/terminal-panes.png) | ![rscc commands in the terminal](docs/screenshots/es/terminal-commands.png) |
 | **`rscc ui`** – dos paneles en el terminal, también por ssh | **`rscc`** en scripts y cron – copiar y verificar con sumas de comprobación |
 

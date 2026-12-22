@@ -73,6 +73,10 @@ Macu, wysuwanie wszystkich woluminów dysku, filmy 4K na Chromecaście zamienian
 | **Co zajmuje miejsce** | **Wyszukiwanie duplikatów** według zawartości |
 | ![Informacje o filmie: długość, rozdzielczość, ścieżki dźwiękowe, napisy](docs/screenshots/pl/info.png) | ![Wyślij na telewizor lub projektor: lista urządzeń](docs/screenshots/pl/send-tv.png) |
 | **Informacje** o pliku (Alt+Enter), tu film | **Wyślij na telewizor lub projektor** bez kabla |
+| ![Tłumaczenie napisów: język docelowy, ton i model lokalny](docs/screenshots/pl/translate.png) | ![Zakończona transkrypcja z tekstem, zapisanym plikiem i przyciskiem Pokaż w panelu](docs/screenshots/pl/transcribe.png) |
+| **Tłumaczenie offline** napisów i dokumentów | **Mowa na tekst** na własnym komputerze |
+| ![Folder z chmury w lewym panelu obok lokalnej kopii zapasowej](docs/screenshots/pl/cloud-pane.png) | ![Okno Funkcje i dodatki ze stanem każdej grupy funkcji](docs/screenshots/pl/features.png) |
+| **Folder z chmury w panelu,** kopiowanie w obie strony | **Funkcje i dodatki:** co jest gotowe, a czego brakuje |
 | ![rscc ui – dwa panele w terminalu](docs/screenshots/pl/terminal-panes.png) | ![polecenia rscc w terminalu](docs/screenshots/pl/terminal-commands.png) |
 | **`rscc ui`** – dwa panele w terminalu, także przez ssh | **`rscc`** w skryptach i w cronie – kopiowanie i weryfikacja sumami kontrolnymi |
 
