@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             // Tipy na začiatok / „Čo je nové“ idú ako prvé (nie pri otvorení so súbormi); ostatné okná až po nich.
             if let self { if self.openedWithFiles { Tips.noteSkippedStart() } else { Tips.showAtStartup() } }
             self?.askAboutBackgroundOnce()
+            Cloud.refreshStoragesIfOutdated()   // úložiská zo staršej verzie v ponuke priečinkov (na pozadí, bez okna)
             Dependencies.checkAtFirstLaunch()
             UpdateCheck.checkAtLaunch()
             // Potichu na pozadí: raz za deň podpísaný zoznam najnižších verzií nástrojov, raz za 7 dní (len ak to používateľ zapol) novšie verzie.

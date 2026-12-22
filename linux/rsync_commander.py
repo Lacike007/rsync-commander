@@ -8671,7 +8671,9 @@ class Pane(QWidget):
         for title, root in clouds:
             action = menu.addAction(themed("folder-cloud", themed("folder")), title, lambda p=root: self.navigate(p))
             action.setToolTip(plain(root))
-        # Nastavené úložiská rclone z posledného známeho zoznamu (súbor): bez rclone a bez kľúčenky.
+        # Nastavené úložiská rclone z posledného známeho zoznamu (súbor): bez rclone a bez kľúčenky. Zastaraný zoznam sa raz za
+        # spustenie doplní na pozadí (ponuka nečaká; na Linuxe až tu, lebo kľúčenka sa môže opýtať na odomknutie).
+        rsc_cloudui.refresh_storages_once(data_dir() / "cloud")
         for storage in rsc_cloud.cached_storages(data_dir() / "cloud"):
             label = "%s (%s, rclone)" % (storage["name"], cloud_short_title(storage))
             menu.addAction(themed("folder-cloud", themed("folder")), label.replace("&", "&&"),
@@ -9307,6 +9309,21 @@ def windows_fixed_drive_labels() -> list[tuple[str, str]]:
     return found
 
 
+DRIVE_LABELS: dict = {"labels": [], "thread": None}   # posledný známy výsledok pre ponuku
+
+
+def refresh_drive_labels() -> None:
+    """Menovky diskov sa zisťujú na pozadí: pomalý disk nezdrží otvorenie ponuky."""
+    running = DRIVE_LABELS["thread"]
+    if running is not None and running.is_alive():
+        return
+
+    def work() -> None:
+        DRIVE_LABELS["labels"] = windows_fixed_drive_labels()
+    DRIVE_LABELS["thread"] = threading.Thread(target=work, daemon=True)
+    DRIVE_LABELS["thread"].start()
+
+
 def google_drive_disks(drives: list[tuple[str, str]]) -> list[tuple[str, str, str]]:
     """Disky aplikácie Google Drive for desktop (v režime streamovania) ako (poskytovateľ, účet, priečinok)."""
     return [("GoogleDrive", "", root) for root, label in drives if label == "Google Drive"]
@@ -9343,7 +9360,8 @@ def cloud_places() -> list[tuple[str, str]]:
         folder = os.environ.get(variable, "")
         if folder and os.path.isdir(folder) and all(os.path.normcase(folder) != os.path.normcase(f) for _p, _a, f in found):
             found.append(("OneDrive", "", folder))
-    found += google_drive_disks(windows_fixed_drive_labels())
+    found += google_drive_disks(DRIVE_LABELS["labels"])   # z minulého zistenia
+    refresh_drive_labels()
     pretty = {"ProtonDrive": "Proton Drive", "GoogleDrive": "Google Drive", "DriveFS": "Google Drive", "iCloudDrive": "iCloud Drive"}
     result, seen = [], set()
     for provider, account, folder in found:
@@ -25079,6 +25097,19 @@ def cloud_service_title(service: str) -> str:
             "protondrive": T("Proton Drive (experimentálne)")}.get(service, service)
 
 
+CLOUD_ADDS: list = []   # (zrušenie, vlákno) bežiacich pridávaní úložiska
+
+
+def cancel_cloud_adds(timeout: float = 15.0) -> None:
+    """Pri skončení appky: zruší pridávanie, ktoré čaká na prehliadač, a počká, kým sa rclone ukončí a polovičné úložisko zmaže."""
+    deadline = time.monotonic() + timeout
+    for cancel, _worker in CLOUD_ADDS:
+        cancel.set()
+    for _cancel, worker in CLOUD_ADDS:
+        worker.join(max(0.0, deadline - time.monotonic()))
+    CLOUD_ADDS.clear()
+
+
 class CloudAddDialog(QDialog):
     """Pridanie úložiska: služba, názov (predvolený podľa služby) a údaje; prihlásenie v prehliadači sa dá zastaviť."""
 
@@ -25095,6 +25126,7 @@ class CloudAddDialog(QDialog):
         self.running = False
         self.added = ""   # meno práve pridaného úložiska
         self.came_forward = 0
+        self.sign_in_seen = False   # v tomto behu prišiel odkaz na prihlásenie (bol otvorený prehliadač)
         self.opened_url = ""
         self.services = list(rsc_cloud.SERVICES)
         self.authUrl.connect(self._auth_url)
@@ -25357,6 +25389,7 @@ class CloudAddDialog(QDialog):
         self.pending_name = name
         self.running = True
         self.cancel = threading.Event()
+        self.sign_in_seen = False
         self.bridge = rsc_cloudui.AnswerBridge(self.questioned.emit, self.cancel)
         bridge, cancel = self.bridge, self.cancel
         self.shared_key_run = service == "drive" and not values.get("client_id")
@@ -25391,7 +25424,10 @@ class CloudAddDialog(QDialog):
             with contextlib.suppress(RuntimeError):
                 if cancel not in self.abandoned:
                     self.addFinished.emit(error, cancelled)
-        threading.Thread(target=work, daemon=True).start()
+        worker = threading.Thread(target=work, daemon=True)
+        CLOUD_ADDS[:] = [item for item in CLOUD_ADDS if item[1].is_alive()]
+        CLOUD_ADDS.append((cancel, worker))
+        worker.start()
 
     STOP_TIMEOUT_MS = 10_000   # tak dlho sa po „Zastaviť“ čaká na odpoveď jadra; potom sa okno zavrie samo
 
@@ -25473,6 +25509,7 @@ class CloudAddDialog(QDialog):
         if not rsc_cloud.local_auth_url(url) or not self.running:
             return
         self.auth_url_text, self.auth_rclone_opens = url, rclone_opens
+        self.sign_in_seen = True
         self.progress_label.setText(self._waiting_text() + "\n\n" + T("Ak sa prehliadač neotvoril, otvorte tento odkaz:") + "\n" + url)
         self.open_link.show()
         QTimer.singleShot(0, self._fit)
@@ -25503,7 +25540,8 @@ class CloudAddDialog(QDialog):
         """Ďalšia otázka rclone (napr. ktorý disk): výber zo zoznamu alebo vlastný text. Zrušenie zruší pridanie."""
         if not self.running or self.bridge is None:
             return
-        self._come_forward()
+        if self.sign_in_seen:
+            self._come_forward()
         title = T("Cloudové úložisko – otázka")
         text = plain(question.get("text") or question.get("name") or "")
         options = question.get("options") or []
@@ -25538,7 +25576,8 @@ class CloudAddDialog(QDialog):
             else:
                 super().reject()
             return
-        self._come_forward()
+        if self.sign_in_seen:   # bez prehliadača (S3, Proton, chyba pred prihlásením) je okno stále vpredu
+            self._come_forward()
         if error:
             self._show_form()
             self.name_hint.setText(rsc_cloudui.display_text(error, 600))
@@ -29237,6 +29276,7 @@ def main() -> int:
         # (zoznam sa najprv ukáže celý a až potom sa odvíja).
         app.setEffectEnabled(Qt.UIEffect.UI_AnimateCombo, False)
     app.aboutToQuit.connect(release_clipboard)
+    app.aboutToQuit.connect(cancel_cloud_adds)
     app.aboutToQuit.connect(lambda: delete_finished_portable_logs())
     app.aboutToQuit.connect(rsc_translate.ollama_shutdown_all)   # Ollama, ktorú spustila appka, sa zastaví pri skončení
     rsc_translate.ollama_host().add_listener(lambda _state: TRANSLATE_CACHE.update(time=0.0))   # po spustení či zastavení Ollamy sa stav zistí nanovo
@@ -29252,6 +29292,9 @@ def main() -> int:
     WINDOWS[:] = [window]
     window.show()
     window.active.table.setFocus()
+    if ON_WINDOWS:   # Správca poverení sa nepýta: zoznam úložísk aj disky sa zistia hneď po štarte, na pozadí
+        refresh_drive_labels()
+        QTimer.singleShot(2000, lambda: rsc_cloudui.refresh_storages_once(data_dir() / "cloud"))
     if not ON_WINDOWS:
         # SIGTERM/SIGINT (odhlásenie, `kill`): bežiace prepisy, preklady a ďalšie rýchle akcie sa zrušia (uložia stav, zmažú nedokončené
         # súbory a zabijú pomocné procesy) a až potom sa appka ukončí. Časovač dáva Pythonu šancu spracovať signál.

@@ -258,6 +258,7 @@ final class CloudAddDialog: NSObject {
     private var pendingName = ""
     /// Koľkokrát sa okno samo dalo dopredu (raz pre každý výsledok a otázku).
     private(set) var cameForward = 0
+    private var signInSeen = false   // v tomto behu prišiel odkaz na prihlásenie (bol otvorený prehliadač)
     /// Aktivácia appky (--cloud-selftest ju nahradí, aby test nebral používateľovi popredie).
     static var activateApp: () -> Void = {
         NSApp.activate(ignoringOtherApps: true)
@@ -591,6 +592,7 @@ final class CloudAddDialog: NSObject {
 
     /// Po prihlásení v prehliadači je appka v pozadí: okno (aj minimalizované) sa vráti dopredu aj s týmto listom.
     private func comeForward() {
+        guard signInSeen else { return }   // S3, Proton, chyba pred prihlásením: okno je stále vpredu
         cameForward += 1
         var window = parent
         while let up = window?.sheetParent { window = up }
@@ -607,6 +609,7 @@ final class CloudAddDialog: NSObject {
         guard !running, let body = read() else { return }
         pendingName = body["name"] as? String ?? ""
         running = true
+        signInSeen = false
         timedOut = false
         sharedKeyRun = body["service"] as? String == "drive" && body["client_id"] == nil
         run += 1
@@ -724,6 +727,7 @@ final class CloudAddDialog: NSObject {
     func testFinish(name: String, error: String?, cancelled: Bool) { running = true; pendingName = name; finish(error: error, cancelled: cancelled) }
     func testClose() { closeTapped() }
     func testAsk(_ question: CloudQuestion) { running = true; ask(question) }
+    func testAuthURL() { running = true; authURL("http://127.0.0.1:53682/auth?state=test", rcloneOpens: true) }
 
     @objc private func closeTapped() {
         if running { stopTapped(); return }
@@ -734,6 +738,7 @@ final class CloudAddDialog: NSObject {
         // Otvorí sa len lokálny odkaz na prihlásenie (rclone počúva na 127.0.0.1); čokoľvek iné sa zahodí.
         guard running, Cloud.isLocalAuthURL(url) else { return }
         pendingURL = url
+        signInSeen = true
         progressLabel.stringValue = waitingText() + "\n\n" + L("Ak sa prehliadač neotvoril, otvorte tento odkaz:") + "\n" + url
         openLink.isHidden = false
         resize()

@@ -2369,6 +2369,10 @@ if (modeFlag("--cloud-selftest") != nil) {
     let realActivate = CloudAddDialog.activateApp
     CloudAddDialog.activateApp = { activations += 1 }
     let forward = CloudAddDialog(existing: [], services: driveServices)
+    forward.testFinish(name: "s3", error: "x", cancelled: false)
+    forward.testFinish(name: "s3", error: nil, cancelled: false)
+    check(activations == 0 && forward.cameForward == 0, "do popredia: bez otvoreného prehliadača (S3, Proton, chyba pred prihlásením) sa popredie neberie")
+    forward.testAuthURL()
     forward.testAsk(CloudQuestion(qid: 1, name: "drive_id", text: "Disk", type: "string", defaultValue: "", exclusive: false, options: [], secret: false))
     check(activations == 1 && forward.cameForward == 1, "do popredia: otázka rclone")
     forward.testFinish(name: "gdrive", error: "x", cancelled: false)
@@ -2385,6 +2389,28 @@ if (modeFlag("--cloud-selftest") != nil) {
     try? "{zle".write(toFile: base + "/storages.json", atomically: true, encoding: .utf8)
     check(Cloud.cachedStorages().isEmpty, "ponuka priečinkov: poškodený zoznam je prázdny")
     Cloud.testStoragesFile = nil
+    // Zoznam úložísk zo staršej verzie: doplní sa raz na pozadí; bez konfigurácie sa nespustí nič.
+    let oldFolder = base + "/old-cloud"
+    try? FileManager.default.createDirectory(atPath: oldFolder, withIntermediateDirectories: true)
+    var refreshed = false
+    Cloud.testRefreshCommand = ("/usr/bin/touch", [oldFolder + "/ran"])
+    Cloud.testResetRefresh()
+    check(!Cloud.refreshStoragesIfOutdated(folder: oldFolder), "obnova zoznamu: bez konfigurácie sa nič nespustí")
+    try? "x".write(toFile: oldFolder + "/rclone.conf", atomically: true, encoding: .utf8)
+    check(Cloud.refreshStoragesIfOutdated(folder: oldFolder, done: { DispatchQueue.main.async { refreshed = true } }), "obnova zoznamu: stará konfigurácia bez zoznamu ho spustí")
+    spin(10) { refreshed }
+    check(refreshed && FileManager.default.fileExists(atPath: oldFolder + "/ran") && !Cloud.refreshStoragesIfOutdated(folder: oldFolder), "obnova zoznamu: len raz za spustenie")
+    Cloud.testResetRefresh()
+    try? "[]".write(toFile: oldFolder + "/storages.json", atomically: true, encoding: .utf8)
+    check(!Cloud.storagesOutdated(folder: oldFolder), "obnova zoznamu: čerstvý zoznam sa neobnovuje")
+    try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: oldFolder + "/storages.json")
+    check(Cloud.storagesOutdated(folder: oldFolder), "obnova zoznamu: zoznam starší než konfigurácia sa obnoví")
+    Cloud.testRefreshCommand = ("/usr/bin/false", [])
+    refreshed = false
+    check(Cloud.refreshStoragesIfOutdated(folder: oldFolder, done: { DispatchQueue.main.async { refreshed = true } }), "obnova zoznamu: zlyhávajúce jadro nič nepokazí")
+    spin(10) { refreshed }
+    check(refreshed && Cloud.cachedStorages().count >= 0, "obnova zoznamu: chyba je tichá")
+    Cloud.testRefreshCommand = nil
     CloudAddDialog.stopTimeout = 0.6
     let stuckDialog = CloudAddDialog(existing: [], services: addServices)
     stuckDialog.testFields.s3Secret.stringValue = "TAJNE-3"

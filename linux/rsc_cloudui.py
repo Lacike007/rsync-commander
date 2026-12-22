@@ -14,6 +14,7 @@ from __future__ import annotations
 import datetime
 import os
 import queue
+import contextlib
 import threading
 import time
 
@@ -116,6 +117,22 @@ def rclone_found() -> str | None:
         return None
     except Exception:  # noqa: BLE001
         return None
+
+
+_refresh = {"done": False}
+
+
+def refresh_storages_once(config_dir) -> None:
+    """Na pozadí a raz za spustenie doplní zoznam úložísk pre ponuku, keď chýba alebo je starší než konfigurácia rclone. Bez
+    konfigurácie sa nespustí nič (ani kľúčenka)."""
+    if _refresh["done"] or not rc.storages_outdated(config_dir):
+        return
+    _refresh["done"] = True
+
+    def work() -> None:
+        with contextlib.suppress(Exception):
+            get().refresh_storages()
+    threading.Thread(target=work, daemon=True).start()
 
 
 def status() -> dict:

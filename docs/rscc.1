@@ -317,7 +317,8 @@ A storage is written \fINAME\fR:\fIpath\fR. \fBcloud list\fR [\fB\-\-json\fR] an
 secret key at the prompt (or \fB\-\-secret\-stdin\fR); secrets are never accepted as arguments. \fBcloud add onedrive|dropbox|drive\fR \fINAME\fR opens the
 sign-in of the service in your browser (rclone does it; the application never sees your password). Google Drive through
 rclone may not work: Google and rclone decide about the sign\-in. On macOS and Windows Google's own Google Drive app is recommended
-(https://www.google.com/drive/download/). With rclone give your own \fB\-\-client\-id\fR and \fB\-\-client\-secret\fR; without them
+(https://www.google.com/drive/download/). With rclone give your own \fB\-\-client\-id\fR; the client secret is then asked for without echo (or read as one line from standard
+input), which is recommended over \fB\-\-client\-secret\fR, visible in the process list. Without them
 rclone's shared client_id is used, which Google may refuse for new sign\-ins and is retiring during 2026.
 \fBcloud add protondrive\fR \fINAME\fR
 \fB\-\-user\fR \fIACCOUNT\fR is experimental (rclone has it in beta). \fBcloud ls\fR \fINAME:path\fR, \fBcloud mkdir\fR, \fBcloud rename\fR \fINAME:path NEW_NAME\fR (nothing

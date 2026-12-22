@@ -107,6 +107,7 @@ if cmd == "listremotes":
 if cmds[:2] == ["config", "create"]:
     sys.stderr.write("fake: config create must never be used (secrets would be on argv)\n"); sys.exit(99)
 if cmds[:2] == ["config", "delete"]:
+    time.sleep(canned("delete").get("sleep", 0))
     r = remotes(); r.pop(cmds[2], None); json.dump(r, open(remotes_path, "w")); sys.exit(0)
 if cmd == "rcd":
     import socketserver
@@ -146,7 +147,7 @@ if cmd == "rcd":
                         sys.stderr.flush()
                         time.sleep(spec.get("sleep", 0))
                     if spec.get("fail_at") == step:
-                        return reply({"State": "", "Option": None, "Error": "boom token=SECRET123", "Result": ""})
+                        return reply({"State": "", "Option": None, "Error": spec.get("error", "access_denied token=SECRET123"), "Result": ""})
                     if step < len(questions):
                         return reply({"State": "s%d" % (step + 1), "Option": questions[step], "Error": "", "Result": ""})
                     return reply({"State": "", "Option": None, "Error": "", "Result": ""})
@@ -552,6 +553,13 @@ seen, sent, error = oauth_run("sk4", "onedrive", {"questions": [SHARED]})
 check(seen == ["config_shared_client_id"] and sent == ["true", "false"], "iná služba: na otázku sa samo neodpovedá")
 seen, sent, error = oauth_run("sk5", "drive", {"fail_at": 0})
 check(HINT in error and "SECRET123" not in error and not cloud.exists("sk5"), f"Drive so spoločným kľúčom: chyba prihlásenia ukáže na vlastný kľúč ({error})")
+for n, said in enumerate(("failed to start auth webserver: listen tcp 127.0.0.1:53682: bind: address already in use",
+                          "oauth2: cannot fetch token: Post \"https://oauth2.googleapis.com/token\": dial tcp: lookup oauth2.googleapis.com: no such host",
+                          "boom")):
+    seen, sent, error = oauth_run(f"nk{n}", "drive", {"fail_at": 0, "error": said})
+    check(error and HINT not in error, f"spoločný kľúč: chyba, ktorá nie je odmietnutím, ho neobviňuje ({error})")
+    if n == 0:
+        check("53682" in error and "iný program" in error, f"obsadený port má zrozumiteľnú vetu ({error})")
 seen, sent, error = oauth_run("sk6", "drive", {"fail_at": 0}, client_id="123-abc", client_secret="GOCSPX-x")
 check(error and HINT not in error, f"Drive s vlastným kľúčom: chyba bez dodatku o spoločnom kľúči ({error})")
 seen, sent, error = oauth_run("sk7", "dropbox", {"fail_at": 0})
@@ -1217,6 +1225,14 @@ for bad in (["cloud", "add", "s3", "x1", "--provider", "Minio", "--access-key", 
 # CLI: Google Drive bez --client-id vypíše poznámku o spoločnom kľúči a pokračuje; s vlastným kľúčom ani pri inej službe nie
 added: list[tuple] = []
 quiet_cloud = type("C", (), {"add_oauth": lambda self, *a, **k: added.append(a)})()
+_stdin = sys.stdin
+for text, argument, expected in (("GOCSPX-stdin\n", "", "GOCSPX-stdin"), ("", "", ""), ("ine\n", "GOCSPX-arg", "GOCSPX-arg")):
+    sys.stdin, taken = io.StringIO(text), []
+    values = {"--client-id": "123-abc", "--client-secret": argument}
+    with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+        rscc.cloud_add(type("C", (), {"add_oauth": lambda self, *a, **k: taken.append(a)})(), rc, ["drive", "gd"], {}, lambda flag: values.get(flag, ""))
+    check(taken[0][2:4] == ("123-abc", expected), f"CLI: client_secret z argumentu alebo jedného riadku stdin ({expected!r})")
+sys.stdin = io.StringIO("")
 for service, own_id, noted in (("drive", "", True), ("drive", "123-abc", False), ("onedrive", "", False)):
     errors, before = io.StringIO(), len(added)
     with contextlib.redirect_stderr(errors), contextlib.redirect_stdout(io.StringIO()):
@@ -1261,9 +1277,107 @@ sys.exit(rscc.cmd_cloud(["add", "drive", "gdctrl"]))
     check(half and "gdctrl" not in (ctrl_folder / "fake" / "remotes.json").read_text() and child.returncode == rscc.EXIT_INTERRUPTED and not left,
           f"CLI: Ctrl+C počas prihlásenia nezanechá polovičné úložisko ani rclone (kód {child.returncode}, {left})")
     check("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč." + " (Ctrl+C)" in said_text, "CLI: pred čakaním sa povie, čo robiť pri limite prihlásení")
+    # druhé Ctrl+C (aj SIGTERM) počas mazania polovičného úložiska ho nepreruší
+    (ctrl_folder / "fake" / "answers.jsonl").unlink()
+    (ctrl_folder / "fake" / "log.jsonl").write_text("")
+    canned(ctrl_folder, "delete", {"sleep": 3})
+    child = subprocess.Popen([sys.executable, str(runner_script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+                             env={**{k: v for k, v in os.environ.items() if not k.startswith(("DYLD_", "LD_", "RCLONE_"))},
+                                  "FAKE_DIR": str(ctrl_folder / "fake"), "RSYNCCOMMANDER_LANG": "sk"})
+    for _ in range(300):
+        if answers_file.exists() or child.poll() is not None:
+            break
+        time.sleep(0.1)
+    time.sleep(0.5)
+    os.killpg(child.pid, signal.SIGINT)
+    for _ in range(300):
+        if any(entry["argv"][-3:-1] == ["config", "delete"] for entry in log_of(ctrl_folder)) or child.poll() is not None:
+            break
+        time.sleep(0.05)
+    for number in (signal.SIGINT, signal.SIGTERM):
+        time.sleep(0.3)
+        if child.poll() is None:
+            os.killpg(child.pid, number)
+    child.communicate(timeout=60)
+    check("gdctrl" not in (ctrl_folder / "fake" / "remotes.json").read_text() and child.returncode == rscc.EXIT_INTERRUPTED,
+          f"CLI: druhé Ctrl+C počas upratovania nezanechá polovičné úložisko (kód {child.returncode})")
+    canned(ctrl_folder, "delete", {})
+    # „Ukončiť“ v Qt appke, kým okno pridávania čaká na prehliadač
+    import importlib.util
+    if importlib.util.find_spec("PySide6"):
+        (ctrl_folder / "fake" / "answers.jsonl").unlink()
+        quit_script = base / "quit_run.py"
+        quit_script.write_text(runner_script.read_text().split("rscc.cloud_instance")[0] + f"""import os, tempfile
+import rsync_commander as ui, rsc_cloudui
+from PySide6.QtCore import QSettings, QTimer
+from PySide6.QtWidgets import QApplication
+ui.QSettings = lambda *a, **k: QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
+app = QApplication([])
+app.aboutToQuit.connect(ui.cancel_cloud_adds)
+window = ui.MainWindow()
+window.show()
+rsc_cloudui.set_factory(lambda: cloud)
+dialog = ui.CloudAddDialog(window, [])
+dialog._open_auth = lambda again: None   # test neotvára prehliadač
+dialog.service.setCurrentIndex(dialog.services.index("drive"))
+dialog.name.setText("gdquit")
+dialog.google_shared.setChecked(True)
+def quit_when_waiting():
+    if os.path.exists({str(ctrl_folder / "fake" / "answers.jsonl")!r}):
+        window.quit_app()
+    else:
+        QTimer.singleShot(100, quit_when_waiting)
+QTimer.singleShot(0, dialog.start)
+QTimer.singleShot(200, quit_when_waiting)
+QTimer.singleShot(0, dialog.exec)
+app.exec()
+""")
+        child = subprocess.Popen([sys.executable, str(quit_script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+                                 env={**{k: v for k, v in os.environ.items() if not k.startswith(("DYLD_", "LD_", "RCLONE_"))}, "FAKE_DIR": str(ctrl_folder / "fake"),
+                                      "RSYNCCOMMANDER_LANG": "sk", "QT_QPA_PLATFORM": "offscreen", "HOME": str(base / "quit-home"), "BROWSER": "/usr/bin/false"})
+        try:
+            _out, said_text = child.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            os.killpg(child.pid, signal.SIGKILL)
+            _out, said_text = child.communicate()
+        left = [line for line in subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout.splitlines() if str(ctrl_folder / "bin") in line]
+        check(answers_file.exists() and "gdquit" not in (ctrl_folder / "fake" / "remotes.json").read_text() and child.returncode == 0 and not left,
+              f"Qt: „Ukončiť“ počas čakania na prehliadač ukončí rclone a nezanechá polovičné úložisko (kód {child.returncode}, {left}, {said_text[-300:]})")
+sys.stdin = _stdin
 split = rscc.cloud_split
 check(split("mys3:a/b", {"mys3"}) == ("mys3", "a/b") and split("other:a", {"mys3"}) is None and split("./mys3:a", {"mys3"}) is None and split("/mys3:a", {"mys3"}) is None,
       "CLI: MENO:cesta je cloud len pri nastavenom zdroji; ./meno:x je miestne")
+
+# zoznam úložísk zo staršej verzie
+old, old_folder = new_cloud("oldlist")
+check(not rc.storages_outdated(old.dir) and not old.refresh_storages() and not log_of(old_folder) and not old.keystore.data,
+      "obnova zoznamu: bez konfigurácie sa nič nespustí a kľúčenka sa nečíta")
+old.add_s3("stare", "Minio", "AKIAOLD", "SECRETOLD")
+listed = old.dir / rc.STORAGES_CACHE
+listed.unlink()
+check(rc.storages_outdated(old.dir) and old.refresh_storages() and [r["name"] for r in rc.cached_storages(old.dir)] == ["stare"] and not rc.storages_outdated(old.dir),
+      "obnova zoznamu: stará konfigurácia bez zoznamu ho doplní")
+os.utime(listed, (0, 0))
+check(rc.storages_outdated(old.dir), "obnova zoznamu: zoznam starší než konfigurácia")
+listed.unlink()
+canned(old_folder, "listremotes", {})
+broken = rc.Cloud(old.dir, old.keystore, str(base / "nie-je-rclone"), test_override=True)
+check(broken.refresh_storages() is False and not listed.exists() and rc.cached_storages(old.dir) == [], "obnova zoznamu: zlyhávajúci rclone je tichý, ponuka ostáva prázdna")
+rsc_cloudui_ = __import__("rsc_cloudui")
+rsc_cloudui_.set_factory(lambda: old)
+rsc_cloudui_._refresh["done"] = False
+rsc_cloudui_.refresh_storages_once(old.dir)
+for _ in range(100):
+    if listed.exists():
+        break
+    time.sleep(0.1)
+check([r["name"] for r in rc.cached_storages(old.dir)] == ["stare"], "obnova zoznamu: na pozadí")
+listed.unlink()
+rsc_cloudui_.refresh_storages_once(old.dir)
+time.sleep(0.5)
+check(not listed.exists(), "obnova zoznamu: len raz za spustenie")
+rsc_cloudui_.set_factory(None)
+rsc_cloudui_.reset()
 
 # rscc: cloud://… nie je ani server, ani miestna cesta
 check(rscc.is_remote("cloud://mys3/a") is False and rscc.is_remote("CLOUD://mys3/a") is False and rscc.is_remote("cloud:x") is True,

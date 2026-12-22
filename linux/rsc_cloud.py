@@ -57,6 +57,8 @@ def T(text: str) -> str:
 
 
 EN_TEXTS = {
+    "Port 53682, ktorý rclone potrebuje na prihlásenie, už používa iný program (napríklad iné prihlásenie rclone). Zavrite ho a skúste to znova.":
+        "Port 53682, which rclone needs for the sign-in, is already used by another program (for example another rclone sign-in). Close it and try again.",
     "Po stiahnutí sú v priečinku položky, ktoré treba skontrolovať (odkaz mimo cieľa alebo nebezpečný názov): %@":
         "After the download, the folder contains items that need checking (a link leaving the target or an unsafe name): %s",
     "rclone nie je nainštalovaný. Je to voliteľný nástroj, ktorý appka nebalí; nainštalujte ho z rclone.org.":
@@ -1005,7 +1007,8 @@ class RcSession:
         return self
 
     def __exit__(self, *exc) -> None:
-        self.close()
+        with uninterrupted():   # prerušené zatváranie by nechalo rcd bežať
+            self.close()
 
     def _watch(self) -> None:
         process = self.process
@@ -1150,6 +1153,40 @@ def cached_storages(config_dir) -> list[dict]:
         return []
     return [{"name": item["name"], "type": item["type"], "service": service_of_type(item["type"])} for item in data[:200]
             if isinstance(item, dict) and valid_name(item.get("name")) and isinstance(item.get("type"), str) and len(item["type"]) <= 40]
+
+
+def storages_outdated(config_dir) -> bool:
+    """Konfigurácia rclone existuje, ale krátky zoznam úložísk chýba alebo je starší (napr. úložiská nastavené staršou verziou).
+    Len pohľad na súbory: bez rclone a bez kľúčenky; bez konfigurácie vždy False."""
+    folder = Path(config_dir)
+    try:
+        config = os.stat(folder / "rclone.conf")
+    except OSError:
+        return False
+    try:
+        return os.stat(folder / STORAGES_CACHE).st_mtime < config.st_mtime
+    except OSError:
+        return True
+
+
+@contextlib.contextmanager
+def uninterrupted():
+    """Upratovanie, ktoré druhé Ctrl+C (ani SIGTERM či SIGHUP) nepreruší. Len v hlavnom vlákne (inde signály Python nedostáva)."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    saved: list = []
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is not None:
+            with contextlib.suppress(OSError, ValueError):
+                saved.append((number, signal.signal(number, signal.SIG_IGN)))
+    try:
+        yield
+    finally:
+        for number, handler in saved:
+            if handler is not None:
+                signal.signal(number, handler)
 
 
 class Cloud:
@@ -1352,6 +1389,18 @@ class Cloud:
         self.remember_storages(out)
         return out
 
+    def refresh_storages(self) -> bool:
+        """Potichu doplní zoznam úložísk, keď je zastaraný. Len pre zašifrovanú konfiguráciu (nič nezakladá ani nezapisuje do
+        kľúčenky); akákoľvek chyba sa zahodí."""
+        if not storages_outdated(self.dir) or self.config_state() != "encrypted":
+            return False
+        try:
+            self.check_version()
+            self.remotes()
+        except Exception:  # noqa: BLE001 – obnova na pozadí nikdy nič nehlási
+            return False
+        return True
+
     def exists(self, name: str) -> bool:
         return any(r["name"] == name for r in self.remotes())
 
@@ -1436,6 +1485,12 @@ class Cloud:
     # Google Drive bez vlastného client_id: rclone (od 1.7x, staršie sa nepýtajú) sa spýta, či pokračovať so spoločným kľúčom, a predvolí
     # „nie“. Používateľ si jednoduchú cestu zvolil v okne (kde je o kľúči povedané), preto sa na TÚTO jednu otázku odpovie „áno“.
     SHARED_KEY_QUESTION = "config_shared_client_id"
+    CLEANUP_TIMEOUT = 30.0   # zmazanie polovičného úložiska, počas ktorého sa signály ignorujú
+    # prihlásenie odmietol Google alebo rclone (nie obsadený port či sieť): len vtedy sa spomenie spoločný kľúč
+    REFUSED = re.compile(r"(?i)access[_ ]denied|invalid_client|unauthorized_client|deleted_client|disabled_client|org_internal|"
+                         r"admin_policy|invalid_grant|invalid_request|rate.?limit|auth error|failed to (get|fetch) token|couldn't fetch token")
+    NETWORK = re.compile(r"(?i)dial tcp|no such host|network is (unreachable|down)|no route to host|connection (refused|reset)|i/o timeout|tls handshake|proxyconnect")
+    PORT_BUSY = re.compile(r"(?i)address already in use|only one usage of each socket address")
 
     @staticmethod
     def question_of(option: dict) -> dict:
@@ -1471,7 +1526,7 @@ class Cloud:
         if self.exists(name):
             raise CloudError(T("Úložisko „%s“ už existuje.") % name)
         shared_key = service == "drive" and not client_id
-        signin_failed = False   # zlyhalo samotné prihlásenie (rclone), nie odpoveď z okna
+        refused = False   # Google alebo rclone prihlásenie odmietli
         parameters: dict = {}
         hidden_answers: list[str] = []   # odpovede na otázky o hesle alebo kóde: nikdy v texte chyby
         for key, value in (("client_id", client_id), ("client_secret", client_secret)):
@@ -1489,19 +1544,17 @@ class Cloud:
         try:
             with self.rcd_session(no_browser=True, on_line=line, cancel=cancel) as rcd:
                 def request(method: str, body: dict) -> tuple[int, dict]:
-                    nonlocal signin_failed
-                    try:
-                        return rcd.call(method, body, AUTH_TIMEOUT, cancel)
-                    except CloudError:
-                        signin_failed = True
-                        raise
+                    return rcd.call(method, body, AUTH_TIMEOUT, cancel)
 
                 status, reply = request("config/create", {"name": name, "type": info["type"], "parameters": parameters,
                                                           "opt": {"nonInteractive": True}})
                 for _step in range(self.OAUTH_MAX_STEPS + 1):
                     if status != 200 or reply.get("Error"):
-                        signin_failed = True
-                        raise CloudError(clean_text(mask_values(str(reply.get("error") or reply.get("Error") or "rclone"), [client_id, client_secret, *hidden_answers]), 300))
+                        said = str(reply.get("error") or reply.get("Error") or "rclone")
+                        if self.PORT_BUSY.search(said):
+                            raise CloudError(T("Port 53682, ktorý rclone potrebuje na prihlásenie, už používa iný program (napríklad iné prihlásenie rclone). Zavrite ho a skúste to znova."))
+                        refused = bool(self.REFUSED.search(said)) and not self.NETWORK.search(said)
+                        raise CloudError(clean_text(mask_values(said, [client_id, client_secret, *hidden_answers]), 300))
                     state = reply.get("State")
                     if not state:
                         break
@@ -1527,12 +1580,13 @@ class Cloud:
                                                               "state": state, "result": answer}})
         except BaseException as problem:
             # rclone zapíše zdroj už pri prvom kroku; nezanechať polovičný (zdroj pred začiatkom neexistoval, to sme overili)
-            with contextlib.suppress(CloudError):
-                self.remove(name, quiet=True)
+            with uninterrupted(), contextlib.suppress(CloudError):
+                self.remove(name, quiet=True, timeout=self.CLEANUP_TIMEOUT)
             if isinstance(problem, CloudError) and not isinstance(problem, Cancelled):
                 text = str(problem)
-                message = text if text and not re.search(r"(?i)timed out|connection|EOF", text) else T("Prihlásenie v prehliadači nebolo dokončené.")
-                if shared_key and signin_failed:
+                message = (text if text and (self.PORT_BUSY.search(text) or text == T("Port 53682, ktorý rclone potrebuje na prihlásenie, už používa iný program (napríklad iné prihlásenie rclone). Zavrite ho a skúste to znova.") or not re.search(r"(?i)timed out|connection|EOF", text))
+                           else T("Prihlásenie v prehliadači nebolo dokončené."))
+                if shared_key and refused:
                     message += " " + T("Spoločný kľúč rclone už môže byť zrušený. Pridajte úložisko s vlastným kľúčom (vlastný client_id a client_secret, postup je v návode).")
                 raise CloudError(message) from None
             raise
@@ -1542,10 +1596,10 @@ class Cloud:
         if not self.exists(name):
             raise CloudError(T("Úložisko sa vytvorilo, ale nepodarilo sa ho nájsť v zozname."))
 
-    def remove(self, name: str, quiet: bool = False) -> None:
+    def remove(self, name: str, quiet: bool = False, timeout: float = SHORT_TIMEOUT) -> None:
         if not valid_name(name):
             raise CloudError(T("Názov úložiska smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
-        done = self.run(["config", "delete", name])
+        done = self.run(["config", "delete", name], timeout=timeout)
         if done.rc != 0 and not quiet:
             raise CloudError(T("Úložisko sa nedá odstrániť: %s") % error_text(done.err_lines))
         if done.rc == 0:
