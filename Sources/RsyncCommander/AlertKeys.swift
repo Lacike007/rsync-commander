@@ -44,13 +44,14 @@ final class AlertKeys {
         return Self.cancelIndex(all.map(\.title)).map { all[$0] }
     }
 
-    /// Ktoré tlačidlo znamená Esc: vždy to, ktoré nič nespustí (Zrušiť, Zavrieť, OK…), až potom posledné („Nechať bežať“). Bez
-    /// tohto poradia by Esc v okne „OK / Otvoriť stránku“ otvoril stránku.
+    /// Ktoré tlačidlo znamená Esc: vždy to, ktoré nič nespustí ani nepreruší (Zrušiť, Počkať, Zavrieť, OK, Nechať bežať…). Keď také
+    /// medzi viacerými nie je, Esc neurobí nič: nikdy sa nehádže podľa poradia („Počkať / Zrušiť a ukončiť“ by zrušilo prácu).
     static func cancelIndex(_ titles: [String]) -> Int? {
-        for safe in [L("Zrušiť"), "Cancel", L("Zavrieť"), "OK", L("Neskôr"), L("Zmeniť heslo")] {
+        for safe in [L("Zrušiť"), "Cancel", L("Zavrieť"), "OK", L("Neskôr"), L("Zmeniť heslo"), L("Počkať"), L("Nechať bežať"),
+                     L("Nechať"), L("Nechať pripojený"), L("Nechať bežať na pozadí")] {
             if let index = titles.firstIndex(of: safe) { return index }
         }
-        return titles.indices.last
+        return titles.count == 1 ? 0 : nil
     }
 
     private func handle(_ event: NSEvent) -> Bool {

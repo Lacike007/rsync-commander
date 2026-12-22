@@ -8931,7 +8931,7 @@ class Pane(QWidget):
         self.eject_search.stop()
         if self._eject_hint is None:
             return
-        self._eject_hint.setVisible(False)
+        self._eject_hint.setText(" ")   # riadok ostane (prázdny), aby sa ostatné pod myšou neposunuli
         self._eject_hint = None
         for action, title, root in self._eject_rows:
             if root[:1].upper() in cache["letters"] and action not in self.favorites_menu.ejectable_actions():
@@ -23263,6 +23263,9 @@ def ollama_recheck_on_activation(widget: QWidget, event) -> None:
         model_downloads().refresh_status()
 
 
+_OLLAMA_ASKING = [0.0]   # do kedy sa ďalšie kliknutie ignoruje (čas, nie príznak: okno môže počas zisťovania zaniknúť)
+
+
 def offer_ollama_install(parent: QWidget, then=None) -> None:
     """Windows: winget po potvrdení; Linux: balík distribúcie cez apt, ak je; inak návod s príkazom a stránkou."""
     then = then or (lambda: None)
@@ -23287,7 +23290,12 @@ def offer_ollama_install(parent: QWidget, then=None) -> None:
                 QMessageBox.warning(parent, T("Inštalácia sa nepodarila"), str(error))
             return
     elif sys.platform != "darwin" and apt_installer() is not None:
+        if time.monotonic() < _OLLAMA_ASKING[0]:   # ďalšie kliknutie, kým sa balík zisťuje
+            return
+        _OLLAMA_ASKING[0] = time.monotonic() + 12.0
+
         def known(found) -> None:   # apt-cache bežal vo vlákne: hlavné okno nesmie čakať
+            _OLLAMA_ASKING[0] = 0.0
             if found is True:
                 offer_packages(parent, ["ollama"], T("preklad súborov"), then)
                 return
@@ -25727,6 +25735,7 @@ def terminate_gracefully(app) -> None:
     niektoré okno zatvorenie odmietlo."""
     for each in list(WINDOWS):
         with contextlib.suppress(Exception):
+            each.quitting = each.signalled = True   # na signál sa nikto nepýta: okno zruší prenosy, uloží stav a zavrie sa
             each.cancel_media_tasks(4.0)
     cancel_cloud_adds()
     app.quit()
@@ -26462,6 +26471,7 @@ class MainWindow(QMainWindow):
         self.cast_window: CastWindow | None = None
         self.rebuilding = False
         self.quitting = False
+        self.signalled = False   # končí na SIGTERM alebo SIGINT: bez otázok
         self.tray: Tray | None = None
         self.updateChecked.connect(self._update_checked)
         self.toolCheckDone.connect(lambda results, installed, packed: store_tool_check(results, installed, packed))
@@ -27121,6 +27131,7 @@ class MainWindow(QMainWindow):
         keep = box.addButton(T("Nechať bežať na pozadí"), QMessageBox.ButtonRole.AcceptRole)
         box.addButton(T("Ukončiť pri zatvorení okna"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(keep)
+        box.setEscapeButton(keep)
         box.exec()
         Prefs.set("showMenuBarIcon", box.clickedButton() is keep)
         self.apply_tray()
@@ -28093,7 +28104,7 @@ class MainWindow(QMainWindow):
         if not self.rebuilding:
             # Najprv všetky otázky; zruší sa až po poslednom „ukončiť“ (inak by „Nie“ na neskoršiu otázku ponechalo okno otvorené
             # so zrušenou prácou).
-            if not self.confirm_quit():
+            if not self.signalled and not self.confirm_quit():
                 self.quitting = False
                 event.ignore()
                 return

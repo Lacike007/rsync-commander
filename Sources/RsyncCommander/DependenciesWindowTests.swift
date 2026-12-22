@@ -52,10 +52,12 @@ enum ToolsWindowTests {
         }
         let table = Features.content.helperTabs
         // Esc v dialógoch stlačí tlačidlo, ktoré nič nespustí, nie jednoducho posledné.
-        let escape: [([String], Int)] = [
+        let escape: [([String], Int?)] = [
             (["OK", L("Skontrolovať znova"), L("Funkcie a doplnky…")], 0), (["OK", L("Otvoriť stránku vydaní")], 0),
             ([L("Skúsiť znova"), L("Zavrieť"), L("Pomocné nástroje…")], 1), ([L("Otvoriť stránku vydania"), L("Neskôr"), L("Preskočiť túto verziu")], 1),
-            ([L("Zrušiť"), L("Odstrániť")], 0), ([L("Zmeniť heslo"), L("Použiť aj tak")], 0), ([L("Ukončiť"), L("Nechať bežať")], 1)]
+            ([L("Zrušiť"), L("Odstrániť")], 0), ([L("Zmeniť heslo"), L("Použiť aj tak")], 0), ([L("Ukončiť"), L("Nechať bežať")], 1),
+            ([L("Počkať"), L("Zrušiť a ukončiť")], 0), ([L("Počkať"), L("Ukončiť aj tak")], 0), ([L("Vysunúť"), L("Nechať pripojený")], 1),
+            ([L("Zrušiť prístup"), L("Nechať")], 1), ([L("Spustiť teraz"), L("Preskočiť")], nil), ([L("Hotovo")], 0)]
         for (titles, expected) in escape { check(AlertKeys.cancelIndex(titles) == expected, "Esc: \(titles.joined(separator: " / "))") }
         check(Dependencies.tab(of: "rsync") == "base" && Dependencies.tab(of: "tar") == "base" && Dependencies.tab(of: "7-Zip") == "base", "Základ: rsync, tar, 7-Zip")
         check(["LibreOffice", "Ghostscript", "qpdf", "tesseract"].allSatisfy { Dependencies.tab(of: $0) == "docs" }, "Dokumenty")

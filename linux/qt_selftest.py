@@ -1720,7 +1720,7 @@ try:
     check(_hint is not None and _hint.text() == rc.T("Hľadám disky…") and not _hint.isEnabled() and not _menu.ejectable_actions(),
           "Windows: kým sa disky hľadajú, je v ponuke nápis a žiadne ⏏")
     rc.Pane._windows_eject_cache.update(letters={"E"}, time=time.time())
-    check(wait(lambda: len(_menu.ejectable_actions()) == 1, 5) and not _hint.isVisible() and _menu.isVisible()
+    check(wait(lambda: len(_menu.ejectable_actions()) == 1, 5) and not _hint.text().strip() and _menu.isVisible()
           and _menu.actionGeometry(_row(_roots[1])).top() == _before and not _pane.eject_search.isActive(),
           "Windows: ⏏ pribudne do otvorenej ponuky a riadky sa neposunú")
     _mouse(_symbol(_row(_roots[1])))
@@ -8576,7 +8576,11 @@ finally:
     rc.set_features_hidden(set())
 check(not rc.app_settings().contains("featuresHidden") or rc.features_hidden() == set(), "funkcie: nastavenie sa vrátilo")
 
+_asked: list = []
+window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“
+window.quitting = window.signalled = True
 window.close()
+check(not _asked and not window.isVisible(), "ukončenie signálom: hlavné okno sa zavrie bez otázok")
 check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie hlavného okna zastaví TV")
 check(_stop_kwargs and all(k == (True, 5) for k in _stop_kwargs), f"TV: Stop relácie počká na zariadenie ({_stop_kwargs})")
 rc.release_clipboard()
