@@ -1618,6 +1618,9 @@ class OllamaHost:
         while True:
             self._check_open(cancel)
             if not self.ours:
+                # Náš proces skončil. Ak na porte odpovedá iná Ollama (obsadila ho o chvíľu skôr), použije sa tá.
+                if ollama_probe(self.port) == "ollama":
+                    return "external"
                 tail = _log_tail(self.log_path)
                 raise OllamaDown(T("Ollamu sa nepodarilo spustiť: %s") % (tail or T("Ollama skončila hneď po spustení.")))
             found = ollama_probe(self.port)

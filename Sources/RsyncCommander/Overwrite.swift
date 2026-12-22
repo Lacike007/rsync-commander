@@ -399,20 +399,27 @@ enum OverwriteRecheck {
             guard !RsyncCommand.isRemote(destination) else { return copy }
             let root = (destination as NSString).expandingTildeInPath
             for conflict in result.conflicts {
-                var info = stat()
-                let full = (root as NSString).appendingPathComponent(conflict.path)
-                copy.stamps[conflict.path] = lstat(full, &info) == 0 ? Self.stamp(info) : "-"
+                copy.stamps[conflict.path] = Self.stamp((root as NSString).appendingPathComponent(conflict.path))
             }
             return copy
         }
 
-        private static func stamp(_ info: stat) -> String {
+        private static func stamp(_ path: String) -> String {
+            #if os(Windows)
+            // Okno pre Windows má vlastnú kontrolu (Python); tu len aby sa jadro preložilo.
+            guard let info = try? FileManager.default.attributesOfItem(atPath: path) else { return "-" }
+            let changed = (info[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            return "\((info[.size] as? NSNumber)?.int64Value ?? 0) \(changed)"
+            #else
+            var info = stat()
+            guard lstat(path, &info) == 0 else { return "-" }
             #if canImport(Darwin)
             let (m, c) = (info.st_mtimespec, info.st_ctimespec)
             #else
             let (m, c) = (info.st_mtim, info.st_ctim)
             #endif
             return "\(info.st_size) \(m.tv_sec).\(m.tv_nsec) \(c.tv_sec).\(c.tv_nsec)"
+            #endif
         }
 
         /// Čo videl používateľ: cesta → opis súboru v cieli (prázdny, keď sa nezisťoval) a jeho stav.
