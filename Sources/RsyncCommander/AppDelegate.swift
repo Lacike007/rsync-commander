@@ -233,6 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         CastController.shared.shutdownForQuit()
         TranslateController.shared.shutdownForQuit()
         OllamaKeeper.shared.shutdownForQuit()
+        ModelDownloads.shared.shutdownForQuit()
         CloudController.shared.shutdownForQuit()
         TranscribeController.shared.shutdownForQuit()
     }

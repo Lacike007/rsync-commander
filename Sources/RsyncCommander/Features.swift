@@ -413,6 +413,9 @@ final class FeaturesWindowController: NSObject, NSWindowDelegate {
         window.contentView = scroll
         window.center()
         NotificationCenter.default.addObserver(forName: Features.changed, object: nil, queue: .main) { [weak self] _ in self?.render() }
+        NotificationCenter.default.addObserver(forName: ModelDownloads.finished, object: nil, queue: .main) { [weak self] _ in
+            if let self, self.window.isVisible { self.refresh() }
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -504,6 +507,9 @@ final class FeaturesWindowController: NSObject, NSWindowDelegate {
             let plan = Features.installPlan(group, content, state: state, brew: RsyncInstaller.brewPath)
             if !plan.run.isEmpty {
                 buttons.append(button(L("Nainštalovať")) { [weak self] in self?.install(group, plan: plan, lang: lang) })
+            }
+            if plan.run.isEmpty, (state.missing + state.optionalMissing).contains("Ollama") {   // bez Homebrew: stránka na stiahnutie
+                buttons.append(button(OllamaInstall.title) { OllamaInstall.run() })
             }
             if state.kind == .missing || state.kind == .attention || !state.optionalMissing.isEmpty {
                 let open = expanded.contains(group.id)

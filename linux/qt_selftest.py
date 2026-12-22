@@ -7438,8 +7438,7 @@ try:
     _tab.default_model.setCurrentIndex(_tab.default_model.findData(""))
     _tab.default_model.activated.emit(_tab.default_model.currentIndex())
     check(rc.translate_default_model() == "", "preklad: zmena predvoleného modelu sa uloží")
-    _fields = [w.text() for w in _tab.findChildren(rc.QLineEdit)]
-    check("ollama pull translategemma:12b" in _fields and all(f.startswith("ollama pull ") for f in _fields), "preklad: katalóg ukáže príkaz ollama pull na skopírovanie")
+    check(not _tab.findChildren(rc.QLineEdit), "preklad: katalóg už neukazuje pole s príkazom (ostal len v tooltipe)")
     _tab.fill(_tr_down, False, "")
     check(rc.T("Ollama: nie je nainštalovaná") == _tab.state_label.text(), "preklad: karta ukáže, že Ollama nie je nainštalovaná")
     # Ollamu spustí a zastaví appka sama: nastavenie, poznámky, Pomocné nástroje (NESPUSTENÉ na tomto Macu: skúška pre Qt okno)
@@ -7482,6 +7481,85 @@ try:
         _rt.OllamaHost.ours = _real_ours
     _plain = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
     check(_plain.ollama_note.text() == "" and _plain.ollama_note.isHidden(), "preklad: keď Ollamu nespustila appka, poznámka sa nezobrazí")
+    # Stiahnutie a zmazanie modelov z katalógu (jadro je falošné: nič sa nesťahuje)
+    def _buttons(tab, name):
+        return [b for b in tab.catalog_box.parentWidget().findChildren(rc.QPushButton) if b.objectName() == name and b.isVisibleTo(tab)]
+
+    _missing = {**_tr_ready, "free": 500_000_000_000, "installed": [],
+                "catalog": [{**e, "installed_as": None, "short_of": None} for e in _tr_ready["catalog"]]}
+    _tab = rc.TranslateSettingsTab()
+    _tab.fill(_missing, True, "0.5.0")
+    _named = [e for e in _missing["catalog"] if e.get("name")]
+    check(len(_buttons(_tab, "download")) == len(_named) and not _buttons(_tab, "remove") and _tab.install_button.isHidden()
+          and all(b.isEnabled() for b in _buttons(_tab, "download")), "preklad: nenainštalované modely majú tlačidlo Stiahnuť, Hy-MT bez názvu nie")
+    check(_buttons(_tab, "download")[0].text() == rc.T("Stiahnuť (%s)") % rc.human_size(_named[0]["disk"]), "preklad: tlačidlo ukazuje veľkosť")
+    _tab.fill(_tr_down, False, "")
+    check(not _tab.install_button.isHidden() and all(not b.isEnabled() for b in _buttons(_tab, "download")),
+          "preklad: bez Ollamy je tlačidlo Nainštalovať Ollamu… a Stiahnuť je vypnuté")
+    _short = {**_named[0], "short_of": "ram"}
+    _text = rc.model_confirm_text(_short, 1_000_000)
+    check(rc.human_size(_short["disk"]) in _text and rc.human_size(1_000_000) in _text and "RAM" in _text and "Gemma" in _text,
+          "preklad: potvrdenie povie veľkosť, voľné miesto, pamäť a podmienky")
+    _box, _go = rc.model_download_box(window, _short, None)
+    check(_rt.GEMMA_TERMS_URL in _box.informativeText(), "preklad: potvrdenie má odkaz na podmienky Gemma")
+    _box, _go = rc.model_remove_box(window, {**_named[0], "installed_as": _named[0]["name"], "size": 3_300_000_000})
+    check(_box.defaultButton() is not _go and _box.escapeButton() is _box.defaultButton() and _named[0]["name"] in _box.text()
+          and rc.human_size(3_300_000_000) in _box.informativeText(), "preklad: zmazanie sa potvrdzuje, predvolené tlačidlo je Zrušiť")
+
+    _real_pull, _real_delete, _real_status_fn = _rt.pull_model, _rt.delete_model, _rt.status
+    _gate, _calls = threading.Event(), []
+
+    def _fake_pull(name, host, client, progress, cancel, auto):
+        _calls.append(("pull", name))
+        progress(1_000_000, 4_000_000, 25)
+        while not _gate.wait(0.05):
+            if cancel.is_set():
+                raise _rt.Cancelled()
+
+    _rt.pull_model = _fake_pull
+    _rt.delete_model = lambda name, *a: _calls.append(("delete", name))
+    _rt.status = lambda *a, **k: _missing
+    try:
+        _models = rc.model_downloads()
+        _tab.fill(_missing, True, "0.5.0")
+        _before = len(window.transfers.media_tasks)
+        _models.start(window, _named[0]["name"])
+        check(wait(lambda: _tab.bar is not None and _tab.bar[0].value() == 25) and len(window.transfers.media_tasks) == _before + 1,
+              "preklad: sťahovanie má priebeh v katalógu a riadok v Prenosoch")
+        check(all(not b.isEnabled() for b in _buttons(_tab, "download")) and len(_buttons(_tab, "cancel")) == 1, "preklad: naraz beží jedno sťahovanie")
+        _models.start(window, _named[1]["name"])
+        check(_calls == [("pull", _named[0]["name"])], "preklad: druhé sťahovanie sa nespustí")
+        _again = rc.TranslateSettingsTab()   # zatvorenie a nové otvorenie Nastavení: sťahovanie beží ďalej
+        _again.fill(_missing, True, "0.5.0")
+        check(_models.current is not None and len(_buttons(_again, "cancel")) == 1, "preklad: nové okno Nastavení ukáže bežiace sťahovanie")
+        _buttons(_tab, "cancel")[0].click()
+        check(wait(lambda: _models.current is None) and window.transfers.media_tasks[-1].state == "cancelled"
+              and rc.T("Sťahovanie zrušené.") in _models.message[0] and not _models.message[1], "preklad: Zrušiť preruší sťahovanie bez chyby")
+        _gate.set()
+        _models.start(window, _named[0]["name"])
+        check(wait(lambda: _models.current is None) and window.transfers.media_tasks[-1].state == "succeeded", "preklad: dokončené sťahovanie")
+        _rt.pull_model = lambda *a: (_ for _ in ()).throw(_rt.TranslateError("plný disk"))
+        _models.start(window, _named[0]["name"])
+        check(wait(lambda: _models.current is None) and _models.message == ("plný disk", True)
+              and window.transfers.media_tasks[-1].state == "failed", "preklad: chyba sa ukáže v katalógu aj v Prenosoch")
+        _models.remove(_named[0]["name"])
+        check(wait(lambda: not _models.busy) and _calls[-1] == ("delete", _named[0]["name"]), "preklad: zmaže sa len zvolená značka")
+        for _task in list(window.transfers.media_tasks)[_before:]:
+            window.transfers.remove_media(_task)
+    finally:
+        _gate.set()
+        _rt.pull_model, _rt.delete_model, _rt.status = _real_pull, _real_delete, _real_status_fn
+        rc.model_downloads().message = None
+
+    # Pomocné nástroje: pri chýbajúcej Ollame tlačidlo Nainštalovať Ollamu…
+    _helpers = rc.DependenciesDialog(window)
+    _helpers._render([{"name": "Ollama", "purpose": "x", "found": None, "hint": "x", "bulk": False}])
+    check(any(b.objectName() == "installOllama" for b in _helpers.findChildren(rc.QPushButton)), "preklad: Pomocné nástroje ponúkajú inštaláciu Ollamy")
+    _helpers.done(0)
+    if not WIN:
+        _guide = rc.OllamaInstallDialog(window)
+        check(_guide.command is None or (_guide.command.text() == _rt.OLLAMA_INSTALL_COMMAND and _guide.command.isReadOnly()),
+              "preklad: návod ukáže oficiálny príkaz len na skopírovanie")
     for _k in ("translateModel", "translateTarget", "translateTone"):
         rc.Prefs.set(_k, "")
 finally:

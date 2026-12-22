@@ -2513,6 +2513,31 @@ EN = {
     "priečinok je zapisovateľný aj pre iných": "the folder is writable by others too",
     "cesta teraz vedie cez odkaz – vyberte ju znova": "the path now goes through a link – choose it again",
     "uložená skutočná cesta: %s": "the real path was saved: %s",
+    "Model podlieha podmienkam Gemma (Gemma Terms of Use):": "The model is subject to the Gemma Terms of Use:",
+    "Do programu Ollama na tomto počítači sa stiahne %s.": "%s will be downloaded into Ollama on this computer.",
+    "Upozornenie: model chce viac pamäte (RAM), než tento počítač má; bude veľmi pomalý alebo sa nespustí.": "Warning: the model needs more memory (RAM) than this computer has; it will be very slow or will not start.",
+    "Upozornenie: model chce grafickú kartu s aspoň 16 GB pamäte; bez nej bude veľmi pomalý.": "Warning: the model needs a graphics card with at least 16 GB of memory; without one it will be very slow.",
+    "Stiahnuť model %s?": "Download the model %s?",
+    "Uvoľní sa približne %s. Prídu oň aj iné programy, ktoré používajú Ollamu; nabudúce by ho bolo treba stiahnuť znova.": "About %s will be freed. Other programs that use Ollama will lose it too; you would have to download it again.",
+    "Nainštalovať Ollamu…": "Install Ollama…",
+    "Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela von. Appka nič neinštaluje ani nesťahuje bez vášho potvrdenia.": "File translation runs entirely on this computer through the Ollama program; nothing is sent out. The app installs or downloads nothing without your confirmation.",
+    "Sťahujem model %s": "Downloading model %s",
+    "Voľné miesto na disku: %s.": "Free disk space: %s.",
+    "Pozor: miesta je primálo, sťahovanie sa nemusí začať.": "Warning: there is too little space; the download may not start.",
+    "Stiahnite inštalátor zo stránky Ollamy a spustite ho. Potom dajte Skontrolovať znova.": "Download the installer from the Ollama website and run it. Then choose Check Again.",
+    "Oficiálny inštalátor Ollamy je skript, ktorý sa spúšťa v Termináli. Vypýta si heslo správcu a nainštaluje systémovú službu, ktorá potom beží stále. Appka ho preto sama nespúšťa: skopírujte si príkaz a spustite ho vy. Potom dajte Skontrolovať znova.": "The official Ollama installer is a script run in a terminal. It asks for the administrator password and installs a system service that then keeps running. That is why the app does not run it: copy the command and run it yourself. Then choose Check Again.",
+    "preklad súborov": "file translation",
+    "Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela na internet. Appka Ollamu ani modely nikdy sama neinštaluje ani nesťahuje: model stiahne alebo zmaže až po vašom kliknutí a potvrdení v katalógu nižšie. Preložiť… nájdete v menu AI a v rýchlych akciách po pravom kliku na súbor.": "File translation runs entirely on this computer through the Ollama program; nothing is sent to the internet. The app never installs or downloads Ollama or models by itself: it downloads or deletes a model only after you click and confirm in the catalog below. Translate… is in the AI menu and in the quick actions after right-clicking a file.",
+    "Model %s je stiahnutý a overený.": "Model %s has been downloaded and checked.",
+    "2. Stiahnite prekladový model v Nastaveniach → AI → Preklad, alebo príkazom:": "2. Download a translation model in Settings → AI → Translation, or with the command:",
+    "%s z %s": "%s of %s",
+    "Model %s je zmazaný.": "Model %s has been deleted.",
+    "Nainštalovaný": "Installed",
+    "Mažem…": "Deleting…",
+    "Zmazať…": "Delete…",
+    "Stiahnuť (%s)": "Download (%s)",
+    "Najprv nainštalujte Ollamu.": "Install Ollama first.",
+    "Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "The smallest model. It is not in the official Ollama library, so the app does not download it; if you have it, the app uses it.",
 }
 
 
@@ -22799,7 +22824,7 @@ def start_media_task(window, title: str, work, finish=None, folder: str = "", ki
 
 # MARK: - Preklad súborov (Ollama) -----------------------------------------------------------------------------
 # Rovnaké jadro ako `rscc translate` (rsc_translate.py): hovorí len s lokálnou Ollamou na 127.0.0.1; Ollamu ani model appka
-# neinštaluje ani nesťahuje. Okno: rýchla akcia „Preložiť…“ → TranslateDialog → jeden riadok v Prenosoch na súbor (po jednom).
+# neinštaluje ani nesťahuje sama – len po kliknutí a potvrdení (ModelDownloads, offer_ollama_install). Okno: rýchla akcia „Preložiť…“ → TranslateDialog → jeden riadok v Prenosoch na súbor (po jednom).
 # Rozpracovaný preklad sa po Stop alebo chybe uloží do data_dir()/translate a dá sa dokončiť.
 
 TRANSLATE_TTL = 30.0   # stav Ollamy sa drží v pamäti takto dlho
@@ -22826,6 +22851,230 @@ def translate_default_target() -> str:
 def translate_default_tone() -> str:
     value = Prefs.text("translateTone", "")
     return value if value in ("formal", "informal") else ""
+
+
+# -- sťahovanie a mazanie prekladových modelov (len po kliknutí a potvrdení) a inštalácia Ollamy
+
+class ModelDownloads(QObject):
+    """Jedno sťahovanie (alebo mazanie) naraz, mimo okna Nastavení: riadok v Prenosoch so Zrušiť, takže zatvorenie okna ho
+    nezastaví; ukončenie appky ho zruší (zruší sa úloha a Ollama sa zastaví)."""
+
+    changed = Signal()    # začiatok a koniec
+    finished = Signal()   # známy nový stav Ollamy: Pomocné nástroje a Funkcie sa obnovia
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.current: dict | None = None      # model, done, total, percent, task
+        self.removing: str | None = None
+        self.message: tuple[str, bool] | None = None   # (text, je to chyba)
+
+    @property
+    def busy(self) -> bool:
+        return self.current is not None or self.removing is not None
+
+    def refresh_status(self) -> None:
+        TRANSLATE_CACHE["time"] = 0.0
+
+        def done(_value) -> None:
+            self.changed.emit()
+            self.finished.emit()
+        run_in_thread(QApplication.instance(), translate_status_now, done)
+
+    def start(self, window, name: str) -> None:
+        """Po potvrdení: stiahne model v úlohe na pozadí."""
+        if self.busy:
+            return
+        self.message = None
+        current = self.current = {"model": name, "done": 0, "total": 0, "percent": 0, "task": None}
+
+        def work(report, cancel) -> dict:
+            def progress(done: int, total: int, percent: int) -> None:
+                current.update(done=done, total=total, percent=percent)
+                report(percent, T("%s z %s") % (human_size(done), human_size(total)))
+            try:
+                report(0, T("Pripravujem…"))
+                rsc_translate.pull_model(name, rsc_translate.ollama_host(), rsc_translate.Ollama(), progress, cancel, translate_ollama_auto())
+            except Exception as problem:  # noqa: BLE001 – ukáže sa ako text
+                cancelled = isinstance(problem, rsc_translate.Cancelled) or cancel.is_set()
+                text = (T("Sťahovanie zrušené.") if cancelled else
+                        str(problem) if isinstance(problem, rsc_translate.TranslateError) else f"{type(problem).__name__}: {problem}")
+                if cancelled or isinstance(problem, rsc_translate.OllamaDown):
+                    text += " " + rsc_translate.partial_note()
+                return {"ok": False, "cancelled": cancelled, "paths": [], "warnings": [], "error": "" if cancelled else text, "text": text}
+            return {"ok": True, "cancelled": False, "paths": [], "warnings": [], "error": "", "text": T("Model %s je stiahnutý a overený.") % name}
+
+        def finish(_task, result: dict) -> None:
+            self.current = None
+            self.message = (str(result.get("text") or result.get("error") or ""), not result.get("ok") and not result.get("cancelled"))
+            self.changed.emit()
+            self.refresh_status()
+        current["task"] = start_media_task(window, T("Sťahujem model %s") % name, work, finish, show=False)
+        self.changed.emit()
+
+    def cancel(self) -> None:
+        if self.current and self.current["task"] is not None:
+            self.current["task"].cancel()
+            self.changed.emit()
+
+    def remove(self, name: str) -> None:
+        """Po potvrdení: zmaže model (jadro odmietne, kým Ollamu niekto používa)."""
+        if self.busy:
+            return
+        self.message = None
+        self.removing = name
+
+        def work() -> None:
+            rsc_translate.delete_model(name, rsc_translate.ollama_host(), rsc_translate.Ollama(), None, translate_ollama_auto())
+
+        def done(value) -> None:
+            self.removing = None
+            if isinstance(value, Exception):
+                self.message = (str(value) if isinstance(value, rsc_translate.TranslateError) else f"{type(value).__name__}: {value}", True)
+            else:
+                self.message = (T("Model %s je zmazaný.") % name, False)
+            self.changed.emit()
+            self.refresh_status()
+        run_in_thread(QApplication.instance(), work, done)
+        self.changed.emit()
+
+
+_MODEL_DOWNLOADS: list = []
+
+
+def model_downloads() -> ModelDownloads:
+    if not _MODEL_DOWNLOADS:
+        _MODEL_DOWNLOADS.append(ModelDownloads())
+    return _MODEL_DOWNLOADS[0]
+
+
+def model_confirm_text(entry: dict, free: int | None) -> str:
+    """Potvrdenie stiahnutia: veľkosť, voľné miesto, upozornenie na pamäť a podmienky modelu (s odkazom)."""
+    disk = int(entry.get("disk") or 0)
+    lines = [T("Do programu Ollama na tomto počítači sa stiahne %s.") % human_size(disk)]
+    if free is not None:
+        lines.append(T("Voľné miesto na disku: %s.") % human_size(free))
+        if free < disk + rsc_translate.PULL_RESERVE:
+            lines.append(T("Pozor: miesta je primálo, sťahovanie sa nemusí začať."))
+    if entry.get("short_of") == "ram":
+        lines.append(T("Upozornenie: model chce viac pamäte (RAM), než tento počítač má; bude veľmi pomalý alebo sa nespustí."))
+    if entry.get("short_of") == "gpu":
+        lines.append(T("Upozornenie: model chce grafickú kartu s aspoň 16 GB pamäte; bez nej bude veľmi pomalý."))
+    lines.append(T("Model podlieha podmienkam Gemma (Gemma Terms of Use):"))
+    return "\n\n".join(lines)
+
+
+def model_download_box(parent: QWidget, entry: dict, free: int | None) -> tuple[QMessageBox, QPushButton]:
+    box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Stiahnuť model %s?") % entry.get("label", ""), parent=parent)
+    box.setTextFormat(Qt.TextFormat.RichText)
+    url = rsc_translate.GEMMA_TERMS_URL
+    box.setText(html.escape(T("Stiahnuť model %s?") % entry.get("label", "")))
+    box.setInformativeText(html.escape(model_confirm_text(entry, free)).replace("\n", "<br>") + f'<br><a href="{url}">{url}</a>')
+    go = box.addButton(T("Stiahnuť"), QMessageBox.ButtonRole.AcceptRole)
+    box.addButton(QMessageBox.StandardButton.Cancel)
+    box.setDefaultButton(go)
+    return box, go
+
+
+def model_remove_box(parent: QWidget, entry: dict) -> tuple[QMessageBox, QPushButton]:
+    """Predvolené tlačidlo je Zrušiť."""
+    name = str(entry.get("installed_as"))
+    box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Zmazať model %s?") % name, parent=parent)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setInformativeText(T("Uvoľní sa približne %s. Prídu oň aj iné programy, ktoré používajú Ollamu; nabudúce by ho bolo treba stiahnuť znova.")
+                           % human_size(int(entry.get("size") or entry.get("disk") or 0)))
+    go = box.addButton(T("Zmazať"), QMessageBox.ButtonRole.DestructiveRole)
+    keep = box.addButton(QMessageBox.StandardButton.Cancel)
+    box.setDefaultButton(keep)
+    box.setEscapeButton(keep)
+    return box, go
+
+
+def ollama_installed() -> bool:
+    """Program ollama (alebo aplikácia) je na počítači; hľadá sa aj v známych priečinkoch, takže po inštalácii bez reštartu appky."""
+    return bool(which_safe("ollama") or rsc_translate.find_ollama() or rsc_translate.ollama_app_only())
+
+
+def ollama_apt_package() -> bool:
+    """Má distribúcia balík `ollama` (kandidát v apt)?"""
+    try:
+        code, out = rsc_toolupdates.run_bounded_rc(["apt-cache", "policy", "ollama"], 10, 64 * 1024,
+                                                   rsc_toolupdates.safe_environment(override={"LC_ALL": "C", "LANGUAGE": "C"}))
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return code == 0 and bool(rsc_toolupdates.parse_apt_policy(out)[1])
+
+
+class OllamaInstallDialog(QDialog):
+    """Linux bez balíka v distribúcii (a systém bez wingetu a Homebrew): oficiálny príkaz na skopírovanie. Appka ho nikdy
+    nespúšťa – je to skript z internetu spustený s právami správcu."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(T("Nainštalovať Ollamu…"))
+        layout = QVBoxLayout(self)
+        if ON_WINDOWS or sys.platform == "darwin":
+            note = QLabel(T("Stiahnite inštalátor zo stránky Ollamy a spustite ho. Potom dajte Skontrolovať znova."))
+        else:
+            note = QLabel(T("Oficiálny inštalátor Ollamy je skript, ktorý sa spúšťa v Termináli. Vypýta si heslo správcu a nainštaluje systémovú službu, ktorá potom beží stále. Appka ho preto sama nespúšťa: skopírujte si príkaz a spustite ho vy. Potom dajte Skontrolovať znova."))
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.command = None
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        if not ON_WINDOWS and sys.platform != "darwin":
+            row = QHBoxLayout()
+            self.command = QLineEdit(rsc_translate.OLLAMA_INSTALL_COMMAND)
+            self.command.setReadOnly(True)
+            self.command.setMinimumWidth(360)
+            copy = QPushButton(T("Kopírovať"))
+            copy.setAutoDefault(False)
+            copy.clicked.connect(lambda: QApplication.clipboard().setText(self.command.text()))
+            row.addWidget(self.command, 1)
+            row.addWidget(copy)
+            layout.addLayout(row)
+        page = buttons.addButton(T("Otvoriť stránku"), QDialogButtonBox.ButtonRole.ActionRole)
+        page.setAutoDefault(False)
+        page.clicked.connect(lambda: open_external(rsc_translate.OLLAMA_DOWNLOAD_URL))
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+
+_OLLAMA_OFFERED = [False]   # ponúkla sa inštalácia: po návrate do okna sa Ollama hľadá znova
+
+
+def ollama_recheck_on_activation(widget: QWidget, event) -> None:
+    """Po inštalácii (konzola, stránka) stačí vrátiť sa do okna: keď sa Ollama našla, okná sa obnovia bez reštartu appky."""
+    if _OLLAMA_OFFERED[0] and event.type() == QEvent.Type.ActivationChange and widget.isActiveWindow() and ollama_installed():
+        _OLLAMA_OFFERED[0] = False
+        model_downloads().refresh_status()
+
+
+def offer_ollama_install(parent: QWidget, then=None) -> None:
+    """Windows: winget po potvrdení; Linux: balík distribúcie cez apt, ak je; inak návod s príkazom a stránkou."""
+    then = then or (lambda: None)
+    _OLLAMA_OFFERED[0] = True
+    if ON_WINDOWS:
+        command = ffmpeg_install_command("Ollama.Ollama")
+        if command is not None:
+            box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Nainštalovať: %s?") % "Ollama", parent=parent)
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            box.setInformativeText(T("Spustí sa tento príkaz:") + "\n\n" + rsc_toolupdates.command_text(command) + "\n\n"
+                                   + T("Nič sa nezmení, kým to nepotvrdíte."))
+            go = box.addButton(T("Nainštalovať"), QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.setDefaultButton(go)
+            box.exec()
+            if box.clickedButton() is not go:
+                return
+            try:
+                ffmpeg_install_launch("Ollama.Ollama")
+            except OSError as error:
+                QMessageBox.warning(parent, T("Inštalácia sa nepodarila"), str(error))
+            return
+    elif sys.platform != "darwin" and apt_installer() is not None and ollama_apt_package():
+        offer_packages(parent, ["ollama"], T("preklad súborov"), then)
+        return
+    OllamaInstallDialog(parent).exec()
+    then()
 
 
 def is_translatable(path: str) -> bool:
@@ -23174,14 +23423,14 @@ def translate_one_job(path: str, options: dict, report, cancel) -> dict:
 
 
 class TranslateInstallDialog(QDialog):
-    """„Ako nainštalovať prekladač…“: stav Ollamy a modelu (z jadra) a kroky. Nič sa nespúšťa ani nesťahuje."""
+    """„Ako nainštalovať prekladač…“: stav Ollamy a modelu (z jadra) a kroky. Toto okno nič nespúšťa ani nesťahuje."""
 
     def __init__(self, parent: QWidget, status: dict) -> None:
         super().__init__(parent)
         self.setWindowTitle(T("Ako nainštalovať prekladač"))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
-        intro = QLabel(T("Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela von. Appka Ollamu ani model neinštaluje ani nesťahuje, urobíte to sami."))
+        intro = QLabel(T("Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela von. Appka nič neinštaluje ani nesťahuje bez vášho potvrdenia."))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         self.status_label = QLabel()
@@ -23226,7 +23475,7 @@ class TranslateInstallDialog(QDialog):
         self.status_label.setText("\n".join(lines))
         self.steps.setText("\n".join([
             T("1. Nainštalujte Ollamu z ollama.com:"), "    " + translate_install_command(),
-            T("2. Stiahnite prekladový model:"), "    ollama pull " + translate_pull_name(status),
+            T("2. Stiahnite prekladový model v Nastaveniach → AI → Preklad, alebo príkazom:"), "    ollama pull " + translate_pull_name(status),
             *([] if translate_ollama_auto() else [T("3. Spustite Ollamu a potom dajte Skontrolovať znova.")]),
             T("Príkaz si prečítajte a spustite sami v termináli; appka ho nespúšťa.")]))
         self.ready = status.get("state") == "ready"
@@ -23563,8 +23812,8 @@ class TranslateDialog(QDialog):
 
 class TranslateSettingsTab(QWidget):
     """Karta Preklad v Nastaveniach (AI): stav Ollamy, nainštalované prekladové modely, odporúčanie podľa pamäte RAM, predvolený model,
-    jazyk a tón (predvyplnia okno Preložiť…) a katalóg modelov s príkazom `ollama pull …` na skopírovanie. Appka nič nesťahuje ani
-    neinštaluje; stav sa číta na pozadí, hlavné vlákno nikdy nečaká."""
+    jazyk a tón (predvyplnia okno Preložiť…) a katalóg modelov s tlačidlami Stiahnuť / Zmazať… (po potvrdení, ModelDownloads)
+    a „Nainštalovať Ollamu…“, keď chýba. Stav sa číta na pozadí, hlavné vlákno nikdy nečaká."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -23613,6 +23862,16 @@ class TranslateSettingsTab(QWidget):
         form.addRow(T("Predvolený tón"), self.default_tone)
         self.catalog_box = QVBoxLayout()
         self.catalog_box.setSpacing(8)
+        self.installed = True
+        self.bar: tuple[QProgressBar, QLabel] | None = None
+        self.install_button = QPushButton(T("Nainštalovať Ollamu…"))
+        self.install_button.clicked.connect(lambda: offer_ollama_install(self.window(), self.refresh))
+        self.install_button.setVisible(False)
+        self.download_note = small()
+        self.download_note.setVisible(False)
+        self.ticker = QTimer(self)
+        self.ticker.setInterval(200)
+        self.ticker.timeout.connect(self.show_progress)
         self.recheck = QPushButton(T("Skontrolovať znova"))
         self.recheck.clicked.connect(self.refresh)
         site = QPushButton(T("Otvoriť ollama.com"))
@@ -23629,8 +23888,12 @@ class TranslateSettingsTab(QWidget):
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(9)
         layout.addWidget(heading(T("Preklad súborov (offline)")))
-        layout.addWidget(CollapsibleNote(T("Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela na internet. Appka Ollamu ani modely nikdy sama neinštaluje ani nesťahuje: príkaz nižšie si skopírujte a spustite sami v termináli. Preložiť… nájdete v menu AI a v rýchlych akciách po pravom kliku na súbor.")))
+        layout.addWidget(CollapsibleNote(T("Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela na internet. Appka Ollamu ani modely nikdy sama neinštaluje ani nesťahuje: model stiahne alebo zmaže až po vašom kliknutí a potvrdení v katalógu nižšie. Preložiť… nájdete v menu AI a v rýchlych akciách po pravom kliku na súbor.")))
         layout.addWidget(self.state_label)
+        install_row = QHBoxLayout()
+        install_row.addWidget(self.install_button)
+        install_row.addStretch(1)
+        layout.addLayout(install_row)
         layout.addWidget(self.auto_check)
         layout.addWidget(small(T("Počas prekladu beží program Ollama s modelom v pamäti; po preklade ho appka zastaví, aby nezaberal pamäť. Ollamu, ktorú ste spustili sami, appka nezastavuje.")))
         layout.addWidget(self.models_label)
@@ -23639,6 +23902,7 @@ class TranslateSettingsTab(QWidget):
         layout.addWidget(small(T("Predvolené voľby sa predvyplnia v okne Preložiť…; tam ich môžete vždy zmeniť.")))
         layout.addWidget(heading(T("Katalóg modelov")))
         layout.addLayout(self.catalog_box)
+        layout.addWidget(self.download_note)
         layout.addLayout(buttons)
         layout.addStretch(1)
         scroll = QScrollArea()
@@ -23649,7 +23913,29 @@ class TranslateSettingsTab(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(scroll)
         self.state_label.setText(T("Zisťujem stav Ollamy…"))
+        model_downloads().changed.connect(self.downloads_changed)
         self.refresh()
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        """Po inštalácii v Termináli stačí vrátiť sa do okna: chýbajúca Ollama sa hľadá znova."""
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and not self.installed and self.recheck.isEnabled():
+            self.refresh()
+        super().changeEvent(event)
+
+    def downloads_changed(self) -> None:
+        if self.status is not None:
+            self.fill_catalog(self.status)
+
+    def show_progress(self) -> None:
+        current = model_downloads().current
+        if current is None or self.bar is None:
+            self.ticker.stop()
+            return
+        bar, label = self.bar
+        bar.setValue(current["percent"])
+        cancelling = current["task"] is not None and current["task"].cancel_event.is_set()
+        label.setText(T("Ruším…") if cancelling else T("%s z %s") % (human_size(current["done"]), human_size(current["total"]))
+                      if current["total"] else T("Pripravujem…"))
 
     def open_guide(self) -> None:
         translate_status_async(self, lambda status: TranslateInstallDialog(self.window(), status).exec())
@@ -23666,7 +23952,7 @@ class TranslateSettingsTab(QWidget):
 
         def work() -> dict:
             status = translate_status_now()
-            return {"status": status, "installed": bool(which_safe("ollama")), "version": translate_version_now()}
+            return {"status": status, "installed": ollama_installed(), "version": translate_version_now()}
 
         def done(value) -> None:
             if serial != self.refresh_serial:
@@ -23681,6 +23967,8 @@ class TranslateSettingsTab(QWidget):
     def fill(self, status: dict, program: bool, version: str) -> None:
         self.status = status
         running = status.get("state") != "not_running"
+        self.installed = program or running
+        self.install_button.setVisible(not self.installed)
         if running:
             ours = rsc_translate.ollama_host().ours
             self.state_label.setText((T("Ollama: beží") if not ours else "Ollama: " + T("beží (spustila ju appka, po preklade sa zastaví)"))
@@ -23702,26 +23990,41 @@ class TranslateSettingsTab(QWidget):
         if wanted and self.default_model.findData(wanted) < 0:
             self.default_model.addItem(wanted + " (" + T("nenainštalovaný") + ")", wanted)   # voľba sa nestratí, kým je Ollama vypnutá
         self.default_model.setCurrentIndex(max(0, self.default_model.findData(wanted)))
+        self.fill_catalog(status)
+
+    def fill_catalog(self, status: dict) -> None:
+        downloads = model_downloads()
+        self.bar = None
         while self.catalog_box.count():
             item = self.catalog_box.takeAt(0)
             if item.widget() is not None:
+                item.widget().hide()
                 item.widget().deleteLater()
         for entry in status.get("catalog") or []:
             self.catalog_box.addWidget(self.catalog_row(entry, status))
+        text, error = downloads.message or ("", False)
+        self.download_note.setText(text)
+        self.download_note.setStyleSheet("color: #e5484d" if error else "color: palette(placeholder-text)")
+        self.download_note.setVisible(bool(text))
+        if downloads.current is not None:
+            self.show_progress()
+            self.ticker.start()
 
     def catalog_row(self, entry: dict, status: dict) -> QWidget:
         box = QFrame()
         box.setFrameShape(QFrame.Shape.StyledPanel)
-        layout = QVBoxLayout(box)
-        layout.setContentsMargins(10, 8, 10, 8)
+        outer = QHBoxLayout(box)
+        outer.setContentsMargins(10, 8, 10, 8)
+        outer.setSpacing(10)
+        layout = QVBoxLayout()
         layout.setSpacing(4)
+        outer.addLayout(layout, 1)
         title = str(entry.get("label", ""))
-        if entry.get("installed_as"):
-            title += "  ✓ " + T("nainštalovaný")
         if entry.get("id") == status.get("recommended"):
             title += "  · " + T("odporúčaný pre tento počítač")
         head = QLabel(title)
         head.setTextFormat(Qt.TextFormat.PlainText)
+        head.setWordWrap(True)
         font = head.font()
         font.setBold(True)
         head.setFont(font)
@@ -23738,22 +24041,60 @@ class TranslateSettingsTab(QWidget):
         info.setTextFormat(Qt.TextFormat.PlainText)
         info.setStyleSheet("color: palette(placeholder-text)")
         layout.addWidget(info)
+        # Tlačidlá ako pri modeloch na prepis reči: Stiahnuť (veľkosť) / Nainštalovaný + Zmazať… / priebeh so Zrušiť.
         name = entry.get("name")
-        row = QHBoxLayout()
+        downloads = model_downloads()
+        side = QVBoxLayout()
+        side.setSpacing(4)
+        current = downloads.current
+        if current is not None and current["model"] == name:
+            bar, label = QProgressBar(), QLabel()
+            bar.setRange(0, 100)
+            bar.setFixedWidth(150)
+            label.setStyleSheet("color: palette(placeholder-text)")
+            self.bar = (bar, label)
+            cancel = QPushButton(T("Zrušiť"))
+            cancel.setObjectName("cancel")
+            cancel.setEnabled(not (current["task"] is not None and current["task"].cancel_event.is_set()))
+            cancel.clicked.connect(downloads.cancel)
+            for widget in (bar, label, cancel):
+                side.addWidget(widget, 0, Qt.AlignmentFlag.AlignRight)
+        elif entry.get("installed_as"):
+            mark = QLabel("✓ " + T("Nainštalovaný"))
+            remove = QPushButton(T("Mažem…") if downloads.removing == entry["installed_as"] else T("Zmazať…"))
+            remove.setObjectName("remove")
+            remove.setEnabled(not downloads.busy)
+            remove.clicked.connect(lambda _=False, e=entry: self.ask_remove(e))
+            side.addWidget(mark, 0, Qt.AlignmentFlag.AlignRight)
+            side.addWidget(remove, 0, Qt.AlignmentFlag.AlignRight)
+        elif name:
+            get = QPushButton(T("Stiahnuť (%s)") % human_size(int(entry.get("disk") or 0)))
+            get.setObjectName("download")
+            get.setEnabled(not downloads.busy and self.installed)
+            if not self.installed:
+                get.setToolTip(T("Najprv nainštalujte Ollamu."))
+            get.clicked.connect(lambda _=False, e=entry, free=status.get("free"): self.ask_download(e, free))
+            side.addWidget(get, 0, Qt.AlignmentFlag.AlignRight)
+        side.addStretch(1)
+        outer.addLayout(side)
         if name:
-            field = QLineEdit("ollama pull " + str(name))
-            field.setReadOnly(True)
-            copy = QPushButton(T("Kopírovať"))
-            copy.clicked.connect(lambda _=False, text=field.text(): QApplication.clipboard().setText(text))
-            row.addWidget(field, 1)
-            row.addWidget(copy)
-        else:
-            hint = QLabel(T("Presný názov si overte v knižnici Ollamy (ollama.com/library); appka ho nevymýšľa."))
-            hint.setWordWrap(True)
-            hint.setTextFormat(Qt.TextFormat.PlainText)
-            row.addWidget(hint, 1)
-        layout.addLayout(row)
+            info.setToolTip("ollama pull " + str(name))
         return box
+
+    def main_window(self):
+        return WINDOWS[0] if WINDOWS else self.window().parent()
+
+    def ask_download(self, entry: dict, free: int | None) -> None:
+        box, go = model_download_box(self.window(), entry, free)
+        box.exec()
+        if box.clickedButton() is go:
+            model_downloads().start(self.main_window(), str(entry["name"]))
+
+    def ask_remove(self, entry: dict) -> None:
+        box, go = model_remove_box(self.window(), entry)
+        box.exec()
+        if box.clickedButton() is go:
+            model_downloads().remove(str(entry["installed_as"]))
 
 
 def translate_tools() -> list[dict]:
@@ -24237,10 +24578,19 @@ class DependenciesDialog(QDialog):
         self.fit(screen.availableGeometry())
         if tab in self.TAB_IDS:
             self.tabs.setCurrentIndex(self.TAB_IDS.index(tab))
+        model_downloads().finished.connect(self.models_changed)
         self.fill()
 
     # Karty (rovnaké ako v appke macOS); čo do ktorej patrí, hovorí „helperTabs“ vo features.json.
     TAB_IDS = ("base", "docs", "media", "net")
+
+    def models_changed(self) -> None:
+        if self.isVisible():
+            self.fill()
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        ollama_recheck_on_activation(self, event)
+        super().changeEvent(event)
 
     @staticmethod
     def tab_title(tab_id: str) -> str:
@@ -24745,8 +25095,15 @@ class DependenciesDialog(QDialog):
             full_path = (tool.get("custom") or (None, None))[0] or (tool.get("found") if tool.get("custom") else None)
             if isinstance(full_path, str) and full_path:
                 label.setToolTip("<p>" + html.escape(full_path) + "</p>")   # celá cesta ako obyčajný (escapovaný) text
-        if tool.get("update_label") or tool.get("tool_id"):
+        install_ollama = row_id == "Ollama" and not tool["found"]
+        if tool.get("update_label") or tool.get("tool_id") or install_ollama:
             buttons = QHBoxLayout()
+            if install_ollama:
+                button = QPushButton(T("Nainštalovať Ollamu…"))
+                button.setObjectName("installOllama")
+                button.setAutoDefault(False)
+                button.clicked.connect(lambda _=False: offer_ollama_install(self, self.fill))
+                buttons.addWidget(button)
             if tool.get("update_label"):
                 button = QPushButton(tool["update_label"])
                 button.setAutoDefault(False)
@@ -24853,7 +25210,16 @@ class FeaturesDialog(QDialog):
         self.recheck = QTimer(self)
         self.recheck.setInterval(300)
         self.recheck.timeout.connect(self._recheck)
+        model_downloads().finished.connect(self.models_changed)
         self.fill()
+
+    def models_changed(self) -> None:
+        if self.isVisible():
+            self.fill()
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        ollama_recheck_on_activation(self, event)
+        super().changeEvent(event)
 
     def done(self, result: int) -> None:
         self.poll.stop()
@@ -24944,6 +25310,11 @@ class FeaturesDialog(QDialog):
                 button.setAutoDefault(False)
                 button.setEnabled(not self.install_busy())
                 button.clicked.connect(lambda _=False, g=group, p=plan: self.install(g, p))
+                row.addWidget(button)
+            elif "Ollama" in state["missing"] + state["optional_missing"]:
+                button = QPushButton(T("Nainštalovať Ollamu…"))
+                button.setAutoDefault(False)
+                button.clicked.connect(lambda _=False: offer_ollama_install(self, self.fill))
                 row.addWidget(button)
             if state["state"] in ("missing", "attention") or state["optional_missing"]:
                 opened = group["id"] in self.expanded
@@ -29277,6 +29648,7 @@ def main() -> int:
         app.setEffectEnabled(Qt.UIEffect.UI_AnimateCombo, False)
     app.aboutToQuit.connect(release_clipboard)
     app.aboutToQuit.connect(cancel_cloud_adds)
+    app.aboutToQuit.connect(lambda: model_downloads().cancel())   # rozpracované sťahovanie modelu sa preruší čisto
     app.aboutToQuit.connect(lambda: delete_finished_portable_logs())
     app.aboutToQuit.connect(rsc_translate.ollama_shutdown_all)   # Ollama, ktorú spustila appka, sa zastaví pri skončení
     rsc_translate.ollama_host().add_listener(lambda _state: TRANSLATE_CACHE.update(time=0.0))   # po spustení či zastavení Ollamy sa stav zistí nanovo

@@ -4,7 +4,7 @@ import AppKit
 
 /// Preklad súborov offline cez lokálnu Ollamu: jadro je to isté ako `rscc translate` a okno Linux/Windows (linux/rsc_translate.py),
 /// appka ho spúšťa cez `rscc translate-serve` (JSON riadky na stdin a stdout, ako pri posielaní do TV). Ollamu ani model appka
-/// neinštaluje ani nesťahuje. Tento súbor: overenie a čistenie udalostí, mená výsledných súborov, zoznam jazykov a formátov.
+/// sama neinštaluje ani nesťahuje (len po potvrdení, OllamaModels.swift). Tento súbor: overenie a čistenie udalostí, mená výsledných súborov, zoznam jazykov a formátov.
 enum Translate {
     /// Jazyky jadra (kód → anglický názov); zhodu s linux/rsc_translate.py kontroluje --translate-selftest.
     static let languages: [(code: String, name: String)] = [
@@ -202,7 +202,7 @@ enum Translate {
     /// Slovenské texty z katalógu jadra → aktuálny jazyk (L() chce literál, preto zoznam).
     static func localizedNote(_ note: String) -> String {
         switch note {
-        case "Najmenší model; presný názov v Ollame si overte v jej knižnici.": return L("Najmenší model; presný názov v Ollame si overte v jej knižnici.")
+        case "Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": return L("Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.")
         case "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": return L("Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).")
         case "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": return L("Odporúčaný na dokumenty a titulky; takmer správna slovenčina.")
         case "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": return L("Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).")
@@ -243,6 +243,10 @@ struct TranslateStatus: Equatable {
         var languageList: [String] = []
         /// Meno pre `ollama pull` (nil, keď presný názov nie je známy – Hy-MT3).
         var pullName: String?
+        /// "ram" / "gpu": model chce viac, než počítač má (len upozornenie).
+        var shortOf: String?
+        /// Skutočná veľkosť nainštalovaného modelu (keď ju Ollama povedala).
+        var size: Int64?
     }
 
     var state = "not_running"
@@ -253,6 +257,8 @@ struct TranslateStatus: Equatable {
     var recommended: String?
     var message = ""
     var catalog: [CatalogItem] = []
+    /// Voľné miesto na disku s modelmi (nil = nedá sa zistiť).
+    var free: Int64?
     /// Pomocník (Python, rscc.py) sa nedal spustiť – to nie je „Ollama nebeží“; krátky text do ponuky.
     var engineProblem: String?
     /// Program `ollama` je nájdený, takže ho appka vie spustiť sama; `appOnly`: je nainštalovaná len aplikácia (tú appka nespúšťa).
@@ -293,6 +299,7 @@ struct TranslateStatus: Equatable {
         if let r = number(body["ram"]), r > 0, r < 1e15 { s.ram = Int64(r) }
         s.recommended = (body["recommended"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 }
         s.message = FileInfo.clean((body["message"] as? String) ?? "", limit: 600)
+        if let f = number(body["free"]), f >= 0, f < 1e18 { s.free = Int64(f) }
         for case let item as [String: Any] in ((body["catalog"] as? [Any]) ?? []).prefix(20) {
             guard let id = item["id"] as? String, let label = item["label"] as? String else { continue }
             let tier = (item["tier"] as? String) ?? ""
@@ -303,7 +310,9 @@ struct TranslateStatus: Equatable {
                 installedAs: (item["installed_as"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 },
                 disk: Int64(max(0, min(number(item["disk"]) ?? 0, 1e13))), ram: Int64(max(0, min(number(item["ram"]) ?? 0, 1e13))),
                 languages: Self.languageKind(item["languages"]), languageList: Self.languageCodes(item["languages"]),
-                pullName: (item["name"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 }))
+                pullName: (item["name"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 },
+                shortOf: (item["short_of"] as? String).flatMap { ["ram", "gpu"].contains($0) ? $0 : nil },
+                size: number(item["size"]).flatMap { $0 > 0 && $0 < 1e15 ? Int64($0) : nil }))
         }
         return s
     }
@@ -369,6 +378,9 @@ enum TranslateEvent: Equatable {
     case failed(path: String, cancelled: Bool, message: String, saved: (done: Int, total: Int)?, isPartial: Bool)
     /// Stav Ollamy spustenej appkou: starting, started_by_us, external, stopping, stopped, alebo failed (s textom).
     case ollama(state: String, cancelled: Bool, message: String)
+    /// Sťahovanie modelu: progress, finished alebo failed.
+    case pull(model: String, state: String, done: Int64, total: Int64, percent: Int, cancelled: Bool, message: String)
+    case removed(model: String, ok: Bool, message: String)
     case error(String)
 
     static func == (lhs: TranslateEvent, rhs: TranslateEvent) -> Bool { String(describing: lhs) == String(describing: rhs) }
@@ -424,6 +436,16 @@ enum TranslateEvent: Equatable {
             let state = (body["state"] as? String) ?? ""
             guard ["starting", "started_by_us", "external", "stopping", "stopped", "failed"].contains(state) else { return nil }
             return .ollama(state: state, cancelled: (body["cancelled"] as? Bool) == true, message: FileInfo.clean((body["message"] as? String) ?? "", limit: 300))
+        case "pull":
+            let state = (body["state"] as? String) ?? ""
+            guard ["progress", "finished", "failed"].contains(state) else { return nil }
+            let total = Int64(int(body["total"], max: 1e14) ?? 0)
+            return .pull(model: FileInfo.clean((body["model"] as? String) ?? "", limit: 200), state: state,
+                         done: min(Int64(int(body["done"], max: 1e14) ?? 0), total), total: total, percent: min(99, int(body["percent"]) ?? 0),
+                         cancelled: (body["cancelled"] as? Bool) == true, message: FileInfo.clean((body["message"] as? String) ?? "", limit: 600))
+        case "removed":
+            return .removed(model: FileInfo.clean((body["model"] as? String) ?? "", limit: 200), ok: (body["ok"] as? Bool) == true,
+                            message: FileInfo.clean((body["message"] as? String) ?? "", limit: 600))
         case "error":
             return .error(FileInfo.clean((body["message"] as? String) ?? "", limit: 300))
         default:
