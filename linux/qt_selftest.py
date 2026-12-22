@@ -8077,6 +8077,9 @@ wait(lambda: bool(fake.hard_cancelled), 5)   # tvrdé zrušenie z čakania vyš�
 fake.hard_cancelled.clear()
 check(rc.google_drive_disks([("C:\\", "Windows"), ("G:\\", "Google Drive")]) == [("GoogleDrive", "", "G:\\")], "Windows: disk Google Drive for desktop sa pozná podľa menovky")
 _real_labels = rc.windows_fixed_drive_labels
+if rc.DRIVE_LABELS["thread"] is not None:   # skutočné zisťovanie z otvorenej ponuky (Windows) nech dobehne
+    rc.DRIVE_LABELS["thread"].join(10)
+rc.DRIVE_LABELS["labels"] = []
 rc.windows_fixed_drive_labels = lambda: (time.sleep(1.0), [("G:\\", "Google Drive")])[1]
 _before = time.monotonic()
 rc.refresh_drive_labels()

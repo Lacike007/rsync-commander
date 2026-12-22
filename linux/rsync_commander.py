@@ -6961,7 +6961,10 @@ class EjectMenu(QMenu):
         """Plocha tlačidla v súradniciach ponuky; prázdna, keď riadok tlačidlo nemá."""
         if action is None or all(a != action for a, _ in self._eject):
             return QRect()
-        row = self.actionGeometry(action)
+        # Ponuka širšia než obrazovka (malá obrazovka, dlhé cesty v iných riadkoch) sa oreže: tlačidlo ostane vo viditeľnej časti.
+        row = self.actionGeometry(action).intersected(self.rect().adjusted(1, 0, -1, 0))
+        if row.width() < self.BUTTON + 4:
+            return QRect()
         button = QRect(row.right() - self.BUTTON - 2, row.top(), self.BUTTON, row.height())
         return QStyle.visualRect(self.layoutDirection(), row, button)   # sprava doľava: na opačnom konci
 
@@ -8867,7 +8870,7 @@ class Pane(QWidget):
             metrics = menu.fontMetrics()
             for title, root in disks:
                 # Veľmi dlhý názov sa skráti v strede, inak by ponuka (a s ňou ⏏) presiahla obrazovku.
-                shown = metrics.elidedText(" ".join(title.split()), Qt.TextElideMode.ElideMiddle, metrics.averageCharWidth() * 60)
+                shown = metrics.elidedText(" ".join(title.split()), Qt.TextElideMode.ElideMiddle, min(metrics.averageCharWidth() * 60, self.screen().availableGeometry().width() // 2))
                 action = menu.addAction(themed("drive-harddisk"), shown.replace("&", "&&"), lambda p=root: self.navigate(p))
                 action.setToolTip(plain(root if shown == title else f"{title}\n{root}"))
                 self._eject_rows.append((action, title, root))
