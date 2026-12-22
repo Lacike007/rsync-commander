@@ -28933,7 +28933,7 @@ class MainWindow(QMainWindow):
         if not accepted:
             return
         if cloud.tools_wanted:
-            DependenciesDialog(self).exec()
+            DependenciesDialog(self, "net").exec()
             return
         self.set_active(pane)
         if cloud.chosen:

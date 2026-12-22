@@ -2018,7 +2018,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 DispatchQueue.main.async { self.importFromFileZilla() }
                 return
             case .tools:
-                DispatchQueue.main.async { Dependencies.show() }
+                DispatchQueue.main.async { Dependencies.show(selecting: "net") }
                 return
             case .cloud(let storage):
                 guard let address = CloudAddress.format(storage) else { return }
