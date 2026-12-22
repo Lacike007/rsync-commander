@@ -249,6 +249,11 @@ def audit_tree(root: str, pm=os.path, walker=os.walk, real=os.path.realpath, win
     return found[:limit]
 
 
+def is_link(path: str) -> bool:
+    """Symbolický odkaz alebo (Windows) spojenie priečinkov, ktoré `os.path.islink` nepozná (Python < 3.12 ho nerozozná)."""
+    return os.path.islink(path) or bool(getattr(os.path, "isjunction", lambda _p: False)(path))
+
+
 def local_child(parent: str, name: str) -> str:
     """Miestna cesta položky `name` v priečinku `parent`: zložená spojením (nie os.path.join, ktorý by pri „C:foo“ zahodil priečinok)
     a overená, že leží priamo v `parent`. Pri Windowse sa navyše odmietnu mená, ktoré tam nie sú bezpečné."""
@@ -1783,7 +1788,7 @@ class Cloud:
             base_flags.append("--ignore-existing")
         if direction == "up":
             src_local = local_arg(local)
-            if os.path.islink(src_local):
+            if is_link(src_local):
                 raise CloudError(T("Symbolický odkaz sa neprenáša: %s") % clean_text(os.path.basename(src_local), 80))
             if not os.path.lexists(src_local):
                 raise CloudError(T("Zdroj „%s“ neexistuje na tomto počítači.") % clean_text(os.path.basename(src_local), 80))
@@ -1810,7 +1815,7 @@ class Cloud:
             if bad_entry_name(item):
                 raise CloudError(T("Neplatná cesta v cloude."))
             src_arg, dst_arg = remote_spec(name, src_path), local_child(dest_dir, item)   # po zložení overené: leží priamo v dest_dir
-            if os.path.islink(dst_arg) or os.path.realpath(os.path.dirname(dst_arg)) != os.path.realpath(dest_dir):
+            if is_link(dst_arg) or os.path.realpath(os.path.dirname(dst_arg)) != os.path.realpath(dest_dir):
                 raise CloudError(T("Cieľ „%s“ už existuje, nič sa neprepísalo.") % clean_text(item, 80))   # odkaz by smeroval mimo priečinka
             src_parent, dst_parent = remote_spec(name, src_path.rpartition("/")[0]), dest_dir
         state = {"last": None, "errors": [], "files": 0}

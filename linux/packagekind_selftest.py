@@ -59,7 +59,11 @@ with tempfile.TemporaryDirectory() as tmp:
     flat = root / "flatpak-info"
     flat.write_text("")
     check(rsc_paths.package_kind(lib, env, str(flat)) == "flatpak", "Flatpak má prednosť")
-    check(rsc_paths.package_kind(Path("/usr/lib/rsync-commander"), {}, none) == "deb", "deb: /usr/lib/rsync-commander")
+    if sys.platform == "win32":
+        print("preskočené: deb (balík .deb je len na Linuxe; vo Windowse je /usr/lib/rsync-commander obyčajný priečinok)")
+        check(rsc_paths.package_kind(Path("/usr/lib/rsync-commander"), {}, none) == "manual", "Windows: /usr/lib/rsync-commander nie je deb")
+    else:
+        check(rsc_paths.package_kind(Path("/usr/lib/rsync-commander"), {}, none) == "deb", "deb: /usr/lib/rsync-commander")
     check(rsc_paths.appimage_file(env) == str(image), "cesta k súboru AppImage")
     env2 = dict(env, ARGV0="x", OWD="/tmp", HOME="/h")
     rsc_paths.forget_appimage_variables(env2)
