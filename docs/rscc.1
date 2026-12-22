@@ -77,6 +77,14 @@ rscc, rsync-commander-cli \- Rsync Commander in the terminal
 .br
 .B rscc translate \-\-status
 .br
+.B rscc translate \-\-models
+.RB [ \-\-json ]
+.br
+.B rscc translate
+.RB ( \-\-pull | \-\-remove )
+.I MODEL
+.RB [ \-\-yes ]
+.br
 .B rscc cloud
 .RB { list | status | add | remove | ls | copy | mkdir | rename | delete | about }
 .RI [ ARGUMENTS ]
@@ -300,6 +308,12 @@ the request in flight; \fB\-\-resume\fR continues the partial translation of the
 nothing new: it saves what has been translated so far as a file such as \fIcontract (en, čiastočný).docx\fR (segments not translated yet stay in the
 original language; the name uses the Slovak word for \(lqpartial\(rq); the saved state stays, so \fB\-\-resume\fR still works.
 \fBrscc translate \-\-status\fR shows whether Ollama runs and which model is used, recommends a model for the memory (RAM) of this computer and prints a one-line note on every model of the catalog (exit code 4 when Ollama is not running).
+.PP
+\fBrscc translate \-\-models\fR lists the models of the catalog with their state, size and the free disk space. \fBrscc translate \-\-pull\fR
+\fIMODEL\fR downloads one of them through the local Ollama (only catalog names, never cloud models or another registry), after showing the size,
+the free space and the Gemma Terms of Use and asking; \fBrscc translate \-\-remove\fR \fIMODEL\fR deletes an installed one after asking and is
+refused while Ollama is in use. \fB\-\-yes\fR skips the question (required without a terminal). Ctrl+C stops a download; Ollama keeps the
+downloaded parts and continues if you start again within an hour.
 Ollama and the models are never installed or downloaded by the application.
 .TP
 .B tools path

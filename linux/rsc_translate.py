@@ -37,6 +37,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import stat
@@ -49,6 +50,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
+from pathlib import Path
 from typing import Callable
 
 import rsc_pdf
@@ -110,6 +112,24 @@ EN_TEXTS = {
     "Model %s tento jazyk podľa svojej dokumentácie nepodporuje; výsledok môže byť zlý.": "Model %s does not support this language according to its documentation; the result may be poor.",
 }
 
+EN_TEXTS.update({
+    "Model „%s“ sa odtiaľto nesťahuje ani nemaže; appka pracuje len s modelmi zo svojho katalógu.": "Model “%s” is not downloaded or deleted from here; the app works only with the models of its catalog.",
+    "Už sa sťahuje iný model. Počkajte, kým sa skončí.": "Another model is already being downloaded. Wait until it finishes.",
+    "Na disku s modelmi nie je dosť miesta: model má %s, voľných je %s (appka necháva rezervu %s).": "Not enough space on the disk with the models: the model has %s, %s is free (the app keeps a reserve of %s).",
+    "Na disku nie je dosť miesta. Uvoľnite miesto a sťahovanie spustite znova.": "There is not enough space on the disk. Free some space and start the download again.",
+    "Model „%s“ knižnica Ollamy nepozná.": "The Ollama library does not know model “%s”.",
+    "Táto verzia Ollamy je na tento model prístará. Aktualizujte Ollamu a skúste to znova.": "This version of Ollama is too old for this model. Update Ollama and try again.",
+    "Ollama sa nedostala na internet (knižnica modelov je nedostupná). Skontrolujte pripojenie a skúste to znova.": "Ollama could not reach the internet (the model library is unavailable). Check the connection and try again.",
+    "Ollama sťahovanie odmietla: %s": "Ollama refused the download: %s",
+    "Spojenie s Ollamou sa počas sťahovania prerušilo.": "The connection to Ollama was lost during the download.",
+    "Sťahovanie sa skončilo, ale model medzi nainštalovanými nie je. Skúste to znova.": "The download ended, but the model is not among the installed ones. Try again.",
+    "Stiahnuté časti ostávajú v Ollame: ak budete pokračovať do hodiny, sťahovanie nadviaže (neskôr ich Ollama pri svojom štarte môže zmazať).": "Ollama keeps the downloaded parts: if you continue within an hour, the download resumes (later Ollama may delete them when it starts).",
+    "Ollamu práve používa preklad alebo iná úloha, model sa teraz nezmazal. Skúste to po jej skončení.": "Ollama is being used by a translation or another task, so the model was not deleted. Try again when it finishes.",
+    "Model „%s“ nie je nainštalovaný.": "Model “%s” is not installed.",
+    "Ollama model nezmazala: %s": "Ollama did not delete the model: %s",
+    "Žiadny prekladový model nie je nainštalovaný. Na tento počítač nestačí ani najmenší model z katalógu (modely sa sťahujú v Nastaveniach → AI → Preklad).": "No translation model is installed. This computer is below even the smallest model of the catalog (models are downloaded in Settings → AI → Translation).",
+})
+
 EN_TEXTS.update(media.EN_TEXTS)
 EN_TEXTS.update({
     "Uložený stav patrí inému zdroju alebo inej stope.": "The saved state belongs to another source or track.",
@@ -120,11 +140,11 @@ DEFAULT_PORT = 11434
 GIB = 1 << 30
 RAM_TOLERANCE = 0.9    # „16 GB“ počítač hlási o niečo menej (Linux MemTotal), preto sa porovnáva s 90 % údaja
 
-# Katalóg: orientačné nároky (diskové miesto a RAM). Presný názov Hy-MT3 v Ollame nie je známy, preto sa nevymýšľa:
-# hľadá sa medzi nainštalovanými modelmi názov obsahujúci „hy-mt“.
+# Katalóg: orientačné nároky (diskové miesto a RAM). Hy-MT v oficiálnej knižnici Ollamy nie je (overené na ollama.com 2026-12-22,
+# sú tam len nahrávky cudzích používateľov), preto nemá „name“ a neponúka sa na stiahnutie; nainštalovaný model s „hy-mt“ v názve sa použije.
 CATALOG = (
     {"id": "hy-mt3-1.8b", "label": "Hy-MT3 1.8B", "tier": "minimum", "match": "hy-mt", "disk": 1_400_000_000, "ram": 8 * GIB, "languages": "unknown",
-     "note": "Najmenší model; presný názov v Ollame si overte v jej knižnici."},
+     "note": "Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho."},
     {"id": "translategemma:4b", "label": "TranslateGemma 4B", "tier": "lowest", "name": "translategemma:4b", "languages": "all",
      "disk": 3_300_000_000, "ram": 8 * GIB, "note": "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody)."},
     {"id": "translategemma:12b", "label": "TranslateGemma 12B", "tier": "recommended", "name": "translategemma:12b", "languages": "all",
@@ -274,6 +294,10 @@ class Cancelled(TranslateError):
 
 class OllamaDown(TranslateError):
     """Ollama nebeží alebo sa s ňou nedá hovoriť."""
+
+
+class ModelBusy(TranslateError):
+    pass
 
 
 class SourceChanged(TranslateError):
@@ -519,6 +543,87 @@ class Ollama:
         with contextlib.suppress(OSError):
             connection.close()
 
+    def pull(self, name: str, progress: Callable[[int, int, int], None], cancel: threading.Event | None = None, expected: int = 0) -> None:
+        """POST /api/pull (prúd riadkov JSON). `progress(hotové bajty, spolu bajtov, percentá)`; „spolu“ je súčet vrstiev, najmenej
+        `expected`, a percentá nikdy neklesnú. Zrušenie zavrie spojenie (tým Ollama sťahovanie preruší). Výnimka, ak neskončí „success“."""
+        connection = http.client.HTTPConnection(HOST, self.port, timeout=CONNECT_TIMEOUT)
+        finished = threading.Event()
+        layers: dict[str, list[int]] = {}
+        percent = 0
+
+        def lost() -> TranslateError:
+            if cancel is not None and cancel.is_set():
+                return Cancelled(T("Zrušené."))
+            return OllamaDown(T("Spojenie s Ollamou sa počas sťahovania prerušilo."))
+
+        def number(value) -> int:
+            return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 1 << 50 else 0
+        try:
+            # Len meno: nikdy „insecure“ ani iný register (meno je z katalógu, pozri catalog_model).
+            connection.request("POST", "/api/pull", body=json.dumps({"model": name, "stream": True}).encode(),
+                               headers={"Content-Type": "application/json"})
+            sock = connection.sock   # odpoveď s „Connection: close“ si spojenie z objektu odoberie
+            sock.settimeout(PULL_SILENCE)
+            if cancel is not None:
+                def watch() -> None:
+                    while not finished.wait(0.05):
+                        if cancel.is_set():
+                            with contextlib.suppress(OSError):
+                                sock.shutdown(socket.SHUT_RDWR)
+                            return
+                threading.Thread(target=watch, daemon=True).start()
+            response = connection.getresponse()
+            if response.status != 200:
+                try:
+                    text = json.loads(response.read(PULL_LINE_MAX).decode("utf-8"))["error"]
+                except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+                    text = f"HTTP {response.status}"
+                raise _pull_error(name, str(text))
+            while True:
+                line = response.readline(PULL_LINE_MAX)
+                if not line:
+                    raise lost()
+                item = json.loads(line.decode("utf-8"))
+                if not isinstance(item, dict):
+                    raise TranslateError(T("Ollama odpovedala neočakávane (%s).") % "pull")
+                if item.get("error"):
+                    raise _pull_error(name, str(item["error"]))
+                if item.get("status") == "success":
+                    break
+                digest, total = item.get("digest"), number(item.get("total"))
+                if not isinstance(digest, str) or not total or (digest not in layers and len(layers) >= 100):
+                    continue
+                layer = layers.setdefault(digest[:100], [0, 0])
+                layer[0] = max(layer[0], min(number(item.get("completed")), total))
+                layer[1] = total
+                done = sum(part for part, _ in layers.values())
+                whole = max(expected, sum(size for _, size in layers.values()))
+                percent = max(percent, min(99, done * 100 // whole))
+                progress(done, whole, percent)
+        except (OSError, http.client.HTTPException):
+            raise lost() from None
+        except (ValueError, UnicodeDecodeError):
+            raise (lost() if cancel is not None and cancel.is_set() else TranslateError(T("Ollama odpovedala neočakávane (%s).") % "pull")) from None
+        finally:
+            finished.set()
+            connection.close()
+
+    def delete(self, name: str) -> None:
+        """DELETE /api/delete presne tejto značky (odpoveď je bez obsahu)."""
+        connection = http.client.HTTPConnection(HOST, self.port, timeout=CONNECT_TIMEOUT)
+        try:
+            connection.request("DELETE", "/api/delete", body=json.dumps({"model": name}).encode(), headers={"Content-Type": "application/json"})
+            connection.sock.settimeout(120.0)
+            response = connection.getresponse()
+            if response.status == 404:
+                raise TranslateError(T("Model „%s“ nie je nainštalovaný.") % name)
+            if response.status != 200:
+                raise TranslateError(T("Ollama model nezmazala: %s") % f"HTTP {response.status}")
+        except (OSError, http.client.HTTPException):
+            raise OllamaDown(T("Spojenie s Ollamou sa prerušilo.")) from None
+        finally:
+            connection.close()
+
     def tags(self) -> list[dict]:
         data = self._request("GET", "/api/tags")
         models = data.get("models") if isinstance(data, dict) else None
@@ -568,10 +673,18 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
     result: dict = {"state": "not_running", "model": None, "installed": [], "skipped_cloud": [], "ram": ram,
                     "recommended": recommended["id"] if recommended else None, "message": "", "catalog": [],
                     "can_start": False, "app_only": False}
-    result["catalog"] = [{**item, "installed_as": None} for item in CATALOG]
+    result["catalog"] = [{**item, "installed_as": None, "short_of": short_of(item, ram, vram)} for item in CATALOG]
+    result["free"] = None
     try:
         entries = client.tags()
+        result["free"] = free_space(models_folder(external=not _runs_by_us(client.port)))
     except OllamaDown as error:
+        # Ollama nebeží: čo je stiahnuté, povie priečinok modelov (ak sa dá čítať), aby okná po zastavení nehlásili „chýba“.
+        folder = models_folder(external=False)
+        result["free"] = free_space(folder)
+        result["installed"] = [n for n in disk_models(folder) if not is_cloud_name(n)]
+        for item in result["catalog"]:
+            item["installed_as"] = _installed_as(item, result["installed"])
         result["can_start"], result["app_only"] = find_ollama() is not None, ollama_app_only()   # appka ju vie spustiť sama (ak to dovolí nastavenie)
         result["message"] = str(error) if "Ollama" in str(error) else T("Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje.")
         return result
@@ -582,7 +695,10 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
     result["installed"] = local
     result["skipped_cloud"] = [e["name"] for e in entries if e["name"] not in local]
     for item in result["catalog"]:
-        item["installed_as"] = next((n for n in local if catalog_match(item, n)), None)
+        item["installed_as"] = _installed_as(item, local)
+        size = next((e.get("size") for e in entries if e["name"] == item["installed_as"]), None)
+        if isinstance(size, int) and not isinstance(size, bool) and 0 < size < 1 << 50:
+            item["size"] = size   # skutočná veľkosť na disku (pre potvrdenie mazania)
     if model:
         chosen = model
         if is_cloud_name(model) or model in result["skipped_cloud"]:
@@ -606,7 +722,7 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
         result["message"] = T("Žiadny prekladový model nie je nainštalovaný. Odporúčaný pre tento počítač: %s (%s). Nainštalujte ho sami príkazom: ollama pull %s") % (
             recommended["label"], human_size(recommended["disk"]), recommended["name"])
     else:
-        result["message"] = T("Žiadny prekladový model nie je nainštalovaný. Hy-MT3 (najmenší, %s) nájdete v knižnici Ollamy; presný názov si overte tam.") % human_size(CATALOG[0]["disk"])
+        result["message"] = T("Žiadny prekladový model nie je nainštalovaný. Na tento počítač nestačí ani najmenší model z katalógu (modely sa sťahujú v Nastaveniach → AI → Preklad).")
     return result
 
 
@@ -616,6 +732,148 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
 # cestách (PATH bez relatívnych položiek, známe priečinky). Zastavuje sa LEN to, čo sme spustili my (SIGTERM na našu skupinu, potom
 # SIGKILL; pid sa nikdy neuvoľní skôr, než skupinu zabijeme – WNOWAIT); Ollama používateľa (vlastný `ollama serve`, aplikácia, služba)
 # sa nikdy nezastavuje. Log (bez OLLAMA_DEBUG) je v priečinku logov appky, 0600 a ohraničený.
+
+# ---------------------------------------------------------------- sťahovanie a mazanie modelov (len po potvrdení používateľa)
+
+PULL_SILENCE = 600.0            # najdlhšie ticho v prúde (overovanie veľkej vrstvy)
+PULL_LINE_MAX = 64 * 1024
+PULL_RESERVE = 2_000_000_000    # toľko má na disku po stiahnutí ostať voľné
+GEMMA_TERMS_URL = "https://ai.google.dev/gemma/terms"   # modely TranslateGemma
+OLLAMA_DOWNLOAD_URL = "https://ollama.com/download"
+OLLAMA_INSTALL_COMMAND = "curl -fsSL https://ollama.com/install.sh | sh"   # len na zobrazenie: appka ho nikdy nespúšťa
+_LINUX_SERVICE_HOME = "/usr/share/ollama"
+
+
+def catalog_model(name: object) -> dict:
+    """Položka katalógu, ktorú možno stiahnuť: presne jej meno (žiadny iný register, žiadny cloud)."""
+    entry = next((c for c in CATALOG if c.get("name") and c["name"] == name), None)
+    if entry is None or is_cloud_name(str(name)):
+        raise TranslateError(T("Model „%s“ sa odtiaľto nesťahuje ani nemaže; appka pracuje len s modelmi zo svojho katalógu.") % str(name)[:80])
+    return entry
+
+
+def short_of(entry: dict, ram: int | None, vram: int | None, platform: str | None = None) -> str | None:
+    """„ram“ / „gpu“, keď model chce viac, než tento počítač má (len upozornenie), inak None."""
+    if ram is not None and ram < entry["ram"] * RAM_TOLERANCE:
+        return "ram"
+    if entry["tier"] == "best" and (platform or sys.platform) != "darwin" and not (vram and vram >= GPU_MIN_VRAM):
+        return "gpu"
+    return None
+
+
+def _installed_as(entry: dict, names: list[str]) -> str | None:
+    exact = entry.get("name")
+    return exact if exact in names else next((n for n in names if catalog_match(entry, n)), None)
+
+
+def _runs_by_us(port: int) -> bool:
+    host = _OLLAMA_HOSTS.get(port)
+    return bool(host and host.ours)
+
+
+def models_folder(external: bool) -> str | None:
+    """Kam Ollama ukladá modely. `external`: server nespustila appka (v Linuxe to môže byť systémová služba s vlastným priečinkom).
+    None = priečinok sa nedá určiť alebo čítať: potom sa o mieste nič netvrdí."""
+    if external and sys.platform.startswith("linux") and os.path.isdir(_LINUX_SERVICE_HOME):
+        folder = os.path.join(_LINUX_SERVICE_HOME, ".ollama", "models")
+        return folder if os.access(folder, os.R_OK | os.X_OK) else None
+    given = os.environ.get("OLLAMA_MODELS", "")
+    return given if os.path.isabs(given) else os.path.join(os.path.expanduser("~"), ".ollama", "models")
+
+
+def free_space(folder: str | None) -> int | None:
+    """Voľné miesto na disku priečinka (ak ešte neexistuje, najbližšieho nadradeného)."""
+    while folder:
+        try:
+            return shutil.disk_usage(folder).free
+        except FileNotFoundError:
+            parent = os.path.dirname(folder)
+            folder = parent if parent != folder else None
+        except OSError:
+            return None
+    return None
+
+
+def disk_models(folder: str | None) -> list[str]:
+    """Mená modelov z priečinka manifestov (len keď Ollama nebeží); cloudové „modely“ bez váh sa odlíšia menom."""
+    found: set[str] = set()
+    for base, host in (("manifests", "registry.ollama.ai"), ("manifests-v2", "ollama.com")):
+        root = Path(folder or os.devnull) / base / host
+        try:
+            for index, tag in enumerate(root.glob("*/*/*")):
+                if index >= 200:
+                    break
+                namespace, name = tag.parent.parent.name, tag.parent.name
+                if tag.is_file():
+                    found.add(("" if namespace == "library" else namespace + "/") + f"{name}:{tag.name}")
+        except OSError:
+            continue
+    return sorted(found)
+
+
+def _pull_error(name: str, text: str) -> TranslateError:
+    low = text.lower()
+    if "no space left" in low or "not enough space" in low or "disk full" in low:
+        return TranslateError(T("Na disku nie je dosť miesta. Uvoľnite miesto a sťahovanie spustite znova."))
+    if "newer version" in low or "412" in low:
+        return TranslateError(T("Táto verzia Ollamy je na tento model prístará. Aktualizujte Ollamu a skúste to znova."))
+    if "file does not exist" in low or "manifest unknown" in low or "not found" in low:
+        return TranslateError(T("Model „%s“ knižnica Ollamy nepozná.") % name)
+    if any(k in low for k in ("dial tcp", "no such host", "unreachable", "connection refused", "connection reset", "timeout", "tls",
+                              "max retries", "eof", "lookup ")):
+        return TranslateError(T("Ollama sa nedostala na internet (knižnica modelov je nedostupná). Skontrolujte pripojenie a skúste to znova."))
+    return TranslateError(T("Ollama sťahovanie odmietla: %s") % " ".join(clean(text).split())[:200])
+
+
+def partial_note() -> str:
+    return T("Stiahnuté časti ostávajú v Ollame: ak budete pokračovať do hodiny, sťahovanie nadviaže (neskôr ich Ollama pri svojom štarte môže zmazať).")
+
+
+def pull_model(name: str, host: "OllamaHost", client: Ollama, progress: Callable[[int, int, int], None],
+               cancel: threading.Event | None = None, auto: bool = True) -> None:
+    """Stiahne model z katalógu cez lokálnu Ollamu. Po celý čas drží zámok Ollamy (spustí ju, ak treba a smie), naraz sťahuje len
+    jeden proces; po stiahnutí overí, že model je nainštalovaný a beží na tomto počítači."""
+    entry = catalog_model(name)
+    descriptor = None
+    path = ollama_lock_path(host.port, host.lock_folder)
+    if path is not None:
+        try:
+            descriptor = _take_lock(path[:-len(".lock")] + "-pull.lock", True)
+            if descriptor is None:
+                raise ModelBusy(T("Už sa sťahuje iný model. Počkajte, kým sa skončí."))
+        except OSError:
+            descriptor = -1
+    try:
+        host.acquire(cancel, auto)
+        try:
+            if not any(_norm_model(e["name"]) == _norm_model(name) for e in client.tags()):
+                free = free_space(models_folder(external=not host.ours))
+                if free is not None and free < entry["disk"] + PULL_RESERVE:
+                    raise TranslateError(T("Na disku s modelmi nie je dosť miesta: model má %s, voľných je %s (appka necháva rezervu %s).")
+                                         % (human_size(entry["disk"]), human_size(free), human_size(PULL_RESERVE)))
+            client.pull(name, progress, cancel, entry["disk"])
+            if not any(_norm_model(e["name"]) == _norm_model(name) for e in client.tags()):
+                raise TranslateError(T("Sťahovanie sa skončilo, ale model medzi nainštalovanými nie je. Skúste to znova."))
+            client.assert_local(name)
+        finally:
+            host.release()
+    finally:
+        _drop_lock(descriptor)
+
+
+def delete_model(name: str, host: "OllamaHost", client: Ollama, cancel: threading.Event | None = None, auto: bool = True) -> None:
+    """Zmaže presne túto značku modelu z katalógu (volajúci si to predtým dal potvrdiť); odmietne, kým Ollamu niekto používa."""
+    if not isinstance(name, str) or is_cloud_name(name) or not any(catalog_match(c, name) for c in CATALOG):
+        raise TranslateError(T("Model „%s“ sa odtiaľto nesťahuje ani nemaže; appka pracuje len s modelmi zo svojho katalógu.") % str(name)[:80])
+    host.acquire(cancel, auto)
+    try:
+        if not any(e["name"] == name and not _is_remote(e) for e in client.tags()):
+            raise TranslateError(T("Model „%s“ nie je nainštalovaný.") % name)
+        with host.alone():
+            client.delete(name)
+    finally:
+        host.release()
+
 
 OLLAMA_GRACE = 60.0          # po skončení posledného prekladu beží Ollama ešte takto dlho (dávka súborov nenačíta model znova)
 OLLAMA_START_TIMEOUT = 30.0
@@ -1172,6 +1430,25 @@ class OllamaHost:
             return _take_lock(path, True)
         except OSError:
             return -1
+
+    @contextlib.contextmanager
+    def alone(self):
+        """Pre toho, kto drží jeden zámok (acquire): blok beží, len keď Ollamu nepoužíva nikto ďalší v tomto ani inom procese;
+        počas neho sa nikto nový neprihlási. Inak ModelBusy."""
+        busy = ModelBusy(T("Ollamu práve používa preklad alebo iná úloha, model sa teraz nezmazal. Skúste to po jej skončení."))
+        with self.start_lock:   # v tomto procese sa počas bloku nikto neprihlási
+            with self.lock:
+                if self.refs > 1:
+                    raise busy
+            self._drop_shared()
+            taken = self._take_exclusive()
+            try:
+                if taken is None:
+                    raise busy
+                yield
+            finally:
+                _drop_lock(taken)
+                self._hold_shared(None)
 
     # -- spustenie
     def acquire(self, cancel: threading.Event | None = None, auto: bool = True) -> str:

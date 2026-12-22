@@ -206,6 +206,9 @@ final class ToolsWindowController: NSObject, NSWindowDelegate, NSTabViewDelegate
         ])
         window.contentView = content
         fit(in: screen)
+        NotificationCenter.default.addObserver(forName: ModelDownloads.finished, object: nil, queue: .main) { [weak self] _ in
+            if let self, self.window.isVisible { self.reload() }
+        }
     }
 
     func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
@@ -544,6 +547,14 @@ final class ToolsWindowController: NSObject, NSWindowDelegate, NSTabViewDelegate
                     }
                 })
             }
+        }
+        if !pending, tool.name == "Ollama", tool.found == nil {
+            buttons.append(button("install", OllamaInstall.title) { [weak self] in
+                self?.whileAsking { done in
+                    OllamaInstall.run()
+                    done()
+                }
+            })
         }
         if !pending, tool.toolID != nil {
             buttons.append(button("pick", L("Vybrať cestu…")) { [weak self] in self?.choosePath(tool) })

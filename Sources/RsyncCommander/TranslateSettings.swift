@@ -1,6 +1,6 @@
 // Nastavenia → AI → Preklad: stav Ollamy, nainštalované prekladové modely, odporúčanie podľa pamäte RAM, predvolený model, jazyk
-// a tón (predvyplnia okno Preložiť…) a katalóg modelov s príkazom `ollama pull …` na skopírovanie. Appka nič nesťahuje ani
-// neinštaluje; stav sa číta na pozadí (podproces jadra), hlavné vlákno nikdy nečaká.
+// a tón (predvyplnia okno Preložiť…) a katalóg modelov s tlačidlami Stiahnuť / Zmazať… (po potvrdení, ModelDownloads) a
+// „Nainštalovať Ollamu…“, keď chýba. Stav sa číta na pozadí (podproces jadra), hlavné vlákno nikdy nečaká.
 #if canImport(AppKit)
 import AppKit
 
@@ -13,6 +13,13 @@ final class TranslateSettingsPane: NSObject {
     private let targetPopup = NSPopUpButton()
     private let tonePopup = NSPopUpButton()
     private let catalog = NSStackView()
+    let install = NSButton(title: OllamaInstall.title, target: nil, action: nil)
+    private let downloadNote = NSTextField(wrappingLabelWithString: "")
+    private var installed = true
+    private var observers: [NSObjectProtocol] = []
+    private var actions: [ButtonAction] = []
+    private var bar: (progress: NSProgressIndicator, label: NSTextField)?
+    private var shownBusy: String?
     private let recheck = NSButton(title: L("Skontrolovať znova"), target: nil, action: nil)
     private let autoCheck = NSButton(checkboxWithTitle: L("Spúšťať a zastavovať Ollamu automaticky"), target: nil, action: nil)
     private let autoNote = NSTextField(wrappingLabelWithString: L("Počas prekladu beží program Ollama s modelom v pamäti; po preklade ho appka zastaví, aby nezaberal pamäť. Ollamu, ktorú ste spustili sami, appka nezastavuje."))
@@ -33,7 +40,7 @@ final class TranslateSettingsPane: NSObject {
         for field in [state, models, hardware] { small(field) }
         models.textColor = .secondaryLabelColor
         hardware.textColor = .secondaryLabelColor
-        let note = CollapsibleNote(L("Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela na internet. Appka Ollamu ani modely nikdy sama neinštaluje ani nesťahuje: príkaz nižšie si skopírujte a spustite sami v termináli. Preložiť… nájdete v menu AI a v rýchlych akciách po pravom kliku na súbor."))
+        let note = CollapsibleNote(L("Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela na internet. Appka Ollamu ani modely nikdy sama neinštaluje ani nesťahuje: model stiahne alebo zmaže až po vašom kliknutí a potvrdení v katalógu nižšie. Preložiť… nájdete v menu AI a v rýchlych akciách po pravom kliku na súbor."))
 
         targetPopup.addItem(withTitle: L("podľa jazyka appky"))
         targetPopup.lastItem?.representedObject = ""
@@ -92,9 +99,21 @@ final class TranslateSettingsPane: NSObject {
         view.alignment = .leading
         view.spacing = 10
         state.stringValue = L("Zisťujem stav Ollamy…")
-        for item in [heading(L("Preklad súborov (offline)")), note, state, autoCheck, autoNote, models, hardware,
+        install.bezelStyle = .rounded
+        install.target = self
+        install.action = #selector(installClicked)
+        install.isHidden = true
+        small(downloadNote)
+        downloadNote.isHidden = true
+        observers.append(NotificationCenter.default.addObserver(forName: ModelDownloads.changed, object: nil, queue: .main) { [weak self] _ in self?.downloadsChanged() })
+        // Po inštalácii v Termináli stačí vrátiť sa do okna: chýbajúca Ollama sa hľadá znova.
+        observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, !self.installed, (note.object as? NSWindow) === self.view.window, self.view.window != nil else { return }
+            self.refresh()
+        })
+        for item in [heading(L("Preklad súborov (offline)")), note, state, install, autoCheck, autoNote, models, hardware,
                      row(L("Predvolený model"), modelPopup), row(L("Predvolený cieľový jazyk"), targetPopup),
-                     row(L("Predvolený tón"), tonePopup), defaultsNote, heading(L("Katalóg modelov")), catalog, buttons] as [NSView] {
+                     row(L("Predvolený tón"), tonePopup), defaultsNote, heading(L("Katalóg modelov")), catalog, downloadNote, buttons] as [NSView] {
             view.addArrangedSubview(item)
         }
         refresh()
@@ -142,6 +161,8 @@ final class TranslateSettingsPane: NSObject {
 
     func fill(_ status: TranslateStatus, program: Bool) {
         lastStatus = status
+        installed = program || status.state != "not_running" || status.engineProblem != nil
+        install.isHidden = installed
         if let problem = status.engineProblem {
             state.stringValue = status.message.isEmpty ? problem : status.message
         } else if status.state != "not_running" {
@@ -167,15 +188,46 @@ final class TranslateSettingsPane: NSObject {
             modelPopup.lastItem?.representedObject = wanted
         }
         if let index = modelPopup.itemArray.firstIndex(where: { ($0.representedObject as? String) == wanted }) { modelPopup.selectItem(at: index) }
+        fillCatalog(status)
+    }
+
+    private func fillCatalog(_ status: TranslateStatus) {
         for old in catalog.arrangedSubviews { catalog.removeArrangedSubview(old); old.removeFromSuperview() }
+        actions = []
+        bar = nil
+        let downloads = ModelDownloads.shared
+        shownBusy = downloads.current.map { "pull " + $0.model + ($0.cancelling ? " stop" : "") } ?? downloads.removing.map { "remove " + $0 }
         for item in status.catalog { catalog.addArrangedSubview(catalogRow(item, status)) }
+        downloadNote.isHidden = downloads.message == nil
+        downloadNote.stringValue = downloads.message?.text ?? ""
+        downloadNote.textColor = downloads.message?.isError == true ? .systemRed : .secondaryLabelColor
+        showProgress()
+    }
+
+    /// Zmena sťahovania: kým beží to isté, mení sa len pruh; inak sa katalóg postaví znova.
+    private func downloadsChanged() {
+        let downloads = ModelDownloads.shared
+        let busy = downloads.current.map { "pull " + $0.model + ($0.cancelling ? " stop" : "") } ?? downloads.removing.map { "remove " + $0 }
+        if busy != shownBusy {
+            if let lastStatus { fillCatalog(lastStatus) }
+            if !downloads.isBusy { refresh() }
+        } else {
+            showProgress()
+        }
+    }
+
+    private func showProgress() {
+        guard let bar, let current = ModelDownloads.shared.current else { return }
+        bar.progress.doubleValue = Double(current.percent)
+        bar.label.stringValue = current.cancelling ? L("Ruším…")
+            : current.total > 0 ? "\(current.percent) % · " + L("\(Translate.size(current.done)) z \(Translate.size(current.total))") : L("Pripravujem…")
     }
 
     private func catalogRow(_ item: TranslateStatus.CatalogItem, _ status: TranslateStatus) -> NSView {
         var title = item.label
-        if item.installedAs != nil { title += "  ✓ " + L("nainštalovaný") }
         if item.id == status.recommended { title += "  · " + L("odporúčaný pre tento počítač") }
-        let head = NSTextField(labelWithString: title)
+        let head = NSTextField(wrappingLabelWithString: title)
+        head.preferredMaxLayoutWidth = 270
         head.font = NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize)
         let disk = Translate.size(item.disk), ram = Translate.size(item.ram)
         var facts = [L("na disku \(disk) · pamäť RAM od \(ram)"),
@@ -186,40 +238,62 @@ final class TranslateSettingsPane: NSObject {
         let info = NSTextField(wrappingLabelWithString: facts.joined(separator: "\n"))
         info.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         info.textColor = .secondaryLabelColor
-        info.preferredMaxLayoutWidth = 400
-        var views: [NSView] = [head, info]
-        if let name = item.pullName {
-            let command = "ollama pull " + name
-            let field = NSTextField(string: command)
-            field.isEditable = false
-            field.isSelectable = true
-            field.font = NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-            field.widthAnchor.constraint(equalToConstant: 280).isActive = true
-            let copy = NSButton(title: L("Kopírovať"), target: self, action: #selector(copyCommand(_:)))
-            copy.bezelStyle = .rounded
-            copy.controlSize = .small
-            copy.identifier = NSUserInterfaceItemIdentifier(command)
-            let line = NSStackView(views: [field, copy])
-            line.spacing = 6
-            views.append(line)
-        } else {
-            let hint = NSTextField(wrappingLabelWithString: L("Presný názov si overte v knižnici Ollamy (ollama.com/library); appka ho nevymýšľa."))
-            hint.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-            hint.preferredMaxLayoutWidth = 400
-            hint.textColor = .secondaryLabelColor
-            views.append(hint)
+        info.preferredMaxLayoutWidth = 270
+        let texts = NSStackView(views: [head, info])
+        texts.orientation = .vertical
+        texts.alignment = .leading
+        texts.spacing = 2
+        texts.widthAnchor.constraint(equalToConstant: 275).isActive = true
+        // Tlačidlá ako pri modeloch na prepis reči: Stiahnuť (veľkosť) / Nainštalovaný + Zmazať… / priebeh so Zrušiť.
+        let downloads = ModelDownloads.shared
+        let side = NSStackView()
+        side.orientation = .vertical
+        side.alignment = .trailing
+        side.spacing = 4
+        if let current = downloads.current, current.model == item.pullName {
+            let progress = NSProgressIndicator()
+            progress.isIndeterminate = false
+            progress.maxValue = 100
+            progress.widthAnchor.constraint(equalToConstant: 120).isActive = true
+            let label = NSTextField(labelWithString: "")
+            label.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+            label.textColor = .secondaryLabelColor
+            bar = (progress, label)
+            let cancel = button(L("Zrušiť")) { downloads.cancel() }
+            cancel.isEnabled = !current.cancelling
+            for view in [progress, label, cancel] as [NSView] { side.addArrangedSubview(view) }
+        } else if item.installedAs != nil {
+            let mark = NSTextField(labelWithString: "✓ " + L("Nainštalovaný"))
+            mark.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            let remove = button(downloads.removing == item.installedAs ? L("Mažem…") : L("Zmazať…")) { downloads.remove(item) }
+            remove.isEnabled = !downloads.isBusy && status.engineProblem == nil
+            side.addArrangedSubview(mark)
+            side.addArrangedSubview(remove)
+        } else if item.pullName != nil {
+            let get = button(L("Stiahnuť (\(Translate.size(item.disk)))")) { downloads.download(item, free: status.free) }
+            get.isEnabled = !downloads.isBusy && installed && status.engineProblem == nil
+            if !installed { get.toolTip = L("Najprv nainštalujte Ollamu.") }
+            side.addArrangedSubview(get)
         }
-        let box = NSStackView(views: views)
-        box.orientation = .vertical
-        box.alignment = .leading
-        box.spacing = 3
-        return box
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let line = NSStackView(views: [texts, spacer, side])
+        line.alignment = .top
+        line.spacing = 6
+        line.widthAnchor.constraint(equalToConstant: 410).isActive = true
+        if let name = item.pullName { texts.toolTip = "ollama pull " + name }
+        return line
     }
 
-    @objc private func copyCommand(_ sender: NSButton) {
-        guard let command = sender.identifier?.rawValue else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(command, forType: .string)
+    private func button(_ title: String, _ action: @escaping () -> Void) -> NSButton {
+        let handler = ButtonAction(action)
+        actions.append(handler)
+        let button = NSButton(title: title, target: handler, action: #selector(ButtonAction.fire))
+        button.bezelStyle = .rounded
+        button.controlSize = .small
+        return button
     }
+
+    @objc private func installClicked() { OllamaInstall.run() }
 }
 #endif

@@ -1998,6 +1998,80 @@ if (modeFlag("--translate-selftest") != nil) {
     let starts = requests.filter { ($0["cmd"] as? String) == "start" }
     check(starts.count == 2 && (starts[0]["path"] as? String) == base + "/quick.txt" && (starts[1]["path"] as? String) == base + "/slow.txt"
           && starts.allSatisfy { ($0["model"] as? String) == "translategemma:4b" && ($0["target"] as? String) == "sk" && ($0["resume"] as? Bool) == false }, "motor dostal požiadavky start len pre 2 súbory (tretí sa nikdy nespustil)")
+    // Sťahovanie a mazanie modelov z katalógu (falošné jadro: nič sa nesťahuje) a inštalácia Ollamy.
+    let modelScript = base + "/fake-models.py", modelLog = base + "/models.log"
+    try? """
+    import sys, json
+    log = open(sys.argv[1], "a")
+    def out(event): print(json.dumps(event), flush=True)
+    for line in sys.stdin:
+        r = json.loads(line); log.write(line); log.flush()
+        cmd, model = r.get("cmd"), r.get("model")
+        if cmd == "pull":
+            out({"event": "pull", "model": model, "state": "progress", "done": 1000000, "total": 4000000, "percent": 25})
+            if model.endswith(":4b"):
+                out({"event": "pull", "model": model, "state": "finished"})
+            elif model.endswith(":27b"):
+                out({"event": "pull", "model": model, "state": "failed", "cancelled": False, "message": "plný disk"})
+        elif cmd == "pull_stop":
+            out({"event": "pull", "model": "translategemma:12b", "state": "failed", "cancelled": True, "message": "Zrušené."})
+        elif cmd == "remove":
+            out({"event": "removed", "model": model, "ok": True, "message": ""})
+        elif cmd == "quit":
+            break
+    """.write(toFile: modelScript, atomically: true, encoding: .utf8)
+    let queueCommand = TranslateConnection.testCommand
+    TranslateConnection.testCommand = (python, ["-I", modelScript, modelLog])
+    let downloads = ModelDownloads.shared
+    let rows = ShredTasks.all.count
+    downloads.start(model: "translategemma:12b")
+    let row = ShredTasks.all.dropFirst(rows).first
+    spin(15) { downloads.current?.percent == 25 }
+    check(downloads.current?.model == "translategemma:12b" && row?.done == 25 && row?.title == L("Sťahujem model \("translategemma:12b")") && row?.isMedia == true,
+          "model: sťahovanie má priebeh a riadok v Prenosoch")
+    downloads.start(model: "translategemma:4b")
+    check(ShredTasks.all.count == rows + 1 && downloads.current?.model == "translategemma:12b", "model: naraz beží jedno sťahovanie")
+    row?.cancel()
+    spin(10) { downloads.current == nil }
+    check(downloads.current == nil && { if case .cancelled? = row?.state { return true } else { return false } }() && downloads.message?.isError == false,
+          "model: Zrušiť v Prenosoch preruší sťahovanie bez chyby")
+    downloads.start(model: "translategemma:4b")
+    let done = ShredTasks.all.last
+    spin(10) { downloads.current == nil }
+    check({ if case .succeeded? = done?.state { return true } else { return false } }() && downloads.message?.isError == false, "model: dokončené sťahovanie")
+    downloads.start(model: "translategemma:27b")
+    let failedRow = ShredTasks.all.last
+    spin(10) { downloads.current == nil }
+    check(downloads.message?.text == "plný disk" && downloads.message?.isError == true && failedRow?.errors == ["plný disk"], "model: chyba sa ukáže")
+    downloads.startRemoval(model: "translategemma:4b")
+    spin(10) { downloads.removing == nil }
+    check(downloads.removing == nil && downloads.message?.text == L("Model \("translategemma:4b") je zmazaný."), "model: zmazanie")
+    let sent = ((try? String(contentsOfFile: modelLog, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    check(sent.filter { ($0["cmd"] as? String) == "remove" }.map { $0["model"] as? String } == ["translategemma:4b"], "model: jadro dostane na zmazanie len zvolenú značku")
+    spin(2) { false }
+    for task in ShredTasks.all.dropFirst(rows) { ShredTasks.remove(task) }
+    TranslateConnection.testCommand = queueCommand
+    let catalogStatus = TranslateStatus.from(["state": "ready", "free": 500_000_000_000, "catalog": [
+        ["id": "translategemma:4b", "label": "TranslateGemma 4B", "tier": "low", "name": "translategemma:4b", "disk": 3_300_000_000, "installed_as": "translategemma:4b", "size": 3_338_801_804],
+        ["id": "translategemma:27b", "label": "TranslateGemma 27B", "tier": "high", "name": "translategemma:27b", "disk": 17_000_000_000, "short_of": "ram"]]])
+    let missing = catalogStatus.catalog[1]
+    check(catalogStatus.free == 500_000_000_000 && catalogStatus.catalog[0].size == 3_338_801_804 && missing.shortOf == "ram", "model: veľkosť, voľné miesto a upozornenie zo stavu")
+    let confirm = ModelDownloads.confirmText(missing, free: 1_000_000)
+    check(confirm.contains(Translate.size(17_000_000_000)) && confirm.contains(Translate.size(1_000_000)) && confirm.contains("RAM") && confirm.contains("Gemma"),
+          "model: potvrdenie povie veľkosť, voľné miesto, pamäť a podmienky")
+    let removal = ModelDownloads.confirmRemoval(catalogStatus.catalog[0])
+    check(removal.buttons.map(\.title) == [L("Zmazať"), L("Zrušiť")] && removal.buttons[0].keyEquivalent == "" && removal.buttons[1].keyEquivalent == "\r"
+          && removal.messageText.contains("translategemma:4b"), "model: zmazanie sa potvrdzuje, predvolené je Zrušiť")
+    check(OllamaInstall.command(brew: "/opt/homebrew/bin/brew") == ["/opt/homebrew/bin/brew", "install", "ollama"] && OllamaInstall.command(brew: nil) == nil,
+          "Ollama: s Homebrew formula ollama, bez neho stránka")
+    func buttons(_ view: NSView) -> [NSButton] { ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons) }
+    let catalogPane = TranslateSettingsPane()
+    catalogPane.fill(catalogStatus, program: true)
+    let shown = buttons(catalogPane.view).map(\.title)
+    check(shown.contains(L("Zmazať…")) && shown.contains(L("Stiahnuť (\(Translate.size(17_000_000_000)))")) && catalogPane.install.isHidden, "karta Preklad: Zmazať… a Stiahnuť (veľkosť)")
+    catalogPane.fill(TranslateStatus.from(["state": "not_running", "catalog": [["id": "translategemma:27b", "label": "TG", "name": "translategemma:27b", "disk": 17_000_000_000]]]), program: false)
+    check(!catalogPane.install.isHidden && buttons(catalogPane.view).contains(where: { $0.title == L("Stiahnuť (\(Translate.size(17_000_000_000)))") && !$0.isEnabled }),
+          "karta Preklad: bez Ollamy Nainštalovať Ollamu… a Stiahnuť vypnuté")
     // PDF: appka text prečíta sama (PDFKit) a jadro dostane len súbor so stranami; film: požiadavka nesie stopu.
     let pdfPath = base + "/doc.pdf"
     var mediaBox = CGRect(x: 0, y: 0, width: 400, height: 300)

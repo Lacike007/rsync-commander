@@ -3,7 +3,7 @@
 import AppKit
 
 /// Rýchla akcia „Preložiť…“: okno s jazykom, tónom a modelom, potom jeden riadok v Prenosoch na súbor. Keď Ollama nebeží alebo
-/// chýba model, ukáže sa Pomocné nástroje (Ollama a model zvlášť, s postupom); appka nič neinštaluje ani nesťahuje.
+/// chýba model, ukáže sa Pomocné nástroje (Ollama a model zvlášť, s postupom); appka sama nič neinštaluje ani nesťahuje.
 enum TranslateUI {
     /// Položky ponuky Rýchle akcie: „Preložiť…“ (vypnuté, kým nie je Ollama a model) a „Ako nainštalovať prekladač…“.
     static func menuState() -> (ready: Bool, suffix: String) {
