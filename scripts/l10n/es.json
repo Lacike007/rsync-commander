@@ -3128,5 +3128,6 @@
  "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Falta %@, por lo que no se puede pedir la contraseña de administrador. Ejecute en el Terminal:\n\n%@",
  "„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "«%@»: el nombre contiene caracteres que aquí no se pueden tratar. Cámbiele el nombre.",
  "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "El nombre contiene caracteres que impiden moverlo a la papelera: falta la herramienta gio.",
- "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "El nombre contiene caracteres que impiden moverlo a la papelera."
+ "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "El nombre contiene caracteres que impiden moverlo a la papelera.",
+ "Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Otro programa (por ejemplo, un antivirus) está usando el instalador: vuelva a intentarlo en un momento."
 }

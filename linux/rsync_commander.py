@@ -848,6 +848,8 @@ EN = {
         "The update signature does not match – nothing is installed. Download it from the releases page.",
     "Toto vydanie nemá inštalátor pre túto architektúru – stiahnite si ho zo stránky vydania.":
         "This release has no installer for this architecture – download it from the releases page.",
+    "Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.":
+        "Another program (for example an antivirus) is holding the installer – try again in a moment.",
     "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.":
         "The downloaded installer changed in the meantime – nothing is installed.",
     "Chýba %s, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%s":
@@ -6658,6 +6660,7 @@ class SelfUpdate:
     PREFIX = "rsc-update-"
     MAX_BYTES = 400_000_000
     SETUP_ARGS = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELAUNCH"]
+    LOCK_SECONDS = 8.0   # ako dlho čakať, kým antivírus pustí stiahnutý inštalátor
     SHA256: dict = {}   # cesta stiahnutého inštalátora → podpísaný súčet (overí sa znova tesne pred spustením)
     SETUP_NAME = re.compile(r"rsync-commander-[0-9]+(\.[0-9]+){1,3}-windows-(x64|arm64)-setup\.exe")
 
@@ -6826,13 +6829,30 @@ class SelfUpdate:
         kernel.CreateFileW.restype = wintypes.HANDLE
         kernel.CloseHandle.argtypes = [wintypes.HANDLE]
         # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING
-        handle = kernel.CreateFileW(str(path), 0x80000000, 0x00000001, None, 3, 0, None)
-        if handle is None or handle == ctypes.c_void_p(-1).value:
-            raise ctypes.WinError(ctypes.get_last_error())
+        def open_handle() -> tuple[object, int]:
+            handle = kernel.CreateFileW(str(path), 0x80000000, 0x00000001, None, 3, 0, None)
+            failed = handle is None or handle == ctypes.c_void_p(-1).value
+            return (None, ctypes.get_last_error() or -1) if failed else (handle, 0)
+        handle = SelfUpdate.wait_for_file(open_handle)
         try:
             yield
         finally:
             kernel.CloseHandle(handle)
+
+    @staticmethod
+    def wait_for_file(open_handle, seconds: float | None = None, pause: float = 0.5):
+        """Zámok inštalátora. Keď súbor práve drží iný program (antivírus: chyba zdieľania 32), skúša sa ešte chvíľu;
+        bez zámku sa nič nespustí."""
+        deadline = time.monotonic() + (SelfUpdate.LOCK_SECONDS if seconds is None else seconds)
+        while True:
+            handle, error = open_handle()
+            if not error:
+                return handle
+            if error != 32:   # ERROR_SHARING_VIOLATION
+                raise OSError(error, f"CreateFileW: {error}")
+            if time.monotonic() >= deadline:
+                raise UpdateFailed(T("Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova."))
+            time.sleep(pause)
 
     @staticmethod
     def launch(setup: Path) -> None:
