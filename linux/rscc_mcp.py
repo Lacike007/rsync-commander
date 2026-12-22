@@ -1624,6 +1624,16 @@ def _nofollow(path: str) -> str:
     return os_canonical(os.path.abspath(path), False, keep_trailing=False) if OS_CANON else os.path.abspath(path)
 
 
+def _place_forms(path) -> list[str]:
+    """Položka ZOZNAMU miest v oboch podobách: skutočná cesta a odkaz sám (kanonický rodič + meno). Vymeniť odkaz znamená
+    to isté ako vymeniť jeho cieľ, preto sa chráni oboje."""
+    try:
+        own = _nofollow(str(path))
+    except (ToolError, OSError, ValueError):
+        own = os.path.abspath(path)
+    return list(dict.fromkeys((_rp_place(path), own)))
+
+
 def _real(path: str) -> str:
     """Skutočná cesta (odkazy, krátke názvy 8.3 vo Windowse) v tvare na porovnanie."""
     return _fold(_rp(path))
@@ -1656,8 +1666,8 @@ def _path_dirs(raw: bool = False) -> list[str]:
     for entry in os.environ.get("PATH", "").split(os.pathsep) + known:
         entry = os.path.expanduser(entry.strip().strip('"'))
         if entry and os.path.isabs(entry):
-            real = _rp_place(entry)
-            dirs.append((real.replace("\\", "/") if core.ON_WINDOWS else real) if raw else _fold(real))
+            for form in _place_forms(entry):
+                dirs.append((form.replace("\\", "/") if core.ON_WINDOWS else form) if raw else _fold(form))
     return list(dict.fromkeys(dirs))
 
 
@@ -1963,13 +1973,11 @@ TOOL_FOLDER_LABEL = "the folder of a program used by Rsync Commander (set in Hel
 
 def _broad_folder(folder: str, anchors: list[str]) -> bool:
     """Priečinok, ktorý sa kvôli jednému programu nechráni celý: koreň disku či zväzku, domov a dočasný priečinok
-    (aj všetko nad nimi), bežné priečinky používateľa priamo v domove alebo v OneDrive (Downloads, Documents …),
-    priečinok s repozitárom git a Program Files."""
+    (aj všetko nad nimi), bežné priečinky používateľa priamo v domove alebo v OneDrive (Downloads, Documents …)
+    a Program Files. Priečinok s repozitárom git medzi ne nepatrí: program si zo svojho priečinka načíta knižnice."""
     resolved = _rp_place(folder)
     real = _fold(resolved)
     if os.path.dirname(folder) == folder or os.path.ismount(folder) or any(_under(anchor, real) for anchor in anchors):
-        return True
-    if os.path.lexists(os.path.join(folder, ".git")):
         return True
     parent, name = os.path.split(resolved)
     names, prefixes = _user_folder_keys()
@@ -2850,9 +2858,10 @@ def anchored_excludes(folder: str, prefix: str, dirs: list[str] | None = None, w
     raw_folder = slashes(_rp(folder)).rstrip("/")
     patterns: list[str] = []
     if dirs is None:
-        dirs = _path_dirs(raw=True) + [slashes(_rp_place(str(Path.home() / "bin")))]
+        dirs = _path_dirs(raw=True) + [slashes(d) for d in _place_forms(Path.home() / "bin")]
     else:
-        dirs = [slashes(_rp_place(d)) for d in dirs]
+        dirs = [slashes(form) for d in dirs for form in _place_forms(d)]
+    dirs = list(dict.fromkeys(dirs))
 
     def add(new: list[str]) -> None:
         for pattern in new:

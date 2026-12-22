@@ -2314,10 +2314,10 @@ def cmd_rm(args: list[str]) -> int:
             state["crash"] = f"{type(problem).__name__}: {problem}"
         finally:
             finished.set()
-    # Ctrl+C, SIGTERM aj SIGHUP (aj opakované) len požiadajú o zrušenie; čaká sa, kým vlákno dopíše blok a povie, čo stihlo.
+    # Ctrl+C, SIGTERM, SIGHUP aj Ctrl+Break (aj opakované) len požiadajú o zrušenie; čaká sa, kým vlákno dopíše blok a povie, čo stihlo.
     # Vlastná obsluha namiesto výnimky: tá by mohla padnúť medzi riadky slučky a program by skončil uprostred prepisovania.
     before = {}
-    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
         number = getattr(signal, name, None)
         if number is not None and signal.getsignal(number) != signal.SIG_IGN:
             with contextlib.suppress(ValueError, OSError):   # mimo hlavného vlákna sa obsluha nedá nastaviť

@@ -5,6 +5,7 @@ import atexit
 import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -5755,6 +5756,23 @@ try:
             check(f"toolPaths: reťaz odkazov – {_d}", bool(_refused(_tp / "chain" / _d / "ffmpeg")) and bool(_refused(_tp / "chain" / _d / "new")))
         check("toolPaths: odkaz na priečinok cestou – odkaz, jeho priečinok aj cieľ",
               all(_refused(_tp / "chain" / "dir" / n) for n in ("current", "other", "real/new")), str(rscc_mcp._tool_path_locations([])))
+        # Kopírovanie do Downloads (napr. zo servera): program je tam odkaz, vynechá sa odkaz sám, nielen jeho cieľ inde
+        os.symlink(_tp / "chain" / "v1" / "ffmpeg", _th / "Downloads" / "fftool")
+        _set_tools({"ffmpeg": str(_th / "Downloads" / "fftool")})
+        _pats = rscc_mcp.anchored_excludes(str(_th / "Downloads"), "", rscc_mcp.key_locations() + [d for d, _l in rscc_mcp.floor_locations()])
+        check("toolPaths: odkaz na program v cieli kopírovania sa vynechá pod vlastným menom",
+              any(re.fullmatch(r"/\[fF\]\[fF\]\[tT\].*", p) for p in _pats), str(_pats[:6]))
+        # Priečinok z PATH, ktorý je odkazom: chráni sa odkaz aj cieľ
+        (_tp / "dotfiles" / "tools").mkdir(parents=True)
+        os.symlink(_tp / "dotfiles" / "tools", _tp / "pathlink", target_is_directory=True)
+        _path_before = os.environ.get("PATH", "")
+        os.environ["PATH"] = _path_before + os.pathsep + str(_tp / "pathlink")
+        try:
+            _dirs = rscc_mcp._path_dirs(raw=True)
+        finally:
+            os.environ["PATH"] = _path_before
+        check("PATH: priečinok, ktorý je odkazom, je chránený v oboch podobách",
+              any(d.endswith("/pathlink") for d in _dirs) and any(d.endswith("/dotfiles/tools") for d in _dirs), str(_dirs[-4:]))
         # Slučka odkazov v nastavenej ceste nesmie zhodiť iné volania a v hlásení nie je uložená cesta
         os.symlink("loop-b", _tp / "loop-a")
         os.symlink("loop-a", _tp / "loop-b")
@@ -5788,13 +5806,14 @@ try:
         _set_tools({"ffmpeg": str(_glob / "ffmpeg")})
         check("toolPaths: meno so znakmi vzoru je chránené", bool(_refused(_glob / "ffmpeg")) and bool(_refused(_glob / "new"))
               and not _refused(_tp / "glob" / "other"))
-    # Známe priečinky v OneDrive a priečinok s .git sú „široké“
+    # Známe priečinky v OneDrive sú „široké“; priečinok s .git nie (program si z neho načíta knižnice)
     (_th / "OneDrive - Firma" / "Documents").mkdir(parents=True)
     (_tp / "repo" / ".git").mkdir(parents=True)
     _set_tools({"ffmpeg": str(_th / "OneDrive - Firma" / "Documents" / ("ffmpeg" + _exe)), "qpdf": str(_tp / "repo" / ("qpdf" + _exe))})
     check("toolPaths: Documents v OneDrive sa neblokuje celé", bool(_refused(_th / "OneDrive - Firma" / "Documents" / ("ffmpeg" + _exe)))
           and not _refused(_th / "OneDrive - Firma" / "Documents" / "report.docx"))
-    check("toolPaths: priečinok s .git sa neblokuje celý", bool(_refused(_tp / "repo" / ("qpdf" + _exe))) and not _refused(_tp / "repo" / "main.c"))
+    check("toolPaths: priečinok s programom je chránený celý, aj keď je v ňom .git",
+          bool(_refused(_tp / "repo" / ("qpdf" + _exe))) and bool(_refused(_tp / "repo" / "libqpdf.so.30")))
     # Pevné priečinky s programami sú v dne aj s minimálnym PATH
     if os.name != "nt":
         _old_path = os.environ.get("PATH", "")

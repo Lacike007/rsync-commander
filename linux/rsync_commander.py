@@ -32796,11 +32796,17 @@ def collect_garbage_in_gui_thread(app: QApplication, interval: int = 1000) -> QT
     tam zatvorené okno s kruhovými odkazmi a Qt by pri tom spadlo (SIGSEGV). Prahy ostávajú, len ich stráži časovač."""
     limits = gc.get_threshold()
     gc.disable()
+    partial = 0   # čiastočných upratovaní od posledného úplného
 
     def check() -> None:
+        nonlocal partial
         counts = gc.get_count()
         for generation in (2, 1, 0):
             if limits[generation] and counts[generation] > limits[generation]:
+                # Python 3.14.0 – 3.14.4 má prah najstaršej generácie 0 (upratuje po kúskoch): úplné upratovanie si počítame sami.
+                if not limits[2] and partial >= 100:
+                    generation = 2
+                partial = 0 if generation == 2 else partial + 1
                 gc.collect(generation)
                 return
     timer = QTimer(app)
