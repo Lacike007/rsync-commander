@@ -3130,5 +3130,6 @@
  "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Název obsahuje znaky, se kterými se do Koše přesunout nedá – chybí nástroj gio.",
  "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Název obsahuje znaky, se kterými se do Koše přesunout nedá.",
  "Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Instalátor právě drží jiný program (například antivirus) – zkuste to za chvíli znovu.",
- "Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Vynechané položky: %@. Jejich název má znaky mimo UTF-8, kvůli kterým by aplikace na Macu soubor nepřečetla."
+ "Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Vynechané položky: %@. Jejich název má znaky mimo UTF-8, kvůli kterým by aplikace na Macu soubor nepřečetla.",
+ "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "„%@“ čeká na vaši odpověď – nejdřív zavřete otevřené okno."
 }

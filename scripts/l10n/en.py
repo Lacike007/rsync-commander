@@ -2197,4 +2197,5 @@ EN = {
 "Súbor už na disku nie je (zmazaný, presunutý alebo premenovaný).": "The file is no longer on the disk (deleted, moved or renamed).",
 "Nový súbor sa stane slovníkom tohto jazyka.": "The new file becomes the glossary of this language.",
 "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Stopped. The folder “%@” was only partly deleted. Items deleted completely: %@ of %@",
+"„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "“%@” is waiting for your answer – close the open window first.",
 }

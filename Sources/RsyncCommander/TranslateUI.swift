@@ -407,7 +407,7 @@ final class TranslateDialog: NSObject {
             glossaryChecking = false
             let confirming = self.confirming
             self.confirming = false
-            if confirming, message.isEmpty, pending == 0 { return Self.finish() }
+            if confirming, message.isEmpty, pending == 0 { return Self.finish(alert.window) }
             if !message.isEmpty {
                 let name = String(((glossaryPath ?? "") as NSString).lastPathComponent.prefix(40))
                 glossaryError.stringValue = glossaryFromSettings ? L("Slovník „\(name)“ sa nepoužije: \(message)") : message
@@ -502,7 +502,7 @@ final class TranslateDialog: NSObject {
     @objc func translateClicked() {
         glossaryError.stringValue = ""
         let onlyResuming = isResuming && paths.allSatisfy { saved[$0] != nil }   // pokračovanie má slovník v uloženom stave
-        guard let path = glossaryPath, !onlyResuming, let connection = openConnection() else { return Self.finish() }
+        guard let path = glossaryPath, !onlyResuming, let connection = openConnection() else { return Self.finish(alert.window) }
         confirming = true
         glossaryChecking = true
         updateEnabled()
@@ -510,7 +510,7 @@ final class TranslateDialog: NSObject {
     }
 
     /// Zatvorí okno ako stlačené „Preložiť“ (v teste sa nahradí).
-    static var finish: () -> Void = { NSApp.stopModal(withCode: .alertFirstButtonReturn) }
+    static var finish: (NSWindow) -> Void = { ModalStop.stop($0, code: .alertFirstButtonReturn) }
 
     func chooseGlossary(_ url: URL) {
         glossaryByHand = true

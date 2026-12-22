@@ -3130,5 +3130,6 @@
  "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "El nombre contiene caracteres que impiden moverlo a la papelera: falta la herramienta gio.",
  "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "El nombre contiene caracteres que impiden moverlo a la papelera.",
  "Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Otro programa (por ejemplo, un antivirus) está usando el instalador: vuelva a intentarlo en un momento.",
- "Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Elementos omitidos: %@. Su nombre contiene caracteres fuera de UTF-8 que impedirían a la app de Mac leer el archivo."
+ "Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Elementos omitidos: %@. Su nombre contiene caracteres fuera de UTF-8 que impedirían a la app de Mac leer el archivo.",
+ "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "«%@» espera su respuesta: cierre primero la ventana abierta."
 }
