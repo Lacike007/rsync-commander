@@ -9600,6 +9600,38 @@ rc.Secrets._run, rc.ON_WINDOWS, rc.Secrets.PRESENCE_WAIT = staticmethod(_frz_rea
 rc.Prefs.set("aiApiProvider", _frz_real[3])
 rc.Prefs.set("aiApiEnabled", _frz_real[4])
 
+# Kontrolné súčty: priečinky sa prechádzajú vo vlákne, zatvorenie to zruší
+_frz_sums = base / "frz-sucty"
+(_frz_sums / "d").mkdir(parents=True)
+(_frz_sums / "d" / "a.txt").write_text("abc")
+QApplication.clipboard().setText("")
+_frz_gate = threading.Event()
+_frz_real = rc.ChecksumDialog.expand
+_frz_cancelled: list = []
+
+
+def _frz_expand(self, names, directories, cancelled=lambda: False):
+    _frz_gate.wait(20)
+    _frz_cancelled.append(cancelled())
+    return _frz_real(self, names, directories, cancelled)
+
+
+rc.ChecksumDialog.expand = _frz_expand
+_started = time.monotonic()
+_frz = rc.ChecksumDialog(window, str(_frz_sums), ["d"], {"d"})
+check(time.monotonic() - _started < 1 and _frz.running and not _frz.rows and _frz_loop_runs(), "súčty: okno sa otvorí hneď, priečinok sa prechádza vo vlákne")
+_frz_gate.set()
+check(wait(lambda: not _frz.running, 10) and [r["name"] for r in _frz.rows] == ["d/a.txt"] and _frz.rows[0]["actual"], "súčty: po prejdení sa spočítajú")
+_frz.done(0)
+_frz_gate.clear()
+_frz_cancelled.clear()
+_frz = rc.ChecksumDialog(window, str(_frz_sums), ["d"], {"d"})
+_frz.done(0)
+_frz_gate.set()
+check(wait(lambda: bool(_frz_cancelled), 10) and _frz_cancelled == [True] and not wait(lambda: bool(_frz.rows), 0.4),
+      "súčty: zatvorenie zruší prechádzanie a neskorá odpoveď sa ignoruje")
+rc.ChecksumDialog.expand = _frz_real
+
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“
 window.quitting = window.signalled = True

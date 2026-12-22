@@ -15209,6 +15209,7 @@ class ChecksumDialog(QDialog):
     (SHA256SUMS, x.iso.sha256 …) sa rovno overí."""
     FILE_LIMIT = 5000
     computed = Signal(int, int, object)   # beh, riadok, súčet (None = nedá sa prečítať)
+    walked = Signal(int, list)            # beh, súbory z prejdených priečinkov
     finished_run = Signal(int, str)       # beh, správa
     list_loaded = Signal(str, str)        # názov, obsah
 
@@ -15285,13 +15286,21 @@ class ChecksumDialog(QDialog):
         layout.addWidget(self.table, 1)
         layout.addLayout(bottom)
         self.computed.connect(self._computed)
+        self.walked.connect(self._walked)
         self.finished_run.connect(self._finished)
         self.list_loaded.connect(self._apply_list)
 
+        # Priečinky, ktoré treba ešte prejsť (názvy, priečinky); prechádzajú sa vo vlákne výpočtu.
+        self.to_walk: tuple | None = None
         if len(names) == 1 and names[0] not in directories and Checksum.is_list_file(names[0]):
             self.load_list(names[0])
         else:
-            self.rows = [{"name": n, "expected": None, "actual": None, "failed": False} for n in self.expand(names, directories)]
+            if not self.remote and any(n in directories for n in names):
+                self.to_walk = (list(names), set(directories))
+                names = []
+            elif self.remote:
+                names = [n for n in names if n not in directories]
+            self.rows = [{"name": n, "expected": None, "actual": None, "failed": False} for n in names[:self.FILE_LIMIT]]
             self._prefill_from_clipboard()
             self.compute()
 
@@ -15308,7 +15317,7 @@ class ChecksumDialog(QDialog):
         except ValueError:
             return False
 
-    def expand(self, names: list[str], directories: set[str]) -> list[str]:
+    def expand(self, names: list[str], directories: set[str], cancelled=lambda: False) -> list[str]:
         """Lokálne priečinky sa prejdú aj s podpriečinkami (skryté a odkazy sa preskočia); na serveri len označené súbory."""
         result: list[str] = []
         for name in names:
@@ -15317,6 +15326,8 @@ class ChecksumDialog(QDialog):
             elif not self.remote:
                 found = []
                 for where, dirs, files in os.walk(self.local_path(name), onerror=lambda _e: None):
+                    if cancelled():
+                        return []
                     dirs[:] = sorted(d for d in dirs if not d.startswith("."))
                     relative = os.path.relpath(where, self.folder).replace(os.sep, "/")
                     for file in files:
@@ -15338,7 +15349,23 @@ class ChecksumDialog(QDialog):
         for row in self.rows:
             row["actual"], row["failed"] = None, False
         self.fill()
+        if self.to_walk is not None:
+            self.running = True
+            self.update_state()
+            self.status.setText(T("Počítam…"))
+            names, directories = self.to_walk
+
+            def walk() -> None:
+                found = self.expand(names, directories, lambda: run != self.run)
+                if run == self.run:
+                    try:
+                        self.walked.emit(run, found)
+                    except RuntimeError:
+                        pass  # okno medzitým zaniklo
+            threading.Thread(target=walk, daemon=True).start()
+            return
         if not self.rows:
+            self.running = False
             self.update_state()
             return
         self.running = True
@@ -15386,6 +15413,13 @@ class ChecksumDialog(QDialog):
                 self.computed.emit(run, index, Checksum.file(path, algorithm, lambda: run != self.run))
             self.finished_run.emit(run, "")
         threading.Thread(target=local, daemon=True).start()
+
+    def _walked(self, run: int, names: list) -> None:
+        if run != self.run or self.to_walk is None:
+            return
+        self.to_walk = None
+        self.rows = [{"name": n, "expected": None, "actual": None, "failed": False} for n in names]
+        self.compute()
 
     def _computed(self, run: int, index: int, value) -> None:
         if run != self.run:
@@ -15546,6 +15580,10 @@ class ChecksumDialog(QDialog):
         items = Checksum.parse_list(text, Checksum.default_name(name))
         # Názvy s „..“ alebo absolútnou cestou nepreberáme – overujú sa len súbory v tomto priečinku.
         items = [(h, n) for h, n in items if Checksum.safe_name(n) and self.inside(n)]
+        if self.to_walk is not None:   # súbor so súčtami vybraný, kým sa ešte prechádzali priečinky
+            self.to_walk = None
+            self.run += 1
+            self.running = False
         if not items:
             self.rows = []
             self.fill()

@@ -260,6 +260,11 @@ final class ChecksumController: NSObject, NSTableViewDataSource, NSTableViewDele
     /// Súčty prišli zo súboru so súčtami – algoritmus je daný ním.
     private var fromList = false
     private var run = SizeRun()
+    /// Priečinky, ktoré treba ešte prejsť (prechádzajú sa mimo hlavného vlákna).
+    private var toWalk: (names: [String], directories: Set<String>)?
+    /// Len pre testy: volá sa pred prechádzaním priečinkov (napodobnenie pomalého disku).
+    static var walkHook: (() -> Void)?
+    var selftestRows: [(name: String, actual: String?)] { rows.map { ($0.name, $0.actual) } }
 
     private var remote: RemoteLocation? { RemoteLocation(folder) }
 
@@ -274,7 +279,11 @@ final class ChecksumController: NSObject, NSTableViewDataSource, NSTableViewDele
         if names.count == 1, Checksum.isListFile(names[0]), !directories.contains(names[0]) {
             loadList(named: names[0])
         } else {
-            rows = expand(names, directories: directories).map { Row(name: $0) }
+            if remote == nil && names.contains(where: directories.contains) {
+                toWalk = (names, directories)
+            } else {
+                rows = names.filter { !directories.contains($0) }.prefix(Self.fileLimit).map { Row(name: $0) }
+            }
             prefillFromClipboard()
             compute()
         }
@@ -384,11 +393,11 @@ final class ChecksumController: NSObject, NSTableViewDataSource, NSTableViewDele
 
     /// Lokálne priečinky sa prejdú aj s podpriečinkami (skryté súbory a odkazy sa preskočia);
     /// na serveri sa počítajú len označené súbory.
-    private func expand(_ names: [String], directories: Set<String>) -> [String] {
+    private static func expand(_ names: [String], directories: Set<String>, folder: String, run: SizeRun) -> [String] {
         var result: [String] = []
         for name in names {
             guard directories.contains(name) else { result.append(name); continue }
-            guard remote == nil else { continue }
+            if run.isCancelled { return [] }
             let base = URL(fileURLWithPath: (folder as NSString).appendingPathComponent(name), isDirectory: true)
             guard let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: [.isRegularFileKey],
                                                               options: [.skipsHiddenFiles]) else { continue }
@@ -402,6 +411,7 @@ final class ChecksumController: NSObject, NSTableViewDataSource, NSTableViewDele
                 let full = url.path
                 let inner = full.hasPrefix(real + "/") ? String(full.dropFirst(real.count + 1))
                     : full.hasPrefix(base.path + "/") ? String(full.dropFirst(base.path.count + 1)) : url.lastPathComponent
+                if run.isCancelled { return [] }
                 found.append(name + "/" + inner)
                 if result.count + found.count >= Self.fileLimit { break }
             }
@@ -428,6 +438,23 @@ final class ChecksumController: NSObject, NSTableViewDataSource, NSTableViewDele
         }
         table.reloadData()
         updateState()
+        if let toWalk {
+            spinner.startAnimation(nil)
+            status.stringValue = L("Počítam…")
+            let folder = self.folder
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                Self.walkHook?()
+                let found = Self.expand(toWalk.names, directories: toWalk.directories, folder: folder, run: run)
+                DispatchQueue.main.async {
+                    guard let self, !run.isCancelled else { return }
+                    self.toWalk = nil
+                    self.rows = found.map { Row(name: $0) }
+                    if found.isEmpty { self.spinner.stopAnimation(nil) }
+                    self.compute()
+                }
+            }
+            return
+        }
         guard !rows.isEmpty else { return }
         spinner.startAnimation(nil)
 
@@ -512,6 +539,7 @@ final class ChecksumController: NSObject, NSTableViewDataSource, NSTableViewDele
             status.stringValue = message
             return
         }
+        if toWalk != nil { return }
         let verdicts = rows.map(verdict)
         if verdicts.contains(.pending) { return }
         let match = verdicts.filter { $0 == .match }.count
@@ -585,6 +613,11 @@ final class ChecksumController: NSObject, NSTableViewDataSource, NSTableViewDele
         let apply: (String?) -> Void = { [weak self] text in
             guard let self else { return }
             let items = Checksum.parseList(text ?? "", defaultName: Checksum.defaultName(forList: name))
+            if self.toWalk != nil {   // súbor so súčtami vybraný, kým sa ešte prechádzali priečinky
+                self.toWalk = nil
+                self.run.cancel()
+                self.spinner.stopAnimation(nil)
+            }
             guard let first = items.first, let guessed = Checksum.Algorithm.guess(first.hash) else {
                 self.rows = []
                 self.table.reloadData()
@@ -664,6 +697,8 @@ final class ChecksumController: NSObject, NSTableViewDataSource, NSTableViewDele
 
     /// Výpočet na serveri; po zatvorení okna sa ssh ukončí.
     private var remoteTask: SSH.Task?
+
+    func selftestClose() { closeTapped() }
 
     @objc private func closeTapped() {
         run.cancel()

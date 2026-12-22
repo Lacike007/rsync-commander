@@ -4321,6 +4321,32 @@ if (modeFlag("--tools-selftest") != nil) {
         Attributes.beforeItem = nil
         try? FileManager.default.removeItem(atPath: slowDir)
     }
+    // Kontrolné súčty priečinka: prechádza sa mimo hlavného vlákna, zatvorenie to zruší.
+    do {
+        _ = NSApplication.shared
+        let sumDir = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-selftest-\(Platform.pid)-sucty").path
+        try? FileManager.default.createDirectory(atPath: sumDir + "/d", withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: sumDir + "/d/a.txt", contents: Data("abc".utf8))
+        func spin(_ seconds: Double, until: () -> Bool) {
+            let end = Date().addingTimeInterval(seconds)
+            while !until() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        }
+        let gate = DispatchSemaphore(value: 0)
+        ChecksumController.walkHook = { gate.wait() }
+        let started = Date()
+        let slow = ChecksumController(folder: sumDir, names: ["d"], directories: ["d"])
+        check([Date().timeIntervalSince(started) < 2 ? "hneď" : "čaká", "\(slow.selftestRows.count)"], ["hneď", "0"], "súčty: okno sa otvorí hneď")
+        gate.signal()
+        spin(10) { slow.selftestRows.first?.actual != nil }
+        check(slow.selftestRows.map(\.name), ["d/a.txt"], "súčty: po prejdení sa spočítajú")
+        let closed = ChecksumController(folder: sumDir, names: ["d"], directories: ["d"])
+        closed.selftestClose()
+        gate.signal()
+        spin(0.5) { false }
+        check(["\(closed.selftestRows.count)"], ["0"], "súčty: po zatvorení sa neskorá odpoveď ignoruje")
+        ChecksumController.walkHook = nil
+        try? FileManager.default.removeItem(atPath: sumDir)
+    }
     // Sériová konzola: výber portov, rýchlosť podľa čitateľnosti odpovede, skript pre terminál, skutočný port cez pty.
     check([SerialConsole.describe(path: "/dev/cu.usbserial-1420", product: nil, vendorID: 0x0403)?.title ?? "nil",
            SerialConsole.describe(path: "/dev/cu.usbmodem14101", product: "Cisco USB Console", vendorID: 0x05A6)?.title ?? "nil",
