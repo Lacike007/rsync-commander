@@ -486,19 +486,40 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         }
         virtualList = nil
         let previous = path
-        // Priečinok, ktorého názov sa končí medzerou, sa musí dať otvoriť: orezáva sa len to, čo ako priečinok neexistuje.
+        navigationCount += 1
+        // Lokálna cesta: čo sa pýta disku. Mimo systémového disku sa pýta vo vlastnom vlákne – keď disk neodpovie,
+        // ide sa ďalej podľa reťazca a výpis (aj s chybou) príde, keď príde.
+        var local: LocalTarget?
+        var late = false
+        if cloudAddress == nil && !RsyncCommand.isRemote(raw.trimmingCharacters(in: .whitespaces)) {
+            let expanded = (raw as NSString).expandingTildeInPath
+            if expanded.hasPrefix("/") && PathProbe.isOutside(expanded) {
+                let number = navigationCount
+                local = PathProbe.ask(expanded, { Self.localTarget(raw) }, late: { [weak self] answer in
+                    // Neskorá odpoveď platí len pre poslednú navigáciu. Cesta cez archív sa otvorí znova, správne.
+                    guard let self, self.navigationCount == number, answer.archive != nil else { return }
+                    self.navigate(to: answer.path, select: names)
+                })
+                if local == nil {
+                    late = true
+                    local = LocalTarget(path: PathProbe.clean((raw.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath), archive: nil)
+                }
+            } else {
+                local = Self.localTarget(raw)
+            }
+        }
+        // Priečinok, ktorého názov sa končí medzerou, sa musí dať otvoriť (pri lokálnej ceste to rieši localTarget).
         let trimmed = RsyncCommand.isRemote(raw) ? String(raw.drop(while: { $0 == " " || $0 == "\t" }))
-            : RsyncCommand.isDirectory((raw as NSString).expandingTildeInPath) ? raw : raw.trimmingCharacters(in: .whitespaces)
+            : raw.trimmingCharacters(in: .whitespaces)
         if let cloudAddress {
             path = cloudAddress
             cloudEntering = CloudAddress.parse(previous)?.name != CloudAddress.parse(cloudAddress)?.name
-        } else if RsyncCommand.isRemote(trimmed) {
-            path = RemoteLocation(trimmed)?.full ?? trimmed
+        } else if let local {
+            path = local.path
         } else {
-            let expanded = (trimmed as NSString).expandingTildeInPath
-            path = URL(fileURLWithPath: expanded).standardizedFileURL.path
+            path = RemoteLocation(trimmed)?.full ?? trimmed
         }
-        archiveLocation = isRemote || cloudAddress != nil ? nil : Archives.split(path)
+        archiveLocation = local?.archive
         pathField.stringValue = path
         pendingSelection = names
         if path != previous, !previous.isEmpty, !historyMove {
@@ -527,21 +548,64 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             table.scrollRowToVisible(0)
         }
         updateFooter()
-        updateWatch()
+        // Disk neodpovedal: sledovanie si priečinok otvorí samo na pozadí.
+        updateWatch(slow: late)
         onPathChange?()
     }
+
+    struct LocalTarget {
+        var path: String
+        var archive: (archive: String, inner: String)?
+    }
+
+    /// Čo o lokálnej ceste povie disk (môže visieť): orezanie medzier, ustálený tvar a archív na ceste.
+    nonisolated static func localTarget(_ raw: String) -> LocalTarget {
+        // Priečinok, ktorého názov sa končí medzerou, sa musí dať otvoriť: orezáva sa len to, čo ako priečinok neexistuje.
+        let trimmed = RsyncCommand.isDirectory((raw as NSString).expandingTildeInPath) ? raw : raw.trimmingCharacters(in: .whitespaces)
+        let path = URL(fileURLWithPath: (trimmed as NSString).expandingTildeInPath).standardizedFileURL.path
+        return LocalTarget(path: path, archive: Archives.split(path))
+    }
+
+    /// Koľkokrát sa navigovalo: neskorá odpoveď disku smie zasiahnuť len do poslednej navigácie.
+    private(set) var navigationCount = 0
 
     // MARK: - Sledovanie priečinka
 
     /// Sleduje práve zobrazený lokálny priečinok; servery a archívy nie. O_EVTONLY nebráni vysunutiu disku.
-    private func updateWatch() {
+    private func updateWatch(slow: Bool = false) {
         let target = isPlainFolder ? path : ""
-        guard target != watchedPath else { return }
+        // Ten istý priečinok sa ešte otvára (disk neodpovedá): ďalšie vlákno netreba.
+        guard target != watchedPath, target.isEmpty || target != openingWatch else { return }
         watchSource?.cancel()
         watchSource = nil
         watchedPath = ""
+        openingWatch = ""
         guard !target.isEmpty else { return }
-        let descriptor = open(target, O_EVTONLY)
+        guard slow || PathProbe.isOutside(target) else {
+            attachWatch(target, open(target, O_EVTONLY))
+            return
+        }
+        // Mimo systémového disku sa priečinok otvára vo vlastnom vlákne.
+        openingWatch = target
+        final class Descriptor { var value: Int32 = -1 }
+        let opened = Descriptor()
+        let attach: (Bool) -> Void = { [weak self] _ in
+            guard let self, self.openingWatch == target, self.isPlainFolder, self.path == target, self.watchedPath != target else {
+                if opened.value >= 0 { close(opened.value) }
+                return
+            }
+            self.openingWatch = ""
+            self.attachWatch(target, opened.value)
+        }
+        if PathProbe.ask(target, { () -> Bool in opened.value = open(target, O_EVTONLY); return true }, late: attach) != nil {
+            attach(true)
+        }
+    }
+
+    private var openingWatch = ""
+    var selftestWatchedPath: String { watchedPath }
+
+    private func attachWatch(_ target: String, _ descriptor: Int32) {
         guard descriptor >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor,
                                                                eventMask: [.write, .rename, .delete], queue: .main)
@@ -2047,16 +2111,37 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             }
         }
         guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
-        let value = pathField.stringValue.trimmingCharacters(in: .whitespaces)
-        let expanded = (value as NSString).expandingTildeInPath
-        if CloudAddress.isCloud(value) || RsyncCommand.isRemote(value) || RsyncCommand.isDirectory(expanded) || Archives.isInside(expanded) {
-            navigate(to: value)
-            focus()
-        } else {
-            NSSound.beep()
-            pathField.stringValue = path
-        }
+        enterPath(pathField.stringValue.trimmingCharacters(in: .whitespaces))
         return true
+    }
+
+    /// Cesta napísaná do poľa: neexistujúca sa neotvorí (pípnutie a pôvodná cesta v poli).
+    func enterPath(_ value: String) {
+        let expanded = (value as NSString).expandingTildeInPath
+        let refuse = { [weak self] in
+            guard let self else { return }
+            NSSound.beep()
+            self.pathField.stringValue = self.path
+        }
+        let exists = { RsyncCommand.isDirectory(expanded) || Archives.isInside(expanded) }
+        let open = { [weak self] in
+            guard let self else { return }
+            self.navigate(to: value)
+            self.focus()
+        }
+        if CloudAddress.isCloud(value) || RsyncCommand.isRemote(value) { return open() }
+        guard expanded.hasPrefix("/") && PathProbe.isOutside(expanded) else { return exists() ? open() : refuse() }
+        let before = path
+        var number = 0
+        let answer = PathProbe.ask(expanded, exists, late: { [weak self] found in
+            // Neskoré „nič tam nie je“: späť, odkiaľ sa išlo – len ak sa medzitým nenavigovalo inam.
+            guard let self, !found, self.navigationCount == number else { return }
+            self.navigate(to: before)
+            refuse()
+        })
+        if answer == false { return refuse() }
+        open()
+        number = navigationCount
     }
 
     // MARK: - Miesta

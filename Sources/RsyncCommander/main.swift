@@ -1072,6 +1072,7 @@ if (modeFlag("--pane-selftest") != nil) {
           "virtuálny panel: rovnaké názvy z rôznych priečinkov")
     pane.goUp()
     check(!pane.isVirtual && pane.path == base && pane.allNames.sorted() == ["a", "x.txt"], "virtuálny panel: ⌫ späť do priečinka")
+    slowDiskSelftest(base: base, check)
     try? FileManager.default.removeItem(atPath: base)
     // Fronta štartov počas kontroly voľného miesta: poradie, žiadny sa nestratí, rovnaký štart sa ignoruje
     do {
@@ -1129,6 +1130,58 @@ func volumeMenuSelftest(_ check: (Bool, String) -> Void) {
     for _ in 0..<50 { gate.signal() }
     (list.list, list.query, list.mounted) = real
     list.forget()
+}
+
+// Otvorenie priečinka na disku, ktorý neodpovedá (súčasť --pane-selftest).
+func slowDiskSelftest(base: String, _ check: (Bool, String) -> Void) {
+    func spin(_ seconds: Double, until: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !until() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    }
+    let table = [NetworkVolumes.Mount(point: "/", type: "apfs", network: false, source: "a"),
+                 NetworkVolumes.Mount(point: "/System/Volumes/Data", type: "apfs", network: false, source: "b"),
+                 NetworkVolumes.Mount(point: "/Volumes/usb", type: "msdos", network: false, source: "c")]
+    check(!PathProbe.isOutside("/Users/x/a", mounts: table) && !PathProbe.isOutside("/System/Volumes/Data/x", mounts: table)
+            && PathProbe.isOutside("/Volumes/usb/a", mounts: table) && PathProbe.isOutside("/Volumes/USB", mounts: table)
+            && PathProbe.clean("/a//b/./c/../d") == "/a/b/d", "pomalý disk: čo je mimo systémového disku")
+    let slow = base + "/pomaly"
+    for folder in [slow + "/d", base + "/ine"] { try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true) }
+    try? FileManager.default.createSymbolicLink(atPath: base + "/odkaz", withDestinationPath: slow)
+    let real = PathProbe.mounts
+    // Priečinok „pomaly“ sa tvári ako pripojený disk (aj v tvare bez /private).
+    let resolved = realpath(slow, nil).map { pointer -> String in
+        defer { free(pointer) }
+        return String(cString: pointer)
+    } ?? slow
+    PathProbe.mounts = { real() + [NetworkVolumes.Mount(point: resolved, type: "msdos", network: false, source: "t")] }
+    check(PathProbe.isOutside(base + "/odkaz/d") && !PathProbe.isOutside(base + "/ine"), "pomalý disk: rozpozná sa aj cez odkaz")
+    let gate = DispatchSemaphore(value: 0)
+    PathProbe.beforeAnswer = { _ in gate.wait() }
+    let pane = FilePane(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    pane.navigate(to: base + "/ine")
+    var started = Date()
+    pane.navigate(to: slow + "/d")
+    check(Date().timeIntervalSince(started) < 2 && pane.path.hasSuffix("/pomaly/d") && pane.selftestWatchedPath.isEmpty,
+          "pomalý disk: otvorenie nezastaví okno")
+    pane.navigate(to: base + "/ine")
+    let here = pane.path
+    for _ in 0..<10 { gate.signal() }
+    spin(0.5) { false }
+    check(pane.path == here && pane.selftestWatchedPath == here, "pomalý disk: neskorá odpoveď nepohne neskoršou navigáciou \(pane.selftestWatchedPath)")
+    while gate.wait(timeout: .now()) == .success {}
+    started = Date()
+    pane.enterPath(slow + "/nie-je")
+    check(Date().timeIntervalSince(started) < 3 && pane.path.hasSuffix("/nie-je"), "pomalý disk: napísaná cesta nezastaví okno")
+    for _ in 0..<10 { gate.signal() }
+    spin(2) { pane.path == here }
+    check(pane.path == here, "pomalý disk: neexistujúci priečinok po odpovedi vráti späť \(pane.path)")
+    PathProbe.beforeAnswer = nil
+    pane.enterPath(slow + "/nie-je")
+    check(pane.path == here, "pomalý disk: keď disk odpovie, neexistujúci priečinok sa neotvorí")
+    pane.enterPath(slow + "/d")
+    spin(1) { pane.selftestWatchedPath == pane.path }
+    check(pane.path.hasSuffix("/pomaly/d") && pane.selftestWatchedPath == pane.path, "pomalý disk: bežný pripojený disk sa otvorí a sleduje")
+    PathProbe.mounts = real
 }
 
 // Okno Informácie: práva, text z ffprobe (aj nepriateľský), odhad Quick Look, počítanie priečinka: --info-selftest
