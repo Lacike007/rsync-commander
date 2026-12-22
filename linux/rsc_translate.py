@@ -809,17 +809,14 @@ def ollama_probe(port: int = DEFAULT_PORT, timeout: float | None = None) -> str:
 # -- zámok medzi procesmi: kto Ollamu používa (okno appky, `rscc`, `rscc translate-serve`)
 
 def ollama_lock_folder() -> str:
-    """Súkromný priečinok zámkov tohto používateľa (rovnaký pre okno aj `rscc`; prenosná verzia ho má pri sebe)."""
-    import rsc_paths
-    portable = rsc_paths.folder("cache")
-    if portable:
-        return os.path.join(str(portable), "locks")
+    """Súkromný priečinok zámkov tohto používateľa: rovnaký pre okno, `rscc` aj prenosnú verziu (prázdne súbory, žiadne dáta)
+    a mimo priečinkov vyrovnávacej pamäte, ktoré čistiace programy mažú."""
     home = os.path.expanduser("~")
     if os.name == "nt":
         return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local"), "Rsync Commander", "locks")
     if sys.platform == "darwin":
-        return os.path.join(home, "Library", "Caches", "RsyncCommander", "locks")
-    return os.path.join(home, ".cache", "rsync-commander", "locks")
+        return os.path.join(home, "Library", "Application Support", "RsyncCommander", "locks")
+    return os.path.join(home, ".local", "state", "rsync-commander", "locks")
 
 
 def ollama_lock_path(port: int, folder: str | None = None) -> str | None:
@@ -870,28 +867,39 @@ def _windows_lock(descriptor: int, exclusive: bool | None) -> bool:
 
 def _take_lock(path: str, exclusive: bool) -> int | None:
     """Jeden pokus o zámok bez čakania: deskriptor (zámok drží, kým je otvorený), alebo None (drží ho niekto iný).
-    OSError = zamykanie tu nefunguje. Deskriptor nededí žiadny potomok (O_CLOEXEC / O_NOINHERIT)."""
+    OSError = zamykanie tu nefunguje. Deskriptor nededí žiadny potomok (O_CLOEXEC / O_NOINHERIT). Keď medzi otvorením a
+    zamknutím niekto súbor zmazal alebo vymenil, zamkne sa ten, ktorý je na ceste teraz."""
     flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOINHERIT", 0)
-    descriptor = os.open(path, flags, 0o600)
-    try:
-        info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode) or (os.name != "nt" and info.st_uid != os.getuid()):
-            raise OSError("not our lock file")
-        if os.name == "nt":
-            if _windows_lock(descriptor, exclusive):
-                return descriptor
-        else:
-            import fcntl
-            try:
-                fcntl.flock(descriptor, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
-                return descriptor
-            except BlockingIOError:
-                pass
-    except BaseException:
+    for _ in range(5):
+        descriptor = os.open(path, flags, 0o600)
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or (os.name != "nt" and info.st_uid != os.getuid()):
+                raise OSError("not our lock file")
+            if os.name == "nt":   # otvorený súbor sa vo Windowse zmazať nedá
+                if _windows_lock(descriptor, exclusive):
+                    return descriptor
+            else:
+                import fcntl
+                try:
+                    fcntl.flock(descriptor, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    pass
+                else:
+                    try:
+                        same = os.path.samestat(info, os.lstat(path))
+                    except FileNotFoundError:
+                        same = False
+                    if same:
+                        return descriptor
+                    os.close(descriptor)
+                    continue
+        except BaseException:
+            os.close(descriptor)
+            raise
         os.close(descriptor)
-        raise
-    os.close(descriptor)
-    return None
+        return None
+    raise OSError("lock file keeps changing")
 
 
 def _drop_lock(descriptor: int | None) -> None:
@@ -912,6 +920,19 @@ def _drop_lock(descriptor: int | None) -> None:
 _GUARD_CODE = """
 import fcntl, os, signal, sys, time
 lock, grace = sys.argv[1], float(sys.argv[2])
+descriptor = -1
+def reopen():
+    global descriptor
+    if descriptor >= 0:
+        os.close(descriptor)
+        descriptor = -1
+    try:
+        os.makedirs(os.path.dirname(lock), 0o700, exist_ok=True)
+        descriptor = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    except OSError:
+        pass
+if lock:
+    reopen()
 line = sys.stdin.readline().strip()
 if not line.isdigit() or int(line) < 2:
     sys.exit(0)
@@ -926,16 +947,16 @@ def alive():
     except OSError:
         pass
     return True
-descriptor = -1
-if lock:
-    try:
-        descriptor = os.open(lock, os.O_RDWR | os.O_NOFOLLOW)
-    except OSError:
-        pass
 while descriptor >= 0:
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        break
+        try:
+            same = os.path.samestat(os.fstat(descriptor), os.lstat(lock))
+        except OSError:
+            same = False
+        if same:
+            break
+        reopen()   # súbor niekto zmazal alebo vymenil: kto prišiel potom, drží zámok na novom
     except BlockingIOError:
         if not alive():
             sys.exit(0)
@@ -1272,8 +1293,9 @@ class OllamaHost:
         try:
             try:
                 guard = _start_guard(ollama_lock_path(self.port, self.lock_folder), self.kill_grace)
-                if guard is None and os.name != "nt":
-                    argv = _death_prefix() + argv   # bez strážcu aspoň ochrana jadra (Linux)
+                if guard is None and os.name != "nt" and ollama_lock_path(self.port, self.lock_folder) is None:
+                    # Bez strážcu aj bez zámku aspoň ochrana jadra (Linux). So zámkom nie: zabila by server aj pod rukami inému.
+                    argv = _death_prefix() + argv
                 process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=os.path.expanduser("~"), **kwargs)
             except (OSError, ValueError) as error:
                 box["error"] = error
@@ -1443,13 +1465,19 @@ class OllamaHost:
             thread.join(10)
         self.state = "external"
 
+    def _guarded(self) -> bool:
+        guard = self.guard
+        return guard is not None and guard.poll() is None
+
     def _stop_or_leave(self, waiting: Callable[[], None] | None = None) -> str:
-        """„stopped“ (zastavená), „left“ (používa ju iný proces, ostáva bežať) alebo „none“ (nie je naša). `waiting`: bez strážcu
-        (Windows) sa na ostatných počká a pred čakaním sa zavolá."""
+        """„stopped“ (zastavená), „left“ (používa ju iný proces; po poslednom ju zastaví strážca), „running“ (používa ju iný
+        proces a ostane bežať) alebo „none“ (nie je naša). `waiting`: bez strážcu (Windows) sa na ostatných počká a pred
+        čakaním sa zavolá."""
         if not self.ours:
             return "none"
         taken = self._take_exclusive()
-        if taken is None and waiting is not None and self.guard is None:
+        guarded = self._guarded()
+        if taken is None and waiting is not None and not guarded:
             waiting()
             try:
                 while taken is None and self._child_alive():
@@ -1460,7 +1488,7 @@ class OllamaHost:
                 raise
         if taken is None and self._child_alive():
             self._leave_running()
-            return "left"
+            return "left" if guarded else "running"
         try:
             self._stop_ours()
         finally:
@@ -2207,68 +2235,104 @@ def _tag_kind(tag: str) -> tuple[str, str] | None:
     return ("close" if found.group(1) else "open"), found.group(2).lower()
 
 
-def _tag_pairs(text: str) -> tuple[list, dict]:
-    """Formátovacie značky textu a dvojice otváracia ↔ zatváracia (indexy v zozname, obojsmerne)."""
-    tags = [(m, kind) for m in TAG_RE.finditer(text) if (kind := _tag_kind(m.group(0)))]
+def _strip_formatting(text: str) -> str:
+    text = TAG_RE.sub(lambda m: "" if _tag_kind(m.group(0)) else m.group(0), text)
+    return "\n".join(re.sub(r" {2,}", " ", line).strip() for line in text.split("\n"))
+
+
+MAX_FRAMED_TAGS = 64   # viac značiek v jednom úseku nie je formátovanie, ktoré sa oplatí vracať: úsek sa berie tak, ako je
+
+
+def _tags(text: str) -> tuple[list, dict]:
+    """Formátovacie značky textu ako (začiatok, koniec, druh, meno), najviac MAX_FRAMED_TAGS + 1, a dvojice otváracia ↔
+    zatváracia (indexy, obojsmerne)."""
+    tags: list = []
+    for match in TAG_RE.finditer(text):
+        if kind := _tag_kind(match.group(0)):
+            tags.append((match.start(), match.end(), *kind))
+            if len(tags) > MAX_FRAMED_TAGS:
+                break
     pairs: dict[int, int] = {}
     stack: list[int] = []
-    for index, (_match, (kind, name)) in enumerate(tags):
+    for index, (_start, _end, kind, name) in enumerate(tags):
         if kind == "open":
             stack.append(index)
         elif kind == "close":
             for depth in range(len(stack) - 1, -1, -1):
-                if tags[stack[depth]][1][1] == name:
+                if tags[stack[depth]][3] == name:
                     pairs[index], pairs[stack[depth]] = stack[depth], index
                     del stack[depth:]
                     break
     return tags, pairs
 
 
-def _peel(text: str) -> tuple[str, str, str]:
-    """(začiatok, jadro, koniec): značky, ktoré obaľujú celý text. Keď by v jadre nič neostalo, neodoberie sa nič."""
-    head, core, tail = "", text, ""
-    while True:
-        tags, pairs = _tag_pairs(core)
-        if not tags:
-            break
-        first, (first_kind, _) = tags[0]
-        last, (last_kind, _) = tags[-1]
-        leads, trails = not core[:first.start()].strip(), not core[last.end():].strip()
-        if leads and (first_kind in ("override", "single") or (first_kind == "open" and 0 not in pairs)):
-            head, core = head + core[:first.end()], core[first.end():]
-        elif leads and trails and first_kind == "open" and pairs.get(0) == len(tags) - 1:
-            head, core, tail = head + core[:first.end()], core[first.end():last.start()], core[last.start():] + tail
-        elif trails and (last_kind in ("override", "single") or (last_kind == "close" and len(tags) - 1 not in pairs)):
-            core, tail = core[:last.start()], core[last.start():] + tail
+def _strip_ends(text: str, low: int, high: int) -> tuple[int, int]:
+    while low < high and text[low].isspace():
+        low += 1
+    while high > low and text[high - 1].isspace():
+        high -= 1
+    return low, high
+
+
+def _peel(text: str, low: int, high: int, tags: list, pairs: dict, i: int, j: int) -> tuple[int, int]:
+    """Hranice jadra v text[low:high] (jeho značky sú tags[i:j]) po odobratí tých, ktoré obaľujú celý text. Keď by v jadre
+    nič neostalo, neodoberie sa nič. Pracuje len s indexami, text sa nekopíruje ani nerozoberá znova."""
+    first, last = _strip_ends(text, low, high)
+    while i < j:
+        start, end, first_kind, _ = tags[i]
+        last_start, last_end, last_kind, _ = tags[j - 1]
+        leads, trails = start <= first, last_end >= last
+        if leads and (first_kind in ("override", "single") or (first_kind == "open" and i not in pairs)):
+            first, last = _strip_ends(text, end, last)
+            i += 1
+        elif leads and trails and first_kind == "open" and pairs.get(i) == j - 1:
+            first, last = _strip_ends(text, end, last_start)
+            i, j = i + 1, j - 1
+        elif trails and (last_kind in ("override", "single") or (last_kind == "close" and j - 1 not in pairs)):
+            first, last = _strip_ends(text, first, last_start)
+            j -= 1
         else:
             break
-    inner = core.strip()
-    if not inner:
-        return "", text, ""
-    start = core.index(inner)
-    return head + core[:start], inner, core[start + len(inner):] + tail
+    return (first, last) if first < last else (low, high)
 
 
 class _Frame:
     """Titulok rozdelený na značky okolo (celého titulku a jednotlivých riadkov) a text, ktorý ide do modelu."""
 
     def __init__(self, segment: str) -> None:
-        self.head, body, self.tail = _peel(segment)
-        lines = body.split("\n")
-        tags, pairs = _tag_pairs(body)
-        across = any(a < b and "\n" in body[tags[a][0].end():tags[b][0].start()] for a, b in pairs.items())
-        parts = [("", line, "") if across else _peel(line) for line in lines]
-        self.lines = [(head, tail) for head, _core, tail in parts]
-        self.core = "\n".join(core for _head, core, _tail in parts)
+        tags, pairs = _tags(segment)
+        if len(tags) > MAX_FRAMED_TAGS:
+            self.head = self.tail = ""
+            self.core, self.lines = segment, [("", "")] * (segment.count("\n") + 1)
+            return
+        start, end = _peel(segment, 0, len(segment), tags, pairs, 0, len(tags))
+        self.head, self.tail = segment[:start], segment[end:]
+        spans: list = []   # (začiatok riadka, koniec, prvá značka, za poslednou)
+        line_of: dict[int, int] = {}
+        index = next((n for n, tag in enumerate(tags) if tag[0] >= start), len(tags))
+        low = start
+        for line in segment[start:end].split("\n"):
+            high, first = low + len(line), index
+            while index < len(tags) and tags[index][0] < high:
+                line_of[index] = len(spans)
+                index += 1
+            spans.append((low, high, first, index))
+            low = high + 1
+        across = any(a < b and a in line_of and b in line_of and line_of[a] != line_of[b] for a, b in pairs.items())
+        self.lines, cores = [], []
+        for low, high, first, after in spans:
+            inner = (low, high) if across else _peel(segment, low, high, tags, pairs, first, after)
+            self.lines.append((segment[low:inner[0]], segment[inner[1]:high]))
+            cores.append(segment[inner[0]:inner[1]])
+        self.core = "\n".join(cores)
 
     def plain(self) -> str:
         """Jadro bez formátovacích značiek aj vnútri viet (druhý pokus)."""
-        text = TAG_RE.sub(lambda m: "" if _tag_kind(m.group(0)) else m.group(0), self.core)
-        return "\n".join(re.sub(r" {2,}", " ", line).strip() for line in text.split("\n"))
+        return _strip_formatting(self.core)
 
     def positions(self) -> str:
         """Značky polohy zvnútra textu (pri preklade bez značiek sa presunú na začiatok)."""
-        return "".join(_POSITION_TAG.findall(self.core))
+        return "".join(t for t in TAG_RE.findall(self.core) if _POSITION_TAG.fullmatch(t))
 
     def join(self, text: str, force: bool = False) -> tuple[str | None, bool, bool]:
         """(výsledok, má menej značiek než zdroj, formátovanie sa stratilo); výsledok None = riadky sa nedajú priradiť."""
@@ -2280,7 +2344,7 @@ class _Frame:
             elif len(set(self.lines)) == 1:   # každý riadok rovnako (napr. kurzíva): obalí sa celý preklad
                 text, fewer = self.lines[0][0] + text + self.lines[0][1], True
             elif force:
-                text = "".join(_POSITION_TAG.findall("".join(head for head, _ in self.lines))) + text
+                text = "".join(t for head, _ in self.lines for t in TAG_RE.findall(head) if _POSITION_TAG.fullmatch(t)) + text
                 fewer = lost = True
             else:
                 return None, False, False
@@ -2512,6 +2576,7 @@ class Job:
             raise TranslateError(T("Slovník: najviac %d položiek.") % GLOSSARY_MAX)
         self.glossary = dict(glossary) if glossary else None
         self.warning: str | None = None
+        self._frames: dict = {}
         self._run_chars = self._run_count = 0
         self._run_secs = 0.0
         if tone not in (None, "formal", "informal"):
@@ -2658,10 +2723,12 @@ class Job:
         = druhý pokus, vtedy sa posiela text aj bez značiek vnútri viet."""
         segments, done = self.state["segments"], self.state["translations"]
         previous = (segments[i - 1], done[i - 1]) if i > 0 and done[i - 1] is not None else None
-        frame = _Frame(segments[i]) if self.doc_multiline else None
+        frame = None
+        if self.doc_multiline:   # rozdelenie úseku sa pre druhý pokus nerobí znova
+            frame = self._frames.get(i) or self._frames.setdefault(i, _Frame(segments[i]))
         text = segments[i] if frame is None else frame.plain() if second else frame.core
         if frame is not None and previous is not None:
-            previous = tuple(_Frame(part).plain() for part in previous)
+            previous = tuple(_strip_formatting(part) for part in previous)
         model = self.state["model"]
         family = model_family(model)
         system, user = build_request(family, text, (self.code, self.target_name), self.source, self.state["tone"],
@@ -2755,7 +2822,7 @@ class Job:
         self.warning = None
         judged = [(s, t) for s, t in zip(self.state["segments"], self.state["translations"])
                   if len(s.split()) > 3 and _has_letters(s)]
-        bare = (lambda text: _Frame(text).plain()) if self.doc_multiline else (lambda text: text)   # aj bez značiek je to nepreložené
+        bare = _strip_formatting if self.doc_multiline else (lambda text: text)   # aj bez značiek je to nepreložené
         same = sum(1 for s, t in judged if t is not None and bare(t).strip() == bare(s).strip())
         if judged and same > UNCHANGED_SHARE * len(judged):
             self.warning = T("Model vrátil %d z %d úsekov nezmenených; preklad môže byť neúplný (skúste iný model alebo zadajte zdrojový jazyk).") % (same, len(judged))

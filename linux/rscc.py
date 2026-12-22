@@ -5559,10 +5559,12 @@ def translate_ollama_auto(given=None) -> bool:
     return True
 
 
-def translate_ollama_hold(engine):
-    """Zabezpečí bežiacu Ollamu (spustí ju, ak treba; jeden riadok na stderr pri spustení a zastavení). Vráti (host, poslucháč).
+def translate_ollama_hold(engine, auto: bool = True):
+    """Zabezpečí bežiacu Ollamu (spustí ju, ak treba a `auto`; jeden riadok na stderr pri spustení a zastavení). Vráti (host, poslucháč).
     Jeden zámok na celé volanie (všetky súbory): po každom súbore sa Ollama nereštartuje. SIGTERM počas štartu je KeyboardInterrupt
-    (cmd_translate ho nastavil skôr): acquire aj tu po sebe nechajú zastavený proces."""
+    (cmd_translate ho nastavil skôr): acquire aj tu po sebe nechajú zastavený proces.
+    Zámok sa berie aj pri vypnutom spúšťaní, aby bežiacu Ollamu jej majiteľ nezastavil pod týmto prekladom; keď nebeží, vráti
+    None a chybu ohlási stav (`engine.status`) ako doteraz."""
     host = translate_host(engine)
 
     def note(state: str) -> None:
@@ -5573,9 +5575,11 @@ def translate_ollama_hold(engine):
         sys.stderr.flush()
     host.add_listener(note)
     try:
-        host.acquire(None, True)
-    except BaseException:
+        host.acquire(None, auto)
+    except BaseException as error:
         host.remove_listener(note)
+        if not auto and isinstance(error, engine.OllamaDown):
+            return None
         host.finish()
         raise
     return host, note
@@ -5592,8 +5596,7 @@ def translate_ollama_drop(held) -> None:
         sys.stderr.flush()
     host.release()
     if host.finish(waiting) == "left":
-        if os.name != "nt":   # Windows: sem sa dostane len po Ctrl+C
-            sys.stderr.write(safe(T("Ollamu ešte používa iný preklad; zastaví sa, keď skončí.")) + "\n")
+        sys.stderr.write(safe(T("Ollamu ešte používa iný preklad; zastaví sa, keď skončí.")) + "\n")
     host.remove_listener(note)
 
 
@@ -5685,15 +5688,15 @@ def cmd_translate_main(args: list[str]) -> int:
                 results.append({"file": path, "ok": False, "error": str(error)})
         return result_lines("translate", results, as_json)
     held = None
-    if not options.get("--no-start-ollama") and translate_ollama_auto():   # Ollamu spustíme na čas prekladu a potom zastavíme (len ak sme ju spustili my)
-        try:
-            held = translate_ollama_hold(engine)
-        except engine.OllamaDown as error:
-            fail(str(error))
-            return EXIT_CONNECTION
-        except engine.TranslateError as error:
-            fail(str(error))
-            return EXIT_FAILED
+    auto = not options.get("--no-start-ollama") and translate_ollama_auto()
+    try:   # Ollamu spustíme na čas prekladu a potom zastavíme (len ak sme ju spustili my); bežiacu si len podržíme
+        held = translate_ollama_hold(engine, auto)
+    except engine.OllamaDown as error:
+        fail(str(error))
+        return EXIT_CONNECTION
+    except engine.TranslateError as error:
+        fail(str(error))
+        return EXIT_FAILED
     try:
         info = engine.status(model=last("--model"))
         if info["state"] != "ready":
@@ -6133,14 +6136,15 @@ class TranslateServe(CastServe):
         self.worker.start()
 
     def work(self, path, *rest) -> None:
-        """Úloha s Ollamou: ak treba, ju spustí na čas úlohy (a po nej uvoľní; zastaví sa len taká, čo sme spustili my)."""
+        """Úloha s Ollamou: drží ju po celý čas (ak treba a smie, najprv ju spustí), aby ju iný proces nezastavil pod rukami;
+        po úlohe ju uvoľní (zastaví sa len taká, čo sme spustili my). Pri vypnutom spúšťaní chybu „nebeží“ ohlási sám preklad."""
         leased = False
         try:
-            if self.job_auto:
-                try:
-                    self.host.acquire(self.cancel, True)
-                    leased = True
-                except Exception as problem:   # noqa: BLE001 – ukáže sa ako udalosť „failed“
+            try:
+                self.host.acquire(self.cancel, self.job_auto)
+                leased = True
+            except Exception as problem:   # noqa: BLE001 – ukáže sa ako udalosť „failed“
+                if self.job_auto or not isinstance(problem, self.engine.OllamaDown):
                     text = str(problem) if isinstance(problem, self.engine.TranslateError) else f"{type(problem).__name__}: {problem}"
                     self.emit({"event": "failed", "path": path, "cancelled": isinstance(problem, self.engine.Cancelled), "message": text[:300],
                                "saved": None, "missing_tool": False})

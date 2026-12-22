@@ -269,7 +269,8 @@ Linux packages to install.
 transfer logs, temporary copies made while editing and speech models are kept in the `data` folder next to the
 program; nothing is written to the user profile or, on Windows, to the registry. Only a tiny helper for SSH
 passwords (and, when the stick cannot run programs, a copy of the engine) goes to the private temporary folder of your
-session. Delete `portable.txt` and the program behaves like a normal installation. **Settings → Security** shows the
+session. When you translate files with Ollama, an empty lock file (no data) is also created in your profile, so that a
+portable and an installed copy do not stop each other's Ollama. Delete `portable.txt` and the program behaves like a normal installation. **Settings → Security** shows the
 data folder and can delete the logs of finished transfers whenever the app closes (they contain file and server names).
 
 **Limits:**

@@ -259,7 +259,8 @@ balíky, ktoré treba doinštalovať na Linuxe.
 **Kam idú dáta:** súbor `portable.txt` vedľa programu zapne prenosný režim. Nastavenia, obľúbené, logy prenosov,
 dočasné kópie pri úprave súborov a modely na prepis reči ostávajú v priečinku `data` vedľa programu; do profilu
 používateľa ani (na Windowse) do registra sa nezapíše nič. Len malý pomocník pre heslá SSH (a, keď kľúč nevie spúšťať
-programy, kópia jadra) ide do súkromného dočasného priečinka relácie. Zmažte `portable.txt` a program sa správa ako
+programy, kópia jadra) ide do súkromného dočasného priečinka relácie. Keď prekladáte súbory cez Ollamu, v profile
+vznikne ešte prázdny súbor zámku (bez dát), aby si prenosná a nainštalovaná verzia Ollamu navzájom nezastavili. Zmažte `portable.txt` a program sa správa ako
 bežná inštalácia. **Nastavenia → Zabezpečenie** ukážu priečinok s dátami a vedia pri zatvorení appky zmazať logy
 dokončených prenosov (obsahujú názvy súborov a serverov).
 

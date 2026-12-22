@@ -2706,6 +2706,53 @@ else:
     check(not alive(pid_cli) and cli_proc.returncode != 0, f"rscc translate: SIGTERM počas štartu Ollamy ju po sebe nenechá bežať (kód {cli_proc.returncode})")
     set_mode("")
 
+    # `--no-start-ollama` drží zámok: majiteľ (iný proces) server pod ním nezastaví
+    chat_fake = fake_bin / "ollama-chat"
+    chat_fake.write_text("""#!%s
+import http.server, json, os, sys, time
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def send(self, value):
+        data = json.dumps(value).encode()
+        self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def do_GET(self):
+        self.send({"version": "0.0.fake"} if self.path == "/api/version" else {"models": [{"name": "translategemma:4b"}]})
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/show":
+            return self.send({"details": {}})
+        time.sleep(7 if "pomaly" in body["messages"][-1]["content"] else 2)
+        self.send({"message": {"role": "assistant", "content": "done"}})
+host, _, port = os.environ["OLLAMA_HOST"].rpartition(":")
+http.server.ThreadingHTTPServer((host, int(port)), H).serve_forever()
+""" % sys.executable)
+    chat_fake.chmod(0o755)
+    port = free_port()
+    env = dict(os.environ, RSCC_TRANSLATE_PORT=str(port), RSC_TEST_OLLAMA=str(chat_fake), RSC_TEST_OLLAMA_GRACE="1",
+               RSC_TEST_OLLAMA_LOGS=str(oll / "two-logs"), RSYNCCOMMANDER_LANG="en")
+    (oll / "a.txt").write_text("rychly text\n")
+    (oll / "b.txt").write_text("pomaly text\n")
+    translate_cmd = [sys.executable, str(Path(rt.__file__).resolve().parent / "rscc.py"), "translate"]
+    proc_a = _subprocess.Popen(translate_cmd + [str(oll / "a.txt"), "--to", "en"], env=env, stdout=_subprocess.PIPE, stderr=_subprocess.PIPE, text=True)
+    end = time.time() + 40
+    while rt.ollama_probe(port) != "ollama" and time.time() < end:
+        time.sleep(0.05)
+    proc_b = _subprocess.Popen(translate_cmd + [str(oll / "b.txt"), "--to", "en", "--no-start-ollama"], env=env,
+                               stdout=_subprocess.PIPE, stderr=_subprocess.PIPE, text=True)
+    out_a, err_a = proc_a.communicate(timeout=90)
+    alive_after_a = proc_b.poll() is None and rt.ollama_probe(port) == "ollama"
+    out_b, err_b = proc_b.communicate(timeout=90)
+    check(proc_a.returncode == 0 and proc_b.returncode == 0 and alive_after_a and (oll / "b (en).txt").read_text() == "done\n",
+          f"--no-start-ollama: oba preklady uspejú, majiteľ server pod druhým nezastaví ({proc_a.returncode}, {proc_b.returncode}, {err_b[-200:]})")
+    end = time.time() + 15
+    while rt.ollama_probe(port) != "absent" and time.time() < end:
+        time.sleep(0.2)
+    check(rt.ollama_probe(port) == "absent", "--no-start-ollama: po poslednom sa server zastaví")
+    (oll / "c.txt").write_text("text\n")
+    proc_c = _subprocess.run(translate_cmd + [str(oll / "c.txt"), "--to", "en", "--no-start-ollama"], env=env, capture_output=True, text=True, timeout=60)
+    check(proc_c.returncode == rscc.EXIT_CONNECTION and "Ollama is not running" in proc_c.stderr and rt.ollama_probe(port) == "absent",
+          f"--no-start-ollama: keď nebeží, rovnaká chyba ako doteraz a nič sa nespustí ({proc_c.returncode})")
+
     # nastavenie: predvolene zapnuté, vypnutie z nastavení aj z požiadavky
     rscc.Settings._cache = {}
     check(rscc.translate_ollama_auto() is True and rscc.translate_ollama_auto(False) is False, "nastavenie: spúšťanie Ollamy je predvolene zapnuté, požiadavka má prednosť")
@@ -2898,7 +2945,7 @@ pid_left = int((flaky / "pid").read_text())
 owner.release()
 left = owner.shutdown()
 time.sleep(1.5)
-check(left == "left" and rt.ollama_probe(port) == "ollama" and not owner.ours, f"M1: končiaci majiteľ nezabije Ollamu pod rukami druhému ({left})")
+check(left == ("running" if os.name == "nt" else "left") and rt.ollama_probe(port) == "ollama" and not owner.ours, f"M1: končiaci majiteľ nezabije Ollamu pod rukami druhému ({left})")
 other.release()
 if os.name == "nt":
     _subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid_left)], capture_output=True)
@@ -3002,6 +3049,98 @@ if os.name != "nt":
     check(rt.ollama_probe(port) == "ollama", "L1: po zabití majiteľa ju strážca nechá, kým ju iný používa")
     user.release()
     check(gone(port), "L1: a po poslednom ju ukončí")
+
+# prenosná verzia používa to isté miesto ako nainštalovaná
+import rsc_paths as _paths  # noqa: E402
+usual = rt.ollama_lock_folder()
+real_folder = _paths.folder
+_paths.folder = lambda kind: flaky / "portable-data" / kind
+try:
+    check(rt.ollama_lock_folder() == usual and usual.startswith(str(oll / "home")) and "ache" not in usual,
+          "zámok prenosnej verzie je na rovnakom mieste v profile, nie vo vyrovnávacej pamäti")
+finally:
+    _paths.folder = real_folder
+
+# bez strážcu (POSIX): žiadne tvrdenie o neskoršom zastavení a žiadne pdeathsig, kým sa dá zamykať
+real_guard, real_prefix = rt._start_guard, rt._death_prefix
+prefixed: list = []
+rt._death_prefix = lambda: prefixed.append(1) or []
+rt._start_guard = lambda *args: None
+try:
+    fake_setting()
+    port = spare_port()
+    owner, other = py_host(port), py_host(port)
+    owner.acquire(None, True)
+    other.acquire(None, True)
+    pid_left = int((flaky / "pid").read_text())
+    owner.release()
+    result = owner.shutdown()
+    check(result == "running" and not prefixed and rt.ollama_probe(port) == "ollama",
+          f"bez strážcu: server ostane bežať, netvrdí sa, že sa zastaví, a setpriv sa nepoužije ({result})")
+    other.release()
+    if os.name == "nt":
+        _subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid_left)], capture_output=True)
+    else:
+        os.kill(pid_left, _signal.SIGKILL)
+    check(gone(port), "bez strážcu: test po sebe server ukončí")
+    if os.name != "nt":
+        host = py_host(spare_port(), lock_folder=str(flaky / "not-a-folder"))
+        host.acquire(None, True)
+        check(prefixed == [1], "bez strážcu aj bez zámku ostáva ochrana jadra ako predtým")
+        host.release()
+        host.shutdown()
+finally:
+    rt._start_guard, rt._death_prefix = real_guard, real_prefix
+
+if os.name != "nt":
+    # strážca, ktorý zomrel, sa za strážcu nepočíta: čaká sa na druhého
+    fake_setting()
+    port = spare_port()
+    owner, other = py_host(port), py_host(port)
+    owner.acquire(None, True)
+    other.acquire(None, True)
+    owner.guard.kill()
+    owner.guard.wait()
+    owner.release()
+    waits = []
+    threading.Timer(1.5, other.release).start()
+    result = owner.finish(lambda: waits.append(1))
+    check(result == "stopped" and waits == [1] and gone(port), f"mŕtvy strážca: počká sa na druhého a zastaví sa ({result})")
+
+    # zmazaný súbor zámku (čistiaci program)
+    fake_setting()
+    port = spare_port()
+    owner_proc, _mode = holder(port)
+    early, late = py_host(port), py_host(port)
+    early.acquire(None, True)
+    os.unlink(rt.ollama_lock_path(port))
+    late.acquire(None, True)   # zamyká už nový súbor
+    owner_proc.kill()
+    owner_proc.wait()
+    time.sleep(1.5)
+    check(rt.ollama_probe(port) == "ollama", "zmazaný zámok: strážca drží pôvodný súbor a server nezabije pod starším držiteľom")
+    early.release()
+    time.sleep(1.5)
+    check(rt.ollama_probe(port) == "ollama", "zmazaný zámok: ani pod tým, kto zamkol nový súbor")
+    late.release()
+    check(gone(port), "zmazaný zámok: po poslednom sa server ukončí")
+    # súbor vymenený medzi otvorením a zamknutím: zamkne sa ten, ktorý je na ceste
+    lock_file = rt.ollama_lock_path(spare_port())
+    real_open, swaps = os.open, []
+
+    def open_then_remove(path, *args, **kwargs):
+        descriptor = real_open(path, *args, **kwargs)
+        if path == lock_file and not swaps:
+            swaps.append(1)
+            os.unlink(path)
+        return descriptor
+    rt.os.open = open_then_remove
+    try:
+        taken = rt._take_lock(lock_file, False)
+    finally:
+        rt.os.open = real_open
+    check(swaps == [1] and os.path.samestat(os.fstat(taken), os.stat(lock_file)), "vymenený súbor zámku: zamkne sa aktuálny")
+    rt._drop_lock(taken)
 
 # M2: koniec appky počas spúšťania
 fake_setting(listen_after=30)
@@ -3134,6 +3273,22 @@ rscc.__file__ = real_file
 check(frozen_hooks is None and installed == [None, None, None], "L3: zabalený program, appka ani balík testovacie premenné nečítajú")
 for key, value in saved_hooks.items():
     os.environ.pop(key, None) if value is None else os.environ.update({key: value})
+
+# ---------------------------------------------------------------- tisíce značiek v jednom titulku
+huge = {"otváracie": "<b>" * 66000 + "slovo", "zatváracie": "slovo" + "</i>" * 50000, "polohy": "{\\an8}" * 33000 + "slovo",
+        "nezavreté": "{\\" + "an1" * 66000, "riadky": "<i>a\n" * 40000, "veľa párov": "<i><b>" * 16000 + "x" + "</b></i>" * 16000}
+for label, cue in huge.items():
+    began = time.monotonic()
+    frame = rt._Frame(cue)
+    frame.plain()
+    frame.positions()
+    frame.join(frame.core, force=True)
+    took = time.monotonic() - began
+    check(took < 0.5 and frame.core == cue, f"značky: {len(cue) // 1000} kB titulok ({label}) za {took:.2f} s")
+many = "<b>" * 64 + "x" + "</b>" * 64   # nad hranicou sa nerámuje
+check(rt._Frame(many).core == many and rt._Frame("<b>" * 32 + "x" + "</b>" * 32).core == "x", "značky: do 64 sa odoberú, nad 64 sa úsek berie tak, ako je")
+long_frame = rt._Frame("<i>" + "slovo " * 40000 + "</i>")
+check(long_frame.head == "<i>" and long_frame.core.startswith("slovo") and long_frame.tail.endswith("</i>"), "značky: dlhý titulok sa rámuje správne")
 
 # ---------------------------------------------------------------- formátovacie značky v titulkoch (translategemma ich mení)
 tagdir = folder("tags")

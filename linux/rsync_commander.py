@@ -22969,23 +22969,24 @@ def translate_ollama_note() -> str:
 def translate_one(path: str, options: dict, report, cancel) -> dict:
     """Preloží jeden súbor s Ollamou, ktorú podľa potreby spustí appka na čas úlohy (a po nej uvoľní; zastaví sa len tá, čo spustila sama)."""
     host = rsc_translate.ollama_host()
+    auto = translate_ollama_auto()
     leased = False
     try:
-        if translate_ollama_auto():
-            def note(state: str) -> None:
-                if state == "starting":
-                    report(0, T("Spúšťam Ollamu na čas prekladu…"))
-            host.add_listener(note)
-            try:
-                host.acquire(cancel, True)
-                leased = True
-            except Exception as problem:  # noqa: BLE001 – ukáže sa ako text
+        def note(state: str) -> None:
+            if state == "starting":
+                report(0, T("Spúšťam Ollamu na čas prekladu…"))
+        host.add_listener(note)
+        try:
+            host.acquire(cancel, auto)   # aj pri vypnutom spúšťaní: bežiacu Ollamu jej majiteľ nesmie zastaviť pod rukami
+            leased = True
+        except Exception as problem:  # noqa: BLE001 – ukáže sa ako text
+            if auto or not isinstance(problem, rsc_translate.OllamaDown):   # vypnuté spúšťanie a nebeží: ohlási to preklad
                 cancelled = isinstance(problem, rsc_translate.Cancelled)
                 return {"ok": False, "cancelled": cancelled, "paths": [], "warnings": [], "error": "" if cancelled else
                         (str(problem) if isinstance(problem, rsc_translate.TranslateError) else f"{type(problem).__name__}: {problem}"),
                         **({"text": T("Zrušené – nedokončený súbor sa zmazal")} if cancelled else {})}
-            finally:
-                host.remove_listener(note)
+        finally:
+            host.remove_listener(note)
         return translate_one_job(path, options, report, cancel)
     finally:
         if leased:
