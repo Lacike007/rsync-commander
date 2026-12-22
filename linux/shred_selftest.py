@@ -338,6 +338,24 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
             worker.join(timeout=5)
             check(not worker.is_alive() and bool(out) and bool(out[0][0]), "rúra podvrhnutá po pláne: nezablokuje, hlási chybu")
 
+    # Prázdny súbor: iné číslo (inode) sa prehliadne len na FAT, exFAT a FUSE
+    import rsc_trash
+    empty = base / "stable empty"
+    empty.write_bytes(b"")
+    info = os.lstat(empty)
+    other = rsc_shred.Item(str(empty), "file", 0, info.st_dev, info.st_ino + 1, (0, 0))
+    check(rsc_trash.filesystem_type(str(base)) != "" or sys.platform not in ("linux", "darwin", "win32"),
+          f"druh súborového systému sa zistí ({rsc_trash.filesystem_type(str(base))!r})")
+    check(not rsc_trash.unstable_inodes(str(base)) and rsc_trash.item_identity(str(empty))[6] is False
+          and not rsc_shred._same(info, other), "bežný disk: prázdny súbor s iným číslom je iný súbor")
+    real_type = rsc_trash.filesystem_type
+    try:
+        for kind in ("vfat", "exfat", "msdos", "FAT32", "fuseblk", "fuse.sshfs"):
+            rsc_trash.filesystem_type = lambda _folder, kind=kind: kind
+            check(rsc_trash.item_identity(str(empty))[6] is True and rsc_shred._same(info, other), f"{kind}: prázdny súbor smie mať iné číslo")
+    finally:
+        rsc_trash.filesystem_type = real_type
+
     # 7d. Disky FAT32 a exFAT na macOS (USB kľúče, karty; rscc): „._meno“ tam systém premenúva a maže spolu so
     #     súborom a prázdne súbory nemajú stále číslo (inode).
     if sys.platform == "darwin":

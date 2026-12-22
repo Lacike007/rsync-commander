@@ -274,6 +274,11 @@ enum DeletionsTests {
         }
         check(identity(5, true).matches(identity(9, true)) && !identity(5, false).matches(identity(9, false))
               && !identity(5, true).matches(identity(9, false)), "prázdny súbor: iné číslo nevadí, pri neprázdnom áno")
+        // Na bežnom disku (APFS) má aj prázdny súbor stále číslo: úľava tam neplatí
+        let stableEmpty = base + "/stable empty"
+        fm.createFile(atPath: stableEmpty, contents: Data())
+        check(!Shred.unstableInodes(base) && DeleteIdentity.of(stableEmpty)?.empty == false,
+              "prázdny súbor na bežnom disku: iné číslo znamená iný súbor")
 
         // Otázka za iným listom: ukáže sa (a začne odpočítavať) až po ňom; naraz je len jedna
         Deletions.armDelay = 0.3

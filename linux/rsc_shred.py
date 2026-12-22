@@ -27,6 +27,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
+from rsc_trash import unstable_inodes
+
 ON_WINDOWS = sys.platform == "win32"
 ON_MAC = sys.platform == "darwin"
 CHUNK = 1024 * 1024
@@ -340,9 +342,10 @@ class _Parent:
 def _same(st: os.stat_result, item: Item) -> bool:
     if st.st_dev != item.dev:
         return False
-    # Prázdne súbory nemajú na FAT/exFAT (a niektorých diskoch cez FUSE) stále číslo (inode): pri prázdnom bežnom
-    # súbore v tom istom, už overenom priečinku preto iné číslo nevadí – nie je v ňom obsah, o ktorý by sa prišlo.
-    return st.st_ino == item.ino or (item.kind == "file" and item.size == 0 and stat.S_ISREG(st.st_mode) and st.st_size == 0)
+    # Prázdne súbory nemajú na FAT/exFAT a diskoch cez FUSE stále číslo (inode): pri prázdnom bežnom
+    # súbore (len na takom systéme) v tom istom, už overenom priečinku preto iné číslo nevadí – nie je v ňom obsah, o ktorý by sa prišlo.
+    return st.st_ino == item.ino or (item.kind == "file" and item.size == 0 and stat.S_ISREG(st.st_mode) and st.st_size == 0
+                                     and unstable_inodes(os.path.dirname(item.path)))
 
 
 def _gone(parent: "_Parent") -> bool:

@@ -24,6 +24,42 @@ ON_WINDOWS = sys.platform == "win32"
 NO_WINDOW: dict = {"creationflags": 0x08000000} if ON_WINDOWS else {}
 
 
+def filesystem_type(folder: str) -> str:
+    """Druh súborového systému priečinka ("vfat", "exfat", "msdos", "FAT32", "ext4", "apfs"…); "" = nezistil sa."""
+    try:
+        if ON_WINDOWS:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            root, name = ctypes.create_unicode_buffer(32768), ctypes.create_unicode_buffer(64)
+            if kernel32.GetVolumePathNameW(os.path.abspath(folder), root, len(root)) \
+                    and kernel32.GetVolumeInformationW(root.value, None, 0, None, None, None, name, len(name)):
+                return name.value
+        elif sys.platform == "darwin":
+            import ctypes
+            libc = ctypes.CDLL(None)
+            call = getattr(libc, "statfs$INODE64", None) or libc.statfs
+            info = ctypes.create_string_buffer(4096)
+            if call(os.fsencode(folder), info) == 0:
+                return info.raw[72:88].split(b"\0")[0].decode("ascii", "replace")   # f_fstypename
+        else:
+            device = os.stat(folder).st_dev
+            number = f"{os.major(device)}:{os.minor(device)}"
+            with open("/proc/self/mountinfo", "rb") as table:
+                for line in table:
+                    fields = line.split()
+                    if len(fields) > 6 and fields[2].decode() == number and b"-" in fields[6:]:
+                        return fields[fields.index(b"-", 6) + 1].decode("ascii", "replace")
+    except (OSError, ValueError, AttributeError, IndexError):
+        pass
+    return ""
+
+
+def unstable_inodes(folder: str) -> bool:
+    """FAT, exFAT a FUSE: prázdny súbor tam nemá stále číslo (inode). Neznámy systém sa za taký nepovažuje."""
+    kind = filesystem_type(folder).lower()
+    return kind in ("vfat", "msdos", "exfat", "fat", "fat32") or kind.startswith(("fuse", "macfuse", "osxfuse"))
+
+
 def item_identity(path: str, parents: dict | None = None) -> tuple | None:
     """Zariadenie, číslo položky a druh bez sledovania odkazov (aj spojení Windows) a za nimi zariadenie a číslo
     nadradeného priečinka; None = položka tam nie je. `parents`: pamäť priečinkov pri veľa položkách."""
@@ -38,13 +74,14 @@ def item_identity(path: str, parents: dict | None = None) -> tuple | None:
                 parents[folder] = parent
     except (OSError, ValueError):
         return None
-    empty = stat.S_ISREG(info.st_mode) and info.st_size == 0
+    # Posledný údaj: prázdny súbor na systéme, kde jeho číslo nie je stále (len vtedy smie same_identity číslo prehliadnuť).
+    empty = stat.S_ISREG(info.st_mode) and info.st_size == 0 and unstable_inodes(folder)
     return (info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode), getattr(info, "st_reparse_tag", 0), *parent, empty)
 
 
 def same_identity(approved: tuple | None, now: tuple) -> bool:
-    """Je to stále to, čo sa schválilo? Prázdne súbory nemajú na FAT/exFAT (a niektorých diskoch cez FUSE) stále číslo
-    (inode), preto pri nich iné číslo v tom istom priečinku nevadí."""
+    """Je to stále to, čo sa schválilo? Prázdne súbory nemajú na FAT/exFAT a diskoch cez FUSE stále číslo (inode),
+    preto pri nich (a len tam) iné číslo v tom istom priečinku nevadí."""
     if approved is None:
         return False
     return approved == now or (approved[6] and now[6] and approved[0] == now[0] and approved[4:6] == now[4:6])
