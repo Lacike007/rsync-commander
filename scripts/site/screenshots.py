@@ -316,34 +316,9 @@ rc.local_free_bytes = lambda path: 231_000_000_000
 rc.office_others_note = lambda: ""
 
 
-class _Volume:
-    def __init__(self, root, label):
-        self.root, self.label = root, label
-
-    def rootPath(self):
-        return self.root
-
-    def displayName(self):
-        return self.label
-
-    name = displayName
-
-    def isValid(self):
-        return True
-
-    isReady = isValid
-
-    def fileSystemType(self):
-        return b"exfat"
-
-
-class _Storage(rc.QStorageInfo):
-    @staticmethod
-    def mountedVolumes():
-        return [_Volume("/media/anna/PHOTOS", "PHOTOS"), _Volume("/mnt/backup", "Backup")]
-
-
-rc.QStorageInfo = _Storage
+# Vymyslené disky; skutočné disky stroja, kde snímky vznikajú, sa nečítajú.
+_VOLUMES = [rc.Volume("/media/anna/PHOTOS", "PHOTOS", fstype=b"exfat"), rc.Volume("/mnt/backup", "Backup", fstype=b"ext4")]
+rc.DISKS.get = lambda gvfs: ((_VOLUMES, []), True)
 
 # Stav Ollamy a modelov: 32 GB RAM, nainštalovaný TranslateGemma 12B, Ollamu appka spustí sama.
 _RAM = 32 * (1 << 30)
