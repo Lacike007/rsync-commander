@@ -1094,7 +1094,17 @@ class Out(io.StringIO):
 
 stdout = Out()
 server = rscc.CloudServe(stdin, stdout, engine, cloud)
-threading.Timer(3.0, lambda: (os.write(writer0, b'{"cmd":"quit"}\n'))).start()   # koniec vstupu zruší bežiace úlohy, preto sa chvíľu čaká
+
+
+def _quit_when_done() -> None:   # koniec vstupu zruší bežiace úlohy: čaká sa na výsledok kópie (na pomalom počítači dlhšie)
+    end = time.monotonic() + 40
+    while time.monotonic() < end and '"finished"' not in stdout.getvalue():
+        time.sleep(0.1)
+    time.sleep(1.0)
+    os.write(writer0, b'{"cmd":"quit"}\n')
+
+
+threading.Thread(target=_quit_when_done, daemon=True).start()
 server.run()
 os.close(writer0)
 events = [json.loads(line) for line in stdout.getvalue().splitlines()]

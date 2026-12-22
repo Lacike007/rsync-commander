@@ -1552,7 +1552,9 @@ check(_payload["items"] == [{"path": "/a/ok"}] and _left_out == 2 and "\\ud" not
 # Obľúbené zapísané oknom prečíta a znova zapíše rscc (a naopak)
 import rsc_transcribe  # noqa: E402
 import rsc_translate  # noqa: E402
+_window_reader = rc.rsc_paths._reader[0]
 import rscc  # noqa: E402
+rc.rsc_paths.set_settings_reader(_window_reader)   # rscc si čítanie nastavení presmeruje na seba (okno ho nikdy nenačíta)
 from PySide6.QtCore import QSettings as _QSettings  # noqa: E402
 _ini = del_base / "favorites.conf"
 _ini_settings = lambda: _QSettings(str(_ini), _QSettings.Format.IniFormat)
