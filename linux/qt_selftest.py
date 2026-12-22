@@ -7655,6 +7655,8 @@ for hard in (False, True):
     waiting.google_shared.setChecked(True)
     waiting.start()
     check(rc.T("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč.") in waiting.progress_label.text(), "Google Drive, spoločný kľúč: pri čakaní je rada o limite prihlásení")
+    wait(lambda: False, 0.3)
+    check(waiting.progress_label.height() >= waiting.progress_label.heightForWidth(waiting.progress_label.width()), "rada o limite pri čakaní nie je odrezaná")
     waiting.stop()
     if hard:
         waiting._stop_timeout()

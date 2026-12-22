@@ -25057,6 +25057,8 @@ class CloudAddDialog(QDialog):
 
     def _fit(self) -> None:
         """Výška podľa zalomených viet pri skutočnej šírke (adjustSize s nimi neráta a text by ostal odrezaný)."""
+        label = self.progress_label   # zalomená veta vo vnorenom widgete: jej výšku vonkajšie rozloženie samo neráta
+        label.setMinimumHeight(0 if self.progress_box.isHidden() else label.heightForWidth(max(360, label.width())))
         self.adjustSize()
         height = self.layout().totalHeightForWidth(self.width())
         if height > self.height():
