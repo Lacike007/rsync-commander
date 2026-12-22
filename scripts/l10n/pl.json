@@ -3104,5 +3104,7 @@
  "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Zbyt wiele wklejanych wierszy: tabela pokazuje najwyżej %@.",
  "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Słownik ma zbyt wiele wierszy: tabela pokazuje najwyżej %@.",
  "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Słownik nie odpowiedział na czas. Sprawdź, czy dysk jest podłączony.",
- "čiastočný": "częściowy"
+ "čiastočný": "częściowy",
+ "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Pobrany instalator w międzyczasie się zmienił – nic nie zostanie zainstalowane.",
+ "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Brakuje %@, dlatego nie można poprosić o hasło administratora. Uruchom w Terminalu:\n\n%@"
 }

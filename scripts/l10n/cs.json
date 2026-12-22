@@ -3104,5 +3104,7 @@
  "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Vkládaných řádků je příliš mnoho: tabulka jich zobrazí nejvýše %@.",
  "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Slovník má příliš mnoho řádků: tabulka jich zobrazí nejvýše %@.",
  "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Slovník neodpověděl včas. Zkontrolujte, zda je disk připojen.",
- "čiastočný": "částečný"
+ "čiastočný": "částečný",
+ "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Stažený instalátor se mezitím změnil – nic se neinstaluje.",
+ "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Chybí %@, proto se nelze zeptat na heslo správce. Spusťte v Terminálu:\n\n%@"
 }

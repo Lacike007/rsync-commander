@@ -2918,7 +2918,9 @@
 "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Trop de lignes à coller : le tableau en affiche au maximum %@.",
 "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Le glossaire a trop de lignes : le tableau en affiche au maximum %@.",
 "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Le glossaire n’a pas répondu à temps. Vérifiez que le disque est connecté.",
-"čiastočný": "partiel"
+"čiastočný": "partiel",
+"Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Le programme d’installation téléchargé a changé entre-temps – rien n’est installé.",
+"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "%@ est introuvable, le mot de passe administrateur ne peut donc pas être demandé. Exécutez dans le Terminal :\n\n%@"
 },
 "es": {
 "Zvuk a video": "Audio y vídeo",
@@ -5839,7 +5841,9 @@
 "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Demasiadas filas para pegar: la tabla muestra como máximo %@.",
 "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "El glosario tiene demasiadas filas: la tabla muestra como máximo %@.",
 "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "El glosario no respondió a tiempo. Compruebe que el disco esté conectado.",
-"čiastočný": "parcial"
+"čiastočný": "parcial",
+"Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "El instalador descargado ha cambiado mientras tanto: no se instala nada.",
+"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Falta %@, por lo que no se puede pedir la contraseña de administrador. Ejecute en el Terminal:\n\n%@"
 },
 "cs": {
 "Zvuk a video": "Zvuk a video",
@@ -8760,7 +8764,9 @@
 "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Vkládaných řádků je příliš mnoho: tabulka jich zobrazí nejvýše %@.",
 "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Slovník má příliš mnoho řádků: tabulka jich zobrazí nejvýše %@.",
 "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Slovník neodpověděl včas. Zkontrolujte, zda je disk připojen.",
-"čiastočný": "částečný"
+"čiastočný": "částečný",
+"Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Stažený instalátor se mezitím změnil – nic se neinstaluje.",
+"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Chybí %@, proto se nelze zeptat na heslo správce. Spusťte v Terminálu:\n\n%@"
 },
 "pl": {
 "Zvuk a video": "Dźwięk i wideo",
@@ -11681,6 +11687,8 @@
 "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Zbyt wiele wklejanych wierszy: tabela pokazuje najwyżej %@.",
 "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Słownik ma zbyt wiele wierszy: tabela pokazuje najwyżej %@.",
 "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Słownik nie odpowiedział na czas. Sprawdź, czy dysk jest podłączony.",
-"čiastočný": "częściowy"
+"čiastočný": "częściowy",
+"Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Pobrany instalator w międzyczasie się zmienił – nic nie zostanie zainstalowane.",
+"Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Brakuje %@, dlatego nie można poprosić o hasło administratora. Uruchom w Terminalu:\n\n%@"
 }
 }

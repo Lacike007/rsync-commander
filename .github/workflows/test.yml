@@ -181,6 +181,9 @@ jobs:
           $env:RSC_TOOLS_DIR = (Resolve-Path build\windows\RsyncCommander\tools\usr\bin).Path
           python linux\qt_selftest.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Poistky aktualizácie (vo Windowse aj skutočný zámok inštalátora pred spustením).
+          python linux\selfupdate_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           # „Prepísať a zmazať“ (rsc_shred.py) na NTFS.
           python linux\shred_selftest.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -320,6 +323,9 @@ jobs:
           $env:RSYNCCOMMANDER_ENGINE = (Resolve-Path build\windows\RsyncCommander\RsyncCommander.exe).Path
           $env:RSC_TOOLS_DIR = (Resolve-Path build\windows\RsyncCommander\tools\usr\bin).Path
           python linux\qt_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Poistky aktualizácie (vo Windowse aj skutočný zámok inštalátora pred spustením).
+          python linux\selfupdate_selftest.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
           # „Prepísať a zmazať“ (rsc_shred.py) na NTFS.
           python linux\shred_selftest.py

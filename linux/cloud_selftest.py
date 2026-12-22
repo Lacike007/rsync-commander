@@ -29,8 +29,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from selftest_util import pid_alive, pid_gone  # noqa: E402
 import rsc_cloud as rc  # noqa: E402
 import rsc_paths as _rsc_paths_t  # noqa: E402
+_guarded: list[int] = []
+_real_guard = rc.start_guard
+rc.start_guard = lambda group: _guarded.append(group) or _real_guard(group)
 # Stroj môže mať používateľa so skutočnou súkromnou skupinou (Linux, umask 002): tam sa 775 správne prijme. Tieto testy kontrolujú pravidlo
 # bez nej; prijatie súkromnej skupiny má vlastné testy v toolupdates_selftest (s vloženým obsahom passwd/group).
 _rsc_paths_t._private_group = lambda *args, **kwargs: False
@@ -2212,6 +2216,30 @@ else:
                 os.killpg(srv.pid, 15)
             with __import__("contextlib").suppress(subprocess.TimeoutExpired):
                 srv.wait(5)
+
+if sys.platform != "win32" and not rc.death_prefix():
+    check(bool(_guarded), "strážca rcd: rcd v predošlých skúškach ho naozaj dostal")
+# rcd nesmie prežiť natvrdo zabitú appku: strážca (POSIX) ukončí skupinu, keď sa rúra od rodiča zavrie
+if sys.platform != "win32":
+    _code = ("import sys, subprocess, time\nsys.path.insert(0, sys.argv[1])\nimport rsc_cloud\n"
+             "child = subprocess.Popen(['/bin/sleep', '60'], start_new_session=True)\nguard = rsc_cloud.start_guard(child.pid)\n"
+             "print(child.pid, guard.pid, flush=True)\ntime.sleep(60)\n")
+    _parent = subprocess.Popen([sys.executable, "-c", _code, str(Path(__file__).resolve().parent)], stdout=subprocess.PIPE, text=True, env={"PATH": "/usr/bin:/bin"})
+    _child, _guard_pid = (int(x) for x in _parent.stdout.readline().split())
+    time.sleep(0.3)
+    check(pid_alive(_child), "strážca rcd: kým appka žije, proces beží")
+    _parent.kill()   # SIGKILL: žiadny kód appky sa už nevykoná
+    _parent.wait(10)
+    check(pid_gone(_child, 10), "strážca rcd: po tvrdom zabití appky proces skončí")
+    _parent.stdout.close()
+    _child = subprocess.Popen(["/bin/sleep", "60"], start_new_session=True)
+    _guard = rc.start_guard(_child.pid)
+    time.sleep(0.2)
+    rc.end_guard(_guard)
+    time.sleep(0.3)
+    check(_child.poll() is None and _guard.poll() is not None, "strážca rcd: pri bežnom zatvorení sa zruší a nič nezabije")
+    _child.kill()
+    _child.wait(5)
 
 shutil.rmtree(base, ignore_errors=True)
 print("\nZlyhalo: %d" % failed if failed else "\nVšetko prešlo.")

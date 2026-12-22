@@ -1665,7 +1665,7 @@ check(fetched == [], "aktualizácie: nie častejšie než raz denne a nie po vyp
 A = rc.AptUpdate
 check(not A.available(), "apt: okno spustené zo zdrojákov sa cez apt neaktualizuje")
 script = A.command()[-1]
-check(A.command()[:3] == ["pkexec", "/bin/sh", "-c"] and "install --only-upgrade" in script
+check(A.command()[:3] == ["/usr/bin/pkexec", "/bin/sh", "-c"] and "install --only-upgrade" in script
       and script.rstrip().endswith(" rsync-commander") and "apt-get upgrade" not in script and "dist-upgrade" not in script,
       "apt: len náš repozitár a len náš balík")
 if not WIN:

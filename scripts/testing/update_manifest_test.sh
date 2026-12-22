@@ -84,5 +84,14 @@ reject "nie je JSON" 'nie json'
 rm -f "$WORK/rel/rsync-commander-update.json" "$WORK/rel/rsync-commander-update.json.sig"
 if sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" "$WORK/neexistuje.json" > /dev/null 2>&1; then bad "chýbajúci súbor prešiel"; else ok "chýbajúci súbor s minimami zastaví vydanie"; fi
 
+# 5. upozornenie, keď v manifeste chýba AppImage alebo ARM64
+warn="$(sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" --no-minimums 2>&1 > /dev/null)"
+case "$warn" in *AppImage*) ok "chýbajúci AppImage: upozornenie" ;; *) bad "bez upozornenia na AppImage" ;; esac
+case "$warn" in *ARM64*) bad "upozornenie na ARM64, hoci je v manifeste" ;; *) ok "s ARM64 bez upozornenia naň" ;; esac
+echo x > "$WORK/rel/rsync-commander-$V-linux-x86_64.AppImage"
+warn="$(RSC_NO_ARM64=1 sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" --no-minimums 2>&1 > /dev/null)"
+case "$warn" in *ARM64*) ok "vydanie bez ARM64: upozornenie" ;; *) bad "bez upozornenia na ARM64" ;; esac
+case "$warn" in *AppImage*) bad "upozornenie na AppImage, hoci je v manifeste" ;; *) ok "s AppImage bez upozornenia naň" ;; esac
+
 [ "$failed" = 0 ] && echo "všetko prešlo" || echo "zlyhalo: $failed"
 [ "$failed" = 0 ]

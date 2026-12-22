@@ -99,3 +99,8 @@ base64 < "$DIR/update.sig.bin" | tr -d '\n' > "$DIR/rsync-commander-update.json.
     -sigfile "$DIR/update.sig.bin" > /dev/null
 rm -f "$DIR/update.sig.bin"
 cat "$DIR/rsync-commander-update.json"
+# Upozornenia až za výpisom manifestu, aby ich nebolo možné prehliadnuť.
+[ -f "$DIR/rsync-commander-$VERSION-linux-x86_64.AppImage" ] || \
+    echo "UPOZORNENIE: v manifeste CHÝBA AppImage (rsync-commander-$VERSION-linux-x86_64.AppImage nie je v $DIR)." >&2
+[ "$ARM64" = 1 ] || \
+    echo "UPOZORNENIE: v manifeste CHÝBAJÚ súbory pre Windows ARM64 (RSC_NO_ARM64) – ARM64 appka nedostane aktualizáciu." >&2

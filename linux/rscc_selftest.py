@@ -5690,5 +5690,62 @@ if os.name == "posix":
     check("mkv subs --json: všetky titulky", r.returncode == 0 and len(sub_data["results"][0]["created"]) == 2, r.stdout + r.stderr)
     check("mkv: originál ostal nezmenený", film.read_bytes() == b"fake mkv")
 
+# Vlastné cesty k pomocným programom (`toolPaths`) patria do pevného dna: AI klient neprepíše program, ktorý appka neskôr spustí
+import rscc_mcp  # noqa: E402
+
+_tp = Path(os.path.realpath(tempfile.mkdtemp(prefix="rsc-toolfloor-")))
+_tp_env = {n: os.environ.get(n) for n in ("HOME", "USERPROFILE", "XDG_CONFIG_HOME")}
+_tp_cache = (rscc.Settings._cache, rscc.Settings._loaded)
+try:
+    _th = _tp / "home"
+    for _d in ("real", "link", "plain", "home/apps/x", "home/Downloads"):
+        (_tp / _d).mkdir(parents=True)
+    os.environ.update(HOME=str(_th), USERPROFILE=str(_th))
+    os.environ.pop("XDG_CONFIG_HOME", None)
+    _exe = ".exe" if os.name == "nt" else ""
+    (_tp / "real" / ("ffmpeg" + _exe)).write_text("x")
+    try:
+        os.symlink(_tp / "real" / ("ffmpeg" + _exe), _tp / "link" / ("ffmpeg" + _exe))
+        _linked = True
+    except OSError:   # Windows bez práv na odkazy
+        _linked = False
+        (_tp / "link" / ("ffmpeg" + _exe)).write_text("x")
+
+    def _set_tools(paths):
+        rscc.Settings._cache, rscc.Settings._loaded = {"toolPaths": json.dumps(paths)}, 0.0
+
+    def _refused(path, write=True):
+        return rscc_mcp.floor_refusal(str(path), write)
+
+    _set_tools({})
+    _srv_tp = rscc_mcp.Server(True)
+    check("toolPaths: bez nastavenia sa obyčajný priečinok neblokuje", not _refused(_tp / "link" / "new.txt"), str(_refused(_tp / "link" / "new.txt")))
+    _set_tools({"ffmpeg": str(_tp / "link" / ("ffmpeg" + _exe))})   # nastavené až po štarte servera
+    check("toolPaths: program aj nový súbor vedľa neho sú chránené",
+          bool(_refused(_tp / "link" / ("ffmpeg" + _exe))) and bool(_refused(_tp / "link" / "ffprobe")), str(_refused(_tp / "link" / "ffprobe")))
+    if _linked:
+        check("toolPaths: aj skutočný priečinok za odkazom", bool(_refused(_tp / "real" / "new.dll")))
+    check("toolPaths: čítanie a iný priečinok ostávajú voľné",
+          not _refused(_tp / "link" / "ffprobe", write=False) and not _refused(_tp / "plain" / "new.txt"))
+    try:
+        _srv_tp.check_path(str(_tp / "link" / "new.bin"), write=True)
+        _said = ""
+    except rscc_mcp.ToolError as problem:
+        _said = str(problem)
+    check("toolPaths: server cestu odmietne so zrozumiteľným hlásením", "used by Rsync Commander" in _said, _said)
+    _set_tools({"ffmpeg": str(_th / ("ffmpeg" + _exe)), "qpdf": str(_th / "Downloads" / ("qpdf" + _exe))})
+    check("toolPaths: program priamo v domove chráni len seba a spoločníka",
+          bool(_refused(_th / ("ffmpeg" + _exe))) and bool(_refused(_th / ("ffprobe" + _exe))) and not _refused(_th / "notes.txt"))
+    check("toolPaths: program v Downloads neblokuje celé Downloads",
+          bool(_refused(_th / "Downloads" / ("qpdf" + _exe))) and not _refused(_th / "Downloads" / "film.mkv"))
+    _set_tools({"git": str(_th / "apps" / "x" / ("git" + _exe)), "gs": "relative/gs", "7z": "/a\0b/7z"})
+    check("toolPaths: vlastný priečinok v domove je chránený, zlé hodnoty nevadia",
+          bool(_refused(_th / "apps" / "x" / "other")) and not _refused(_th / "apps" / "other"))
+finally:
+    rscc.Settings._cache, rscc.Settings._loaded = _tp_cache
+    for _n, _v in _tp_env.items():
+        os.environ.pop(_n, None) if _v is None else os.environ.__setitem__(_n, _v)
+    shutil.rmtree(_tp, ignore_errors=True)
+
 print("Všetko prešlo." if not failed else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

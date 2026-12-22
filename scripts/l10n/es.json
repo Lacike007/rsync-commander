@@ -3104,5 +3104,7 @@
  "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Demasiadas filas para pegar: la tabla muestra como máximo %@.",
  "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "El glosario tiene demasiadas filas: la tabla muestra como máximo %@.",
  "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "El glosario no respondió a tiempo. Compruebe que el disco esté conectado.",
- "čiastočný": "parcial"
+ "čiastočný": "parcial",
+ "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "El instalador descargado ha cambiado mientras tanto: no se instala nada.",
+ "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "Falta %@, por lo que no se puede pedir la contraseña de administrador. Ejecute en el Terminal:\n\n%@"
 }

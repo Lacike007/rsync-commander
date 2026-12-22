@@ -55,6 +55,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Callable
 
+import rsc_paths
 import rsc_pdf
 import rsc_translate_media as media
 
@@ -969,7 +970,6 @@ def find_ollama(path: str | None = None, extra_dirs: list[str] | None = None, ap
     to vypínajú len pri skúške samotného hľadania)."""
     on_windows = os.name == "nt"
     if path is None and extra_dirs is None and app_binaries is None and trusted:
-        import rsc_paths
         if custom := rsc_paths.custom_tool("ollama"):   # vlastná cesta z Pomocných nástrojov (len keď prešla kontrolou)
             return custom
     entries = [e for e in (os.environ.get("PATH", "") if path is None else path).split(os.pathsep) if e and e != "." and os.path.isabs(e)]
@@ -1284,61 +1284,7 @@ def _end_guard(guard: subprocess.Popen | None, leave: bool) -> None:
             guard.wait(timeout=5)
 
 
-def _job_limits(job, kill_on_close: bool) -> bool:
-    import ctypes
-    from ctypes import wintypes
-
-    class Basic(ctypes.Structure):
-        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong), ("LimitFlags", wintypes.DWORD),
-                    ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
-                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD)]
-
-    class Extended(ctypes.Structure):
-        _fields_ = [("Basic", Basic), ("IoInfo", ctypes.c_ulonglong * 6), ("ProcessMemoryLimit", ctypes.c_size_t),
-                    ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
-    kernel.SetInformationJobObject.restype = wintypes.BOOL
-    info = Extended()
-    info.Basic.LimitFlags = 0x2000 if kill_on_close else 0   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    return bool(kernel.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)))   # ExtendedLimitInformation
-
-
-def _kill_on_close_job(process: subprocess.Popen):
-    """Windows: job, ktorý ukončí Ollamu aj s bežcami modelov, keď appka zanikne akokoľvek. None = nepodarilo sa (nevadí)."""
-    if os.name != "nt":
-        return None
-    try:
-        import ctypes
-        from ctypes import wintypes
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
-        kernel.CreateJobObjectW.restype = wintypes.HANDLE
-        kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-        kernel.AssignProcessToJobObject.restype = wintypes.BOOL
-        job = kernel.CreateJobObjectW(None, None)
-        if not job:
-            return None
-        if _job_limits(job, True) and kernel.AssignProcessToJobObject(job, wintypes.HANDLE(int(process._handle))):
-            return job
-        _close_job(job, leave=True)
-    except (OSError, ValueError, AttributeError):
-        pass
-    return None
-
-
-def _close_job(job, leave: bool) -> None:
-    """leave=True: najprv sa zruší „ukončiť pri zatvorení“, takže Ollama ostane bežať."""
-    if not job:
-        return
-    with contextlib.suppress(OSError, ValueError, AttributeError):
-        import ctypes
-        from ctypes import wintypes
-        if leave and not _job_limits(job, False):
-            return
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        kernel.CloseHandle(job)
+_job_limits, _kill_on_close_job, _close_job = rsc_paths.job_limits, rsc_paths.kill_on_close_job, rsc_paths.close_job
 
 
 def _death_prefix() -> list[str]:

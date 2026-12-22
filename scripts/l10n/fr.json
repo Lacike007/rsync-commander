@@ -3104,5 +3104,7 @@
  "Vložených riadkov je priveľa: tabuľka ich zobrazí najviac %@.": "Trop de lignes à coller : le tableau en affiche au maximum %@.",
  "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %@.": "Le glossaire a trop de lignes : le tableau en affiche au maximum %@.",
  "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "Le glossaire n’a pas répondu à temps. Vérifiez que le disque est connecté.",
- "čiastočný": "partiel"
+ "čiastočný": "partiel",
+ "Stiahnutý inštalátor sa medzičasom zmenil – nič sa neinštaluje.": "Le programme d’installation téléchargé a changé entre-temps – rien n’est installé.",
+ "Chýba %@, preto sa nedá vypýtať heslo správcu. Spustite v Termináli:\n\n%@": "%@ est introuvable, le mot de passe administrateur ne peut donc pas être demandé. Exécutez dans le Terminal :\n\n%@"
 }
