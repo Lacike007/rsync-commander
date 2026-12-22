@@ -110,6 +110,8 @@ def qt_safe(path: str) -> bool:
     """Prejde cesta cez str → QString → str bez zmeny? PySide potichu zahodí osamelé náhradné znaky (mená mimo UTF-8, ktoré
     Python drží ako U+DC80–DCFF), a z „report\\udcff.txt“ by sa stal iný, existujúci „report.txt“. Takú cestu Qt nikdy
     nedostane. Pri inom kódovaní súborového systému ako UTF-8 by Qt zapísalo iné bajty, aj to je nie."""
+    if path[:1] in ("\ufeff", "\ufffe"):
+        return False   # začiatok mena, ktorý Qt berie ako značku poradia bajtov (zahodí ju alebo prehodí bajty)
     try:
         data = path.encode("utf-8")
     except UnicodeEncodeError:
