@@ -1195,6 +1195,8 @@ if sys.platform != "win32":
         rsc_wipe._wipe = _real_inner
         rsc_wipe._HINT.mode = None
     check("rscc wipe-device" in _seen2[0] and "Ponuka (F9)" in _seen2[1], "L11: vnorený / bez hint_mode wipe() zdedí režim, výslovný ho prebije a vráti naspäť")
+else:
+    print("preskočené: skripty jadier sú shell skripty (len POSIX)")
 
 
 # --- macOS: sledovanie zrušenia – bez aktívneho čakania, druhé „cancel“ (prestať čakať) sa pošle raz a nie skôr ako po 2 s ---

@@ -72,6 +72,8 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
         os.close(reader)
         check(not errors and len(content) == len(SECRET), "prepísanie v celej dĺžke")
         check(SECRET[:23] not in content and content.count(0) < len(content) // 10, "na mieste pôvodných dát sú náhodné bajty")
+    else:
+        print("preskočené: prepísanie sleduje rovnaké bloky (os.open a i-node, len POSIX) (len POSIX)")
 
     # 1b. Prepísanie naozaj zapisuje náhodné dáta: zastavené zrušením po prvom bloku – súbor je poškodený.
     big = base / "velky.bin"
@@ -129,6 +131,8 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
                   "zakázané: predok domova (staff nad alice), ale nie súbor v ňom")
         finally:
             os.environ["HOME"] = saved if saved is not None else ""
+    else:
+        print("preskočené: plán domovského priečinka s POSIX cestami (len POSIX)")
     home_plan = rsc_shred.plan([home_dir])   # iba plán, nič sa nespúšťa
     check(not home_plan.items and len(home_plan.problems) == 1, "plán domovského priečinka: nič v položkách, jeden problém")
     probe.unlink()
@@ -176,6 +180,8 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
         errors, _ = rsc_shred.run(plan)
         check(not errors and not folder.exists(), "priečinok zmazaný aj s obsahom")
         check((outside / "dolezite.txt").read_bytes() == SECRET, "odkaz na priečinok: cieľ nedotknutý")
+    else:
+        print("preskočené: odkaz a pevný odkaz (symbolický odkaz potrebuje vo Windowse práva správcu) (len POSIX)")
 
     # 3. Pevný odkaz: druhé meno by prepísanie zničilo – neprepíše sa, zmaže sa len vybrané meno.
     if hasattr(os, "link"):
@@ -217,6 +223,8 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
         errors, _ = rsc_shred.run(plan)
         check(errors and planned.read_bytes() == SECRET, "výmena za iný súbor po pláne: neprepísaný")
         planned.unlink()
+    else:
+        print("preskočené: podvrhnutie odkazu medzi plánom a zápisom (symbolický odkaz potrebuje vo Windowse práva správcu) (len POSIX)")
 
     # 5. Skrytý „._meno“ (macOS na FAT/exFAT) sa prepíše spolu so súborom.
     photo = base / "foto.jpg"
@@ -247,6 +255,8 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
         errors, _ = rsc_shred.run(rsc_shred.plan([str(locked)]))
         check(errors and locked.exists() and locked.read_bytes() == SECRET, "súbor bez práva zápisu: chyba, nič nezmazané")
         locked.chmod(0o600)
+    else:
+        print("preskočené: súbor bez práva zápisu (Windows nemá POSIX práva súborov) (len POSIX)")
 
     # 7. Neexistujúca cesta: problém v pláne, nič sa nespraví.
     plan = rsc_shred.plan([str(base / "nie-je")])
@@ -278,6 +288,8 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
         errors, _ = rsc_shred.run(plan)
         check(bool(errors) and (base / "obet2" / "odkaz").read_bytes() == SECRET,
               "podvrhnutý nadradený priečinok pri odkaze: nič mimo výberu")
+    else:
+        print("preskočené: podvrhnutý nadradený priečinok (symbolický odkaz potrebuje vo Windowse práva správcu) (len POSIX)")
 
     # 7b. Priečinok, do ktorého pribudol súbor po pláne, sa nezmaže ani nepremenuje.
     (base / "P").mkdir()
@@ -337,6 +349,8 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
             worker.start()
             worker.join(timeout=5)
             check(not worker.is_alive() and bool(out) and bool(out[0][0]), "rúra podvrhnutá po pláne: nezablokuje, hlási chybu")
+    else:
+        print("preskočené: zmazať natrvalo: odkaz na priečinok (symbolický odkaz potrebuje vo Windowse práva správcu) (len POSIX)")
 
     # 7d. Disky FAT32 a exFAT na macOS (USB kľúče, karty; rscc): „._meno“ tam systém premenúva a maže spolu so
     #     súborom a prázdne súbory nemajú stále číslo (inode).

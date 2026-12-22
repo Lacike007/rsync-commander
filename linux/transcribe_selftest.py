@@ -25,6 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import rsc_transcribe as rt  # noqa: E402
+from selftest_util import pid_alive, run_script_fakes  # noqa: E402
 
 ON_WINDOWS = sys.platform == "win32"
 failed = 0
@@ -59,7 +60,7 @@ if os.environ.get("FAKE_PID"):
     open(os.environ["FAKE_PID"], "w").write(str(os.getpid()))
 if os.environ.get("FAKE_CHILD"):
     import subprocess
-    child = subprocess.Popen(["sleep", "300"])
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
     open(os.environ["FAKE_CHILD"], "w").write(str(child.pid))
 offset = int(opt("-ot", "0"))
 if not os.path.isfile(opt("-f")):
@@ -104,9 +105,12 @@ SEGMENTS_ENV = json.dumps(SEGMENTS, ensure_ascii=False)
 
 bin_dir = base / "bin"
 bin_dir.mkdir()
-cli = bin_dir / "whisper-cli"
+# Windows skript s #! nespustí: falošným programom dá „*.exe“ a interpreter doplní run_script_fakes (len v tomto procese)
+run_script_fakes(base)
+EXE = ".exe" if ON_WINDOWS else ""
+cli = bin_dir / ("whisper-cli" + EXE)
 cli.write_text(FAKE)
-ffm = bin_dir / "ffmpeg"
+ffm = bin_dir / ("ffmpeg" + EXE)
 ffm.write_text(FAKE_FFMPEG)
 if not ON_WINDOWS:
     cli.chmod(0o755)
@@ -172,7 +176,7 @@ try:
     check(False, "neznámy jazyk sa odmietne")
 except rt.TranscribeError:
     check(True, "neznámy jazyk sa odmietne")
-check(rt.output_base("/a/b/reč.mp3") == ("/a/b", "reč") and rt.output_base("/a/b/reč.mp3", True)[1] == "reč (čiastočný)", "meno výstupu a čiastočného výstupu")
+check(rt.output_base("/a/b/reč.mp3") == (os.path.abspath("/a/b"), "reč") and rt.output_base("/a/b/reč.mp3", True)[1] == "reč (čiastočný)", "meno výstupu a čiastočného výstupu")
 
 rt.model_dirs = lambda: [str(base)]
 check(rt.resolve_model("tiny") == str(model) and rt.resolve_model("ggml-tiny.bin") == str(model) and rt.resolve_model(str(model)) == str(model),
@@ -186,11 +190,6 @@ for bad, what in (("nonexistent", "neznámy názov"), (str(fake_text), "súbor, 
         check(True, f"model: {what} sa odmietne")
 check(rt.best_model([str(model_en), str(model)]) == str(model) and rt.english_only(str(model_en)) and not rt.english_only(str(model)),
       "najlepší model: viacjazyčný pred anglickým (.en)")
-
-if ON_WINDOWS:   # falošný whisper-cli je skript s #! (Windows ho nespustí): ďalej sa skúša len na POSIX
-    print("preskočené: beh s falošným whisper-cli (skript s #!) sa na Windowse neskúša; čistá časť prebehla")
-    print("Zlyhalo: %d" % failed if failed else "Všetko v poriadku.")
-    sys.exit(1 if failed else 0)
 
 # ---------------------------------------------------------------- beh: segmenty naživo, stav, výstupy
 
@@ -224,6 +223,8 @@ check(argv[:1] == ["-m"] and argv[1] == str(model) and "-l" in argv and argv[arg
       and "-ot" not in argv and "-tr" not in argv, "whisper-cli dostal -m, -l auto, -np a pri novom behu žiadny -ot ani -tr")
 if not ON_WINDOWS:
     check(stat.S_IMODE(os.stat(state / "transcribe").st_mode) == 0o700, "priečinok so stavmi má práva 0700")
+else:
+    print("preskočené: práva 0700 priečinka so stavmi (Windows nemá POSIX práva súborov) (len POSIX)")
 again = job(audio, state).run()
 check(os.path.basename(again[0]) == "rec 2.txt" and Path(made[0]).exists(), "druhý prepis nič neprepíše: „rec 2.txt“")
 
@@ -269,15 +270,12 @@ time.sleep(0.3)
 
 def alive(pid_file: Path) -> bool:
     try:
-        pid = int(pid_file.read_text())
-        os.kill(pid, 0)
-        return True
+        return pid_alive(int(pid_file.read_text()))
     except (OSError, ValueError):
         return False
 
 
-if not ON_WINDOWS:
-    check(not alive(base / "pid2") and not alive(base / "child2"), "po Stop je whisper-cli aj jeho potomok zabitý (celá skupina procesov)")
+check(not alive(base / "pid2") and not alive(base / "child2"), "po Stop je whisper-cli aj jeho potomok zabitý (celá skupina procesov)")
 info = rt.find_saved(str(state2), str(audio2), str(model), "auto", False)
 check(info is not None and info["segments"] == len(saved["segments"]) and info["done_ms"] == saved["segments"][-1][1], "find_saved ohlási, čo je uložené")
 check(rt.find_saved(str(state2), str(audio2), str(model), "sk", False) is None and rt.find_saved(str(state2), str(audio2), str(model_en), "auto", False) is None
@@ -383,6 +381,8 @@ if not ON_WINDOWS:
     except rt.TranscribeError:
         check(os.listdir(target) == [], "odkaz namiesto priečinka so stavmi sa odmietne a nič sa doň nezapíše")
     check(leftovers() == [], "po odmietnutí odkazu nezostal pracovný priečinok")
+else:
+    print("preskočené: odkaz namiesto priečinka so stavmi (symbolický odkaz potrebuje vo Windowse práva správcu) (len POSIX)")
 corrupt_state = base / "state7"
 rt.prepare_state_folder(str(corrupt_state / "transcribe"))
 probe = job(make_audio("corrupt.wav"), corrupt_state)
@@ -486,6 +486,8 @@ if not ON_WINDOWS:
           and (base / "cli.txt").read_text(encoding="utf-8").count("\n") == 5, "rscc transcribe --resume dokončí a zapíše txt aj srt")
     check(rscc_run("transcribe", str(cli_audio), "--resume").returncode == 1, "--resume bez uloženého stavu = kód 1")
     check(not state_files(), "po dokončení v stavoch nič nezostalo")
+else:
+    print("preskočené: rscc transcribe: SIGTERM, --save-partial, --resume (POSIX signály a skupiny procesov; falošný whisper-cli v podprocese) (len POSIX)")
 
 # ---------------------------------------------------------------- rscc transcribe-serve (JSON riadky)
 
@@ -580,6 +582,8 @@ if not ON_WINDOWS:
         serve.kill()
     check(serve.returncode == 0, "serve skončí po quit")
     check(leftovers() == [], "serve: nezostal pracovný priečinok")
+else:
+    print("preskočené: rscc transcribe-serve (podproces nevie spustiť falošný whisper-cli, skript s #!) (len POSIX)")
 
 # ---------------------------------------------------------------- kontrola kódu: zámok zdroja, výmysly whisperu, limity, mená, siroty
 
@@ -784,6 +788,8 @@ if not ON_WINDOWS:
     check(not alive_pid(whisper_pid), "po zabití `rscc transcribe-serve` (SIGKILL) nezostane bežať whisper-cli")
     if alive_pid(whisper_pid):
         os.kill(whisper_pid, signal.SIGKILL)
+else:
+    print("preskočené: zámky zdroja, limity, siroty po SIGKILL (POSIX signály a skupiny procesov; falošné programy v podprocesoch) (len POSIX)")
 
 # L2: ffprobe/ffmpeg s -format_whitelist: playlist vydávajúci sa za .mp3 sa odmietne (HLS aj concat); skutočný ffmpeg/ffprobe, ak sú
 _real_ffmpeg, _real_ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")

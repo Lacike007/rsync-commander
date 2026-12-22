@@ -71,7 +71,11 @@ def fake_dpkg(args, **kwargs):
     return Done(0, "qpdf: " + args[2] + "\n") if args[2].endswith("/qpdf") else Done(1, "dpkg-query: no path found")
 
 
-check(tu.apt_package_of("/usr/bin/qpdf", fake_dpkg) == "qpdf", "apt: program z balíka")
+if sys.platform == "win32":
+    print("preskočené: apt: program z balíka (apt je len na Linuxe; cesta /usr/bin vo Windowse nie je z balíka)")
+    check(tu.apt_package_of("/usr/bin/qpdf", fake_dpkg) is None, "Windows: nič sa nehlási ako balík apt")
+else:
+    check(tu.apt_package_of("/usr/bin/qpdf", fake_dpkg) == "qpdf", "apt: program z balíka")
 check(tu.apt_package_of("/usr/bin/nothing", fake_dpkg) is None, "apt: program bez balíka")
 check(tu.apt_package_of("/home/u/bin/qpdf", fake_dpkg) is None, "apt: domovský priečinok nie je z apt")
 check(tu.apt_package_of("/snap/bin/qpdf", fake_dpkg) is None, "apt: snap nie je z apt")
@@ -163,6 +167,8 @@ if os.name == "posix":
         res = tu.versions_for([(gs, old), (gs, env_tool)])
         check(res == [(9, 50, 1), (10, 5, 0)], "viac nástrojov súbežne, poradie zachované")
         check(tu.versions_for([]) == [], "prázdny zoznam")
+else:
+    print("preskočené: skutočné spustenie falošných nástrojov (falošné programy sú shell skripty) (len POSIX)")
 
 # --- novšie verzie: týždenný plán, apt, winget, uložený výsledok ---------------------------------------------------------
 NOW = 1_800_000_000.0
@@ -455,6 +461,8 @@ else:
         }
         try:
             import rscc_tui as _tui  # noqa: E402 – potrebuje „rich“; bez neho sa táto skúška preskočí
+            import rscc as _core  # noqa: E402
+            _tui.core = _core   # inak ho nastaví až spustenie rozhrania (rscc_tui.run)
             finders["ffprobe"].append(lambda: _tui.find_ffprobe())
         except ImportError:
             print("preskočené: rscc_tui.find_ffprobe (chýba rich)")
@@ -859,6 +867,8 @@ if sys.platform != "win32":
     finally:
         _rp.set_settings_reader(_saved_reader2)
         _tp_shutil.rmtree(_t2, ignore_errors=True)
+else:
+    print("preskočené: vlastné cesty podľa POSIX práv a odkazov (Windows nemá POSIX práva súborov; Windows má vlastný oddiel nižšie) (len POSIX)")
 
 
 # Diferenciálna tabuľka: rovnaké prípady a verdikty ako v Sources/RsyncCommander/ToolPathsTests.swift (pathVerdict); zmena pravidla znakov

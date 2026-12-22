@@ -764,6 +764,8 @@ with tempfile.TemporaryDirectory() as tmp_name:
                              {"path": str(media), "kind": "video", "transcode": None}, {"path": str(media / "gone.mp4"), "kind": "video", "transcode": None}])
         codes = [http_request(server.url(i))[0] for i in (2, 3, 4, 5)]
         check(codes == [404, 404, 404, 404], "server: odkaz, FIFO, priečinok a chýbajúci súbor = 404")
+    else:
+        print("preskočené: server: odkaz a FIFO namiesto súboru (symbolický odkaz potrebuje vo Windowse práva správcu, FIFO nie je) (len POSIX)")
     check(server.peer_ok("8.8.8.8") is False and server.peer_ok("192.168.0.2") is False and server.peer_ok("127.0.0.1") is True,
           "server: bez adresy zariadenia len loopback")
     scoped = rsc_cast.MediaServer(LOOP, items, device_host="192.168.0.2")
@@ -878,6 +880,8 @@ with tempfile.TemporaryDirectory() as tmp_name:
                 os.environ.pop("PATH", None)
             else:
                 os.environ["PATH"] = saved_path
+    else:
+        print("preskočené: hľadanie nástrojov v PATH (falošné programy sú shell skripty) (len POSIX)")
     # kanál: odpoveď len na čakajúcu žiadosť; ticho zariadenia = mŕtve spojenie
     lc_sock, lc_peer = socket.socketpair()
     lchan = rsc_cast.CastChannel("x", sock=lc_sock)
@@ -948,6 +952,8 @@ with tempfile.TemporaryDirectory() as tmp_name:
         late.stop()
         late.start()
         check(late._httpd is None, "server: start po stop nič nespustí")
+    else:
+        print("preskočené: zastavenie rozbehnutého sťahovania pomalým klientom (len POSIX sokety) (len POSIX)")
     # relácia: stop pred štartom
     pre = rsc_cast.CastSession(dlna_device, [file_a], bind_ip=LOOP)
     pre.stop()
@@ -982,6 +988,8 @@ with tempfile.TemporaryDirectory() as tmp_name:
         sp.stop(wait=True, timeout=8)
         check(sp.done.is_set() and time.monotonic() - began < 5 and port_closed(sp.server.port), "stop počas ffprobe: skončí rýchlo a zavrie server")
         check(colp.last().get("state") == "stopped" and not colp.last().get("error"), "stop počas prípravy: stav stopped bez chyby")
+    else:
+        print("preskočené: zabitie pomocného nástroja aj s potomkami (falošné programy sú shell skripty) (len POSIX)")
     # nečakaná chyba v slučke relácie = chyba s hlásením, nie ticho
     saved_poll = rsc_cast.DlnaBackend.poll
     def bad_poll(self):
@@ -1006,6 +1014,8 @@ with tempfile.TemporaryDirectory() as tmp_name:
         os.chmod(media, 0o755)
         (tmp / "slidelink").symlink_to(media)
         check(not rsc_cast.valid_slides_dir(str(tmp / "slidelink")), "slides: odkaz na priečinok sa odmietne")
+    else:
+        print("preskočené: priečinok snímok zapisovateľný pre všetkých (Windows nemá POSIX práva súborov) (len POSIX)")
     shots = tmp / "shots"
     shots.mkdir(mode=0o700)
     for n in (10, 2, 1):
@@ -1155,6 +1165,8 @@ with tempfile.TemporaryDirectory() as tmp_name:
         s6.start()
         check(wait_for(lambda: s6col.last().get("state") == "error"), "relácia: symbolický odkaz sa neposiela")
         s6.stop(wait=True)
+    else:
+        print("preskočené: relácia so symbolickým odkazom (symbolický odkaz potrebuje vo Windowse práva správcu) (len POSIX)")
     dead = dict(dlna_device, control="http://127.0.0.1:9/avt", port=9)
     col7 = Collector()
     s7 = rsc_cast.CastSession(dead, [file_a], on_status=col7, bind_ip=LOOP)
@@ -1354,6 +1366,8 @@ with tempfile.TemporaryDirectory() as tmp_name:
     if POSIX:
         send({"cmd": "start", "device": did, "items": [str(media / "link.mp4")]})
         check(wait_event(lambda e: e.get("event") == "error", 5) is not None, "cast-serve: symbolický odkaz = error")
+    else:
+        print("preskočené: cast-serve so symbolickým odkazom (symbolický odkaz potrebuje vo Windowse práva správcu) (len POSIX)")
     check("SetAVTransportURI" not in renderer.names(), "cast-serve: odmietnuté požiadavky nič neposlali zariadeniu")
     send({"cmd": "start", "device": did, "items": [file_a, file_b], "transcode": False, "ffmpeg": None, "ffprobe": None})
     status_event = wait_event(lambda e: e.get("event") == "status" and e.get("state") == "playing", 15)
@@ -1432,6 +1446,8 @@ with tempfile.TemporaryDirectory() as tmp_name:
                 code = None
             check(code == 0, f"cast-serve {sig_name}: proces skončí čisto (kód {code})")
             check("Stop" in renderer.names() and port_closed(served_port), f"cast-serve {sig_name}: zastavil televízor a zavrel server")
+    else:
+        print("preskočené: cast-serve a signály (POSIX signály a skupiny procesov) (len POSIX)")
     ssdp2.close()
 
     # rscc cast: použitie (bez siete)
@@ -1578,6 +1594,8 @@ with tempfile.TemporaryDirectory() as tmp_name:
                 began_trial = time.monotonic()
                 slept = rsc_cast.trial_encode(str(sleeper), str(tmp / "any.mkv"), dict(hplan, tonemap="basic"), 0.0, 1.0, timeout=1.0)
                 check(slept[0] is False and time.monotonic() - began_trial < 10, "trial_encode: časový limit sa dodrží (visiaci ffmpeg sa zabije)")
+            else:
+                print("preskočené: záplava chybového výstupu falošného ffmpeg (falošné programy sú shell skripty) (len POSIX)")
             check(rsc_cast.TRIAL_BUDGET >= rsc_cast.TRIAL_TIMEOUT, "trial: celkový rozpočet času je určený")
 
     # odmietnutie zariadením: jasná správa (čo sa skúšalo a čo robiť), log relácie

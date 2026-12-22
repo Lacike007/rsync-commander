@@ -184,6 +184,8 @@ if os.name != "nt":
     began = time.monotonic()
     hung = rt._nvidia_memory(smi("hang", "sleep 60\n"), timeout=1.0)
     check(hung == 0 and time.monotonic() - began < 8, "nvidia-smi, ktorý zamrzol, sa po časovom limite ukončí")
+else:
+    print("preskočené: nvidia-smi (falošné programy sú shell skripty) (len POSIX)")
 for number, size in (("card0", 8 << 30), ("card1", 16 << 30), ("card1-DP-1", 64 << 30)):
     (gpu_dir / "drm" / number / "device").mkdir(parents=True)
     (gpu_dir / "drm" / number / "device" / "mem_info_vram_total").write_text(f"{size}\n")
@@ -420,7 +422,7 @@ check(Path(out).name == "invoice (en) 2.txt" and (d / "invoice (en).txt").read_t
 os.environ.update(OLLAMA_HOST="http://203.0.113.9:1", HTTP_PROXY="http://203.0.113.9:3128", http_proxy="http://203.0.113.9:3128")
 check(rt.status(server.client(), ram=16 << 30)["state"] == "ready", "OLLAMA_HOST a proxy z prostredia sa ignorujú")
 for key in ("OLLAMA_HOST", "HTTP_PROXY", "http_proxy"):
-    del os.environ[key]
+    os.environ.pop(key, None)   # vo Windowse sú HTTP_PROXY a http_proxy tá istá premenná
 
 # ---------------------------------------------------------------- cloud, presmerovanie
 server.chats[:] = []
@@ -495,6 +497,8 @@ statefile = d / "job.json"
 rt.save_state(job.state, str(statefile))
 if os.name == "posix":
     check(statefile.stat().st_mode & 0o777 == 0o600, "stav úlohy má práva 0600")
+else:
+    print("preskočené: práva 0600 stavu úlohy (Windows nemá POSIX práva súborov) (len POSIX)")
 server.answer, server.chats[:] = default_answer, []
 state = rt.load_state(str(statefile), str(d / "notes.txt"))
 resumed = rt.Job(str(d / "notes.txt"), "en", client=server.client(), state=state)
@@ -599,7 +603,8 @@ Small.max_ratio, Small.ratio_floor, Small.max_total = 1000000, 1 << 30, 100
 rejects("celkový strop", good + [("word/a.bin", bytes(500))], Small)
 rejects("nebezpečné meno", good + [("../evil.xml", b"x")])
 rejects("absolútne meno", good + [("/etc/x", b"x")])
-rejects("meno s opačnou lomkou", good + [("word\\x.xml", b"x")])
+# zipfile vo Windowse opačnú lomku pri zápise prepíše na „/“: do súboru sa preto vloží až dodatočne (rovnaká dĺžka mena)
+rejects("meno s opačnou lomkou", good + [("word_x.xml", b"x")], patch=lambda p: p.write_bytes(p.read_bytes().replace(b"word_x.xml", b"word\\x.xml")))
 rejects("opakované meno", good + [("word/document.xml", b"<a/>")])
 rejects("opakované meno inou veľkosťou", good + [("Word/Document.xml", b"<a/>")])
 
@@ -1165,7 +1170,10 @@ send({"cmd": "stop"})
 failed_event = wait_for("failed", after=0, path=str(d / "b.txt"))
 check(bool(failed_event) and failed_event["cancelled"] is True and failed_event["saved"] and 0 < failed_event["saved"]["done"] < failed_event["saved"]["total"]
       and not (d / "b (en).txt").exists(), f"translate-serve: Stop uloží rozpracovaný preklad ({failed_event and failed_event.get('saved')})")
-check(any((state_dir / "translate").glob("*.json")) and oct((state_dir / "translate").stat().st_mode & 0o777) == "0o700", "translate-serve: stav je v priečinku s právami 0700")
+if sys.platform == "win32":
+    print("preskočené: práva 0700 priečinka stavov (Windows nemá POSIX práva; priečinok je v profile používateľa)")
+check(any((state_dir / "translate").glob("*.json")) and (sys.platform == "win32" or oct((state_dir / "translate").stat().st_mode & 0o777) == "0o700"),
+      "translate-serve: stav je v priečinku" + ("" if sys.platform == "win32" else " s právami 0700"))
 mark = count()
 send({"cmd": "saved", "path": str(d / "b.txt"), "target": "en", "state_dir": str(state_dir)})
 event = wait_for("saved", after=mark)
@@ -1238,13 +1246,27 @@ def watch(done: int, total: int, last: str) -> None:
 
 
 job5 = rt.Job(str(d5 / "c.txt"), "en", client=server.client(), autosave=sf)
+# Zápis stavu, ktorý trvá dlhšie ako polovica požiadavky, sa smie vynechať (SAVE_EVERY); falošný model odpovedá hneď a na
+# pomalšom disku (Windows) by tak o tom, či sa zapíše, rozhodoval čas. Tu sa preto zapisuje vždy, vynechanie sa overí zvlášť.
+save_every, rt.SAVE_EVERY = rt.SAVE_EVERY, 0
 try:
     job5.run(watch, cancel_after)
 except rt.Cancelled:
     pass
+rt.SAVE_EVERY = save_every
+saves: list[int] = []
+job_slow = rt.Job(str(d5 / "c.txt"), "en", client=server.client(), autosave=sf + ".slow")
+job_slow.save_now = lambda: saves.append(1)
+job_slow._save_cost, job_slow._saved_at = 10.0, time.monotonic()
+job_slow._autosave(1.0)
+skipped = not saves
+job_slow._autosave(20.0)
+job_slow._saved_at = time.monotonic() - rt.SAVE_EVERY - 1
+job_slow._autosave(1.0)
+check(skipped and len(saves) == 2, "autosave: pomalý zápis sa vynechá, po dlhšej požiadavke a po SAVE_EVERY sa zapíše")
 check(snapshots[:4] == [1, 2, 3, 4] and not (d5 / "c (en).txt").exists(), f"autosave: stav je na disku po každej požiadavke ({snapshots[:5]})")
-check(oct(os.stat(os.path.dirname(sf)).st_mode & 0o777) == "0o700" and not [f for f in os.listdir(os.path.dirname(sf)) if f.startswith(".rsc-translate-state-")],
-      "autosave: súkromný priečinok 0700 a žiadne dočasné súbory")
+check((sys.platform == "win32" or oct(os.stat(os.path.dirname(sf)).st_mode & 0o777) == "0o700") and not [f for f in os.listdir(os.path.dirname(sf)) if f.startswith(".rsc-translate-state-")],
+      "autosave: súkromný priečinok" + ("" if sys.platform == "win32" else " 0700") + " a žiadne dočasné súbory")
 # čiastočný výstup z nového Job (ako po reštarte appky)
 job6 = rt.Job(str(d5 / "c.txt"), "en", client=server.client(), state=rt.load_state(sf, str(d5 / "c.txt")))
 partial_path = job6.save_partial()
@@ -1277,7 +1299,10 @@ old_state.write_text("x")
 long_ago = time.time() - 3600
 for f in (old_part, old_state):
     os.utime(f, (long_ago, long_ago))
-os.utime(d5 / ".rsc-translate-link0001.part", (long_ago, long_ago), follow_symlinks=False)
+if os.utime in os.supports_follow_symlinks:
+    os.utime(d5 / ".rsc-translate-link0001.part", (long_ago, long_ago), follow_symlinks=False)
+else:
+    print("preskočené: starý čas samotného odkazu (Windows ho nevie nastaviť; odkaz sa overí len ako nový)")
 job7 = rt.Job(str(d5 / "c.txt"), "en", client=server.client(), state=rt.load_state(sf, str(d5 / "c.txt")), autosave=sf)
 job7.run(None, None)
 check(not old_part.exists() and not old_state.exists() and new_part.exists() and odd.exists() and os.path.islink(d5 / ".rsc-translate-link0001.part"),
@@ -1298,7 +1323,10 @@ loose.mkdir()
 (loose / "translate").mkdir(mode=0o755)
 os.chmod(loose / "translate", 0o755)
 rt.prepare_state_folder(str(loose / "translate"))
-check(oct(os.stat(loose / "translate").st_mode & 0o777) == "0o700", "priečinok stavov: práva sa sprísnia na 0700")
+if sys.platform == "win32":
+    print("preskočené: sprísnenie práv priečinka stavov na 0700 (Windows nemá POSIX práva)")
+else:
+    check(oct(os.stat(loose / "translate").st_mode & 0o777) == "0o700", "priečinok stavov: práva sa sprísnia na 0700")
 filef = base / "file-state"
 filef.write_text("x")
 try:
@@ -1341,7 +1369,12 @@ def slow2(text: str, call: int) -> str:
 
 
 server.answer = slow2
-for sig, name in ((signal.SIGTERM, "SIGTERM"), (signal.SIGKILL, "SIGKILL")):
+if sys.platform == "win32":
+    print("preskočené: podproces + SIGTERM (Windows nemá signály; overí sa len tvrdé ukončenie procesu)")
+    kills = [(None, "kill")]
+else:
+    kills = [(signal.SIGTERM, "SIGTERM"), (signal.SIGKILL, "SIGKILL")]
+for sig, name in kills:
     dd2 = folder("kill" + name)
     (dd2 / "k.txt").write_text("".join(f"Veta {i} je tu.\n" for i in range(14)))
     sroot = base / ("kill-state-" + name)
@@ -1349,7 +1382,10 @@ for sig, name in ((signal.SIGTERM, "SIGTERM"), (signal.SIGKILL, "SIGKILL")):
     proc.stdin.write((json.dumps({"cmd": "start", "path": str(dd2 / "k.txt"), "target": "en", "state_dir": str(sroot)}) + "\n").encode())
     proc.stdin.flush()
     got = read_until(proc, {"progress", "failed", "finished"})
-    proc.send_signal(sig)
+    if sig is None:
+        proc.kill()   # TerminateProcess
+    else:
+        proc.send_signal(sig)
     try:
         proc.wait(60)
     except subprocess.TimeoutExpired:
@@ -1362,8 +1398,10 @@ for sig, name in ((signal.SIGTERM, "SIGTERM"), (signal.SIGKILL, "SIGKILL")):
         done_k = -1
     leftovers = [f.name for f in dd2.iterdir() if f.name.startswith(".rsc-translate-")] + \
         ([f.name for f in (sroot / "translate").iterdir() if f.name.startswith(".rsc-translate-state-")] if files else [])
+    if sig is None:   # zabitý proces po sebe neupratuje: rozpísaný dočasný súbor zmaže ďalší beh (clean_leftovers)
+        leftovers = [n for n in leftovers if not n.startswith((".rsc-translate-state-",)) and not n.endswith(".part")]
     check(bool(got) and got["event"] == "progress" and len(files) == 1 and done_k >= 2 and not leftovers and not (dd2 / "k (en).txt").exists()
-          and (sig == signal.SIGKILL or proc.returncode == 0),
+          and (name != "SIGTERM" or proc.returncode == 0),
           f"podproces + {name} uprostred: stav je uložený ({done_k} z 14), nič nezostalo, výsledný súbor nevznikol (kód {proc.returncode}, {leftovers})")
 server.answer = default_answer
 proc = spawn(base)
@@ -1493,12 +1531,13 @@ except media.MediaError:
 media.MAX_TEXT_BYTES = saved_max
 
 # mená výsledkov a kľúč stavu
-check(rt.output_name("/m/Film (2020).mkv", "sk", origin="mkv", kind="srt") == ("/m", "Film (2020).sk", "srt")
-      and rt.output_name("/m/Film.mkv", "pt-br", origin="mkv", kind="vtt") == ("/m", "Film.pt-BR", "vtt")
-      and rt.output_name("/m/Film.mkv", "sk", True, "mkv", "srt") == ("/m", "Film (sk, čiastočný)", "srt")
-      and rt.output_name("/m/zmluva.pdf", "sk", origin="pdf") == ("/m", "zmluva (sk)", "txt")
-      and rt.output_name("/m/foto.HEIC", "en", True, "image") == ("/m", "foto (en, čiastočný)", "txt")
-      and rt.output_name("/m/a.srt", "sk") == ("/m", "a (sk)", "srt"), "mená výsledkov: Film.sk.srt, čiastočný (sk, čiastočný), PDF a obrázok .txt, text ako predtým")
+m = os.path.abspath("/m")   # vo Windowse C:\\m
+check(rt.output_name("/m/Film (2020).mkv", "sk", origin="mkv", kind="srt") == (m, "Film (2020).sk", "srt")
+      and rt.output_name("/m/Film.mkv", "pt-br", origin="mkv", kind="vtt") == (m, "Film.pt-BR", "vtt")
+      and rt.output_name("/m/Film.mkv", "sk", True, "mkv", "srt") == (m, f"Film (sk, {rt.T(rt.PARTIAL_WORD)})", "srt")
+      and rt.output_name("/m/zmluva.pdf", "sk", origin="pdf") == (m, "zmluva (sk)", "txt")
+      and rt.output_name("/m/foto.HEIC", "en", True, "image") == (m, f"foto (en, {rt.T(rt.PARTIAL_WORD)})", "txt")
+      and rt.output_name("/m/a.srt", "sk") == (m, "a (sk)", "srt"), "mená výsledkov: Film.sk.srt, čiastočný (sk, čiastočný), PDF a obrázok .txt, text ako predtým")
 check(rt.state_path("/b", "/m/f.mkv", "sk", 1) != rt.state_path("/b", "/m/f.mkv", "sk", 2) != rt.state_path("/b", "/m/f.mkv", "sk")
       and rt.state_path("/b", "/m/f.mkv", "sk", 2) == rt.state_path("/b", "/m/f.mkv", "sk", 2) and rt.state_path("/b", "/m/a.srt", "sk") == rt.state_path("/b", "/m/a.srt", "sk", None),
       "kľúč stavu zahŕňa číslo stopy")
@@ -1721,6 +1760,8 @@ if os.name == "posix":
     check(media.private_workdir(str(tdir)).split("work-")[1].startswith(f"{os.getpid()}-"), "pracovný priečinok nesie pid vlastníka")
     for leftover in tdir.glob(".rsc-translate-work-*"):
         shutil.rmtree(leftover, ignore_errors=True)
+else:
+    print("preskočené: preklad titulkov z MKV cez falošné mkvmerge/mkvextract (falošné programy sú shell skripty) (len POSIX)")
 
 # --- PDF a obrázky: text → text; bez Ollamy sa nič neprekladá
 docs = folder("docs")
@@ -2012,6 +2053,8 @@ if os.name == "posix":
     except rt.TranslateError as error:
         check("veľké" in str(error), "príliš veľké PDF sa odmietne")
     media.MAX_PDF_BYTES = saved_pdf_max
+else:
+    print("preskočené: PDF a obrázky cez falošné poppler a tesseract (falošné programy sú shell skripty) (len POSIX)")
 os.environ["PATH"] = saved_path
 os.environ.pop("RSYNCCOMMANDER_TESSERACT", None)
 rsc_pdf.pdf_library = saved_library
@@ -2090,6 +2133,8 @@ if os.name == "posix":
     check(code == 1 and "tesseract" in err, "rscc translate obrázok bez tesseractu: kód 1 s dôvodom")
     rsc_pdf.pdf_library = saved_library
     os.environ["PATH"] = saved_path
+else:
+    print("preskočené: rscc nad PDF cez falošný pdftotext (falošné programy sú shell skripty) (len POSIX)")
 
 # translate-serve: stopy, track, pages_file (nové spojenie; predchádzajúce je už zatvorené)
 os.environ.pop("RSYNCCOMMANDER_TESSERACT", None)
@@ -2194,13 +2239,16 @@ for what, content, extra in (("zlý jazyk", b"Text strany.\f", {"target": "xx-ne
     mark = count()
     send({"cmd": "start", **{"path": str(scan), "target": "en", "model": "translategemma:4b", "state_dir": str(sdir)}, **extra, "pages_file": str(leftover)})
     check(wait_for("error", after=mark) is not None and not leftover.exists(), f"translate-serve: pages_file sa zmaže aj pri chybe ({what})")
+if sys.platform == "win32":
+    print("preskočené: sprísnenie práv priečinka stavov zapisovateľného pre ostatných (Windows nemá POSIX práva)")
 os.chmod(sdir / "translate", 0o777)
 group_file = sdir / "translate" / ("extract-" + "12" * 16 + ".txt")
 group_file.write_text("Prvá strana má dosť textu na preklad.\f", encoding="utf-8")
 mark = count()
 send({"cmd": "start", "path": str(scan), "target": "en", "model": "translategemma:4b", "state_dir": str(sdir), "pages_file": str(group_file)})
-check(wait_for("finished", after=mark) is not None and (os.stat(sdir / "translate").st_mode & 0o077) == 0 and not group_file.exists(),
-      "translate-serve: priečinok stavov zapisovateľný pre ostatných sa sprísni na 0700 ešte pred čítaním súboru")
+check(wait_for("finished", after=mark) is not None and (sys.platform == "win32" or (os.stat(sdir / "translate").st_mode & 0o077) == 0) and not group_file.exists(),
+      "translate-serve: text od appky sa preloží a zmaže" if sys.platform == "win32"
+      else "translate-serve: priečinok stavov zapisovateľný pre ostatných sa sprísni na 0700 ešte pred čítaním súboru")
 for old_result in docs.glob("sken-appka (en)*.txt"):
     old_result.unlink()
 send({"cmd": "quit"})
@@ -2292,6 +2340,8 @@ if os.name == "posix":
     alive = subprocess.run(["kill", "-0", child_pid.read_text().strip()], capture_output=True).returncode == 0
     check(done.stdout.strip() == "hotovo" and done.returncode == 0 and time.time() - began < 5 and not alive,
           f"_run: vnuk držiaci rúru sa po skončení vedúceho zabije hneď ({time.time() - began:.1f} s)")
+else:
+    print("preskočené: kódovanie titulkov a hranice nástrojov (falošné programy sú shell skripty) (len POSIX)")
 
 # hlavička obrázka: rozmery bez dekódovania, strop bodov
 def png_header(width: int, height: int) -> bytes:
@@ -2389,6 +2439,8 @@ if os.name == "posix":
     except media.MediaError as error:
         check(("priveľa bodov" in str(error) or "too many pixels" in str(error)) and not ran_marker.exists(), "obrázok nad 100 Mpx: tesseract sa vôbec nespustí")
     os.environ.pop("RSYNCCOMMANDER_TESSERACT", None)
+else:
+    print("preskočené: príliš veľký obrázok cez falošný tesseract (falošné programy sú shell skripty) (len POSIX)")
 
 rt.T = saved_T
 # každý text T() v rsc_translate_media.py má anglický preklad
@@ -2783,6 +2835,8 @@ else:
         (first / "ollama").chmod(0o755)
         os.symlink(first / "ollama", second / "ollama-link")
         check(rt.ollama_app_only("/x/ollama") is False, "app_only: keď je program nájdený, nejde o „len aplikáciu“")
+    else:
+        print("preskočené: hľadanie programu Ollama podľa POSIX práv (Windows nemá POSIX práva súborov) (len POSIX)")
 
     # L9a: súbežné prvé použitie `host` pridá poslucháča len raz
     serve_obj = rscc.TranslateServe(io.BytesIO(), io.StringIO(), rscc.translate_engine())
@@ -3145,6 +3199,8 @@ if os.name != "nt":
     except OSError:
         followed = False
     check(not followed and victim.read_text() == "keep", "M1: súbor zámku sa nenasleduje cez odkaz")
+else:
+    print("preskočené: súbor zámku Ollamy cez odkaz (symbolický odkaz potrebuje vo Windowse práva správcu) (len POSIX)")
 
 # M1 + L1: skutočný druhý proces; tvrdé zabitie
 child_code = """import sys, time
@@ -3193,6 +3249,8 @@ if os.name != "nt":
     check(rt.ollama_probe(port) == "ollama", "L1: po zabití majiteľa ju strážca nechá, kým ju iný používa")
     user.release()
     check(gone(port), "L1: a po poslednom ju ukončí")
+else:
+    print("preskočené: strážca Ollamy po zabití majiteľa (POSIX signály a skupiny procesov) (len POSIX)")
 
 # prenosná verzia používa to isté miesto ako nainštalovaná
 import rsc_paths as _paths  # noqa: E402
@@ -3233,6 +3291,8 @@ try:
         check(prefixed == [1], "bez strážcu aj bez zámku ostáva ochrana jadra ako predtým")
         host.release()
         host.shutdown()
+    else:
+        print("preskočené: bez strážcu aj bez zámku (len POSIX) (len POSIX)")
 finally:
     rt._start_guard, rt._death_prefix = real_guard, real_prefix
 
@@ -3285,6 +3345,8 @@ if os.name != "nt":
         rt.os.open = real_open
     check(swaps == [1] and os.path.samestat(os.fstat(taken), os.stat(lock_file)), "vymenený súbor zámku: zamkne sa aktuálny")
     rt._drop_lock(taken)
+else:
+    print("preskočené: strážca a koniec appky počas spúšťania Ollamy (POSIX signály a skupiny procesov) (len POSIX)")
 
 # M2: koniec appky počas spúšťania
 fake_setting(listen_after=30)
@@ -3344,6 +3406,8 @@ try:
             _signal.signal(_signal.SIGINT, old_int)
         check(interrupted and not host.ours and gone(port), "M2: Ctrl+C počas čakania na vznik procesu ho po sebe nenechá")
         host.shutdown()
+    else:
+        print("preskočené: Ctrl+C počas čakania na vznik procesu (POSIX signály a skupiny procesov) (len POSIX)")
 finally:
     rt._start_guard, rt.OLLAMA_SHUTDOWN_WAIT = real_guard, real_wait
 # nový host po ollama_shutdown_all je zavretý
@@ -3399,6 +3463,8 @@ if os.name != "nt":
         finally:
             if real_waitid is not None:
                 os.waitid = real_waitid
+else:
+    print("preskočené: koniec translate-serve hneď po ollama_acquire (falošné programy sú shell skripty) (len POSIX)")
 
 # L3: testovacie premenné (falošná Ollama) platia len zo zdrojového stromu
 saved_hooks = {k: os.environ.get(k) for k in ("RSCC_TRANSLATE_PORT", "RSC_TEST_OLLAMA")}
@@ -3428,7 +3494,8 @@ for label, cue in huge.items():
     frame.positions()
     frame.join(frame.core, force=True)
     took = time.monotonic() - began
-    check(took < 0.5 and frame.core == cue, f"značky: {len(cue) // 1000} kB titulok ({label}) za {took:.2f} s")
+    # hranica chráni pred kvadratickým spracovaním (to by trvalo desiatky sekúnd); starší notebook potrebuje do 1 s
+    check(took < 2.0 and frame.core == cue, f"značky: {len(cue) // 1000} kB titulok ({label}) za {took:.2f} s")
 many = "<b>" * 64 + "x" + "</b>" * 64   # nad hranicou sa nerámuje
 check(rt._Frame(many).core == many and rt._Frame("<b>" * 32 + "x" + "</b>" * 32).core == "x", "značky: do 64 sa odoberú, nad 64 sa úsek berie tak, ako je")
 long_frame = rt._Frame("<i>" + "slovo " * 40000 + "</i>")
@@ -3765,6 +3832,8 @@ try:
         class Terminal(io.StringIO):
             def isatty(self) -> bool:
                 return True
+        # vo Windowse sa terminál overuje cez konzolu (GetConsoleMode), ktorú náhradný vstup nemá: tu rozhoduje isatty()
+        real_is_terminal, rscc.is_terminal = rscc.is_terminal, lambda stream: stream.isatty()
         sys.stdin = Terminal("n\n")
         set_fake(mport, deletes=[], pulls=[])
         code, out, _ = cli("--remove", "translategemma:4b")
@@ -3772,6 +3841,7 @@ try:
         sys.stdin = Terminal("\n")
         code, out, _ = cli("--pull", "translategemma:12b")
         check(code == 1 and "ai.google.dev/gemma/terms" in out and "Free space" in out and not set_fake(mport)["pulls"], "rscc --pull: veľkosť, miesto, podmienky; predvolene nie")
+        rscc.is_terminal = real_is_terminal
     finally:
         sys.stdin = real_stdin
         rt.Ollama.__init__.__defaults__ = old_defaults
@@ -3865,6 +3935,8 @@ if os.name != "nt":
     out_b, err_b = proc_b.communicate(timeout=90)
     check(proc_a.returncode == 0 and proc_b.returncode == 0 and alive, f"dva procesy: majiteľ skončil, server pod sťahovaním beží ({proc_a.returncode}, {proc_b.returncode}, {err_b[-200:]})")
     check(gone(port, 20), "dva procesy: po poslednom sa server zastaví")
+else:
+    print("preskočené: dva procesy a jeden server Ollamy pri sťahovaní (falošné programy sú shell skripty) (len POSIX)")
 
 # ---------------------------------------------------------------- každý text T() má anglický preklad
 source = Path(rt.__file__).read_text(encoding="utf-8")

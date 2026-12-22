@@ -29,7 +29,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from selftest_util import pid_alive, pid_gone  # noqa: E402
+from selftest_util import command_lines, pid_alive, pid_gone, run_script_fakes  # noqa: E402
 import rsc_cloud as rc  # noqa: E402
 import rsc_paths as _rsc_paths_t  # noqa: E402
 _guarded: list[int] = []
@@ -216,12 +216,16 @@ class Keys:
         return True
 
 
+RCLONE = "rclone.exe" if sys.platform == "win32" else "rclone"
+run_script_fakes(base)
+
+
 def make_fake(name: str) -> tuple[str, Path]:
     folder = base / name
     (folder / "bin").mkdir(parents=True)
     os.chmod(folder, 0o700)
     os.chmod(folder / "bin", 0o700)
-    script = folder / "bin" / "rclone"
+    script = folder / "bin" / RCLONE
     script.write_text(FAKE.replace("__PY__", sys.executable))
     os.chmod(script, 0o755)
     (folder / "fake").mkdir()
@@ -267,7 +271,17 @@ for bad in ("rel/path", "-x", "", "a\nb", "x\0"):
         check(False, f"local_arg odmietne {bad!r}")
     except rc.CloudError:
         check(True, f"local_arg odmietne {bad!r}")
-check(rc.local_arg("/tmp/-x:y") == "/tmp/-x:y" and rc.local_arg("/a/../b") == "/b", "local_arg: absolútna cesta ostane (aj s „-“ a „:“ vo vnútri)")
+# Vo Windowse je absolútna len cesta s diskom (C:\\…); cesta bez disku („/tmp/x“) a sieťová sa odmietajú.
+drive = "C:" if sys.platform == "win32" else ""
+plain, dotted = os.path.normpath(drive + "/tmp/-x:y"), drive + "/a/../b"
+check(rc.local_arg(plain) == plain and rc.local_arg(dotted) == os.path.normpath(drive + "/b"), "local_arg: absolútna cesta ostane (aj s „-“ a „:“ vo vnútri)")
+if sys.platform == "win32":
+    for bad in ("/tmp/x", "\\x", "\\\\server\\share\\x", "//server/share/x", "C:x"):
+        try:
+            rc.local_arg(bad)
+            check(False, f"local_arg vo Windowse odmietne {bad!r}")
+        except rc.CloudError:
+            check(True, f"local_arg vo Windowse odmietne {bad!r}")
 
 hostile = json.dumps([
     {"Name": "ok.txt", "Size": 5, "IsDir": False, "ModTime": "2026-01-01T00:00:00Z"},
@@ -320,6 +334,8 @@ if sys.platform != "win32":
     os.chmod(open_dir, 0o777)
     check(rc.find_rclone(str(open_dir)) in (None, ) or not rc.find_rclone(str(open_dir)).startswith(str(open_dir)),
           "find_rclone: priečinok zapisovateľný pre všetkých sa preskočí")
+else:
+    print("preskočené: rclone v priečinku zapisovateľnom pre všetkých (Windows nemá POSIX práva súborov) (len POSIX)")
 cloud, folder = new_cloud("version")
 canned(folder, "version", {"v": "1.50.0"})
 try:
@@ -346,6 +362,8 @@ cloud.ensure_config()
 check(cloud.config_state() == "encrypted", "konfigurácia je zašifrovaná")
 if sys.platform != "win32":
     check(stat.S_IMODE(os.stat(cloud.config).st_mode) == 0o600 and stat.S_IMODE(os.stat(cloud.dir).st_mode) == 0o700, "konfigurácia 0600 v priečinku 0700")
+else:
+    print("preskočené: práva 0600/0700 konfigurácie (Windows nemá POSIX práva súborov) (len POSIX)")
 password = keys.data.get(rc.ACCOUNT)
 check(bool(password) and len(password) >= 40, "náhodné heslo je v kľúčenke")
 logged = log_of(folder)
@@ -370,6 +388,8 @@ if sys.platform != "win32":
         check(False, "priečinok, ktorý je odkaz, sa odmietne")
     except rc.CloudError:
         check(True, "priečinok, ktorý je odkaz, sa odmietne")
+else:
+    print("preskočené: oprava práv a priečinok, ktorý je odkaz (Windows nemá POSIX práva súborov) (len POSIX)")
 bad_keys = Keys(fail_set=True)
 cloud2, folder2 = new_cloud("nokeys", keys=bad_keys)
 try:
@@ -389,7 +409,7 @@ except rc.CloudError as problem:
     check(str(cloud3.config) in str(problem) and not cloud3.keystore.data, "stratené heslo: chyba s cestou, nové heslo sa nevytvorí")
 # šifrovanie zlyhá (rclone nevytvorí šifrovaný súbor) -> nepoužije sa
 cloud4, folder4 = new_cloud("noenc")
-(folder4 / "bin" / "rclone").write_text((folder4 / "bin" / "rclone").read_text().replace("RCLONE_ENCRYPT_V0:", "PLAIN:"))
+(folder4 / "bin" / RCLONE).write_text((folder4 / "bin" / RCLONE).read_text().replace("RCLONE_ENCRYPT_V0:", "PLAIN:"))
 try:
     cloud4.ensure_config()
     check(False, "nešifrovaná konfigurácia sa nepoužije")
@@ -465,7 +485,9 @@ check(cloud.about("mys3") is None, "about: služba bez podpory = None")
 all_argv = [e["argv"] for e in log_of(folder)]
 check(all("--no-check-certificate" not in a and "--auto-confirm" not in a for a in all_argv), "žiaden príkaz nemá --no-check-certificate ani --auto-confirm")
 check(all("--ask-password=false" in a and "--config" in a for a in all_argv if "version" not in a), "každý príkaz má --config a --ask-password=false")
-check(all(set(e["env"]) - {"RSC_TEST_RCLONE"} <= {"RCLONE_CONFIG_PASS", "RSC_CLOUD_PW", "RCLONE_RC_PASS", "RCLONE_RC_USER"} for e in log_of(folder)),
+# premenné RSC_* z prostredia testu (napr. RSC_TOOLS_DIR vo Windowse) potomok len zdedil
+inherited = {k for k in os.environ if k.upper().startswith("RSC_")} - {"RSC_CLOUD_PW"}
+check(all(set(e["env"]) - inherited <= {"RCLONE_CONFIG_PASS", "RSC_CLOUD_PW", "RCLONE_RC_PASS", "RCLONE_RC_USER"} for e in log_of(folder)),
       f"potomok dostal z RCLONE_* len naše premenné ({sorted({k for e in log_of(folder) for k in e['env']})})")
 check(all(e["cwd"] == "/" for e in log_of(folder)) if sys.platform != "win32" else True, "potomok beží v neutrálnom priečinku")
 
@@ -480,9 +502,13 @@ check(body["name"] == "mys3" and body["type"] == "s3" and body["parameters"]["se
 rcd = [e for e in entries_log if "rcd" in e["argv"]][0]
 rc_argv = json.dumps(rcd["argv"])
 check(rcd["env"].get("RCLONE_RC_PASS") and rcd["env"]["RCLONE_RC_PASS"] not in rc_argv and rcd["env"].get("RCLONE_RC_USER") not in rc_argv
-      and "--rc-addr" in rcd["argv"] and rcd["argv"][rcd["argv"].index("--rc-addr") + 1].startswith("unix://") and "--rc-pass" not in rc_argv,
-      "rcd: unix socket (žiadny sieťový port), prihlásenie len v prostredí potomka")
-if sys.platform != "win32":
+      and "--rc-addr" in rcd["argv"] and "--rc-pass" not in rc_argv
+      and (rcd["argv"][rcd["argv"].index("--rc-addr") + 1] == "127.0.0.1:0" if sys.platform == "win32"
+           else rcd["argv"][rcd["argv"].index("--rc-addr") + 1].startswith("unix://")),
+      "rcd: unix socket, na Windowse port na 127.0.0.1 vybraný rclone; prihlásenie len v prostredí potomka")
+if sys.platform == "win32":
+    print("preskočené: práva a vlastník socketu rcd (Windows nemá unix socket ani práva 0700; rcd počúva na 127.0.0.1)")
+else:
     info = json.loads((folder / "fake" / "rcd_info.json").read_text())
     check(info["dir_mode"] == 0o700 and info["dir_uid"] == os.getuid() and not os.path.exists(info["path"]) and not os.path.exists(os.path.dirname(info["path"])),
           "rcd: socket je v súkromnom priečinku 0700, po skončení sa priečinok zmaže")
@@ -729,9 +755,9 @@ class OpenServer(http.server.BaseHTTPRequestHandler):
 open_server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), OpenServer)
 threading.Thread(target=open_server.serve_forever, daemon=True).start()
 canned(folder, "rcd", {"mode": "open", "decoy": open_server.server_address[1]})
-fake_text = (folder / "bin" / "rclone").read_text().replace('if spec.get("mode") == "die":', 'if spec.get("mode") in ("die", "open"):').replace(
+fake_text = (folder / "bin" / RCLONE).read_text().replace('if spec.get("mode") == "die":', 'if spec.get("mode") in ("die", "open"):').replace(
     "os._exit(0)", 'time.sleep(5 if spec.get("mode") == "open" else 0); os._exit(0)')
-(folder / "bin" / "rclone").write_text(fake_text)
+(folder / "bin" / RCLONE).write_text(fake_text)
 try:
     cloud.rc_create("op", "s3", {"secret_access_key": "TOPSECRET-VALUE"}, use_tcp=True)
     check(False, "rozhranie bez povinného prihlásenia sa odmietne")
@@ -741,7 +767,9 @@ decoy.shutdown()
 open_server.shutdown()
 
 # --- nájdenie rclone: podhodený program a voľné práva ------------------------------------------------------------------------
-if sys.platform != "win32":
+if sys.platform == "win32":
+    print("preskočené: nájdenie rclone podľa práv, skupín a odkazov (POSIX práva; vo Windowse sa overujú ACL v toolupdates_selftest.py)")
+else:
     me = os.getuid()
     good = base / "trust" / "good"
     good.mkdir(parents=True)
@@ -797,7 +825,9 @@ cloud, folder = new_cloud("copy")
 cloud.add_s3("mys3", "Minio", "AK", "SK")
 work = base / "work"
 work.mkdir()
-for hostile_name in ("-rf", "a:b.txt", "plain.txt", "sp ace.txt"):
+if sys.platform == "win32":
+    print("preskočené: miestny súbor s dvojbodkou v názve (NTFS ho nedovolí; dvojbodka v ceste v cloude sa overuje vyššie)")
+for hostile_name in ("-rf", "plain.txt", "sp ace.txt") + (() if sys.platform == "win32" else ("a:b.txt",)):
     (work / hostile_name).write_text("x")
 canned(folder, "copy", {"ticks": 3})
 events: list[dict] = []
@@ -808,17 +838,28 @@ cp = [e["argv"] for e in log_of(folder) if "copyto" in e["argv"]][-1]
 check(cp[-3:] == ["--", str(work / "-rf"), "mys3:bucket/in/-rf"] and "--ignore-existing" in cp, f"copyto: absolútna miestna cesta aj pre „-rf“ a „--“ ({cp[-3:]})")
 check(len(events) == 3 and events[-1]["bytes"] == 300 and events[-1]["total"] == 1000 and "\x1b" not in events[-1]["current"], "pokrok sa hlási po udalostiach, bez riadiacich znakov")
 check(result["verify"]["state"] == "verified" and result["bytes"] == 300, f"výsledok kopírovania s overením ({result})")
-cloud.copy("up", str(work / "a:b.txt"), "mys3", "", verify=False)
-cp = [e["argv"] for e in log_of(folder) if "copyto" in e["argv"]][-1]
-check(cp[-3:] == ["--", str(work / "a:b.txt"), "mys3:a:b.txt"], f"názov s dvojbodkou ide za „MENO:“ ({cp[-2:]})")
+if sys.platform != "win32":
+    cloud.copy("up", str(work / "a:b.txt"), "mys3", "", verify=False)
+    cp = [e["argv"] for e in log_of(folder) if "copyto" in e["argv"]][-1]
+    check(cp[-3:] == ["--", str(work / "a:b.txt"), "mys3:a:b.txt"], f"názov s dvojbodkou ide za „MENO:“ ({cp[-2:]})")
+else:
+    print("preskočené: miestny súbor s dvojbodkou v názve (NTFS ho nedovolí) (len POSIX)")
 cloud.copy("up", str(work / "plain.txt"), "mys3", "", overwrite=True, verify=False)
 cp = [e["argv"] for e in log_of(folder) if "copyto" in e["argv"]][-1]
 check("--ignore-existing" not in cp, "s overwrite sa --ignore-existing nepridá")
 os.makedirs(work / "folder")
 cloud.copy("up", str(work / "folder"), "mys3", "d", verify=False)
 check(any("copy" in e["argv"] and "copyto" not in e["argv"] for e in log_of(folder)), "priečinok ide cez `copy`")
-os.symlink(work / "plain.txt", work / "link")
-for refuse in (lambda: cloud.copy("up", str(work / "link"), "mys3", ""), lambda: cloud.copy("up", str(work / "missing"), "mys3", ""),
+try:
+    os.symlink(work / "plain.txt", work / "link")
+except OSError:   # Windows bez práva vytvárať symbolické odkazy
+    print("preskočené: kopírovanie symbolického odkazu (tento účet ho vo Windowse nesmie vytvoriť)")
+links = [lambda: cloud.copy("up", str(work / "link"), "mys3", "")] if os.path.islink(work / "link") else []
+if sys.platform == "win32":   # spojenie priečinkov (junction) nepotrebuje práva správcu
+    import _winapi
+    _winapi.CreateJunction(str(work / "folder"), str(work / "junction"))
+    links.append(lambda: cloud.copy("up", str(work / "junction"), "mys3", ""))
+for refuse in (*links, lambda: cloud.copy("up", str(work / "missing"), "mys3", ""),
                lambda: cloud.copy("up", "relative", "mys3", ""), lambda: cloud.copy("sideways", str(work), "mys3", ""),
                lambda: cloud.copy("up", str(work / "plain.txt"), "nosuch", "")):
     try:
@@ -833,7 +874,9 @@ dest.mkdir()
 cloud.copy("down", str(dest), "mys3", "bucket/f.txt", verify=False)
 cp = [e["argv"] for e in log_of(folder) if "copyto" in e["argv"]][-1]
 check(cp[-3:] == ["--", "mys3:bucket/f.txt", str(dest / "f.txt")], f"stiahnutie: cieľ je miestny priečinok + meno ({cp[-2:]})")
-if sys.platform != "win32":   # po stiahnutí priečinka sa strom prejde aj bez overenia
+if sys.platform == "win32":
+    print("preskočené: odkaz mimo cieľa v stiahnutom priečinku (symbolický odkaz vo Windowse potrebuje práva správcu)")
+else:   # po stiahnutí priečinka sa strom prejde aj bez overenia
     canned(folder, "lsjson", {"out": json.dumps([{"Name": "fdir", "IsDir": True}])})
     (dest / "fdir").mkdir()
     check(cloud.copy("down", str(dest), "mys3", "bucket/fdir", verify=False)["files"] >= 0, "stiahnutie priečinka: čistý strom prejde")
@@ -844,6 +887,18 @@ if sys.platform != "win32":   # po stiahnutí priečinka sa strom prejde aj bez 
     except rc.CloudError as problem:
         check("escape" in str(problem), "odkaz mimo cieľa v stiahnutom priečinku sa nahlási (aj s --no-verify)")
     os.unlink(str(dest / "fdir" / "escape"))
+    canned(folder, "lsjson", {"out": json.dumps([{"Name": "f.txt", "IsDir": False, "Size": 3}, {"Name": "evil", "IsDir": False}])})
+if sys.platform == "win32":   # stiahnutie priečinka do existujúceho spojenia by zapisovalo mimo cieľa
+    canned(folder, "lsjson", {"out": json.dumps([{"Name": "jdir", "IsDir": True}])})
+    _winapi.CreateJunction(str(work / "folder"), str(dest / "jdir"))
+    before = len([e for e in log_of(folder) if "copy" in e["argv"] or "copyto" in e["argv"]])
+    try:
+        cloud.copy("down", str(dest), "mys3", "bucket/jdir", verify=False)
+        check(False, "Windows: stiahnutie do spojenia priečinkov sa odmietne")
+    except rc.CloudError:
+        check(len([e for e in log_of(folder) if "copy" in e["argv"] or "copyto" in e["argv"]]) == before,
+              "Windows: stiahnutie do spojenia priečinkov sa odmietne bez spustenia rclone")
+    os.rmdir(dest / "jdir")
     canned(folder, "lsjson", {"out": json.dumps([{"Name": "f.txt", "IsDir": False, "Size": 3}, {"Name": "evil", "IsDir": False}])})
 try:
     cloud.copy("down", str(dest), "mys3", "bucket/missing.txt")
@@ -959,8 +1014,7 @@ cancel.set()
 thread.join(20)
 check(box.get("result") == "cancelled" and time.monotonic() - started < 15, f"zrušenie zastaví prenos ({box})")
 time.sleep(0.3)
-ps = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout if sys.platform != "win32" else ""
-check(str(folder / "bin" / "rclone") not in ps.replace("\n", " ") or "copyto" not in ps, "po zrušení nebeží žiadny rclone copyto")
+check(not [line for line in command_lines() if str(folder / "bin") in line and " copyto " in line], "po zrušení nebeží žiadny rclone copyto")
 
 # --- rsc_cloudui: texty, výpis, kopírovanie pre okno --------------------------------------------------------------------------
 import rsc_cloudui as ui
@@ -1209,8 +1263,7 @@ for _ in range(60):
 
 
 def fake_running(folder_path: Path) -> list[str]:
-    out = subprocess.run(["ps", "-axo", "pid,command"], capture_output=True, text=True).stdout
-    return [line for line in out.splitlines() if str(folder_path / "bin") in line and (" copyto " in line or " copy " in line)]
+    return [line for line in command_lines() if str(folder_path / "bin") in line and (" copyto " in line or " copy " in line)]
 
 
 check(bool(fake_running(folder_eof)), "serve: rclone počas prenosu beží")
@@ -1252,7 +1305,9 @@ for service, own_id, noted in (("drive", "", True), ("drive", "123-abc", False),
     check(relies == (1 if service == "drive" else 0), f"CLI: cloud add {service}: že to cez rclone nemusí fungovať, sa povie pri Google Drive raz")
     check(said == (1 if noted else 0) and len(added) == before + 1, f"CLI: cloud add {service}, client_id „{own_id}“: poznámka {noted}, pridanie pokračuje")
 # Ctrl+C počas čakania na prehliadač so spoločným kľúčom: nezostane polovičné úložisko ani bežiaci rclone
-if sys.platform != "win32":
+if sys.platform == "win32":
+    print("preskočené: Ctrl+C počas prihlásenia a skončenie Qt appky signálom (POSIX signály a skupiny procesov)")
+else:
     ctrl, ctrl_folder = new_cloud("ctrlc")
     ctrl.remotes()
     canned(ctrl_folder, "oauth", {"sleep": 60})
@@ -1264,7 +1319,7 @@ import rsc_cloud as rc, rscc
 class Keys:
     def get(self, account): return {ctrl.keystore.data!r}.get(account)
     def set(self, account, password): return True
-cloud = rc.Cloud({str(ctrl_folder / "cloud")!r}, Keys(), {str(ctrl_folder / "bin" / "rclone")!r}, test_override=True)
+cloud = rc.Cloud({str(ctrl_folder / "cloud")!r}, Keys(), {str(ctrl_folder / "bin" / RCLONE)!r}, test_override=True)
 rscc.cloud_instance = lambda: (cloud, rc)
 rscc.open_local_url = lambda url: None   # test neotvára prehliadač
 sys.exit(rscc.cmd_cloud(["add", "drive", "gdctrl"]))
@@ -1400,7 +1455,7 @@ class SpyKeys(Keys):
 empty_dir = base / "empty-conf"
 empty_dir.mkdir(mode=0o700)
 (empty_dir / "rclone.conf").write_bytes(b"")
-empty = rc.Cloud(empty_dir, SpyKeys(), str(old_folder / "bin" / "rclone"), test_override=True)
+empty = rc.Cloud(empty_dir, SpyKeys(), str(old_folder / "bin" / RCLONE), test_override=True)
 _instance, rscc.cloud_instance = rscc.cloud_instance, lambda *a: (empty, rc)
 code = rscc.cmd_cloud_main(["refresh-storages"])
 rscc.cloud_instance = _instance
@@ -1483,6 +1538,8 @@ if sys.platform != "win32":
     check(rc.Cloud(base / "explicit-cfg3", Keys(), str(planted), test_override=True).resolve_rclone() == str(planted), "test_override (len konštruktor) kontroly preskočí")
     check(rc.Cloud(base / "explicit-cfg3", Keys(), None, test_override=True).resolve_rclone() == rc.find_rclone(), "test_override bez cesty nič nemení")
     os.chmod(loose_dir, 0o755)
+else:
+    print("preskočené: dôvera v explicitnú cestu k rclone podľa POSIX práv (Windows nemá POSIX práva súborov) (len POSIX)")
 import inspect  # noqa: E402
 
 check("RSC_TEST_RCLONE" not in inspect.getsource(rc), "výrobný kód rsc_cloud.py nečíta žiadnu testovaciu premennú prostredia")
@@ -1550,6 +1607,8 @@ if sys.platform != "win32":
         check("\\" in str(problem) and len([e for e in log_of(folder) if "copyto" in e["argv"]]) == before,
               "nahranie miestneho súboru s „\\“ v názve sa odmietne vetou a rclone sa nespustí")
     check(ui.existing_targets(cloud, "up", [str(odd / "a\\b.txt")], "in", "mys3") == [], "existing_targets: názov s „\\“ nepadne")
+else:
+    print("preskočené: miestne mená s „\\“ (vo Windowse je to oddeľovač priečinkov) (len POSIX)")
 
 # A2: mená nebezpečné pre miestny súbor Windowsu
 for unsafe in ("C:foo", "a:b", "con", "NUL.txt", "Aux.tar.gz", "com1", "LPT9.x", "COM¹", "x.", "x ", "a<b", "a|b", 'a"b', "a?b", "a*b", "a\\b", "", "con .txt"):
@@ -1584,6 +1643,8 @@ with _tf.TemporaryDirectory() as _td:   # skutočný súborový systém: odkaz m
     if sys.platform != "win32":
         os.symlink(_td, os.path.join(_root, "out")); os.symlink(os.path.join(_root, "d"), os.path.join(_root, "inner"))
         check(sorted(rc.audit_tree(_root, win=False)) == ["inner", "out"], "audit_tree: odkazy sa nahlásia a nenasleduje sa do nich")
+    else:
+        print("preskočené: audit stromu so symbolickými odkazmi (symbolický odkaz potrebuje vo Windowse práva správcu) (len POSIX)")
 check(not rc.child_inside("C:\\dl", "C:\\dl\\..\\x", ntpath) and not rc.child_inside("C:\\dl", "D:\\dl\\x", ntpath)
       and not rc.child_inside("C:\\dl", "C:\\dl\\sub\\x", ntpath) and rc.child_inside("C:\\dl", "C:\\DL\\x.txt", ntpath)
       and rc.child_inside("C:\\", "C:\\x", ntpath) and rc.child_inside("/a/b", "/a/b/c", __import__("posixpath"))
@@ -1626,6 +1687,8 @@ if sys.platform != "win32":
         check(len([e for e in log_of(folder) if "copyto" in e["argv"]]) == n_before, "cieľ, ktorý je odkaz, sa odmietne pred spustením rclone")
     check("--links" not in json.dumps([e["argv"] for e in log_of(folder)]) and "-l" not in [a for e in log_of(folder) for a in e["argv"]],
           "rclone sa nikdy nespúšťa s --links")
+else:
+    print("preskočené: cieľ sťahovania, ktorý je odkaz (symbolický odkaz potrebuje vo Windowse práva správcu) (len POSIX)")
 
 # A3: Windows – overenie, kto počúva na porte rcd (čistá logika + celý beh s lsof na POSIX)
 table = struct.pack("<I", 2) + struct.pack("<6I", 2, 0x0100007F, 0x9A14, 0, 0, 4242) + struct.pack("<6I", 2, 0, 0x5000, 0, 0, 7)
@@ -1743,6 +1806,8 @@ if sys.platform != "win32":
     except OSError:
         alive = False
     check(not alive, "po KeyboardInterrupt sa rclone (potomok) zabil")
+else:
+    print("preskočené: Ctrl+C a SIGTERM v čakacej slučke (POSIX signály a skupiny procesov) (len POSIX)")
 
 # B4: Linux: potomok dostane SIGKILL, keď zanikne rodič (cez `setpriv --pdeathsig KILL`, nie preexec_fn; inde prázdna predpona)
 pdeath = rc.death_prefix()
@@ -1875,6 +1940,8 @@ if sys.platform != "win32":
     check(not rc._usable(str(tdir / "first")), "odkaz uprostred reťaze v priečinku zapisovateľnom pre skupinu sa odmietne")
     os.chmod(hop_dir, 0o755)
     check(not rc._link_chain_trusted(str(tdir / "first"), os.getuid() + 4321), "odkaz, ktorý patrí cudziemu, sa odmietne")
+else:
+    print("preskočené: reťaz priečinkov a odkazov podľa POSIX práv (Windows nemá POSIX práva súborov; ACL sa overujú v toolupdates_selftest.py) (len POSIX)")
 # Windows: dôveryhodné sú len %ProgramFiles% a profil používateľa (čistá logika, bez ACL)
 pf, profile, tools = base / "pf", base / "profile", base / "tools"
 for folder_ in (pf, profile, tools):
@@ -1916,7 +1983,7 @@ check(len(setups) == 1 and two[0].password(False) == two[1].password(False) == (
       f"dva Cloud naraz: jedno heslo a jedno šifrovanie ({len(setups)})")
 # zlyhanie šifrovania nesmie zmazať existujúcu konfiguráciu
 cloud6, folder6 = new_cloud("keepconf")
-(folder6 / "bin" / "rclone").write_text((folder6 / "bin" / "rclone").read_text().replace("RCLONE_ENCRYPT_V0:", "PLAIN:"))
+(folder6 / "bin" / RCLONE).write_text((folder6 / "bin" / RCLONE).read_text().replace("RCLONE_ENCRYPT_V0:", "PLAIN:"))
 rc.private_dir(cloud6.dir)
 cloud6.config.write_text("[mine]\ntype = s3\n")
 os.chmod(cloud6.config, 0o600)
@@ -1929,9 +1996,9 @@ check(cloud6.config.exists(),
 
 # B7: chyba pri zakladaní zdroja nikdy neobsahuje odoslané hodnoty
 cloud7, folder7 = new_cloud("mask")
-fake7 = (folder7 / "bin" / "rclone").read_text().replace('if self.path in ("/config/create", "/config/update"):',
+fake7 = (folder7 / "bin" / RCLONE).read_text().replace('if self.path in ("/config/create", "/config/update"):',
     'if self.path == "/config/create" and canned("rcd").get("fail"):\n                msg = canned("rcd")["fail"] % tuple(json.loads(body)["parameters"].values())\n                raw = json.dumps({"error": msg}).encode(); self.send_response(500); self.send_header("Content-Length", str(len(raw))); self.end_headers(); self.wfile.write(raw); return\n            if self.path in ("/config/create", "/config/update"):', 1)
-(folder7 / "bin" / "rclone").write_text(fake7)
+(folder7 / "bin" / RCLONE).write_text(fake7)
 canned(folder7, "rcd", {"fail": "bad keys id=%s user=%s pw=%s"})
 try:
     cloud7.add_login("pdrive", "protondrive", "someone.name@proton.me", "Hunter2-Hunter2", "123456")
@@ -1982,9 +2049,9 @@ check(any(e.get("event") == "failed" and e.get("id") in (8, 9, 10) and not e.get
 
 # B9: zrušenie pri pridávaní cez kľúče (S3, Proton) zabije rcd a nezanechá zdroj
 cloud9, folder9 = new_cloud("addcancel")
-fake9 = (folder9 / "bin" / "rclone").read_text().replace('if self.path in ("/config/create", "/config/update"):',
+fake9 = (folder9 / "bin" / RCLONE).read_text().replace('if self.path in ("/config/create", "/config/update"):',
     'if self.path == "/config/create" and canned("rcd").get("delay"):\n                time.sleep(canned("rcd")["delay"])\n            if self.path in ("/config/create", "/config/update"):', 1)
-(folder9 / "bin" / "rclone").write_text(fake9)
+(folder9 / "bin" / RCLONE).write_text(fake9)
 canned(folder9, "rcd", {"delay": 30})
 stop9 = threading.Event()
 box9: dict = {}
@@ -2074,6 +2141,8 @@ else:
             check(b"SecretTestKey123" not in raw and b"AKIATESTKEY" not in raw and cloud.config_state() == "encrypted", "skutočný rclone: konfigurácia je zašifrovaná, kľúče v súbore nie sú čitateľné")
             if sys.platform != "win32":
                 check(stat.S_IMODE(os.stat(cloud.config).st_mode) == 0o600, "skutočný rclone: konfigurácia má 0600")
+            else:
+                print("preskočené: skutočný rclone: práva 0600 (Windows nemá POSIX práva súborov) (len POSIX)")
             cloud.rc_create("tcpreal", "s3", {"provider": "Other", "access_key_id": "A", "secret_access_key": "S"}, use_tcp=True)
             check(cloud.exists("tcpreal"), "skutočný rclone: rcd cez TCP (port vyberie rclone) založí zdroj")
             cloud.remove("tcpreal")
@@ -2240,6 +2309,8 @@ if sys.platform != "win32":
     check(_child.poll() is None and _guard.poll() is not None, "strážca rcd: pri bežnom zatvorení sa zruší a nič nezabije")
     _child.kill()
     _child.wait(5)
+else:
+    print("preskočené: strážca rcd po zabití appky (POSIX signály a skupiny procesov) (len POSIX)")
 
 shutil.rmtree(base, ignore_errors=True)
 print("\nZlyhalo: %d" % failed if failed else "\nVšetko prešlo.")

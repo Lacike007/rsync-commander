@@ -472,12 +472,14 @@ try:
     # Zoznam povolených miest: mimo domova, dočasného priečinka a externých diskov nič (koreň disku, priečinok Pythonu).
     # Vo Windowse koreň systémového disku: iný disk (napr. D:\ na CI) je povolený ako externý disk.
     root = (os.environ.get("SystemDrive", "C:") + "\\") if os.name == "nt" else os.path.abspath(os.sep)
+    # Pri venv je sys.executable v jeho priečinku (ten býva v domove, teda povolený): berie sa základný interpreter.
+    interpreter = getattr(sys, "_base_executable", None) or sys.executable
     outside = [tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")], destination=root, dry_run=True),
                tool("start_transfer", mode="copy", sources=[root], destination=str(target), dry_run=True),
                tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")],
-                    destination=str(Path(sys.executable).resolve().parent), dry_run=True),
+                    destination=str(Path(interpreter).resolve().parent), dry_run=True),
                tool("list_folder", path=root), tool("find_files", folder=root, mask="*"),
-               tool("compare_folders", left=root, right=str(target)), tool("checksums", paths=[os.path.abspath(sys.executable)])]
+               tool("compare_folders", left=root, right=str(target)), tool("checksums", paths=[os.path.abspath(interpreter)])]
     check("mcp: miesta mimo povolených sa odmietnu (aj na čítanie)",
           all(not ok for ok, _ in outside[:6]) and "error" in outside[6][1][0], str(outside)[:2000])
     # Priečinok na PATH: cieľ ani podpriečinok nie; zvnútra kopírovaného priečinka sa neprenesie; zdroj „programy“

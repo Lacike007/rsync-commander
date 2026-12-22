@@ -120,7 +120,8 @@ try:
     out3 = mkv.free_output(str(film))
     check([os.path.basename(p) for p in (out2, out3)] == ["Film (2020) (upravené 2).mkv", "Film (2020) (upravené 3).mkv"], "meno: ďalšie voľné (upravené 2), 3")
     check(Path(out1).read_bytes() == b"1" and film.read_bytes() == b"x", "meno: nič sa neprepísalo")
-    check(mkv.free_output("/x/a.mkv", exists=lambda p: p == "/x/a (upravené).mkv") == "/x/a (upravené 2).mkv", "meno: kontrola existencie sa dá podhodiť")
+    virtual = os.path.abspath("/x/a")   # vo Windowse C:\\x\\a
+    check(mkv.free_output(virtual + ".mkv", exists=lambda p: p == virtual + " (upravené).mkv") == virtual + " (upravené 2).mkv", "meno: kontrola existencie sa dá podhodiť")
     # publikovanie: cudzí súbor na cieľovom mene sa neprepíše
     part = tmp / "p.part.mkv"
     part.write_bytes(b"new")
@@ -234,6 +235,8 @@ try:
         check(res["ok"] and outside.read_text() == "precious" and res["paths"][0] != os.environ["RACE_LINK"] and temps() == [], "remux: odkaz vzniknutý počas behu sa neprepíše")
         res = mkv.remux(fail, str(film), TRACKS, {0, 1}, {1}, None, None)
         check(not res["ok"] and temps() == [], "remux: po chybe pracovný priečinok zmizol")
+    else:
+        print("preskočené: zrušenie a priebeh cez falošné mkvmerge/mkvextract (falošné programy sú shell skripty) (len POSIX)")
 
     # ---- opravy po bezpečnostnej kontrole
     check(len(mkv.clean("a" + "\u0301" * 10000, 200)) == 200 and mkv.clean("a\u061Cb\ue000c\u200ed") == "abcd", "clean: 10 000 spojovacích znakov sa skráti, U+061C a súkromné znaky preč")
@@ -495,6 +498,8 @@ try:
             check(False, "-J: zrušenie")
         except mkv.MkvError:
             check(time.time() - t0 < 10, f"-J: zrušenie ukončí čakanie ({time.time() - t0:.1f} s)")
+    else:
+        print("preskočené: skutočný beh cez falošné nástroje: uverejnenie, práva, odkazy (falošné programy sú shell skripty) (len POSIX)")
 
     # skutočný beh
     merge, extract_tool, ffmpeg = shutil.which("mkvmerge"), shutil.which("mkvextract"), shutil.which("ffmpeg")
@@ -628,6 +633,8 @@ try:
         check(res["cancelled"] and time.time() - t0 < 4 and [i["status"] for i in res["items"]] == ["cancelled", "cancelled"] and not res["paths"],
               f"dávka: zrušenie počas filmu ho prerušilo ({[i['status'] for i in res['items']]})")
         check(not any(n.startswith(".rsc-mkv-") for n in os.listdir(bdir)), "dávka: po zrušení počas filmu nič nezostalo")
+    else:
+        print("preskočené: viac filmov naraz (falošné programy sú shell skripty) (len POSIX)")
     # ---- kolo 3: práva výsledku, miesto na disku, zrušenie signálom, bežiaca úloha
     if POSIX:
         r3 = tmp / "r3"
@@ -826,6 +833,8 @@ try:
                 os.kill(int((r3 / pidfile).read_text()), 9)
             except (OSError, ValueError):
                 pass
+    else:
+        print("preskočené: práva výsledku, miesto na disku, zrušenie signálom (falošné programy sú shell skripty, POSIX signály a skupiny procesov) (len POSIX)")
 
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

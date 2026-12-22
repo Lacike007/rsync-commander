@@ -137,6 +137,11 @@ windows_sync() {
     scp -q "${SSH_OPTS[@]}" "$ROOT"/linux/*.py "$ROOT/linux/l10n.json" "$ROOT/linux/tips.json" "$ROOT/linux/features.json" "$RSC_TEST_WINDOWS:$dir/tui/linux/" || return 1
     # Skúšobné servery pre testy panelov (TFTP).
     scp -q "${SSH_OPTS[@]}" "$ROOT"/scripts/testing/*.py "$RSC_TEST_WINDOWS:$dir/tui/scripts/testing/" || return 1
+    # Samotesty chcú vidieť zdrojový strom (translate_selftest.py, rscc) a inštalátor (features_selftest.py).
+    win "New-Item -ItemType Directory -Force '$RSC_TEST_WINDOWS_DIR\\tui\\packaging\\windows' | Out-Null" || return 1
+    scp -q "${SSH_OPTS[@]}" "$ROOT/Package.swift" "$RSC_TEST_WINDOWS:$dir/tui/" || return 1
+    scp -q "${SSH_OPTS[@]}" "$ROOT/scripts/test.sh" "$RSC_TEST_WINDOWS:$dir/tui/scripts/" || return 1
+    scp -q "${SSH_OPTS[@]}" "$ROOT/packaging/windows/installer.iss" "$RSC_TEST_WINDOWS:$dir/tui/packaging/windows/" || return 1
     (cd "$ROOT/build" && tar -czf - --exclude __pycache__ --exclude .stamp tui-vendor) \
         | win "cd '$RSC_TEST_WINDOWS_DIR\\tui\\build'; tar -xzf -"
 }
@@ -149,6 +154,13 @@ windows_python() {   # windows_python <skript v tui\linux>
 }
 windows_wipe_shred() {   # skutočné Windows API (GetSystemWindowsDirectoryW, ShellExecute…) – mimo Windowsu sa len predstierajú
     windows_python wipe_selftest.py && windows_python label_selftest.py && windows_python info_selftest.py && windows_python cast_selftest.py && windows_python shred_selftest.py
+}
+windows_features() {   # funkcie 3.5 a ich čisté testy: falošné programy a servery, nič nejde do siete ani na skutočné disky
+    local t
+    for t in selfupdate transcribe cloud translate toolupdates mkv pdf eject features tips packagekind; do
+        print -- "== linux/${t}_selftest.py"
+        windows_python ${t}_selftest.py || return 1
+    done
 }
 windows_qt() {
     local dir="$RSC_TEST_WINDOWS_DIR"
@@ -218,6 +230,7 @@ windows_round() {
         record "windows/rscc" "$LOGS/$1-windows-rscc.log" windows_python rscc_selftest.py
         record "windows/panely (rscc ui)" "$LOGS/$1-windows-tui.log" windows_python rscc_tui_selftest.py
         record "windows/vymazanie kľúča, prepísanie" "$LOGS/$1-windows-wipe.log" windows_wipe_shred
+        record "windows/funkcie (cloud, preklad, prepis…)" "$LOGS/$1-windows-features.log" windows_features
         (( QUICK )) || record "windows/Qt okno" "$LOGS/$1-windows-qt.log" windows_qt
     else
         print "  skip  windows (RSC_TEST_WINDOWS nie je nastavené)"

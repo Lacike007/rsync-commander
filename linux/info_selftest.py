@@ -112,6 +112,8 @@ with tempfile.TemporaryDirectory() as tmp:
             check(res is not None and res["unreadable"] == 1, "neprečítateľný podpriečinok sa počíta")
         finally:
             os.chmod(locked, 0o700)
+    else:
+        print("preskočené: neprečítateľný podpriečinok (Windows nemá POSIX práva súborov) (len POSIX)")
 
     # --- práca vlákna a stav okna
     got_stages: dict = {}
@@ -345,6 +347,8 @@ if POSIX:
         finally:
             os.scandir = real_scandir
         check(got == {"bytes": 100, "files": 1, "folders": 1, "unreadable": 0}, f"count_folder: pripojenie sa nepočíta dovnútra ({got})")
+else:
+    print("preskočené: ffprobe cez predstieraný program (falošné programy sú shell skripty) (len POSIX)")
 
 # --- zobrazenie: cudzie znaky v ceste sa odstránia, skutočná cesta ostáva
 if True:
