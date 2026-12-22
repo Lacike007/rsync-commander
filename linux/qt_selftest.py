@@ -7461,6 +7461,140 @@ try:
         finally:
             _fifo.unlink()
     _dlg.set_glossary("")
+    # slovníky po jazykoch: uloženie, šablóna, predvýber podľa cieľového jazyka, ručná voľba, nové čítanie pri Preložiť
+    _ok = rc.QDialogButtonBox.StandardButton.Ok
+    _accepted = rc.QDialog.DialogCode.Accepted
+    rc.Prefs.set("translateGlossaries", "{nie je json")
+    check(rc.translate_glossaries() == {}, "slovníky: pokazený zápis sa ignoruje")
+    for _bad in ('["a"]', '"x"', '{"zz": "/a", "fr": "relativna.txt", "de": 5, "cs": null}'):
+        rc.Prefs.set("translateGlossaries", _bad)
+        check(rc.translate_glossaries() == {}, f"slovníky: nepoužiteľný obsah sa ignoruje {_bad[:20]}")
+    _fr, _de = _tr_dir / "g-fr.txt", _tr_dir / "g-de.txt"
+    _fr.write_text("printer = imprimante\n", encoding="utf-8")
+    _de.write_text("printer = Drucker\n", encoding="utf-8")
+    rc.Prefs.set("translateGlossaries", "")
+    rc.translate_set_glossary("fr", str(_fr))
+    rc.translate_set_glossary("de", str(_de))
+    check(rc.translate_glossaries() == {"fr": str(_fr), "de": str(_de)}, "slovníky: cesta pre každý jazyk sa uloží a prečíta")
+    _g = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+
+    def _target(code):
+        _g.target.setCurrentIndex(_g.target.findData(code))
+        check(wait(lambda: not _g.checking, 20), f"slovníky: kontrola po zmene cieľa na {code} skončí")
+    _target("fr")
+    check(_g.options()["glossary"] == {"printer": "imprimante"} and _g.glossary_field.text() == "g-fr.txt" and _g.glossary_remember.isChecked(),
+          "slovníky: okno predvyberie slovník cieľového jazyka a ukáže súbor")
+    _target("de")
+    check(_g.options()["glossary"] == {"printer": "Drucker"} and _g.glossary_field.text() == "g-de.txt", "slovníky: predvýber nasleduje cieľový jazyk")
+    _target("cs")
+    check(_g.options()["glossary"] is None and not _g.glossary_note.isHidden() and _g.glossary_remember.isHidden(),
+          "slovníky: jazyk bez slovníka ukáže vysvetlenie")
+    _hand = _tr_dir / "hand.txt"
+    _hand.write_text("a = b\n", encoding="utf-8")
+    _g.set_glossary(str(_hand))
+    wait(lambda: not _g.checking)
+    _target("fr")
+    check(_g.options()["glossary"] == {"a": "b"} and rc.translate_glossaries() == {"fr": str(_fr), "de": str(_de)} and not _g.glossary_remember.isChecked(),
+          "slovníky: ručná voľba ostáva po zmene jazyka a nastavenie nemení")
+    _g.glossary_remember.click()
+    check(rc.translate_glossaries()["fr"] == str(_hand), "slovníky: „Používať vždy“ uloží slovník pre jazyk")
+    _g.glossary_remember.click()
+    check(rc.translate_glossaries()["fr"] == str(_fr), "slovníky: odškrtnutie vráti doterajší")
+    _g.set_glossary("")
+    _target("de")
+    check(_g.options()["glossary"] is None, "slovníky: ručne zrušený slovník sa po zmene jazyka nevráti")
+    # nový slovník zo šablóny: bez skutočného okna uloženia a editora
+    _real_ask, _real_edit = rc.ask_new_glossary_path, rc.open_glossary_editor
+    _asked, _edited = [], []
+    _new = _tr_dir / "novy.txt"
+    rc.ask_new_glossary_path = lambda parent, name: (_asked.append(name), str(_new))[1]
+    rc.open_glossary_editor = lambda parent, path: _edited.append(path)
+    try:
+        _g.new_glossary()
+        wait(lambda: not _g.checking)
+        check(_asked == ["slovnik-de.txt"] and _edited == [str(_new)] and _g.glossary_path == str(_new) and _g.options()["glossary"] is None
+              and _g.buttons.button(_ok).isEnabled() and not _g.glossary_error.text(),
+              "slovníky: Nový… vytvorí šablónu (ako bez slovníka), otvorí ju a vyberie")
+        check(_new.read_text(encoding="utf-8") == rc.glossary_template("de") and rc.rsc_translate.language_label("de", "sk") in _new.read_text(encoding="utf-8")
+              and not [f for f in os.listdir(_tr_dir) if f.startswith(".glossary-")], "slovníky: šablóna má v hlavičke jazyk, dočasný súbor neostal")
+        _new.write_text(rc.glossary_template("de") + "x = y\n", encoding="utf-8")
+        _g.accept()
+        check(wait(lambda: _g.result() == _accepted, 20) and _g.options()["glossary"] == {"x": "y"}, "slovníky: úprava po výbere platí (nové čítanie pri Preložiť)")
+        _g2 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+        _g2.set_glossary(str(_new))
+        wait(lambda: not _g2.checking)
+        _new.write_text("zlý riadok\n", encoding="utf-8")
+        _g2.accept()
+        check(wait(lambda: not _g2.checking, 20) and _g2.result() != _accepted and _g2.glossary_error.text() and _g2.buttons.button(_ok).isEnabled(),
+              "slovníky: zlá úprava ukáže chybu a okno ostane otvorené")
+        _new.write_text("x = z\n", encoding="utf-8")
+        _g2.accept()
+        check(wait(lambda: _g2.result() == _accepted, 20) and _g2.options()["glossary"] == {"x": "z"}, "slovníky: po oprave sa dá preložiť")
+        # chýbajúci slovník z Nastavení neblokuje a nič netají
+        rc.translate_set_glossary("de", str(_tr_dir / "niet.txt"))
+        _g3 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+        _g3.target.setCurrentIndex(_g3.target.findData("de"))
+        wait(lambda: not _g3.checking, 20)
+        check("niet.txt" in _g3.glossary_error.text() and _g3.glossary_field.text() == rc.T("Bez slovníka") and _g3.options()["glossary"] is None
+              and _g3.buttons.button(_ok).isEnabled(), "slovníky: chýbajúci súbor z Nastavení ukáže chybu a neblokuje")
+        # to isté, keď súbor zmizne až po otvorení okna
+        rc.translate_set_glossary("de", str(_de))
+        _g4 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+        _g4.target.setCurrentIndex(_g4.target.findData("de"))
+        wait(lambda: not _g4.checking, 20)
+        _de.rename(_tr_dir / "g-de.bak")
+        _g4.accept()
+        check(wait(lambda: not _g4.checking, 20) and _g4.result() != _accepted and "g-de.txt" in _g4.glossary_error.text(), "slovníky: súbor zmizol – chyba, okno ostane")
+        _g4.accept()
+        check(wait(lambda: _g4.result() == _accepted, 20) and _g4.options()["glossary"] is None, "slovníky: ďalšie Preložiť pôjde bez slovníka")
+        (_tr_dir / "g-de.bak").rename(_de)
+        # okno: nič orezané
+        _g5 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+        _g5.show()
+        wait(lambda: not _g5.checking, 20)
+        for _code in ("cs", "de", "cs"):
+            _g5.target.setCurrentIndex(_g5.target.findData(_code))
+            wait(lambda: not _g5.checking, 20)
+        app.processEvents()
+        check(_g5.glossary_note.height() >= _g5.glossary_note.heightForWidth(_g5.glossary_note.width()), "slovníky: vysvetlenie v okne nie je orezané")
+        _g5.close()
+        # Nastavenia → AI → Preklad
+        rc.Prefs.set("translateGlossaries", "")
+        _st = rc.TranslateSettingsTab()
+
+        def _labels():
+            return [w.text() for i in range(_st.glossary_rows.count()) for w in _st.glossary_rows.itemAt(i).widget().findChildren(rc.QLabel)] \
+                or [_st.glossary_rows.itemAt(i).widget().text() for i in range(_st.glossary_rows.count())]
+        check(_labels() == [rc.T("Žiadny jazyk zatiaľ nemá vlastný slovník.")], "slovníky: prázdny zoznam v Nastaveniach má jeden riadok")
+        _st.glossary_language.setCurrentIndex(_st.glossary_language.findData("fr"))
+        _new = _tr_dir / "nastavenia-fr.txt"
+        _st.new_glossary()
+        check(_asked[-1] == "slovnik-fr.txt" and rc.translate_glossaries() == {"fr": str(_new)} and any("nastavenia-fr.txt" in t for t in _labels()),
+              "slovníky: Nový… v Nastaveniach priradí súbor jazyku")
+        _st.add_glossary("fr", str(_fr))
+        check(rc.translate_glossaries() == {"fr": str(_fr)}, "slovníky: pridanie nahradí priradenie jazyka")
+        _st.remove_glossary("fr")
+        check(rc.translate_glossaries() == {} and _fr.exists(), "slovníky: Odobrať zabudne priradenie, súbor nezmaže")
+    finally:
+        rc.ask_new_glossary_path, rc.open_glossary_editor = _real_ask, _real_edit
+        rc.Prefs.set("translateGlossaries", "")
+    # šablóna a texty vo všetkých šiestich jazykoch
+    _tables = json.loads((Path(rc.__file__).parent / "l10n.json").read_text(encoding="utf-8"))
+    _source = next(k for k in rc.EN if k.startswith("# Slovník pre preklad"))
+    _forms = [_source, rc.EN[_source]] + [_tables[c][_source.replace("%s", "%@")].replace("%@", "%s") for c in ("fr", "es", "cs", "pl")]
+    check(len(_forms) == 6 and all(rc.rsc_translate.parse_glossary(f % "x") == {} for f in _forms), "slovníky: šablóna v šiestich jazykoch je prázdny slovník")
+    _keys = ("Nový…", "Upraviť", "Slovníky", "Slovníky prekladu…", "Nový slovník", "slovnik.txt", "Používať vždy pre tento jazyk")
+    check(all(k in rc.EN and all(k in _tables[c] for c in ("fr", "es", "cs", "pl")) for k in _keys), "slovníky: texty sú vo všetkých jazykoch")
+    # menu AI
+    _opened = []
+    _real_open = window.open_settings
+    window.open_settings = lambda tab="general": _opened.append(tab)
+    try:
+        window.ai_glossaries.trigger()
+    finally:
+        window.open_settings = _real_open
+    check(window.ai_glossaries in window.ai_menu.actions() and window.ai_glossaries.text() == rc.T("Slovníky prekladu…") and _opened == ["translate"],
+          "slovníky: položka v menu AI otvorí Nastavenia → AI → Preklad")
     _plain = rc.Qt.TextFormat.PlainText
     _html_dlg = rc.TranslateDialog(window, ["/tmp/<b>x</b>.srt"], _tr_ready)
     check(all(w.textFormat() == _plain for w in (_html_dlg.names, _html_dlg.model_note, _html_dlg.glossary_field, _html_dlg.glossary_error)),

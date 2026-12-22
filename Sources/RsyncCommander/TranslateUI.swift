@@ -134,6 +134,12 @@ final class TranslateDialog: NSObject {
     private var glossaryPath: String?
     private var glossaryChecking = false
     private var glossaryGeneration = 0
+    private let glossaryNew = NSButton(title: L("Nový…"), target: nil, action: nil)
+    private let glossaryNote = NSTextField(wrappingLabelWithString: L("Slovník určí, ako sa majú prekladať mená a odborné výrazy. Väčšinou ho netreba; ak ho nemáte, vytvorte si ho cez „Nový…“."))
+    let glossaryRemember = NSButton(checkboxWithTitle: L("Používať vždy pre tento jazyk"), target: nil, action: nil)
+    private var glossaryByHand = false        // vybraný alebo zrušený v tomto okne: zmena cieľového jazyka ho už nemení
+    private var glossaryFromSettings = false  // predvybraný slovník jazyka: keď je zlý, preklad sa neblokuje
+    private var glossaryBefore: String?       // slovník jazyka pred zaškrtnutím „Používať vždy“
     private let checkLabel = NSTextField(wrappingLabelWithString: "")
     private let resumeYes = NSButton(radioButtonWithTitle: "", target: nil, action: nil)
     private let resumeNo = NSButton(radioButtonWithTitle: L("Začať odznova"), target: nil, action: nil)
@@ -245,23 +251,7 @@ final class TranslateDialog: NSObject {
         ollamaNote.textColor = .secondaryLabelColor
         small(languageNote)
         languageNote.textColor = .systemOrange
-        small(glossaryError)
-        glossaryError.textColor = .systemRed
-        glossaryError.isHidden = true
-        glossaryField.lineBreakMode = .byTruncatingMiddle
-        glossaryField.textColor = .secondaryLabelColor
-        glossaryField.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-        for button in [glossaryPick, glossaryClear] {
-            button.bezelStyle = .rounded
-            button.controlSize = .small
-            button.target = self
-        }
-        glossaryPick.action = #selector(pickGlossary)
-        glossaryClear.action = #selector(clearGlossary)
-        glossaryClear.isEnabled = false
-        let glossaryRow = NSStackView(views: [glossaryField, glossaryPick, glossaryClear])
-        glossaryRow.spacing = 6
-        glossaryRow.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        let glossaryArea = makeGlossaryArea()
         small(checkLabel)
         checkLabel.stringValue = L("Kontrolujem uložený preklad…")
 
@@ -306,7 +296,7 @@ final class TranslateDialog: NSObject {
         let grid = NSGridView(views: [row(L("Preložiť do"), target), row(L("Z jazyka"), source)] + trackRows + [[NSGridCell.emptyContentView, sourceNote], row(L("Tón"), tone),
                                       row(L("Model"), model), [NSGridCell.emptyContentView, modelNote], [NSGridCell.emptyContentView, ollamaNote],
                                       [NSGridCell.emptyContentView, languageNote],
-                                      row(L("Slovník (nepovinný)"), glossaryRow), [NSGridCell.emptyContentView, glossaryError]])
+                                      row(L("Slovník (nepovinný)"), glossaryArea)])
         for popup in trackPopups.values { popup.widthAnchor.constraint(equalToConstant: 300).isActive = true }
         grid.rowSpacing = 8
         grid.columnSpacing = 10
@@ -336,6 +326,7 @@ final class TranslateDialog: NSObject {
         showModelNote()
         showLanguageNote()
         refreshDefaultTracks()
+        applyLanguageGlossary()
         findSaved()
         NSApp.activate(ignoringOtherApps: true)
         let response = alert.runKeyed()
@@ -345,7 +336,7 @@ final class TranslateDialog: NSObject {
         let resuming = isResuming
         var options = TranslateOptions(target: targetCode, source: source.selectedItem?.representedObject as? String,
                                        tone: (tone.selectedItem?.representedObject as? String).flatMap { $0.isEmpty ? nil : $0 },
-                                       model: chosen, glossary: glossaryPath, resume: resuming, resumable: Set(saved.keys))
+                                       model: chosen, glossary: resuming && paths.allSatisfy({ saved[$0] != nil }) ? nil : glossaryPath, resume: resuming, resumable: Set(saved.keys))
         for path in films { if let track = chosenTrack(path) { options.tracks[path] = track.id } }
         return options
     }
@@ -391,16 +382,104 @@ final class TranslateDialog: NSObject {
             guard glossaryChecking, path == glossaryPath else { return }
             glossaryChecking = false
             if !message.isEmpty {
+                let name = String(((glossaryPath ?? "") as NSString).lastPathComponent.prefix(40))
+                glossaryError.stringValue = glossaryFromSettings ? L("Slovník „\(name)“ sa nepoužije: \(message)") : message
                 glossaryPath = nil
-                glossaryField.stringValue = L("Bez slovníka")
-                glossaryClear.isEnabled = false
-                glossaryError.stringValue = message
-                glossaryError.isHidden = false
             }
             updateEnabled()
         default:
             break
         }
+    }
+
+    /// Riadok slovníka: názov súboru, tlačidlá a pod nimi miesto pevnej výšky pre poznámku, chybu alebo „Používať vždy“.
+    func makeGlossaryArea() -> NSView {
+        for field in [glossaryNote, glossaryError] {
+            small(field)
+            field.preferredMaxLayoutWidth = 300
+        }
+        glossaryError.textColor = .systemRed
+        glossaryError.stringValue = ""
+        glossaryField.lineBreakMode = .byTruncatingMiddle
+        glossaryField.textColor = .secondaryLabelColor
+        glossaryField.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        for (button, action) in [(glossaryPick, #selector(pickGlossary)), (glossaryNew, #selector(newGlossary)), (glossaryClear, #selector(clearGlossary))] {
+            button.bezelStyle = .rounded
+            button.controlSize = .small
+            button.target = self
+            button.action = action
+        }
+        glossaryRemember.controlSize = .small
+        glossaryRemember.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        glossaryRemember.target = self
+        glossaryRemember.action = #selector(rememberGlossary)
+        let buttons = NSStackView(views: [glossaryPick, glossaryNew, glossaryClear])
+        buttons.spacing = 6
+        let slot = NSView()
+        for view in [glossaryNote, glossaryError, glossaryRemember] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            slot.addSubview(view)
+            view.topAnchor.constraint(equalTo: slot.topAnchor).isActive = true
+            view.leadingAnchor.constraint(equalTo: slot.leadingAnchor).isActive = true
+            view.trailingAnchor.constraint(lessThanOrEqualTo: slot.trailingAnchor).isActive = true
+        }
+        let height = max(56, glossaryNote.sizeThatFits(NSSize(width: 300, height: 1000)).height)
+        slot.heightAnchor.constraint(equalToConstant: height).isActive = true
+        let area = NSStackView(views: [glossaryField, buttons, slot])
+        area.orientation = .vertical
+        area.alignment = .leading
+        area.spacing = 5
+        area.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        slot.widthAnchor.constraint(equalTo: area.widthAnchor).isActive = true
+        updateGlossary()
+        return area
+    }
+
+    /// Slovník zvoleného cieľového jazyka z Nastavení, kým si používateľ v okne nevybral sám.
+    func applyLanguageGlossary() {
+        guard !glossaryByHand else { return updateGlossary() }
+        useGlossary(TranslateGlossary.path(for: targetCode), fromSettings: true)
+    }
+
+    private func useGlossary(_ path: String?, fromSettings: Bool) {
+        glossaryFromSettings = fromSettings
+        glossaryPath = path
+        glossaryError.stringValue = ""
+        glossaryBefore = nil
+        glossaryChecking = false
+        if let path, let connection = openConnection() {
+            glossaryChecking = true
+            connection.send(["cmd": "check_glossary", "path": path])
+        }
+        updateEnabled()
+    }
+
+    func chooseGlossary(_ url: URL) {
+        glossaryByHand = true
+        glossaryGeneration += 1
+        useGlossary(url.path, fromSettings: false)
+    }
+
+    // Len pre --translate-selftest (okno sa v ňom neotvára).
+    var chosenGlossary: String? { glossaryChecking ? nil : glossaryPath }
+    var glossaryShown: (name: String, error: String, checking: Bool) { (glossaryField.stringValue, glossaryError.stringValue, glossaryChecking) }
+    func useTargetForTest(_ code: String) {
+        target.removeAllItems()
+        target.addItem(withTitle: code)
+        target.lastItem?.representedObject = code
+        glossaryBefore = nil
+        applyLanguageGlossary()
+    }
+    func closeForTest() { connection?.close(); connection = nil }
+
+    private func updateGlossary() {
+        glossaryField.stringValue = glossaryPath.map { ($0 as NSString).lastPathComponent } ?? L("Bez slovníka")
+        glossaryField.toolTip = glossaryPath
+        let usable = glossaryPath != nil && !glossaryChecking
+        glossaryError.isHidden = glossaryError.stringValue.isEmpty
+        glossaryNote.isHidden = glossaryPath != nil || !glossaryError.isHidden
+        glossaryRemember.isHidden = !usable
+        glossaryRemember.state = usable && TranslateGlossary.path(for: targetCode) == glossaryPath ? .on : .off
     }
 
     @objc private func pickGlossary() {
@@ -409,24 +488,31 @@ final class TranslateDialog: NSObject {
         open.canChooseDirectories = false
         open.message = L("Vyberte súbor so slovníkom")
         guard open.runModal() == .OK, let url = open.url else { return }
-        guard let connection = openConnection() else { return }
-        glossaryGeneration += 1
-        glossaryPath = url.path
-        glossaryChecking = true
-        glossaryField.stringValue = url.lastPathComponent
-        glossaryClear.isEnabled = true
-        glossaryError.isHidden = true
-        updateEnabled()
-        connection.send(["cmd": "check_glossary", "path": url.path])
+        chooseGlossary(url)
     }
 
-    @objc private func clearGlossary() {
-        glossaryPath = nil
-        glossaryChecking = false
-        glossaryField.stringValue = L("Bez slovníka")
-        glossaryClear.isEnabled = false
-        glossaryError.isHidden = true
-        updateEnabled()
+    @objc func newGlossary() {
+        do {
+            if let url = try TranslateGlossary.create(targetCode) { chooseGlossary(url) }
+        } catch {
+            glossaryError.stringValue = L("Slovník sa nepodarilo vytvoriť.") + " " + error.localizedDescription
+            updateGlossary()
+        }
+    }
+
+    @objc func clearGlossary() {
+        glossaryByHand = true
+        useGlossary(nil, fromSettings: false)
+    }
+
+    @objc private func rememberGlossary() {
+        guard let path = glossaryPath else { return }
+        if glossaryRemember.state == .on {
+            glossaryBefore = TranslateGlossary.path(for: targetCode)
+            TranslateGlossary.set(targetCode, path)
+        } else {
+            TranslateGlossary.set(targetCode, glossaryBefore == path ? nil : glossaryBefore)
+        }
     }
 
     /// Poznámka ku katalógovému modelu (napr. že 4B je slabší); neznámy model nemá poznámku.
@@ -444,6 +530,8 @@ final class TranslateDialog: NSObject {
     @objc private func targetChanged() {
         showLanguageNote()
         refreshDefaultTracks()
+        glossaryBefore = nil
+        applyLanguageGlossary()
         findSaved()
     }
 
@@ -498,8 +586,9 @@ final class TranslateDialog: NSObject {
 
     private func updateEnabled() {
         let resuming = isResuming
-        for control in [source, tone, model, glossaryPick] { control.isEnabled = !resuming }
+        for control in [source, tone, model, glossaryPick, glossaryNew, glossaryRemember] { control.isEnabled = !resuming }
         glossaryClear.isEnabled = !resuming && glossaryPath != nil
+        updateGlossary()
         alert.buttons.first?.isEnabled = pending == 0 && model.numberOfItems > 0 && !glossaryChecking
     }
 }
