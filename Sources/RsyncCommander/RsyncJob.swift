@@ -22,6 +22,10 @@ final class RsyncJob {
     let logURL: URL
     var doneURL: URL { logURL.appendingPathExtension("done") }
     private(set) var started = Date()
+    /// Koľkokrát sa prenos spustil (z fronty najviac raz).
+    private(set) var launches = 0
+    /// Čaká vo fronte na odpoveď: cieľ sa od kontroly zmenil.
+    private(set) var awaitingAnswer = false
     private(set) var finished: Date?
 
     private(set) var state: State = .running {
@@ -169,7 +173,27 @@ final class RsyncJob {
         onUpdate?(self)
     }
 
+    func setAwaitingAnswer(_ on: Bool) {
+        awaitingAnswer = on
+        onUpdate?(self)
+    }
+
+    /// Zoznam preskočených pre prenos, ktorý ešte čaká vo fronte.
+    func setSkipList(_ path: String) {
+        if state == .queued { options.skipListPath = path }
+    }
+
+    /// Čakajúci prenos, ktorý sa nesmie spustiť: skončí chybou.
+    func refuse(_ message: String) {
+        guard state == .queued else { return }
+        FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        logHandle = try? FileHandle(forWritingTo: logURL)
+        log("Rsync Commander – \(options.shortTitle)\n")
+        finish(.failed(message))
+    }
+
     func start() {
+        launches += 1
         state = .running
         started = Date()
         pausedTotal = 0
@@ -331,7 +355,7 @@ final class RsyncJob {
     var statusText: String {
         switch state {
         case .queued:
-            return L("Čaká vo fronte")
+            return awaitingAnswer ? L("Čaká na vašu odpoveď") : L("Čaká vo fronte")
         case .running, .paused:
             if phase == .verify && state == .running {
                 return L("Overuje sa obsah kontrolnými súčtami…")

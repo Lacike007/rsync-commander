@@ -215,13 +215,14 @@ enum OverwriteCheck {
     /// Pri každom súbore, ktorý v cieli už je a líši sa, sa opýta, či ho prepísať.
     /// „Použiť pre všetky ostatné“ odpoveď zopakuje pre zvyšok tohto prenosu.
     /// Vráti súbory, ktoré sa majú preskočiť; nil znamená zrušiť celý prenos.
-    static func askEach(_ result: Result, options: JobOptions, target: [Info?] = [], source: [Info?] = []) -> [String]? {
+    static func askEach(_ result: Result, options: JobOptions, target: [Info?] = [], source: [Info?] = [], transfer: String? = nil) -> [String]? {
         NSApp.activate(ignoringOtherApps: true)
         let conflicts = result.conflicts
 
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 620, height: 170),
                             styleMask: [.titled], backing: .buffered, defer: false)
-        panel.title = L("Súbor v cieli už je")
+        // Pri prenose z fronty sa otázka objaví neskôr – nadpis povie, ktorého sa týka.
+        panel.title = L("Súbor v cieli už je") + (transfer.map { " – " + $0 } ?? "")
 
         let title = NSTextField(labelWithString: "")
         title.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
@@ -306,8 +307,9 @@ enum OverwriteCheck {
                 applyAll.isHidden = remaining == 0
                 applyAll.title = L("Použiť pre všetky ostatné (\(remaining))")
                 applyAll.state = .off
-                for b in [cancel, skip] { b.keyEquivalent = "" }
-                overwrite.keyEquivalent = "\r"
+                // Otázka k prenosu z fronty sa objaví sama: Enter stlačený pre niečo iné nesmie prepisovať.
+                for b in [cancel, skip, overwrite] { b.keyEquivalent = "" }
+                (transfer == nil ? overwrite : skip).keyEquivalent = "\r"
                 AlertKeys.attach(window: panel, buttons: [overwrite, skip, cancel])
                 answer = 0
                 _ = NSApp.runModal(for: panel)

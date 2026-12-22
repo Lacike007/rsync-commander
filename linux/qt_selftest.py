@@ -10488,7 +10488,7 @@ _events = []
 try:
     _job = rc.Job("copy", _dest, [str(_stale / "zdroj")], ["--contents"], "p")
     window.check_overwrite = lambda job, again=None: _events.append("check")
-    window.add_checked = lambda job, skipped, how: _events.append(f"add {how}")
+    window.add_checked = lambda job, check, how: _events.append(f"add {how}")
     window.transfers.ended = lambda d, s: True
     window.transfers.touched = lambda d, s: False
     window.overwrite_rechecked(_job, {"conflicts": []}, 1.0, {}, [], "now", 0.0)
@@ -10506,6 +10506,198 @@ try:
 finally:
     window.check_overwrite, window.add_checked, window.transfers.ask_when_busy, window.transfers.touched, window.transfers.ended = _saved[:5]
     window.transfers.queue[:] = _saved[5]
+# Fronta: keď je čakajúci prenos na rade a do cieľa sa medzitým písalo, najprv sa skontroluje znova a opýta.
+_T = window.transfers
+_start, _query, _ask_each = _T.start, window.query_overwrite, rc.OverwriteDialog.__dict__["ask_each"]
+_launched, _checks, _asked, _answers, _held = [], [], [], [], []
+_rounds = 0
+
+
+def _counted_start(job):
+    _launched.append(job)
+    _start(job)
+
+
+def _queue_ask(parent, conflicts, destination, transfer=None):
+    _asked.append(sorted(c[0] for c in conflicts))
+    answer = _answers.pop(0) if _answers else []
+    return answer() if callable(answer) else answer
+
+
+def _counted_recheck(job, reply):
+    _checks.append(job)
+    window.recheck_queued(job, reply)
+
+
+def _round():
+    global _rounds
+    _rounds += 1
+    folder = _stale / f"fronta{_rounds}"
+    for name in ("src", "src2", "other", "dst", "dst2", "dst3"):
+        (folder / name).mkdir(parents=True)
+    for path, text in (("src/a.txt", "zdroj a"), ("src/b.txt", "zdroj b"), ("dst/a.txt", "staré a, iné"),
+                       ("src2/a.txt", "druhý zdroj a, dlhší"), ("other/b.txt", "z bežiaceho prenosu")):
+        (folder / path).write_text(text)
+    for items in (_launched, _checks, _asked, _answers, _held):
+        items.clear()
+    window.query_overwrite = _query
+    return folder
+
+
+def _copy(folder, source, target):
+    return rc.Job("copy", str(folder / target), [str(folder / source)], ["--contents"], f"{source} → {target}")
+
+
+def _context(job, skipped=()):
+    since, got = time.time(), []
+    _query(job, got.append)
+    wait(lambda: got, 60)
+    return {"since": since, "shown": _O.seen(job.destination, got[0]["conflicts"]), "skipped": list(skipped)}
+
+
+def _over(*jobs):
+    return wait(lambda: all(j.state not in ("queued", "running", "paused") for j in jobs) and idle(window), 60)
+
+
+_T.start, _T.recheck = _counted_start, _counted_recheck
+rc.OverwriteDialog.ask_each = staticmethod(_queue_ask)
+try:
+    # Nič sa nestretá: žiadna kontrola navyše.
+    _f = _round()
+    _q = _copy(_f, "src", "dst")
+    _c = _context(_q)
+    _T.add(_copy(_f, "other", "dst2"), "now")
+    _T.add(_q, "queue", _c)
+    check(_q.state == "queued" and _q not in _launched, "fronta: prenos čaká za bežiacim")
+    _over(_q)
+    check(not _checks and not _asked and _q.state == "succeeded" and _launched.count(_q) == 1
+          and (_f / "dst" / "a.txt").read_text() == "zdroj a", f"fronta: bez zápisu do cieľa sa nekontroluje znova ({_q.state})")
+
+    # Do cieľa medzitým zapísal bežiaci prenos: opýta sa len na nový konflikt, preskočený súbor ostane.
+    _f = _round()
+    _q = _copy(_f, "src", "dst")
+    _c = _context(_q)
+    _T.add(_copy(_f, "other", "dst"), "now")
+    _answers.append(["b.txt"])
+    _T.add(_q, "queue", _c)
+    _over(_q)
+    check(_asked == [["b.txt"]] and _q.state == "succeeded" and _launched.count(_q) == 1
+          and (_f / "dst" / "b.txt").read_text() == "z bežiaceho prenosu" and (_f / "dst" / "a.txt").read_text() == "zdroj a",
+          f"fronta: opýta sa na nový konflikt a preskočí ho {_asked} {_q.state}")
+
+    # Preskočené pred zaradením sa uplatní až pri spustení z fronty.
+    _f = _round()
+    _q = _copy(_f, "src", "dst")
+    _c = _context(_q, ["a.txt"])
+    _T.add(_copy(_f, "other", "dst2"), "now")
+    _T.add(_q, "queue", _c)
+    check("--skip-list" not in _q.flags, "fronta: zoznam preskočených vzniká až pri spustení")
+    _over(_q)
+    check((_f / "dst" / "a.txt").read_text() == "staré a, iné" and (_f / "dst" / "b.txt").read_text() == "zdroj b",
+          "fronta: preskočený súbor z prvej otázky ostane")
+
+    # Zrušenie počas čakania na kontrolu; ďalší z fronty ide až potom.
+    _f = _round()
+    _q, _second = _copy(_f, "src", "dst"), _copy(_f, "src", "dst3")
+    _c, _c2 = _context(_q), _context(_second)
+    _T.add(_copy(_f, "other", "dst"), "now")
+    window.query_overwrite = lambda job, done: _held.append((job, done))
+    _T.add(_q, "queue", _c)
+    _T.add(_second, "queue", _c2)
+    wait(lambda: _held, 60)
+    wait(lambda: not _T.busy, 60)
+    check(_q.state == "queued" and _q.asking and _q.text == rc.T("čaká na vašu odpoveď") and _second.state == "queued"
+          and _second not in _launched, f"fronta: počas čakania na odpoveď stojí ({_q.text}, {_second.state})")
+    _T.cancel(_q)
+    _over(_second)
+    _held[0][1]({"new": 0, "other": 0, "conflicts": []})
+    check(_q.state == "cancelled" and _q not in _launched and not _asked and _second.state == "succeeded"
+          and _launched.count(_second) == 1 and (_f / "dst" / "b.txt").read_text() == "z bežiaceho prenosu",
+          f"fronta: zrušený počas čakania sa nespustí a fronta ide ďalej ({_q.state}, {_second.state})")
+
+    # Kontrola zlyhá: nič sa neprepíše, fronta ide ďalej.
+    _f = _round()
+    _q, _second = _copy(_f, "src", "dst"), _copy(_f, "src", "dst3")
+    _c, _c2 = _context(_q), _context(_second)
+    _T.add(_copy(_f, "other", "dst"), "now")
+    window.query_overwrite = lambda job, done: done(None)
+    _T.add(_q, "queue", _c)
+    _T.add(_second, "queue", _c2)
+    _over(_q, _second)
+    check(_q.state == "failed" and _q.text.startswith(rc.T("Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.")[:20])
+          and _q not in _launched and (_f / "dst" / "b.txt").read_text() == "z bežiaceho prenosu"
+          and (_f / "dst" / "a.txt").read_text() == "staré a, iné" and _second.state == "succeeded",
+          f"fronta: zlyhaná kontrola prenos nespustí ({_q.state}: {_q.text}; {_second.state})")
+
+    # Ukončenie appky počas otázky: čakajúci sa ráta ako vo fronte a po zrušení sa už nespustí.
+    _f = _round()
+    _q = _copy(_f, "src", "dst")
+    _c = _context(_q)
+    _T.add(_copy(_f, "other", "dst"), "now")
+    _counted = []
+
+
+    def _quit_while_asked():
+        _counted.append(len(window.quit_work()["transfer"]))
+        _T.cancel_all()
+        return []
+
+
+    _answers.append(_quit_while_asked)
+    _T.add(_q, "queue", _c)
+    wait(lambda: _counted, 60)
+    _over(_q)
+    check(_counted == [1] and _q.state == "cancelled" and _q not in _launched
+          and (_f / "dst" / "a.txt").read_text() == "staré a, iné", f"fronta: po ukončení sa nič nespustí ({_counted}, {_q.state})")
+
+    # Zrušiť v otázke zruší len tento prenos.
+    _f = _round()
+    _q = _copy(_f, "src", "dst")
+    _c = _context(_q)
+    _T.add(_copy(_f, "other", "dst"), "now")
+    _answers.append(lambda: None)
+    _T.add(_q, "queue", _c)
+    _over(_q)
+    check(_q.state == "cancelled" and _q not in _launched, f"fronta: Zrušiť v otázke prenos nespustí ({_q.state})")
+
+    # Naplánovaný prenos (bez kontroly a bez človeka) sa z fronty spustí ako doteraz.
+    _f = _round()
+    _q = _copy(_f, "src", "dst")
+    _T.add(_copy(_f, "other", "dst"), "now")
+    _T.add(_q, "queue")
+    _over(_q)
+    check(not _checks and not _asked and _q.state == "succeeded" and _launched.count(_q) == 1, "fronta: naplánovaný prenos bez otázok")
+
+    # Dva čakajúce za sebou do toho istého cieľa: druhý sa pýta aj na to, čo zmenil prvý.
+    _f = _round()
+    _q, _second = _copy(_f, "src", "dst"), _copy(_f, "src2", "dst")
+    _c, _c2 = _context(_q), _context(_second)
+    _T.add(_copy(_f, "other", "dst"), "now")
+    _answers.extend([[], ["a.txt"]])
+    _T.add(_q, "queue", _c)
+    _T.add(_second, "queue", _c2)
+    _over(_q, _second)
+    check(_asked == [["b.txt"], ["a.txt"]] and _launched.count(_q) == 1 and _launched.count(_second) == 1
+          and _second.state == "succeeded" and (_f / "dst" / "a.txt").read_text() == "zdroj a",
+          f"fronta: dva za sebou {_asked} {_second.state}")
+
+    # „Spustiť hneď“ popri zapisujúcom prenose kontrolu neobíde.
+    _f = _round()
+    _q = _copy(_f, "src", "dst")
+    _c = _context(_q)
+    _T.add(_copy(_f, "other", "dst"), "now")
+    window.query_overwrite = lambda job, done: _held.append((job, done))
+    _T.add(_q, "queue", _c)
+    _T.start_now(_q)
+    check(_q.asking and _q not in _launched, "fronta: Spustiť hneď sa najprv skontroluje")
+    window.query_overwrite = _query
+    wait(lambda: not _T.busy, 60)
+    _query(_held[0][0], _held[0][1])
+    _over(_q)
+    check(_q.state == "succeeded" and _launched.count(_q) == 1, f"fronta: po odpovedi sa spustí raz {_asked} {_q.state}")
+finally:
+    _T.start, _T.recheck = _start, window.recheck_queued
+    window.query_overwrite, rc.OverwriteDialog.ask_each = _query, _ask_each
 # <<< veľké priečinky a zoraďovanie
 
 _asked: list = []

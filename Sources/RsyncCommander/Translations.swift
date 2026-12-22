@@ -3,6 +3,9 @@
 // Súbor generuje scripts/l10n/wrap.py z scripts/l10n/en.py – needitovať ručne.
 enum Translations {
     static let en: [String: String] = [
+        "Čaká na vašu odpoveď": "Waiting for your answer",
+        "čaká na vašu odpoveď": "waiting for your answer",
+        "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Could not check again what is already at the destination – the transfer was not started and nothing was overwritten.",
         "AI": "AI",
         "MB/s": "MB/s",
         "Ďalej": "Next",
@@ -3982,6 +3985,9 @@ enum Translations {
         "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "“%@” is waiting for your answer – close the open window first.",
     ]
     static let fr: [String: String] = [
+        "Čaká na vašu odpoveď": "En attente de votre réponse",
+        "čaká na vašu odpoveď": "en attente de votre réponse",
+        "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Impossible de vérifier à nouveau ce qui se trouve déjà dans la destination – le transfert n’a pas démarré et rien n’a été écrasé.",
         "AI": "IA",
         "MB/s": "Mo/s",
         "Ďalej": "Suivant",
@@ -6451,6 +6457,9 @@ enum Translations {
         "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "« %@ » attend votre réponse : fermez d’abord la fenêtre ouverte.",
     ]
     static let es: [String: String] = [
+        "Čaká na vašu odpoveď": "Esperando su respuesta",
+        "čaká na vašu odpoveď": "esperando su respuesta",
+        "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "No se pudo volver a comprobar lo que ya hay en el destino: la transferencia no se inició y no se sobrescribió nada.",
         "AI": "IA",
         "MB/s": "MB/s",
         "Ďalej": "Siguiente",
@@ -8920,6 +8929,9 @@ enum Translations {
         "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "«%@» espera su respuesta: cierre primero la ventana abierta.",
     ]
     static let cs: [String: String] = [
+        "Čaká na vašu odpoveď": "Čeká na vaši odpověď",
+        "čaká na vašu odpoveď": "čeká na vaši odpověď",
+        "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Nepodařilo se znovu zkontrolovat, co už v cíli je – přenos se nespustil a nic se nepřepsalo.",
         "AI": "AI",
         "MB/s": "MB/s",
         "Ďalej": "Dále",
@@ -11389,6 +11401,9 @@ enum Translations {
         "„%@“ čaká na vašu odpoveď – zatvorte najprv otvorené okno.": "„%@“ čeká na vaši odpověď – nejdřív zavřete otevřené okno.",
     ]
     static let pl: [String: String] = [
+        "Čaká na vašu odpoveď": "Czeka na Twoją odpowiedź",
+        "čaká na vašu odpoveď": "czeka na Twoją odpowiedź",
+        "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Nie udało się ponownie sprawdzić, co już jest w miejscu docelowym – transfer nie został uruchomiony i nic nie zostało nadpisane.",
         "AI": "AI",
         "MB/s": "MB/s",
         "Ďalej": "Dalej",

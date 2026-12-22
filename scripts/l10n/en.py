@@ -1,4 +1,7 @@
 EN = {
+"Čaká na vašu odpoveď": "Waiting for your answer",
+"čaká na vašu odpoveď": "waiting for your answer",
+"Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Could not check again what is already at the destination – the transfer was not started and nothing was overwritten.",
 "AI": "AI",
 "MB/s": "MB/s",
 "Skúsi obyčajné TCP spojenie na port SSH servera: preloží meno (DNS dotaz) a krátko sa pripojí; neprihlasuje sa a nič neposiela": "Tries a plain TCP connection to the server's SSH port: it resolves the name (a DNS query) and connects briefly; it does not log in and sends nothing",

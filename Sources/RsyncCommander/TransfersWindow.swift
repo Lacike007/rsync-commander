@@ -175,7 +175,7 @@ final class TransferRow: NSView {
         } else if job.state == .queued {
             // Čakajúci vo fronte: jemne jantárový (text, presýpacie hodiny a nádych pozadia riadku).
             status.attributedStringValue = Self.badged(job.statusText, symbol: "hourglass", color: .systemOrange)
-            status.toolTip = L("Spustí sa, keď skončia prenosy pred ním.")
+            status.toolTip = job.awaitingAnswer ? nil : L("Spustí sa, keď skončia prenosy pred ním.")
         } else if job.verified && job.state == .succeeded {
             status.attributedStringValue = Self.badged(job.statusText, symbol: "checkmark.shield.fill", color: .systemGreen)
             status.toolTip = L("Zdroj a cieľ sa po prenose zhodujú (overené kontrolnými súčtami).")

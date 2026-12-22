@@ -1,5 +1,8 @@
 {
 "fr": {
+"Čaká na vašu odpoveď": "En attente de votre réponse",
+"čaká na vašu odpoveď": "en attente de votre réponse",
+"Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Impossible de vérifier à nouveau ce qui se trouve déjà dans la destination – le transfert n’a pas démarré et rien n’a été écrasé.",
 "Zvuk a video": "Audio et vidéo",
 "Preklad a cloud": "Traduction et cloud",
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nLa source est supprimée juste après un transfert réussi.",
@@ -2947,6 +2950,9 @@
 "Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Éléments non exportés : %@. Leur nom contient des caractères hors UTF-8 qui empêcheraient l’app Mac de lire le fichier."
 },
 "es": {
+"Čaká na vašu odpoveď": "Esperando su respuesta",
+"čaká na vašu odpoveď": "esperando su respuesta",
+"Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "No se pudo volver a comprobar lo que ya hay en el destino: la transferencia no se inició y no se sobrescribió nada.",
 "Zvuk a video": "Audio y vídeo",
 "Preklad a cloud": "Traducción y nube",
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -5894,6 +5900,9 @@
 "Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Elementos omitidos: %@. Su nombre contiene caracteres fuera de UTF-8 que impedirían a la app de Mac leer el archivo."
 },
 "cs": {
+"Čaká na vašu odpoveď": "Čeká na vaši odpověď",
+"čaká na vašu odpoveď": "čeká na vaši odpověď",
+"Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Nepodařilo se znovu zkontrolovat, co už v cíli je – přenos se nespustil a nic se nepřepsalo.",
 "Zvuk a video": "Zvuk a video",
 "Preklad a cloud": "Překlad a cloud",
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -8841,6 +8850,9 @@
 "Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Vynechané položky: %@. Jejich název má znaky mimo UTF-8, kvůli kterým by aplikace na Macu soubor nepřečetla."
 },
 "pl": {
+"Čaká na vašu odpoveď": "Czeka na Twoją odpowiedź",
+"čaká na vašu odpoveď": "czeka na Twoją odpowiedź",
+"Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Nie udało się ponownie sprawdzić, co już jest w miejscu docelowym – transfer nie został uruchomiony i nic nie zostało nadpisane.",
 "Zvuk a video": "Dźwięk i wideo",
 "Preklad a cloud": "Tłumaczenie i chmura",
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",

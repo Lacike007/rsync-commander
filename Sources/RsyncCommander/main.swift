@@ -1046,6 +1046,208 @@ if (modeFlag("--netvolume-selftest") != nil) {
 }
 
 #if canImport(AppKit)
+// Fronta: opakovaná kontrola cieľa, keď je čakajúci prenos na rade: --queue-selftest
+if (modeFlag("--queue-selftest") != nil) {
+    _ = NSApplication.shared
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("rsc-queue-\(Platform.pid)").path
+    func spin(_ seconds: Double = 30, _ condition: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !condition() && Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+    }
+    func real(_ options: JobOptions, _ done: @escaping (OverwriteRecheck.Snapshot?) -> Void) {
+        OverwriteCheck.run(options) { result in
+            guard let result else { return done(nil) }
+            OverwriteCheck.details(result, options: options) {
+                done(OverwriteRecheck.Snapshot(result: result, target: $0, source: $1).stamped(options.destination))
+            }
+        }
+    }
+    /// Jeden pokus: vlastné priečinky a appka; `R` = bežiaci prenos, za ktorý sa iné zaradia do fronty.
+    final class Round {
+        let dir: String
+        let app = AppDelegate()
+        var checks = 0
+        var asked: [[String]] = []
+        var answers: [[String]] = []
+        var failures: [String] = []
+        var holdCheck = false, holdAnswer = false
+        var heldCheck: (() -> Void)?
+        var heldAnswer: (([String]?) -> Void)?
+        init(_ dir: String) { self.dir = dir }
+        func text(_ path: String) -> String { (try? String(contentsOfFile: dir + path, encoding: .utf8)) ?? "-" }
+        func options(_ source: String, _ destination: String) -> JobOptions {
+            JobOptions(sources: [dir + source], destination: dir + destination, contentsOnly: true)
+        }
+    }
+    var rounds = 0
+    func round() -> Round {
+        rounds += 1
+        let r = Round(base + "/\(rounds)")
+        for folder in ["/src", "/src2", "/other", "/dst", "/dst2", "/dst3"] {
+            try? fm.createDirectory(atPath: r.dir + folder, withIntermediateDirectories: true)
+        }
+        func put(_ path: String, _ text: String) { fm.createFile(atPath: r.dir + path, contents: Data(text.utf8)) }
+        put("/src/a.txt", "zdroj a"); put("/src/b.txt", "zdroj b"); put("/dst/a.txt", "staré a, iné")
+        put("/src2/a.txt", "druhý zdroj a, dlhší"); put("/other/b.txt", "z bežiaceho prenosu")
+        r.app.queueRecheck = { [unowned r] options, done in
+            r.checks += 1
+            if r.holdCheck { r.heldCheck = { real(options, done) } } else { real(options, done) }
+        }
+        r.app.queueAsk = { [unowned r] fresh, answer in
+            r.asked.append(fresh.result.conflicts.map { $0.path }.sorted())
+            if r.holdAnswer { r.heldAnswer = answer } else { answer(r.answers.isEmpty ? [] : r.answers.removeFirst()) }
+        }
+        r.app.queueFailure = { [unowned r] _, message in r.failures.append(message) }
+        return r
+    }
+    /// Kontrola pred zaradením, tak ako po potvrdení v okne.
+    func context(_ options: JobOptions, skipped: [String] = []) -> AppDelegate.QueuedCheck {
+        let since = Date()
+        var snapshot: OverwriteRecheck.Snapshot?
+        real(options) { snapshot = $0 }
+        spin { snapshot != nil }
+        return .init(since: since, shown: snapshot?.shown ?? [:], skipped: skipped)
+    }
+    func done(_ job: RsyncJob?) -> Bool { job.map { !$0.state.isActive } ?? false }
+
+    // Nič sa nestretá: žiadna kontrola navyše.
+    var r = round()
+    var c = context(r.options("/src", "/dst"))
+    var running = r.app.start(r.options("/other", "/dst2"), choice: .now)
+    var q = r.app.start(r.options("/src", "/dst"), choice: .queue, check: c)!
+    check(q.state == .queued && q.launches == 0, "fronta: prenos čaká za bežiacim")
+    spin { done(q) }
+    check(r.checks == 0 && r.asked.isEmpty && q.state == .succeeded && q.launches == 1 && r.text("/dst/a.txt") == "zdroj a",
+          "fronta: bez zápisu do cieľa sa nekontroluje znova \(r.checks) \(q.statusText)")
+
+    // Do cieľa medzitým zapísal bežiaci prenos: opýta sa len na nový konflikt, preskočený súbor ostane.
+    r = round()
+    c = context(r.options("/src", "/dst"))
+    running = r.app.start(r.options("/other", "/dst"), choice: .now)
+    r.answers = [["b.txt"]]
+    q = r.app.start(r.options("/src", "/dst"), choice: .queue, check: c)!
+    spin { done(q) }
+    check(r.asked == [["b.txt"]] && q.state == .succeeded && q.launches == 1 && r.text("/dst/b.txt") == "z bežiaceho prenosu"
+            && r.text("/dst/a.txt") == "zdroj a", "fronta: opýta sa na nový konflikt a preskočí ho \(r.asked) \(q.statusText)")
+
+    // Preskočené pred zaradením sa uplatní aj pri spustení z fronty.
+    r = round()
+    c = context(r.options("/src", "/dst"), skipped: ["a.txt"])
+    running = r.app.start(r.options("/other", "/dst2"), choice: .now)
+    q = r.app.start(r.options("/src", "/dst"), choice: .queue, check: c)!
+    check(q.options.skipListPath == nil, "fronta: zoznam preskočených vzniká až pri spustení")
+    spin { done(q) }
+    check(q.state == .succeeded && r.text("/dst/a.txt") == "staré a, iné" && r.text("/dst/b.txt") == "zdroj b",
+          "fronta: preskočený súbor z prvej otázky ostane")
+
+    // Zrušenie počas čakania na kontrolu; ďalší z fronty ide až potom.
+    r = round()
+    c = context(r.options("/src", "/dst"))
+    var c2 = context(r.options("/src", "/dst3"))
+    running = r.app.start(r.options("/other", "/dst"), choice: .now)
+    r.holdCheck = true
+    q = r.app.start(r.options("/src", "/dst"), choice: .queue, check: c)!
+    var second = r.app.start(r.options("/src", "/dst3"), choice: .queue, check: c2)!
+    spin { r.heldCheck != nil }
+    spin(0.3) { false }
+    check(q.state == .queued && q.awaitingAnswer && q.statusText == L("Čaká na vašu odpoveď") && second.state == .queued,
+          "fronta: počas čakania na odpoveď stojí \(q.statusText) \(second.statusText)")
+    q.cancel()
+    spin { done(second) }
+    r.heldCheck?()
+    spin(1) { false }
+    check(q.state == .cancelled && q.launches == 0 && r.asked.isEmpty && second.state == .succeeded && second.launches == 1
+            && r.text("/dst/b.txt") == "z bežiaceho prenosu",
+          "fronta: zrušený počas čakania sa nespustí a fronta ide ďalej \(q.statusText) \(second.statusText)")
+
+    // Kontrola zlyhá: nič sa neprepíše, fronta ide ďalej.
+    r = round()
+    c = context(r.options("/src", "/dst"))
+    c2 = context(r.options("/src", "/dst3"))
+    running = r.app.start(r.options("/other", "/dst"), choice: .now)
+    r.app.queueRecheck = { _, finished in r.checks += 1; finished(nil) }
+    q = r.app.start(r.options("/src", "/dst"), choice: .queue, check: c)!
+    second = r.app.start(r.options("/src", "/dst3"), choice: .queue, check: c2)!
+    spin { done(q) && done(second) }
+    var message = ""
+    if case .failed(let text) = q.state { message = text }
+    check(!message.isEmpty && r.failures == [message] && q.launches == 0 && r.text("/dst/b.txt") == "z bežiaceho prenosu"
+            && r.text("/dst/a.txt") == "staré a, iné" && second.state == .succeeded,
+          "fronta: zlyhaná kontrola prenos nespustí \(q.statusText) \(second.statusText)")
+
+    // Ukončenie appky počas otázky: čakajúci sa ráta ako vo fronte a po zrušení sa už nespustí.
+    r = round()
+    c = context(r.options("/src", "/dst"))
+    running = r.app.start(r.options("/other", "/dst"), choice: .now)
+    r.holdAnswer = true
+    q = r.app.start(r.options("/src", "/dst"), choice: .queue, check: c)!
+    second = r.app.start(r.options("/src", "/dst3"), choice: .queue)!
+    spin { r.heldAnswer != nil }
+    check(q.state == .queued && q.state.isActive && r.app.jobs.filter { $0.state.isActive }.count == 2,
+          "fronta: čakajúci na odpoveď sa pri ukončení ráta ako vo fronte")
+    r.app.jobs.filter { $0.state.isActive }.forEach { $0.cancel() }
+    r.heldAnswer?([])
+    spin(1) { false }
+    check(q.launches == 0 && second.launches == 0 && q.state == .cancelled && r.text("/dst/a.txt") == "staré a, iné",
+          "fronta: po ukončení sa nič nespustí")
+
+    // Zrušenie v otázke zruší len tento prenos.
+    r = round()
+    c = context(r.options("/src", "/dst"))
+    running = r.app.start(r.options("/other", "/dst"), choice: .now)
+    r.holdAnswer = true
+    q = r.app.start(r.options("/src", "/dst"), choice: .queue, check: c)!
+    spin { r.heldAnswer != nil }
+    r.heldAnswer?(nil)
+    check(q.state == .cancelled && q.launches == 0, "fronta: Zrušiť v otázke prenos nespustí")
+
+    // Naplánovaný prenos (bez kontroly a bez človeka) sa z fronty spustí ako doteraz.
+    r = round()
+    running = r.app.start(r.options("/other", "/dst"), choice: .now)
+    q = r.app.start(r.options("/src", "/dst"), choice: .queue)!
+    spin { done(q) }
+    check(r.checks == 0 && r.asked.isEmpty && q.state == .succeeded && q.launches == 1, "fronta: naplánovaný prenos bez otázok")
+
+    // Dva čakajúce za sebou do toho istého cieľa: druhý sa pýta aj na to, čo zmenil prvý.
+    r = round()
+    c = context(r.options("/src", "/dst"))
+    c2 = context(r.options("/src2", "/dst"))
+    running = r.app.start(r.options("/other", "/dst"), choice: .now)
+    r.answers = [[], ["a.txt"]]
+    q = r.app.start(r.options("/src", "/dst"), choice: .queue, check: c)!
+    second = r.app.start(r.options("/src2", "/dst"), choice: .queue, check: c2)!
+    spin { done(second) }
+    check(r.asked == [["b.txt"], ["a.txt"]] && q.launches == 1 && second.launches == 1 && second.state == .succeeded
+            && r.text("/dst/a.txt") == "zdroj a", "fronta: dva za sebou \(r.asked) \(second.statusText)")
+
+    // „Spustiť hneď“ popri zapisujúcom prenose kontrolu neobíde.
+    r = round()
+    c = context(r.options("/src", "/dst"))
+    running = r.app.start(r.options("/other", "/dst"), choice: .now)
+    r.holdAnswer = true
+    r.holdCheck = true   // kontrola až po zápise bežiaceho prenosu, inak by výsledok závisel od rýchlosti
+    q = r.app.start(r.options("/src", "/dst"), choice: .queue, check: c)!
+    r.app.startQueuedNow(q)
+    spin { r.heldCheck != nil && done(running) }
+    check(q.launches == 0 && q.awaitingAnswer, "fronta: Spustiť hneď sa najprv skontroluje")
+    r.holdCheck = false
+    r.heldCheck?()
+    spin { r.heldAnswer != nil }
+    check(q.launches == 0 && r.asked == [["b.txt"]], "fronta: Spustiť hneď sa najprv opýta \(r.asked)")
+    r.heldAnswer?([])
+    spin { done(q) }
+    check(q.launches == 1 && q.state == .succeeded, "fronta: po odpovedi sa spustí raz \(r.asked) \(q.statusText)")
+
+    try? fm.removeItem(atPath: base)
+    exit(failed == 0 ? 0 : 1)
+}
+
 // Virtuálny panel (výsledky hľadania ako zoznam v paneli): --pane-selftest
 if (modeFlag("--pane-selftest") != nil) {
     _ = NSApplication.shared

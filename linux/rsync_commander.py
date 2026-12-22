@@ -363,6 +363,9 @@ LANG_CODE = language_code(os.environ.get("RSYNCCOMMANDER_LANG") or os.environ.ge
 SLOVAK = LANG_CODE == "sk"
 
 EN = {
+    "Čaká na vašu odpoveď": "Waiting for your answer",
+    "čaká na vašu odpoveď": "waiting for your answer",
+    "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Could not check again what is already at the destination – the transfer was not started and nothing was overwritten.",
     "AI": "AI",
     "MB/s": "MB/s",
     "Slovník neodpovedal včas. Skontrolujte, či je disk pripojený.": "The glossary did not answer in time. Check that the disk is connected.",
@@ -12317,6 +12320,10 @@ class Job:
     # Fronta: na ktoré prenosy čaká (tie, čo bežali pri zadaní) a či bol spustený z fronty.
     waits_for: list = field(default_factory=list)
     from_queue: bool = False
+    # Kontrola prepísania, s ktorou prenos išiel do fronty ({"since", "shown", "skipped"}); None = spustí sa bez otázok.
+    check: dict | None = None
+    # Čaká vo fronte na odpoveď: cieľ sa od kontroly zmenil. Kým taký je, fronta stojí.
+    asking: bool = False
     # Výstup rsyncu tohto prenosu (koniec), aby sa dal ukázať vo výpise aj po prepnutí z iného prenosu.
     raw: str = ""
     # Chybové riadky z stderr rsyncu, ako ich poslalo jadro (názvy súborov z výpisu sa k nim nedostanú); None = jadro ich neposlalo.
@@ -12472,6 +12479,9 @@ class Transfers(QWidget):
         self.delete_jobs = lambda: []   # bežiace mazania na pozadí (MainWindow ich napojí); nie sú v zozname Prenosy
         self.queue: list[Job] = []
         self.active: list[Job] = []
+        # recheck(job, reply) – opakovaná kontrola cieľa čakajúceho prenosu (napojí MainWindow);
+        # reply(preskočené alebo None = nespustiť, zlyhala kontrola).
+        self.recheck = None
         # Prenos, ktorého priebeh ukazuje riadok pod panelmi a výstup výpis.
         self.shown: Job | None = None
         self.log_job: Job | None = None
@@ -12665,7 +12675,7 @@ class Transfers(QWidget):
             self.progress.setValue(job.percent)
         self.progress.show()
 
-    def add(self, job: Job, how: str | None = None) -> bool:
+    def add(self, job: Job, how: str | None = None, check: dict | None = None) -> bool:
         """`how` "now" / "queue", None = podľa nastavenia „Keď už beží iný prenos“ (pri „Opýtať sa“ otázka).
         Vráti False, keď používateľ prenos zrušil."""
         if self.active or self.queue:
@@ -12674,6 +12684,10 @@ class Transfers(QWidget):
                 return False
         else:
             how = "now"
+        # Zoznam preskočených: prenos, ktorý štartuje hneď, ho dostane teraz; čakajúci až pri spustení, aj s tým,
+        # na čo sa dovtedy ešte opýta.
+        if how == "now" and check and check["skipped"] and not self._skip(job, check["skipped"]):
+            return False
         # Zapamätá sa, ktoré sieťové disky prenos používa – v čase štartu musia byť stále pripojené.
         job.network_roots, job.network_sources = merge_network_roots(
             [job.destination, *job.sources], job.network_roots, job.network_sources)
@@ -12681,7 +12695,7 @@ class Transfers(QWidget):
         job.state, job.text = "queued", T("čaká vo fronte")
         self.jobs.append(job)
         if how == "queue":
-            job.waits_for = list(self.active)
+            job.waits_for, job.check = list(self.active), check
             self.queue.append(job)
             self._summary()
             self.update_buttons()
@@ -12737,14 +12751,59 @@ class Transfers(QWidget):
 
     def start_next(self) -> None:
         """Spustí prvý prenos z fronty, keď skončilo všetko, na čo čaká, a nebeží iný prenos z fronty."""
-        if not self.queue:
+        if not self.queue or any(j.asking for j in self.queue):
             return
         job = self.queue[0]
         if any(j.from_queue or j in job.waits_for for j in self.active):
             return
-        job.from_queue = True
-        job.waits_for = []
+        self._begin(job, True)
+
+    def start_now(self, job: Job) -> None:
+        """„Spustiť hneď“ z fronty: predbehne ostatné, ale otázku o tom, čo sa medzitým v cieli zmenilo, neobíde."""
+        self._begin(job, False)
+
+    def _begin(self, job: Job, in_turn: bool) -> None:
+        """Čakajúci prenos je na rade. Keď od jeho kontroly do cieľa nikto iný nepísal, spustí sa; inak sa cieľ
+        skontroluje znova a opýta sa len na to, čo používateľ ešte nevidel."""
+        if job.asking or job not in self.queue:
+            return
+        if job.check and self.recheck and self.touched(job.destination, job.check["since"]):
+            job.asking, job.text = True, T("čaká na vašu odpoveď")
+            self._summary()
+            self.changed.emit()
+            self.recheck(job, lambda skipped, failed: self._answered(job, skipped, failed, in_turn))
+            return
+        self._launch_queued(job, job.check["skipped"] if job.check else [], in_turn)
+
+    def _answered(self, job: Job, skipped: list | None, failed: bool, in_turn: bool) -> None:
+        # Medzitým zrušený prenos (aj pri ukončení appky) sa už nespustí.
+        if job not in self.queue or not job.asking:
+            return
+        job.asking = False
+        if skipped is not None:
+            self._launch_queued(job, skipped, in_turn)
+        elif failed:
+            self.queue.remove(job)
+            self.refuse(job, T("Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo."))
+        else:
+            self.cancel(job)
+        self.start_next()
+
+    def _launch_queued(self, job: Job, skipped: list, in_turn: bool) -> None:
+        if skipped and not self._skip(job, skipped):
+            self.queue.remove(job)
+            self.refuse(job, T("Preskočené súbory sa nedajú z prenosu vynechať – prenos sa nespustil."))
+            return
+        job.from_queue, job.waits_for, job.check = in_turn, [], None
         self.start(job)
+
+    @staticmethod
+    def _skip(job: Job, skipped: list) -> bool:
+        listing = OverwriteCheck.write_excludes(skipped) if OverwriteCheck.can_exclude(skipped) else None
+        if listing is None:
+            return False
+        job.flags = ["--skip-list", listing] + job.flags
+        return True
 
     def move_in_queue(self, job: Job, delta: int) -> None:
         """Posunie prenos vo fronte o jedno miesto (-1 = skôr, +1 = neskôr)."""
@@ -12763,7 +12822,7 @@ class Transfers(QWidget):
         self.start_next()
 
     def start(self, job: Job) -> None:
-        """Spustí úlohu hneď – novú, alebo čakajúcu vo fronte („Spustiť hneď“)."""
+        """Spustí úlohu hneď, bez kontroly cieľa (čakajúce vo fronte idú cez `start_now`)."""
         if job in self.queue:
             self.queue.remove(job)
             job.waits_for = []
@@ -13361,7 +13420,7 @@ class TransfersWindow(QDialog):
         if job.state == "queued":
             parts["status"].setText("⏳ " + job.text)
             parts["status"].setStyleSheet(QUEUED_STYLE)
-            parts["status"].setToolTip(T("Spustí sa, keď skončia prenosy pred ním."))
+            parts["status"].setToolTip("" if job.asking else T("Spustí sa, keď skončia prenosy pred ním."))
         elif job.verifying:
             parts["status"].setText("🛡 " + job.text)
             parts["status"].setStyleSheet(VERIFY_STYLE)
@@ -13417,8 +13476,8 @@ def explain_job(job: "Job") -> None:
 def fill_job_menu(menu: QMenu, transfers: "Transfers", job: "Job") -> None:
     """Ponuka jednej úlohy (okno Prenosy aj ikona v paneli úloh): spustenie, pozastavenie, limit, log, zrušenie."""
     active = job.state in ("queued", "running", "paused")
-    if job.state == "queued":
-        menu.addAction(T("Spustiť hneď"), lambda: transfers.start(job))
+    if job.state == "queued" and not job.asking:
+        menu.addAction(T("Spustiť hneď"), lambda: transfers.start_now(job))
         if job in transfers.queue:
             index = transfers.queue.index(job)
             if index > 0:
@@ -13741,12 +13800,20 @@ class OverwriteDialog(QDialog):
         self.overwrite.setFocus()
 
     @staticmethod
-    def ask_each(parent: QWidget, conflicts: list, destination: str) -> list[str] | None:
-        """Cesty súborov, ktoré sa majú preskočiť; None = zrušiť celý prenos."""
+    def ask_each(parent: QWidget, conflicts: list, destination: str, transfer: str | None = None) -> list[str] | None:
+        """Cesty súborov, ktoré sa majú preskočiť; None = zrušiť celý prenos. `transfer`: otázka k prenosu z fronty –
+        objaví sa sama, preto ho pomenuje a Enter preskočí, neprepíše."""
         dialog = OverwriteDialog(parent)
+        if transfer is not None:
+            dialog.setWindowTitle(T("Súbor v cieli už je") + " – " + transfer)
+            dialog.overwrite.setDefault(False)
+            dialog.overwrite.setAutoDefault(False)
+            dialog.skip.setDefault(True)
         skipped: list[str] = []
         for index in range(len(conflicts)):
             dialog.show_conflict(conflicts, index, destination)
+            if transfer is not None:
+                dialog.skip.setFocus()
             dialog.answer = OverwriteDialog.CANCEL
             dialog.exec()
             if dialog.answer == OverwriteDialog.CANCEL:
@@ -29586,6 +29653,7 @@ class MainWindow(QMainWindow):
         self.transfers.delete_note.clicked.connect(self.deletions.show_windows)
         self.transfers.delete_jobs = lambda: self.deletions.jobs
         self.transfers.finishedJob.connect(self.job_finished)
+        self.transfers.recheck = self.recheck_queued
         global SCHEDULER
         if SCHEDULER is None:
             # Jeden plánovač pre celú appku (prvé okno); spustí sa, keď okno stojí.
@@ -31149,8 +31217,8 @@ class MainWindow(QMainWindow):
             self.tray.icon.hide()
         if SCHEDULER is not None and SCHEDULER.window_ is self:
             SCHEDULER.guard.hold(False)
-        if self.transfers.busy and not self.rebuilding:
-            self.transfers.cancel_all()
+        if (self.transfers.busy or self.transfers.queue) and not self.rebuilding:
+            self.transfers.cancel_all()   # aj čakajúci na odpoveď: po zavretí sa už nič nespýta ani nespustí
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("splitter", self.splitter.saveState())
         self.settings.setValue("logHeight", int(self.log_height))
@@ -31576,19 +31644,32 @@ class MainWindow(QMainWindow):
             return
         self.status(T("Kontrolujem cieľ…"))
         self.pending += 1
-        process = QProcess(self)
-        process.setProcessEnvironment(engine_environment())
         since = time.time()
 
-        def finished(*_):
+        def finished(check: "dict | None") -> None:
             self.pending -= 1
-            output = bytes(process.readAllStandardOutput()).decode("utf-8", "replace").splitlines()
-            process.deleteLater()
             self.status("")
             if again is None:
-                self.overwrite_answered(job, OverwriteCheck.parse(output), since)
+                self.overwrite_answered(job, check, since)
             else:
-                self.overwrite_rechecked(job, OverwriteCheck.parse(output), since, *again)
+                self.overwrite_rechecked(job, check, since, *again)
+
+        error = self.query_overwrite(job, finished)
+        if error is not None:
+            # Bez kontroly by sa mohlo prepísať bez opýtania: prenos sa nespustí.
+            self.pending -= 1
+            self.status("")
+            self.warn(T("Nepodarilo sa"), error)
+
+    def query_overwrite(self, job: Job, done) -> str | None:
+        """Spustí kontrolu cieľa; `done(výsledok alebo None)` po skončení. Vráti chybu, keď sa nedá ani spustiť."""
+        process = QProcess(self)
+        process.setProcessEnvironment(engine_environment())
+
+        def finished(*_):
+            output = bytes(process.readAllStandardOutput()).decode("utf-8", "replace").splitlines()
+            process.deleteLater()
+            done(OverwriteCheck.parse(output))
 
         process.finished.connect(finished)
         process.errorOccurred.connect(lambda error: finished() if error == QProcess.ProcessError.FailedToStart else None)
@@ -31602,17 +31683,64 @@ class MainWindow(QMainWindow):
         try:
             arguments, listing = engine_command(["--overwrite-check", *options, job.destination], job.sources)
         except OSError as error:
-            # Bez kontroly by sa mohlo prepísať bez opýtania: prenos sa nespustí.
-            self.pending -= 1
             process.deleteLater()
-            self.status("")
-            self.warn(T("Nepodarilo sa"), str(error))
-            return
+            return str(error)
         if listing:
             process.finished.connect(lambda *_: Path(listing).unlink(missing_ok=True))
             process.errorOccurred.connect(
                 lambda error: error == QProcess.ProcessError.FailedToStart and Path(listing).unlink(missing_ok=True))
         process.start(ENGINE, [*ENGINE_LANGUAGE, *arguments])
+        return None
+
+    def recheck_queued(self, job: Job, reply) -> None:
+        """Čakajúci prenos je na rade a do jeho cieľa sa medzitým písalo: skontroluje sa znova (ako
+        OverwriteRecheck na macOS) a opýta sa len na neukázané. `reply(preskočené alebo None, zlyhala kontrola)`."""
+        def waiting() -> bool:
+            return job.asking and job in self.transfers.queue
+
+        def round_(shown: dict, skipped: list, since: float, ended_only: bool) -> None:
+            changed = self.transfers.ended if ended_only else self.transfers.touched
+            if not changed(job.destination, since):
+                reply(skipped, False)
+                return
+            started = time.time()
+
+            def checked(check: "dict | None") -> None:
+                if not waiting():
+                    return
+                if check is None:
+                    reply(None, True)
+                    return
+                fresh = OverwriteCheck.unshown(check["conflicts"], shown, skipped, job.destination,
+                                               self.transfers.ended(job.destination, since))
+                if not fresh:
+                    round_(shown, skipped, started, True)
+                    return
+                ask(fresh, shown, skipped, started)
+
+            if self.query_overwrite(job, checked) is not None:
+                reply(None, True)
+
+        def ask(fresh: list, shown: dict, skipped: list, started: float) -> None:
+            if not waiting():
+                return
+            # Nad iným otvoreným dialógom sa neotvorí – odpoveď určená jemu by padla sem.
+            if QApplication.activeModalWidget() is not None:
+                QTimer.singleShot(500, lambda: ask(fresh, shown, skipped, started))
+                return
+            if not self.isVisible():
+                self.show_window()
+            seen = OverwriteCheck.seen(job.destination, fresh, answered=True)
+            answer = OverwriteDialog.ask_each(self, fresh, job.destination, job.title)
+            if not waiting():
+                return
+            if answer is None:
+                reply(None, False)
+                return
+            round_({**shown, **seen}, skipped + answer, started, False)
+
+        check = job.check
+        round_(check["shown"], check["skipped"], check["since"], False)
 
     def overwrite_answered(self, job: Job, check: "dict | None", since: float | None = None) -> None:
         """Ako na macOS: všetko už v cieli je → povie to; súbory, čo sa líšia → otázka pri každom zvlášť."""
@@ -31677,18 +31805,13 @@ class MainWindow(QMainWindow):
         if changed(job.destination, since):
             self.check_overwrite(job, (shown, skipped, how, since))
             return
-        self.add_checked(job, skipped, how)
+        self.add_checked(job, {"since": since, "shown": shown, "skipped": skipped}, how)
 
-    def add_checked(self, job: Job, skipped: list, how: str | None) -> None:
-        if skipped:
-            # Bez zoznamu by sa preskočené súbory prepísali – vtedy radšej prenos nespustiť.
-            listing = OverwriteCheck.write_excludes(skipped) if OverwriteCheck.can_exclude(skipped) else None
-            if listing is None:
-                self.status(T("Preskočené súbory sa nedajú z prenosu vynechať – prenos sa nespustil."))
-                QApplication.beep()
-                return
-            job.flags = ["--skip-list", listing] + job.flags
-        self.transfers.add(job, how)
+    def add_checked(self, job: Job, check: dict, how: str | None) -> None:
+        # Bez zoznamu by sa preskočené súbory prepísali – vtedy radšej prenos nespustiť.
+        if not OverwriteCheck.can_exclude(check["skipped"]) or not self.transfers.add(job, how, check):
+            self.status(T("Preskočené súbory sa nedajú z prenosu vynechať – prenos sa nespustil."))
+            QApplication.beep()
 
     def extract(self, paths: list[str], then) -> None:
         unsafe = unsafe_argument(paths)
