@@ -712,8 +712,10 @@ if modeFlag("--ping-selftest") != nil {
     try? FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: tmp) }
     let pidFile = tmp + "/gc.pid"
-    try? "#!/bin/sh\nsleep 30 &\necho $! > '\(pidFile)'\nsleep 30\n".write(toFile: tmp + "/ssh", atomically: false, encoding: .utf8)
+    try? "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\nsleep 30 &\necho $! > '\(pidFile)'\nsleep 30\n".write(toFile: tmp + "/ssh", atomically: false, encoding: .utf8)
     chmod(tmp + "/ssh", 0o755)
+    // Prvé spustenie nového súboru macOS zdrží svojou kontrolou (na zaťaženom počítači aj sekundy): najprv raz naprázdno.
+    expect(BoundedProcess.run(path: tmp + "/ssh", arguments: ["warm"], timeout: 60)?.code == 0, "falošné ssh: skript sa dá spustiť")
     let t0 = Date()
     let slow = ServerPing.resolve("mini", sshPath: tmp + "/ssh", limit: 2)   // dosť času, aby skript aj na zaťaženom počítači stihol zapísať číslo vnuka
     expect(slow == ServerPing.Target(host: "mini", port: 22, viaProxy: false) && Date().timeIntervalSince(t0) < 8, "falošné ssh s vnukom: po limite sa vráti náhrada (\(String(format: "%.1f", Date().timeIntervalSince(t0))) s)")
