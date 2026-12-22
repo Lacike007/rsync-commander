@@ -12703,10 +12703,14 @@ class Transfers(QWidget):
     def writes(job: Job) -> bool:
         return job.mode != "verify" and "--dry-run" not in job.flags
 
+    def ended(self, destination: str, since: float) -> bool:
+        """Skončil od `since` nejaký zápis, ktorý sa s cieľom stretáva?"""
+        return any(at >= since and destinations_overlap(d, destination) for d, at in self.written)
+
     def touched(self, destination: str, since: float) -> bool:
         """Písal od `since` (alebo ešte píše) niektorý prenos do tohto cieľa, nad ním alebo pod ním?"""
         return any(self.writes(j) and destinations_overlap(j.destination, destination) for j in self.active) \
-            or any(at >= since and destinations_overlap(d, destination) for d, at in self.written)
+            or self.ended(destination, since)
 
     def ask_when_busy(self, job: Job) -> str | None:
         """Otázka, keď už iný prenos beží: hneď popri ňom, alebo do fronty. None = zrušiť."""
@@ -13570,7 +13574,8 @@ def destinations_overlap(first: str, second: str) -> bool:
     def parts(path: str):
         if is_remote(path):
             host, inner = split_remote(path)
-            return host.lower(), inner.startswith("/"), [n.lower() for n in inner.split("/") if n not in ("", ".", "~")]
+            # Bez mena používateľa: „srv:/data“ a „me@srv:/data“ sú to isté miesto (radšej kontrola navyše).
+            return host.rsplit("@", 1)[-1].lower(), inner.startswith("/"), [n.lower() for n in inner.split("/") if n not in ("", ".", "~")]
         real = os.path.realpath(os.path.expanduser(path)).replace("\\", "/")
         return "", True, [n.lower() for n in real.split("/") if n]
     (host_a, absolute_a, a), (host_b, absolute_b, b) = parts(first), parts(second)
@@ -13601,18 +13606,44 @@ class OverwriteCheck:
                     result["conflicts"].append((line[2:], T("líši sa"), "?", "?"))
         return result
 
+    # Značka namiesto údajov: na súbor bez nich (server) sa už pýtalo pri opakovanej kontrole.
+    ANSWERED_UNKNOWN = "\x01"
+
     @staticmethod
-    def unshown(conflicts: list, shown: dict, skipped: list, destination: str, since: float) -> list:
-        """Konflikty, ktoré používateľ ešte nevidel (alebo sa súbor v cieli odvtedy zmenil) a nepreskočil ich."""
-        def changed(path: str) -> bool:
+    def stamp(destination: str, path: str) -> "tuple | None":
+        """Presný stav miestneho súboru v cieli: veľkosť a čas zmeny v ns, mimo Windowsu aj čas zmeny stavu (na
+        Windowse je st_ctime čas vzniku). Porovnáva sa stav so stavom, nie s časom kontroly: hodiny a časy súborov
+        majú rôznu presnosť a súbor datovaný do budúcnosti by sa pýtal stále."""
+        if is_remote(destination):
+            return None
+        try:
+            info = os.lstat(os.path.join(destination, path))
+        except OSError:
+            return None
+        return (info.st_size, info.st_mtime_ns) + (() if ON_WINDOWS else (info.st_ctime_ns,))
+
+    @staticmethod
+    def seen(destination: str, conflicts: list, answered: bool = False) -> dict:
+        """Čo používateľ videl: cesta → (údaje o súbore v cieli, značka súboru)."""
+        mark = answered and is_remote(destination)
+        return {c[0]: (OverwriteCheck.ANSWERED_UNKNOWN if mark and c[2] == "?" else c[2],
+                       OverwriteCheck.stamp(destination, c[0])) for c in conflicts}
+
+    @staticmethod
+    def unshown(conflicts: list, shown: dict, skipped: list, destination: str, ended: bool = True) -> list:
+        """Konflikty, ktoré používateľ ešte nevidel (alebo sa súbor v cieli odvtedy zmenil) a nepreskočil ich.
+        Na serveri sa súbor bez údajov porovnať nedá: po cudzom zápise (`ended`) je neukázaný."""
+        def fresh(conflict) -> bool:
+            path, info = conflict[0], conflict[2]
+            if path not in shown:
+                return True
+            seen, stamp = shown[path]
             if is_remote(destination):
-                return False
-            try:
-                info = os.lstat(os.path.join(destination, path))
-            except OSError:
-                return False
-            return max(info.st_ctime, info.st_mtime) >= since
-        return [c for c in conflicts if c[0] not in skipped and (shown.get(c[0]) != c[2] or changed(c[0]))]
+                if info == "?" or seen in ("?", OverwriteCheck.ANSWERED_UNKNOWN):
+                    return not (seen == OverwriteCheck.ANSWERED_UNKNOWN and info == "?" and not ended)
+                return seen != info
+            return seen != info or stamp != OverwriteCheck.stamp(destination, path)
+        return [c for c in conflicts if c[0] not in skipped and fresh(c)]
 
     @staticmethod
     def exclude_pattern(path: str) -> str:
@@ -31605,29 +31636,33 @@ class MainWindow(QMainWindow):
         if not check["conflicts"]:
             self.start_checked(job, {}, [], None, since)
             return
+        seen = OverwriteCheck.seen(job.destination, check["conflicts"])   # pred otázkou: stav, ktorý ukazuje
         skipped = OverwriteDialog.ask_each(self, check["conflicts"], job.destination)
         if skipped is None:
             self.status(T("Prenos zrušený – nič sa nezmenilo."))
             return
-        self.start_checked(job, {c[0]: c[2] for c in check["conflicts"]}, skipped, None, since)
+        self.start_checked(job, seen, skipped, None, since)
 
     def overwrite_rechecked(self, job: Job, check: "dict | None", started: float, shown: dict, skipped: list,
                             how: str | None, since: float) -> None:
         if check is None:
             self.status(T("Prenos zrušený – nič sa nezmenilo."))   # bez novej kontroly sa nič neprepíše
             return
-        fresh = OverwriteCheck.unshown(check["conflicts"], shown, skipped, job.destination, since)
+        fresh = OverwriteCheck.unshown(check["conflicts"], shown, skipped, job.destination,
+                                       self.transfers.ended(job.destination, since))
         if not fresh:
-            # Stále bežiaci prenos by inak kontroloval donekonečna: nič nové = hotovo.
-            self.add_checked(job, skipped, how)
+            # Zápis, ktorý počas tejto kontroly skončil, mohla minúť: ešte raz. Stále bežiace sa tu nerátajú.
+            self.start_checked(job, shown, skipped, how, started, ended_only=True)
             return
+        seen = OverwriteCheck.seen(job.destination, fresh, answered=True)
         answer = OverwriteDialog.ask_each(self, fresh, job.destination)
         if answer is None:
             self.status(T("Prenos zrušený – nič sa nezmenilo."))
             return
-        self.start_checked(job, {**shown, **{c[0]: c[2] for c in fresh}}, skipped + answer, how, started)
+        self.start_checked(job, {**shown, **seen}, skipped + answer, how, started)
 
-    def start_checked(self, job: Job, shown: dict, skipped: list, how: str | None, since: float) -> None:
+    def start_checked(self, job: Job, shown: dict, skipped: list, how: str | None, since: float,
+                      ended_only: bool = False) -> None:
         """Po kontrole prepísania: ak od nej do cieľa písal iný prenos (fronta beží aj počas otázok), skontroluje sa
         znova. Otázka „hneď alebo do fronty“ ide ešte pred tým, aj počas nej sa zapisuje."""
         if how is None and (self.transfers.active or self.transfers.queue):
@@ -31635,7 +31670,9 @@ class MainWindow(QMainWindow):
             if how is None:
                 self.status(T("Prenos zrušený – nič sa nezmenilo."))
                 return
-        if self.transfers.touched(job.destination, since):
+            ended_only = False   # otázka trvala: posledná kontrola až po nej
+        changed = self.transfers.ended if ended_only else self.transfers.touched
+        if changed(job.destination, since):
             self.check_overwrite(job, (shown, skipped, how, since))
             return
         self.add_checked(job, skipped, how)

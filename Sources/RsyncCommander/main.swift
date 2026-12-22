@@ -1198,7 +1198,9 @@ if (modeFlag("--pane-selftest") != nil) {
         func look(_ done: @escaping (OverwriteRecheck.Snapshot?) -> Void) {
             OverwriteCheck.run(first) { result in
                 guard let result else { return done(nil) }
-                OverwriteCheck.details(result, options: first) { done(.init(result: result, target: $0, source: $1)) }
+                OverwriteCheck.details(result, options: first) {
+                    done(OverwriteRecheck.Snapshot(result: result, target: $0, source: $1).stamped(first.destination))
+                }
             }
         }
         var writes = DestinationWrites()
@@ -1213,6 +1215,7 @@ if (modeFlag("--pane-selftest") != nil) {
             outcome = []
             OverwriteRecheck.settle(destination: first.destination, since: since, shown: seen?.shown ?? [:], skipped: [],
                                     touched: { writes.touched(first.destination, since: $0, running: []) },
+                                    ended: { writes.ended(first.destination, since: $0) },
                                     check: { done in checks += 1; look(done) },
                                     ask: { fresh, reply in asked.append(fresh.result.conflicts.map { $0.path }); reply(answer) },
                                     done: { skipped, _, _ in outcome.append(skipped) })
@@ -1223,6 +1226,26 @@ if (modeFlag("--pane-selftest") != nil) {
         writes.finished(JobOptions(sources: ["/x"], destination: dir + "/inde"))
         settle(since: since, answer: [])
         check(checks == 0 && outcome == [[]], "zostarnutá kontrola: zápis inde nevadí")
+        // Súbor datovaný do budúcnosti, a ten istý s rovnakou veľkosťou zapísaný nanovo.
+        try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(1e7)], ofItemAtPath: dir + "/dst/a.txt")
+        seen = nil
+        look { seen = $0 }
+        wait { seen != nil }
+        var again: OverwriteRecheck.Snapshot?
+        look { again = $0 }
+        wait { again != nil }
+        check(again!.unshown(seen!.shown, skipped: [], destination: first.destination).result.conflicts.isEmpty,
+              "zostarnutá kontrola: nezmenený súbor (aj datovaný do budúcnosti) sa nepýta znova")
+        put("/dst/a.txt", "staré a, INÉ")
+        again = nil
+        look { again = $0 }
+        wait { again != nil }
+        check(again!.unshown(seen!.shown, skipped: [], destination: first.destination).result.conflicts.map { $0.path } == ["a.txt"],
+              "zostarnutá kontrola: prepísaný ukázaný súbor sa pýta znova")
+        put("/dst/a.txt", "staré a, iné")
+        seen = nil
+        look { seen = $0 }
+        wait { seen != nil }
         // Druhý prenos naozaj zapíše do cieľa.
         let job = RsyncJob(options: second, tool: .current)
         var finished = false
@@ -1239,6 +1262,37 @@ if (modeFlag("--pane-selftest") != nil) {
                 && !DestinationWrites.overlap(dir + "/dst", dir + "/dst2") && DestinationWrites.overlap("srv:/a/b", "srv:/a")
                 && !DestinationWrites.overlap("srv:/a", "iny:/a") && !DestinationWrites.overlap("srv:/a", "/a"),
               "zostarnutá kontrola: rovnaké a vnorené ciele")
+        check(DestinationWrites.overlap("srv:/data", "me@srv:/data/x") && !DestinationWrites.overlap("me@srv:/data", "me@iny:/data"),
+              "zostarnutá kontrola: server s menom a bez neho je ten istý")
+        // Zápis, ktorý začne aj skončí počas opakovanej kontroly, ktorá nič nové nenašla: skontroluje sa ešte raz.
+        func snapshot(_ files: [(String, String)]) -> OverwriteRecheck.Snapshot {
+            var result = OverwriteCheck.Result()
+            result.conflicts = files.map { OverwriteCheck.Conflict(path: $0.0, reason: "r") }
+            let infos = files.map { $0.1.isEmpty ? nil : OverwriteCheck.Info(size: Int64($0.1.count), date: nil) }
+            return .init(result: result, target: infos, source: infos.map { _ in nil })
+        }
+        func run(_ destination: String, shown: [String: String], rounds: [OverwriteRecheck.Snapshot], ends: [Bool], running: Bool)
+            -> (checks: Int, asked: [[String]], done: Int) {
+            var checks = 0, asked: [[String]] = [], finished = 0, clock = 0
+            OverwriteRecheck.settle(destination: destination, since: Date(), shown: shown, skipped: [],
+                                    touched: { _ in running || (clock < ends.count && ends[clock]) },
+                                    ended: { _ in clock < ends.count && ends[clock] },
+                                    check: { done in checks += 1; clock += 1; done(rounds[min(checks, rounds.count) - 1]) },
+                                    ask: { fresh, reply in asked.append(fresh.result.conflicts.map { $0.path }); reply([]) },
+                                    done: { _, _, _ in finished += 1 })
+            return (checks, asked, finished)
+        }
+        let seenA = snapshot([("a", "1")]), withB = snapshot([("a", "1"), ("b", "22")])
+        var outcome2 = run("/nikde", shown: seenA.stamped("/nikde").shown, rounds: [seenA, withB], ends: [true, true, false], running: false)
+        check(outcome2.checks == 2 && outcome2.asked == [["b"]] && outcome2.done == 1,
+              "zostarnutá kontrola: zápis skončený počas kontroly ju zopakuje \(outcome2)")
+        outcome2 = run("/nikde", shown: seenA.stamped("/nikde").shown, rounds: [seenA], ends: [], running: true)
+        check(outcome2.checks == 1 && outcome2.asked.isEmpty && outcome2.done == 1,
+              "zostarnutá kontrola: stále bežiaci prenos nezacyklí \(outcome2)")
+        // Server, súbor bez údajov (nad limit alebo zlyhaný stat): po cudzom zápise sa pýta znova, a to raz.
+        let unknown = snapshot([("c", "")])
+        outcome2 = run("srv:/x", shown: unknown.shown, rounds: [unknown], ends: [true], running: true)
+        check(outcome2.asked == [["c"]] && outcome2.done == 1, "zostarnutá kontrola: súbor na serveri bez údajov platí za neukázaný \(outcome2)")
     }
     exit(failed == 0 ? 0 : 1)
 }

@@ -10452,6 +10452,57 @@ finally:
 check(rc.destinations_overlap("/a/b", "/a") and not rc.destinations_overlap("/a/b", "/a/bc")
       and rc.destinations_overlap("u@h:/x", "u@h:/x/y") and not rc.destinations_overlap("u@h:/x", "/x"),
       "zostarnutá kontrola: rovnaké a vnorené ciele")
+check(rc.destinations_overlap("srv:/data", "me@srv:/data/x") and not rc.destinations_overlap("me@srv:/data", "me@iny:/data"),
+      "zostarnutá kontrola: server s menom a bez neho je ten istý")
+_O = rc.OverwriteCheck
+# Nezmenený súbor sa po odpovedi nepýta znova (ani datovaný do budúcnosti), prepísaný áno – s časmi súborov
+# ako na tomto systéme aj ako na Windowse (tam st_ctime nehovorí o zmene).
+_dest, _windows = str(_stale / "ciel"), rc.ON_WINDOWS
+for _as_windows in (_windows, True):
+    rc.ON_WINDOWS = _as_windows
+    try:
+        (_stale / "ciel" / "a.txt").write_text("buduci")
+        os.utime(_stale / "ciel" / "a.txt", (time.time() + 10 ** 7,) * 2)
+        _conflicts = [("a.txt", "r", "6 B", "?")]
+        _shown = _O.seen(_dest, _conflicts)
+        check(_O.unshown(_conflicts, _shown, [], _dest) == [],
+              f"zostarnutá kontrola: nezmenený súbor sa nepýta znova (Windows {_as_windows})")
+        (_stale / "ciel" / "a.txt").write_text("dlhsi obsah")
+        check(_O.unshown(_conflicts, _shown, [], _dest) == _conflicts,
+              f"zostarnutá kontrola: prepísaný ukázaný súbor sa pýta znova (Windows {_as_windows})")
+    finally:
+        rc.ON_WINDOWS = _windows
+# Server: súbor bez údajov je po cudzom zápise neukázaný; po odpovedi sa bez ďalšieho zápisu nepýta.
+_unknown = [("c", "r", "?", "?")]
+check(_O.unshown(_unknown, _O.seen("srv:/x", _unknown), [], "srv:/x", False) == _unknown
+      and _O.unshown(_unknown, _O.seen("srv:/x", _unknown, answered=True), [], "srv:/x", False) == []
+      and _O.unshown(_unknown, _O.seen("srv:/x", _unknown, answered=True), [], "srv:/x", True) == _unknown,
+      "zostarnutá kontrola: súbor na serveri bez údajov")
+# Zápis, ktorý začne aj skončí počas opakovanej kontroly bez nových konfliktov: skontroluje sa ešte raz;
+# nerozhodnuté „hneď alebo do fronty“ sa opýta pred poslednou kontrolou.
+_saved = window.check_overwrite, window.add_checked, window.transfers.ask_when_busy, window.transfers.touched, window.transfers.ended, list(window.transfers.queue)
+_events = []
+try:
+    _job = rc.Job("copy", _dest, [str(_stale / "zdroj")], ["--contents"], "p")
+    window.check_overwrite = lambda job, again=None: _events.append("check")
+    window.add_checked = lambda job, skipped, how: _events.append(f"add {how}")
+    window.transfers.ended = lambda d, s: True
+    window.transfers.touched = lambda d, s: False
+    window.overwrite_rechecked(_job, {"conflicts": []}, 1.0, {}, [], "now", 0.0)
+    check(_events == ["check"], f"zostarnutá kontrola: zápis skončený počas kontroly ju zopakuje {_events}")
+    _events.clear()
+    window.transfers.ended = lambda d, s: False
+    window.transfers.touched = lambda d, s: True
+    window.overwrite_rechecked(_job, {"conflicts": []}, 1.0, {}, [], "now", 0.0)
+    check(_events == ["add now"], f"zostarnutá kontrola: stále bežiaci prenos nezacyklí {_events}")
+    _events.clear()
+    window.transfers.queue.append(_job)
+    window.transfers.ask_when_busy = lambda job: _events.append("ask") or "queue"
+    window.overwrite_rechecked(_job, {"conflicts": []}, 1.0, {}, [], None, 0.0)
+    check(_events == ["ask", "check"], f"zostarnutá kontrola: „hneď alebo do fronty“ ešte pred poslednou kontrolou {_events}")
+finally:
+    window.check_overwrite, window.add_checked, window.transfers.ask_when_busy, window.transfers.touched, window.transfers.ended = _saved[:5]
+    window.transfers.queue[:] = _saved[5]
 # <<< veľké priečinky a zoraďovanie
 
 _asked: list = []

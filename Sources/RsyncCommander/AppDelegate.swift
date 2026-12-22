@@ -547,11 +547,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 // Po jednom a mimo hlavnej fronty; odpoveď platí pre tento prenos (options), bez nej sa nič nespustí.
                 self?.askInTurn(options.shortTitle) { [weak self] in
                     guard let self else { return }
+                    // Stav súborov pred otázkou – to, čo ukazuje.
+                    let seen = OverwriteRecheck.Snapshot(result: result, target: target, source: source)
+                        .stamped(options.destination).shown
                     guard let skipped = OverwriteCheck.askEach(result, options: options, target: target, source: source) else {
                         self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
                         return
                     }
-                    let seen = OverwriteRecheck.Snapshot(result: result, target: target, source: source).shown
                     self.startChecked(options, choice: choice, shown: seen, skipped: skipped, since: checked)
                 }
             }
@@ -581,6 +583,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 return self.writes.touched(options.destination, since: since,
                                            running: self.jobs.filter { $0.state == .running || $0.state == .paused }.map(\.options))
             },
+            ended: { [weak self] in self?.writes.ended(options.destination, since: $0) ?? false },
             check: { done in
                 OverwriteCheck.run(options) { result in
                     guard let result else { return done(nil) }
