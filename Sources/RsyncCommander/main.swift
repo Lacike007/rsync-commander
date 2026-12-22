@@ -1176,6 +1176,36 @@ func slowDiskSelftest(base: String, _ check: (Bool, String) -> Void) {
     for _ in 0..<10 { gate.signal() }
     spin(2) { pane.path == here }
     check(pane.path == here, "pomalý disk: neexistujúci priečinok po odpovedi vráti späť \(pane.path)")
+    check(!pane.selftestBack.contains { $0.hasSuffix("/nie-je") }, "pomalý disk: neexistujúca cesta neostane v histórii")
+    // výsledky hľadania sa po neskorom „neexistuje“ vrátia
+    pane.showVirtual(title: "test", folder: here, paths: [base + "/x.txt"])
+    let back = pane.selftestBack
+    while gate.wait(timeout: .now()) == .success {}
+    pane.enterPath(slow + "/nie-je")
+    for _ in 0..<10 { gate.signal() }
+    spin(2) { pane.isVirtual }
+    check(pane.isVirtual && pane.path == here && pane.selftestBack == back, "pomalý disk: vrátia sa aj výsledky hľadania a história")
+    pane.navigate(to: here)
+    // priečinok s medzerou na konci: po neskorej odpovedi sa otvorí správny
+    try? FileManager.default.createDirectory(atPath: slow + "/medzera ", withIntermediateDirectories: true)
+    while gate.wait(timeout: .now()) == .success {}
+    pane.navigate(to: slow + "/medzera ")
+    for _ in 0..<10 { gate.signal() }
+    spin(2) { pane.path.hasSuffix("/medzera ") }
+    check(pane.path.hasSuffix("/medzera "), "pomalý disk: názov s medzerou na konci [\(pane.path)]")
+    // sledovanie: odchod a návrat, kým sa priečinok otváral
+    pane.navigate(to: here)
+    while gate.wait(timeout: .now()) == .success {}
+    pane.navigate(to: slow + "/d")
+    pane.navigate(to: here)
+    for _ in 0..<20 { gate.signal() }
+    spin(0.5) { false }
+    PathProbe.beforeAnswer = nil
+    pane.navigate(to: slow + "/d")
+    spin(1) { pane.selftestWatchedPath == pane.path }
+    check(pane.selftestWatchedPath == pane.path, "pomalý disk: po návrate sa priečinok sleduje")
+    PathProbe.beforeAnswer = { _ in gate.wait() }
+    pane.navigate(to: here)
     PathProbe.beforeAnswer = nil
     pane.enterPath(slow + "/nie-je")
     check(pane.path == here, "pomalý disk: keď disk odpovie, neexistujúci priečinok sa neotvorí")
