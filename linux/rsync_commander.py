@@ -25597,10 +25597,14 @@ class DependenciesDialog(QDialog):
             text(str(tool["purpose"]), "color: gray")
         detail = self.detail_line(tool)
         if detail:
-            if "/" in detail or "\\" in detail:
-                column.addWidget(ElidedPathLabel(detail))
-            else:   # veta bez cesty (napr. stav Ollamy) sa zalomí, skrátená uprostred by stratila zmysel
-                text(detail).setTextFormat(Qt.TextFormat.PlainText)
+            # Skracuje sa len verzia s cestou; veta za cestou alebo bez nej (napr. stav Ollamy) má vlastný riadok a zalomí sa,
+            # lebo skrátená uprostred by stratila zmysel.
+            parts = detail.split(" · ")
+            last_path = max((i for i, part in enumerate(parts) if "/" in part or "\\" in part), default=-1)
+            if last_path >= 0:
+                column.addWidget(ElidedPathLabel(" · ".join(parts[:last_path + 1])))
+            if parts[last_path + 1:]:
+                text(" · ".join(parts[last_path + 1:])).setTextFormat(Qt.TextFormat.PlainText)
         if not tool["found"]:
             state = f"{html.escape(T('chýba'))} – <code>{html.escape(str(tool['hint']))}</code>"
         else:

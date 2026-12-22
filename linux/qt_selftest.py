@@ -948,6 +948,9 @@ _base_tool = dict(next(iter(rc.DependenciesDialog.tools())), warning=None, versi
 _sentence = "nebeží – appka ju spustí na čas prekladu a potom ju zastaví"
 _row_text = _status_dialog._row(dict(_base_tool, found=_sentence), "Ollama")
 _row_path = _status_dialog._row(dict(_base_tool, found="/usr/bin/ollama"), "Ollama")
+_row_both = _status_dialog._row(dict(_base_tool, found="0.12.3 – /usr/bin/ollama · " + _sentence), "Ollama")
+check([l.full for l in _row_both.findChildren(rc.ElidedPathLabel)] == ["0.12.3 – /usr/bin/ollama"]
+      and any(l.text() == _sentence and l.wordWrap() for l in _row_both.findChildren(rc.QLabel)), "pomocné nástroje: stav za cestou má vlastný riadok a zalomí sa")
 check(any(l.text() == _sentence and l.wordWrap() for l in _row_text.findChildren(rc.QLabel)) and not _row_text.findChildren(rc.ElidedPathLabel)
       and len(_row_path.findChildren(rc.ElidedPathLabel)) == 1, "pomocné nástroje: stav bez cesty sa zalomí celý, skracuje sa len cesta")
 _status_dialog.close()
