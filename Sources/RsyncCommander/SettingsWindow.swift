@@ -312,7 +312,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
                      (security, "security", L("Bezpečnosť")), (terminal, "terminal", L("Terminál")),
                      (inner([(page(aiPane.view), "ai", L("Základ")), (page(apiPane.view), "aiapi", L("AI s kľúčom")),
                              (page(mcpPane.view), "mcp", "MCP"), (page(whisperPane.view), "whisper", L("Prepis reči")),
-                             (page(translatePane.view), "translate", L("Preklad"))]), "aiTabs", "AI")]
+                             (ScrollPage(page(translatePane.view)), "translate", L("Preklad"))]), "aiTabs", "AI")]
         for (view, id, label) in pages {
             let item = NSTabViewItem(identifier: id)
             item.label = label
@@ -729,9 +729,53 @@ final class InnerTabsHolder: NSView {
 
     /// Šírka podľa najširšej vnútornej karty, výška podľa vybranej.
     func fit() {
+        for case let page as ScrollPage in pages { page.fit() }
         let fitting = pages.map(\.fittingSize)
         width?.constant = (fitting.map(\.width).max() ?? 440) + 16
         height?.constant = (tabView.selectedTabViewItem?.view?.fittingSize.height ?? fitting.first?.height ?? 300) + 36
+    }
+}
+
+/// Karta, ktorá by bola vyššia než obrazovka (Preklad: slovníky a katalóg modelov), sa posúva.
+final class ScrollPage: NSScrollView {
+    private let page: NSView
+    private var width: NSLayoutConstraint?
+    private var height: NSLayoutConstraint?
+
+    init(_ page: NSView) {
+        self.page = page
+        super.init(frame: .zero)
+        drawsBackground = false
+        hasVerticalScroller = true
+        autohidesScrollers = true
+        let document = GlossaryFlippedView()
+        document.translatesAutoresizingMaskIntoConstraints = false
+        page.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(page)
+        documentView = document
+        let width = widthAnchor.constraint(equalToConstant: 460), height = heightAnchor.constraint(equalToConstant: 400)
+        self.width = width
+        self.height = height
+        NSLayoutConstraint.activate([
+            width, height,
+            document.topAnchor.constraint(equalTo: contentView.topAnchor),
+            document.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            document.widthAnchor.constraint(equalTo: contentView.widthAnchor),
+            page.topAnchor.constraint(equalTo: document.topAnchor),
+            page.bottomAnchor.constraint(equalTo: document.bottomAnchor),
+            page.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            page.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+        ])
+        fit()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func fit() {
+        let size = page.fittingSize
+        let limit = max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 170)   // titulok okna a dva rady kariet
+        width?.constant = size.width
+        height?.constant = min(size.height, limit)
     }
 }
 #endif

@@ -1668,6 +1668,26 @@ if (modeFlag("--translate-selftest") != nil) {
     Translate.defaultTarget = "fr"; Translate.defaultTone = "informal"
     check(Translate.defaultTarget == "fr" && Translate.defaultTone == "informal", "predvolené voľby: jazyk a tón sa uložia")
     (Translate.defaultModel, Translate.defaultTarget, Translate.defaultTone) = savedDefaults
+    // Slovníky po jazykoch: ukladanie, neplatný obsah, šablóna vo všetkých jazykoch, položka v menu AI.
+    let savedGlossaries = UserDefaults.standard.object(forKey: "translateGlossaries")
+    defer { UserDefaults.standard.set(savedGlossaries, forKey: "translateGlossaries") }
+    UserDefaults.standard.set("nie je slovník", forKey: "translateGlossaries")
+    check(TranslateGlossary.all.isEmpty, "slovníky: pokazený zápis sa ignoruje")
+    UserDefaults.standard.set(["zz": "/a", "fr": "relativna.txt", "de": 5, "cs": "/ok.txt"] as [String: Any], forKey: "translateGlossaries")
+    check(TranslateGlossary.all == ["cs": "/ok.txt"], "slovníky: len známe jazyky a absolútne cesty")
+    UserDefaults.standard.removeObject(forKey: "translateGlossaries")
+    TranslateGlossary.set("fr", "/g/fr.txt"); TranslateGlossary.set("de", "/g/de.txt"); TranslateGlossary.set("fr", nil)
+    check(TranslateGlossary.all == ["de": "/g/de.txt"] && TranslateGlossary.path(for: "de") == "/g/de.txt", "slovníky: cesta pre každý jazyk sa uloží, odobratie zabudne len ten")
+    let templateKey = Translations.en.keys.first { $0.hasPrefix("# Slovník pre preklad") } ?? ""
+    let templates = [templateKey] + ["en", "fr", "es", "cs", "pl"].compactMap { Translations.table($0)[templateKey] ?? ($0 == "en" ? Translations.en[templateKey] : nil) }
+    check(templates.count == 6 && templates.allSatisfy { $0.components(separatedBy: "\n").allSatisfy { $0.isEmpty || $0.hasPrefix("#") } },
+          "slovníky: šablóna v šiestich jazykoch má len komentáre")
+    let menuBefore = NSApp.mainMenu
+    let menuOwner = AppDelegate()
+    menuOwner.buildMainMenu()
+    let aiItems = NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.title == "AI" }?.items ?? []
+    check(aiItems.contains { $0.title == L("Slovníky prekladu…") && $0.action != nil && $0.target === menuOwner }, "slovníky: položka v menu AI")
+    NSApp.mainMenu = menuBefore
     let pane = TranslateSettingsPane()
     pane.fill(langStatus, program: true)
     check(pane.view.arrangedSubviews.count >= 10, "karta Preklad: zostaví sa a ukáže katalóg")
@@ -1821,6 +1841,66 @@ if (modeFlag("--translate-selftest") != nil) {
             for case .glossary(let gp, let n, let m) in events { glossaryResults[gp] = (n, m) }
             check(glossaryResults[glossaryFile]?.0 == 1 && glossaryResults[glossaryFile]?.1 == "" && !(glossaryResults[base + "/gloss-bad.txt"]?.1 ?? "").isEmpty,
                   "rscc translate-serve: check_glossary spočíta položky a ohlási zlý slovník")
+            events.removeAll()
+            c.send(["cmd": "start", "path": file, "target": "sk", "glossary": base + "/gloss-bad.txt"])
+            spin(10) { !events.isEmpty }
+            check({ if case .error(let m)? = events.first { return !m.isEmpty } else { return false } }(), "slovník pokazený po výbere: štart ho ohlási a nepreloží")
+            // Okno Preložiť… a Nastavenia: bez skutočného okna uloženia a editora, jadro je skutočné.
+            TranslateConnection.testCommand = (python, [linux + "/rscc.py", "translate-serve"])
+            let realAsk = TranslateGlossary.askNewPath, realEditor = TranslateGlossary.openEditor
+            var asked: [String] = [], edited: [String] = []
+            let newFile = base + "/novy.txt", frFile = base + "/g-fr.txt", deFile = base + "/g-de.txt"
+            try? "printer = imprimante\n".write(toFile: frFile, atomically: true, encoding: .utf8)
+            try? "printer = Drucker\n".write(toFile: deFile, atomically: true, encoding: .utf8)
+            TranslateGlossary.askNewPath = { asked.append($0); return URL(fileURLWithPath: newFile) }
+            TranslateGlossary.openEditor = { edited.append($0.path) }
+            UserDefaults.standard.removeObject(forKey: "translateGlossaries")
+            TranslateGlossary.set("fr", frFile); TranslateGlossary.set("de", deFile)
+            let window = TranslateDialog(paths: [file], status: TranslateStatus())
+            _ = window.makeGlossaryArea()
+            func target(_ code: String) { window.useTargetForTest(code); spin(20) { !window.glossaryShown.checking } }
+            target("fr")
+            check(window.chosenGlossary == frFile && window.glossaryShown.name == "g-fr.txt" && window.glossaryRemember.state == .on, "slovníky: predvýber podľa cieľového jazyka")
+            target("de")
+            check(window.chosenGlossary == deFile, "slovníky: predvýber nasleduje cieľový jazyk")
+            window.newGlossary()
+            spin(20) { !window.glossaryShown.checking }
+            check(asked == [TranslateGlossary.fileName("de")] && edited == [newFile] && window.chosenGlossary == newFile && window.glossaryShown.error.isEmpty
+                  && (try? String(contentsOfFile: newFile, encoding: .utf8)) == TranslateGlossary.template("de"),
+                  "slovníky: Nový… vytvorí šablónu (platnú), otvorí ju a vyberie")
+            target("fr")
+            check(window.chosenGlossary == newFile && TranslateGlossary.all == ["fr": frFile, "de": deFile] && window.glossaryRemember.state == .off,
+                  "slovníky: ručná voľba ostáva po zmene jazyka a nastavenie nemení")
+            window.glossaryRemember.performClick(nil)
+            check(TranslateGlossary.path(for: "fr") == newFile, "slovníky: „Používať vždy“ uloží slovník pre jazyk")
+            window.glossaryRemember.performClick(nil)
+            check(TranslateGlossary.path(for: "fr") == frFile, "slovníky: odškrtnutie vráti doterajší")
+            window.clearGlossary()
+            target("de")
+            check(window.chosenGlossary == nil, "slovníky: ručne zrušený sa po zmene jazyka nevráti")
+            window.closeForTest()
+            TranslateGlossary.set("de", base + "/niet.txt")
+            let missing = TranslateDialog(paths: [file], status: TranslateStatus())
+            _ = missing.makeGlossaryArea()
+            missing.useTargetForTest("de")
+            spin(20) { !missing.glossaryShown.checking }
+            check(missing.chosenGlossary == nil && missing.glossaryShown.name == L("Bez slovníka") && missing.glossaryShown.error.contains("niet.txt"),
+                  "slovníky: chýbajúci súbor z Nastavení ukáže chybu a nepoužije sa")
+            missing.closeForTest()
+            UserDefaults.standard.removeObject(forKey: "translateGlossaries")
+            let settings = TranslateSettingsPane()
+            func labels(_ view: NSView) -> [String] { ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(labels) }
+            check(labels(settings.glossaryList) == [L("Žiadny jazyk zatiaľ nemá vlastný slovník.")], "slovníky: prázdny zoznam v Nastaveniach")
+            settings.glossaryLanguage.selectItem(at: settings.glossaryLanguage.itemArray.firstIndex { ($0.representedObject as? String) == "fr" } ?? 0)
+            settings.newGlossary()
+            check(asked.last == TranslateGlossary.fileName("fr") && TranslateGlossary.all == ["fr": newFile] && labels(settings.glossaryList).contains { $0.contains("novy.txt") },
+                  "slovníky: Nový… v Nastaveniach priradí súbor jazyku")
+            settings.addGlossary(URL(fileURLWithPath: frFile), code: "fr")
+            check(TranslateGlossary.all == ["fr": frFile], "slovníky: pridanie nahradí priradenie jazyka")
+            TranslateGlossary.askNewPath = realAsk
+            TranslateGlossary.openEditor = realEditor
+            TranslateConnection.testCommand = nil
+            UserDefaults.standard.removeObject(forKey: "translateGlossaries")
             events.removeAll()
             c.send(["cmd": "saved", "path": file, "target": "sk", "state_dir": base + "/state", "tag": 7])
             spin(10) { !events.isEmpty }

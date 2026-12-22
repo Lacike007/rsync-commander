@@ -24,6 +24,11 @@ final class TranslateSettingsPane: NSObject {
     private let autoCheck = NSButton(checkboxWithTitle: L("Spúšťať a zastavovať Ollamu automaticky"), target: nil, action: nil)
     private let autoNote = NSTextField(wrappingLabelWithString: L("Počas prekladu beží program Ollama s modelom v pamäti; po preklade ho appka zastaví, aby nezaberal pamäť. Ollamu, ktorú ste spustili sami, appka nezastavuje."))
     private var serial = 0
+    let glossaryList = NSStackView()
+    private let glossaryScroll = NSScrollView()
+    private var glossaryHeight: NSLayoutConstraint?
+    let glossaryLanguage = NSPopUpButton()
+    private var glossaryActions: [ButtonAction] = []
     private(set) var lastStatus: TranslateStatus?
 
     override init() {
@@ -105,18 +110,136 @@ final class TranslateSettingsPane: NSObject {
         install.isHidden = true
         small(downloadNote)
         downloadNote.isHidden = true
+        // Okno Preložiť… mohlo slovník jazyka zmeniť („Používať vždy pre tento jazyk“).
+        observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
+            if let self, (note.object as? NSWindow) === self.view.window, self.view.window != nil { self.fillGlossaries() }
+        })
         observers.append(NotificationCenter.default.addObserver(forName: ModelDownloads.changed, object: nil, queue: .main) { [weak self] _ in self?.downloadsChanged() })
         // Po inštalácii v Termináli stačí vrátiť sa do okna: chýbajúca Ollama sa hľadá znova.
         observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
             guard let self, !self.installed, (note.object as? NSWindow) === self.view.window, self.view.window != nil else { return }
             self.refresh()
         })
+        let glossaries = makeGlossarySection()
+        let glossaryNote = NSTextField(wrappingLabelWithString: L("Slovník určí, ako sa majú prekladať mená a odborné výrazy; väčšinou ho netreba. Okno Preložiť… ho vyberie podľa cieľového jazyka. Pridaním sa doterajší slovník toho jazyka nahradí (súbor ostane)."))
+        small(glossaryNote)
+        glossaryNote.textColor = .secondaryLabelColor
         for item in [heading(L("Preklad súborov (offline)")), note, state, install, autoCheck, autoNote, models, hardware,
                      row(L("Predvolený model"), modelPopup), row(L("Predvolený cieľový jazyk"), targetPopup),
-                     row(L("Predvolený tón"), tonePopup), defaultsNote, heading(L("Katalóg modelov")), catalog, downloadNote, buttons] as [NSView] {
+                     row(L("Predvolený tón"), tonePopup), defaultsNote, heading(L("Slovníky"))] + glossaries + [glossaryNote, heading(L("Katalóg modelov")), catalog, downloadNote, buttons] as [NSView] {
             view.addArrangedSubview(item)
         }
         refresh()
+    }
+
+    /// Zoznam jazykov so slovníkom (najviac štyri riadky, ďalšie sa posúvajú) a riadok na pridanie.
+    private func makeGlossarySection() -> [NSView] {
+        glossaryList.orientation = .vertical
+        glossaryList.alignment = .leading
+        glossaryList.spacing = 4
+        glossaryList.translatesAutoresizingMaskIntoConstraints = false
+        let document = GlossaryFlippedView()
+        document.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(glossaryList)
+        glossaryScroll.documentView = document
+        glossaryScroll.drawsBackground = false
+        glossaryScroll.hasVerticalScroller = true
+        glossaryScroll.autohidesScrollers = true
+        let height = glossaryScroll.heightAnchor.constraint(equalToConstant: 20)
+        glossaryHeight = height
+        NSLayoutConstraint.activate([
+            height, glossaryScroll.widthAnchor.constraint(equalToConstant: 410),
+            document.topAnchor.constraint(equalTo: glossaryScroll.contentView.topAnchor),
+            document.leadingAnchor.constraint(equalTo: glossaryScroll.contentView.leadingAnchor),
+            document.widthAnchor.constraint(equalTo: glossaryScroll.contentView.widthAnchor),
+            glossaryList.topAnchor.constraint(equalTo: document.topAnchor),
+            glossaryList.bottomAnchor.constraint(equalTo: document.bottomAnchor),
+            glossaryList.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+        ])
+        for (code, name) in Translate.sortedLanguages() {
+            glossaryLanguage.addItem(withTitle: "\(name) (\(code))")
+            glossaryLanguage.lastItem?.representedObject = code
+        }
+        let own = Translate.defaultTarget.isEmpty ? Lang.current : Translate.defaultTarget
+        if let index = glossaryLanguage.itemArray.firstIndex(where: { ($0.representedObject as? String) == own }) { glossaryLanguage.selectItem(at: index) }
+        glossaryLanguage.widthAnchor.constraint(equalToConstant: 190).isActive = true
+        let pick = NSButton(title: L("Vybrať…"), target: self, action: #selector(pickGlossary))
+        let new = NSButton(title: L("Nový…"), target: self, action: #selector(newGlossary))
+        for button in [pick, new] {
+            button.bezelStyle = .rounded
+            button.controlSize = .small
+        }
+        let add = NSStackView(views: [glossaryLanguage, pick, new])
+        add.spacing = 8
+        fillGlossaries()
+        return [glossaryScroll, add]
+    }
+
+    func fillGlossaries() {
+        for old in glossaryList.arrangedSubviews { glossaryList.removeArrangedSubview(old); old.removeFromSuperview() }
+        glossaryActions = []
+        let map = TranslateGlossary.all
+        for (code, name) in Translate.sortedLanguages() {
+            guard let path = map[code] else { continue }
+            let label = NSTextField(labelWithString: "\(name) – \((path as NSString).lastPathComponent)")
+            label.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            label.lineBreakMode = .byTruncatingMiddle
+            label.toolTip = path
+            label.widthAnchor.constraint(equalToConstant: 240).isActive = true
+            var views: [NSView] = [label]
+            for (title, action) in [(L("Upraviť"), { TranslateGlossary.openEditor(URL(fileURLWithPath: path)) }),
+                                    (L("Odobrať"), { [weak self] in TranslateGlossary.set(code, nil); self?.fillGlossaries() })] {
+                let handler = ButtonAction(action)
+                glossaryActions.append(handler)
+                let button = NSButton(title: title, target: handler, action: #selector(ButtonAction.fire))
+                button.bezelStyle = .rounded
+                button.controlSize = .small
+                views.append(button)
+            }
+            let line = NSStackView(views: views)
+            line.spacing = 6
+            glossaryList.addArrangedSubview(line)
+        }
+        if glossaryList.arrangedSubviews.isEmpty {
+            let none = NSTextField(labelWithString: L("Žiadny jazyk zatiaľ nemá vlastný slovník."))
+            none.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            none.textColor = .secondaryLabelColor
+            glossaryList.addArrangedSubview(none)
+        }
+        glossaryList.layoutSubtreeIfNeeded()
+        let rows = glossaryList.arrangedSubviews
+        let shown = rows.prefix(4).reduce(CGFloat(0)) { $0 + $1.fittingSize.height } + CGFloat(max(0, min(rows.count, 4) - 1)) * glossaryList.spacing
+        glossaryHeight?.constant = shown
+        NotificationCenter.default.post(name: CollapsibleNote.changed, object: self)   // okno Nastavení sa prispôsobí výške
+    }
+
+    private var addCode: String { (glossaryLanguage.selectedItem?.representedObject as? String) ?? "en" }
+
+    func addGlossary(_ url: URL, code: String) {
+        TranslateGlossary.set(code, url.path)
+        fillGlossaries()
+    }
+
+    @objc private func pickGlossary() {
+        let open = NSOpenPanel()
+        open.canChooseFiles = true
+        open.canChooseDirectories = false
+        open.message = L("Vyberte súbor so slovníkom")
+        guard open.runModal() == .OK, let url = open.url else { return }
+        addGlossary(url, code: addCode)
+    }
+
+    @objc func newGlossary() {
+        do {
+            let code = addCode
+            if let url = try TranslateGlossary.create(code) { addGlossary(url, code: code) }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = L("Slovník sa nepodarilo vytvoriť.")
+            alert.informativeText = error.localizedDescription
+            alert.addButton(withTitle: "OK")
+            _ = alert.runKeyed()
+        }
     }
 
     private func selectStored() {
@@ -189,6 +312,7 @@ final class TranslateSettingsPane: NSObject {
         }
         if let index = modelPopup.itemArray.firstIndex(where: { ($0.representedObject as? String) == wanted }) { modelPopup.selectItem(at: index) }
         fillCatalog(status)
+        NotificationCenter.default.post(name: CollapsibleNote.changed, object: self)   // karta so stavom a katalógom narástla
     }
 
     private func fillCatalog(_ status: TranslateStatus) {
@@ -295,5 +419,9 @@ final class TranslateSettingsPane: NSObject {
     }
 
     @objc private func installClicked() { OllamaInstall.run() }
+}
+
+final class GlossaryFlippedView: NSView {
+    override var isFlipped: Bool { true }
 }
 #endif

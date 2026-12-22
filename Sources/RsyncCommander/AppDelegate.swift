@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var settings: SettingsWindowController?
     private var aiMenuRef: NSMenu?
     private var aiSettingsItemRef: NSMenuItem?
+    private var glossaryItemRef: NSMenuItem?
     private let menu = NSMenu()
     private var jobs: [RsyncJob] = []
     private var jobItems: [UUID: NSMenuItem] = [:]
@@ -207,6 +208,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         prepareSettings()
         settings?.showAI(translate: tab == "translate", whisper: tab == "whisper")
     }
+
+    @objc private func showTranslateGlossaries() { openAISettings(tab: "translate") }
 
     private func prepareSettings() {
         if settings == nil {
@@ -1080,6 +1083,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             }
             if menu === aiMenuRef {
                 aiSettingsItemRef?.isHidden = off("ai")
+                glossaryItemRef?.isHidden = off("translate")
                 top.isHidden = off("ai") && off("translate")
             }
             let kinds = menu.items.map { $0.isSeparatorItem ? "sep" : ($0.isHidden ? "hidden" : "item") }
@@ -1284,7 +1288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         return window.isKeyWindow && window.attachedSheet == nil
     }
 
-    private func buildMainMenu() {
+    func buildMainMenu() {
         let main = NSMenu()
 
         let appItem = NSMenuItem()
@@ -1381,6 +1385,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // Preložiť…: bez Ollamy a modelu je vypnuté (dovetok sa dopĺňa pri otvorení menu) a pod ním je „Ako nainštalovať prekladač…“.
         aiMenu.addItem(command(L("Preložiť…"), .translate, ""))
         aiMenu.addItem(command(L("Ako nainštalovať prekladač…"), .translateHelp, ""))
+        let glossaries = NSMenuItem(title: L("Slovníky prekladu…"), action: #selector(showTranslateGlossaries), keyEquivalent: "")
+        glossaries.target = self
+        aiMenu.addItem(glossaries)
+        glossaryItemRef = glossaries
         aiMenu.addItem(.separator())
         let aiSettings = NSMenuItem(title: L("Nastavenia AI…"), action: #selector(showAISettings), keyEquivalent: "")
         aiSettings.target = self

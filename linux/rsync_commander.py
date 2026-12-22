@@ -380,6 +380,19 @@ EN = {
     "Slovník (nepovinný)": "Glossary (optional)",
     "Bez slovníka": "No glossary",
     "Vyberte súbor so slovníkom": "Choose the glossary file",
+    "Nový…": "New…",
+    "Upraviť": "Edit",
+    "Slovníky": "Glossaries",
+    "Slovníky prekladu…": "Translation Glossaries…",
+    "Nový slovník": "New glossary",
+    "slovnik.txt": "glossary.txt",
+    "Používať vždy pre tento jazyk": "Always use for this language",
+    "Žiadny jazyk zatiaľ nemá vlastný slovník.": "No language has its own glossary yet.",
+    "Slovník sa nepodarilo vytvoriť.": "The glossary could not be created.",
+    "Slovník „%s“ sa nepoužije: %s": "The glossary “%s” will not be used: %s",
+    "Slovník určí, ako sa majú prekladať mená a odborné výrazy. Väčšinou ho netreba; ak ho nemáte, vytvorte si ho cez „Nový…“.": "A glossary says how names and technical terms are to be translated. You usually do not need one; if you have none, create it with “New…”.",
+    "Slovník určí, ako sa majú prekladať mená a odborné výrazy; väčšinou ho netreba. Okno Preložiť… ho vyberie podľa cieľového jazyka. Pridaním sa doterajší slovník toho jazyka nahradí (súbor ostane).": "A glossary says how names and technical terms are to be translated; you usually do not need one. The Translate… window picks it by the target language. Adding one replaces that language’s current glossary (the file stays).",
+    "# Slovník pre preklad do jazyka: %s\n#\n# Na čo je: mená, odborné výrazy a slová, ktoré sa majú vždy preložiť rovnako.\n# Väčšinou ho netreba.\n#\n# Ako sa píše: na každý riadok jedna dvojica\n#     zdroj = cieľ\n# Najviac 200 položiek, každá strana najviac 100 znakov.\n# Riadky začínajúce # sú poznámky a nepoužijú sa.\n#\n# Príklady (ak chcete riadok použiť, zmažte na jeho začiatku #):\n# printer = tlačiareň\n# Mr. Smith = pán Smith\n# Green Valley = Green Valley\n#\n# Svoje riadky napíšte pod tento text, súbor uložte a potom spustite preklad.\n": "# Glossary for translation into: %s\n#\n# What it is for: names, technical terms and words that must always be translated the same way.\n# You usually do not need one.\n#\n# How to write it: one pair per line\n#     source = target\n# At most 200 entries, each side at most 100 characters.\n# Lines starting with # are comments and are not used.\n#\n# Examples (to use a line, delete the # at its start):\n# printer = Drucker\n# Mr. Smith = Herr Smith\n# Green Valley = Green Valley\n#\n# Write your own lines below this text, save the file and then start the translation.\n",
     "Zrušiť výber": "Clear Selection",
     "Preložiť": "Translate",
     "Začať odznova": "Start Over",
@@ -23076,6 +23089,80 @@ def translate_default_tone() -> str:
     return value if value in ("formal", "informal") else ""
 
 
+# -- slovníky prekladu: pre každý cieľový jazyk najviac jeden súbor (ukladá sa len cesta); spoločné pre okno Preložiť… a Nastavenia
+
+def translate_glossaries() -> dict[str, str]:
+    """Kód jazyka → cesta. Čítajú sa len známe jazyky a absolútne cesty; všetko ostatné sa ignoruje."""
+    try:
+        value = json.loads(Prefs.text("translateGlossaries", "") or "{}")
+    except (ValueError, TypeError, RecursionError):
+        return {}
+    if not isinstance(value, dict):
+        return {}
+    return {code: path for code, path in value.items()
+            if code in rsc_translate.LANGUAGES and isinstance(path, str) and "\0" not in path and os.path.isabs(path)}
+
+
+def translate_set_glossary(code: str, path: str) -> None:
+    """Prázdna cesta = jazyk už nemá slovník (súbor ostane)."""
+    stored = translate_glossaries()
+    stored.pop(code, None)
+    if path:
+        stored[code] = path
+    Prefs.set("translateGlossaries", json.dumps(stored, ensure_ascii=False))
+
+
+def glossary_file_name(code: str) -> str:
+    """Meno nového slovníka, napr. „slovnik-fr.txt“."""
+    stem, extension = os.path.splitext(T("slovnik.txt"))
+    return f"{stem}-{code}{extension}"
+
+
+def glossary_template(code: str) -> str:
+    """Obsah nového slovníka: samé komentáre, takže kým sa v ňom nič neupraví, je to to isté ako bez slovníka."""
+    return T("# Slovník pre preklad do jazyka: %s\n#\n# Na čo je: mená, odborné výrazy a slová, ktoré sa majú vždy preložiť rovnako.\n# Väčšinou ho netreba.\n#\n# Ako sa píše: na každý riadok jedna dvojica\n#     zdroj = cieľ\n# Najviac 200 položiek, každá strana najviac 100 znakov.\n# Riadky začínajúce # sú poznámky a nepoužijú sa.\n#\n# Príklady (ak chcete riadok použiť, zmažte na jeho začiatku #):\n# printer = tlačiareň\n# Mr. Smith = pán Smith\n# Green Valley = Green Valley\n#\n# Svoje riadky napíšte pod tento text, súbor uložte a potom spustite preklad.\n") % rsc_translate.language_label(code, LANG_CODE)
+
+
+def write_glossary_template(path: str, code: str) -> None:
+    """Zapíše šablónu atomicky: pri chybe ostane pôvodný súbor celý."""
+    handle, temporary = tempfile.mkstemp(prefix=".glossary-", suffix=".tmp", dir=os.path.dirname(os.path.abspath(path)))
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(glossary_template(code))
+        os.chmod(temporary, stat.S_IMODE(os.stat(path).st_mode) if os.path.exists(path) else 0o644)
+        os.replace(temporary, path)
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(temporary)
+
+
+def ask_new_glossary_path(parent: QWidget, name: str) -> str:
+    """Kam uložiť nový slovník (v teste sa nahradí; na prepísanie sa pýta samotné okno uloženia)."""
+    documents = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation) or str(Path.home())
+    return QFileDialog.getSaveFileName(parent, T("Nový slovník"), os.path.join(documents, name), "")[0]
+
+
+def open_glossary_editor(parent: QWidget, path: str) -> None:
+    """Otvorenie v textovom editore (v teste sa nahradí)."""
+    problem = open_in_editor([path])
+    if problem:
+        QMessageBox.warning(parent, "Rsync Commander", problem)
+
+
+def create_glossary(parent: QWidget, code: str) -> str:
+    """Vytvorí šablónu slovníka a otvorí ju v editore; vráti cestu, prázdnu pri zrušení alebo chybe."""
+    path = ask_new_glossary_path(parent, glossary_file_name(code))
+    if not path:
+        return ""
+    try:
+        write_glossary_template(path, code)
+    except OSError as problem:
+        QMessageBox.warning(parent, "Rsync Commander", T("Slovník sa nepodarilo vytvoriť.") + " " + (problem.strerror or ""))
+        return ""
+    open_glossary_editor(parent, path)
+    return path
+
+
 # -- sťahovanie a mazanie prekladových modelov (len po kliknutí a potvrdení) a inštalácia Ollamy
 
 class ModelDownloads(QObject):
@@ -23822,27 +23909,40 @@ class TranslateDialog(QDialog):
         self.ollama_note.setVisible(bool(self.ollama_note.text()))
         form.addRow("", self.ollama_note)
         form.addRow("", self.language_note)
-        glossary_row = QHBoxLayout()
+        glossary_box = QVBoxLayout()
+        glossary_box.setSpacing(5)
         self.glossary_field = QLabel(T("Bez slovníka"))
         self.glossary_field.setTextFormat(Qt.TextFormat.PlainText)
+        self.glossary_field.setWordWrap(True)
         self.glossary_field.setStyleSheet("color: palette(placeholder-text)")
+        glossary_box.addWidget(self.glossary_field)
+        glossary_row = QHBoxLayout()
         self.glossary_pick = QPushButton(T("Vybrať…"))
-        self.glossary_pick.setAutoDefault(False)
-        self.glossary_pick.clicked.connect(self.pick_glossary)
+        self.glossary_new = QPushButton(T("Nový…"))
         self.glossary_clear = QPushButton(T("Zrušiť výber"))
-        self.glossary_clear.setAutoDefault(False)
-        self.glossary_clear.clicked.connect(lambda: self.set_glossary(""))
-        glossary_row.addWidget(self.glossary_field, 1)
-        glossary_row.addWidget(self.glossary_pick)
-        glossary_row.addWidget(self.glossary_clear)
-        form.addRow(T("Slovník (nepovinný)"), glossary_row)
-        layout.addLayout(form)
+        for button, slot in ((self.glossary_pick, self.pick_glossary), (self.glossary_new, self.new_glossary),
+                             (self.glossary_clear, lambda: self.set_glossary(""))):
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _c=False, slot=slot: slot())
+            glossary_row.addWidget(button)
+        glossary_row.addStretch(1)
+        glossary_box.addLayout(glossary_row)
+        self.glossary_note = QLabel(T("Slovník určí, ako sa majú prekladať mená a odborné výrazy. Väčšinou ho netreba; ak ho nemáte, vytvorte si ho cez „Nový…“."))
+        self.glossary_note.setWordWrap(True)
+        self.glossary_note.setStyleSheet("color: palette(placeholder-text)")
+        glossary_box.addWidget(self.glossary_note)
+        self.glossary_remember = QCheckBox(T("Používať vždy pre tento jazyk"))
+        self.glossary_remember.clicked.connect(self.remember_glossary)
+        self.glossary_remember.hide()
+        glossary_box.addWidget(self.glossary_remember)
         self.glossary_error = QLabel()
         self.glossary_error.setTextFormat(Qt.TextFormat.PlainText)
         self.glossary_error.setWordWrap(True)
         self.glossary_error.setStyleSheet("color: #e5484d;")
         self.glossary_error.hide()
-        layout.addWidget(self.glossary_error)
+        glossary_box.addWidget(self.glossary_error)
+        form.addRow(T("Slovník (nepovinný)"), glossary_box)
+        layout.addLayout(form)
         # Rozpracované preklady (zdroj sa od uloženia nezmenil): pokračovať alebo začať odznova.
         self.saved: dict[str, dict] = {}
         self.resume_box = QWidget()
@@ -23869,6 +23969,10 @@ class TranslateDialog(QDialog):
         self.checking = 0   # počet bežiacich kontrol (uložený preklad / slovník) na pozadí
         self.find_serial = 0
         self.gloss_serial = 0
+        self.gloss_by_hand = False          # vybraný alebo zrušený v tomto okne: zmena cieľového jazyka ho už nemení
+        self.gloss_from_settings = False    # predvybraný slovník jazyka: keď je zlý, preklad sa neblokuje
+        self.gloss_blocks = False           # ručne vybraný zlý slovník: kým sa nezruší alebo nevymení, Preložiť je vypnuté
+        self.gloss_before = ""              # slovník jazyka pred zaškrtnutím „Používať vždy“
         self.resume_yes.toggled.connect(self.update_enabled)
         self.target.currentIndexChanged.connect(self.find_saved)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -23883,6 +23987,8 @@ class TranslateDialog(QDialog):
         self.show_language_note()
         self.refresh_default_tracks(search=False)
         self.find_saved()
+        self.target.currentIndexChanged.connect(lambda _i=0: self.apply_language_glossary())
+        self.apply_language_glossary()
         self.resize(520, 10)
 
     def chosen_track(self, path: str) -> dict | None:
@@ -23939,15 +24045,29 @@ class TranslateDialog(QDialog):
         if path:
             self.set_glossary(path)
 
-    def set_glossary(self, path: str) -> None:
+    def new_glossary(self) -> None:
+        path = create_glossary(self, self.target.currentData())
+        if path:
+            self.set_glossary(path)
+
+    def apply_language_glossary(self) -> None:
+        """Slovník zvoleného cieľového jazyka z Nastavení, kým si používateľ v okne nevybral sám."""
+        self.gloss_before = ""
+        if self.gloss_by_hand:
+            self.update_enabled()
+        else:
+            self.set_glossary(translate_glossaries().get(self.target.currentData(), ""), from_settings=True)
+
+    def set_glossary(self, path: str, from_settings: bool = False) -> None:
         """Slovník sa overí tým istým čítačom ako v `rscc translate`, vo vlákne (pomalý disk nezamrzí okno); chyba sa ukáže hneď
-        pod poľom a tlačidlo Preložiť sa vypne."""
-        self.glossary, self.glossary_path = None, ""
+        pod poľom. Ručne vybraný zlý slovník vypne Preložiť, zlý slovník z Nastavení sa len nepoužije."""
+        self.gloss_by_hand = self.gloss_by_hand or not from_settings
+        self.gloss_from_settings = from_settings
+        self.glossary, self.glossary_path, self.gloss_blocks = None, "", False
         self.gloss_serial += 1
         serial = self.gloss_serial
-        self.glossary_field.setText(os.path.basename(path) if path else T("Bez slovníka"))
-        self.glossary_error.setText("")
-        self.glossary_error.setVisible(False)
+        self.show_glossary_name(path)
+        self.show_glossary_error("")
         if not path:
             self.update_enabled()
             return
@@ -23957,19 +24077,75 @@ class TranslateDialog(QDialog):
         def done(value) -> None:
             self.checking -= 1
             if serial == self.gloss_serial:
-                error = ""
-                if isinstance(value, rsc_translate.TranslateError):
-                    error = str(value)
-                elif isinstance(value, BaseException):
-                    error = T("Slovník sa nepodarilo prečítať.")
+                error = self.glossary_problem(value)
+                if error:
+                    self.show_glossary_name("")
+                    self.gloss_blocks = not from_settings
+                    self.show_glossary_error(self.not_used(path, error) if from_settings else error)
                 else:
                     self.glossary, self.glossary_path = value or None, path
-                if error:
-                    self.glossary_field.setText(T("Bez slovníka"))
-                self.glossary_error.setText(error)
-                self.glossary_error.setVisible(bool(error))
             self.update_enabled()
         run_in_thread(self, lambda: rsc_translate.load_glossary(path), done)
+
+    @staticmethod
+    def glossary_problem(value) -> str:
+        if isinstance(value, rsc_translate.TranslateError):
+            return str(value)
+        return T("Slovník sa nepodarilo prečítať.") if isinstance(value, BaseException) else ""
+
+    @staticmethod
+    def not_used(path: str, error: str) -> str:
+        return T("Slovník „%s“ sa nepoužije: %s") % (os.path.basename(path)[:40], error)
+
+    def show_glossary_name(self, path: str) -> None:
+        self.glossary_field.setText(os.path.basename(path) if path else T("Bez slovníka"))
+        self.glossary_field.setToolTip(html.escape(path))
+
+    def show_glossary_error(self, text: str) -> None:
+        self.glossary_error.setText(text)
+        self.glossary_error.setVisible(bool(text))
+
+    def remember_glossary(self, checked: bool) -> None:
+        code, path = self.target.currentData(), self.glossary_path
+        if not path:
+            return
+        if checked:
+            self.gloss_before = translate_glossaries().get(code, "")
+            translate_set_glossary(code, path)
+        else:
+            translate_set_glossary(code, "" if self.gloss_before == path else self.gloss_before)
+
+    def accept(self) -> None:
+        """Slovník sa pri Preložiť prečíta znova (mohol sa medzitým upraviť). Keď je už zlý, okno ostane otvorené s chybou."""
+        path = self.glossary_path
+        if not path or (self.resuming() and all(p in self.saved for p in self.paths)):   # pokračovanie má slovník v uloženom stave
+            QDialog.accept(self)
+            return
+        self.checking += 1
+        self.update_enabled()
+        serial = self.gloss_serial
+
+        def done(value) -> None:
+            self.checking -= 1
+            self.update_enabled()
+            if serial != self.gloss_serial:   # medzitým iný slovník alebo Zrušiť
+                return
+            error = self.glossary_problem(value)
+            if not error:
+                self.glossary = value or None
+                QDialog.accept(self)
+                return
+            self.glossary = None
+            if self.gloss_from_settings:   # ďalšie Preložiť pôjde bez slovníka; chyba ostane viditeľná
+                self.glossary_path = ""
+                self.show_glossary_name("")
+            self.show_glossary_error(self.not_used(path, error) if self.gloss_from_settings else error)
+            self.update_enabled()
+        run_in_thread(self, lambda: rsc_translate.load_glossary(path), done)
+
+    def reject(self) -> None:
+        self.gloss_serial += 1
+        super().reject()
 
     def find_saved(self) -> None:
         """Uložené preklady sa hľadajú vo vlákne (hash celého zdroja môže trvať); medzitým sa ukáže „Kontrolujem…“."""
@@ -24043,11 +24219,30 @@ class TranslateDialog(QDialog):
 
     def update_enabled(self) -> None:
         resuming = self.resuming()
-        for widget in (self.source, self.tone, self.model, self.glossary_pick, self.glossary_clear):
+        for widget in (self.source, self.tone, self.model, self.glossary_pick, self.glossary_new, self.glossary_clear, self.glossary_remember):
             widget.setEnabled(not resuming)
+        code, path = self.target.currentData(), self.glossary_path
+        self.glossary_note.setVisible(not path and not self.glossary_error.text())
+        self.glossary_remember.setVisible(bool(path) and not self.checking)
+        self.glossary_remember.setChecked(bool(path) and translate_glossaries().get(code) == path)
         # Jazyk ostáva voliteľný aj pri pokračovaní: zmena jazyka znamená iný (alebo žiadny) uložený stav.
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
-            (resuming or not self.glossary_error.text()) and self.model.count() > 0 and not self.checking)
+            (resuming or not self.gloss_blocks) and self.model.count() > 0 and not self.checking)
+        self.fit_height()
+
+    def fit_height(self) -> None:
+        """Zalomené poznámky samy okno nezväčšia: keď je viditeľné a niečo by bolo orezané, natiahne sa na výšku."""
+        layout = self.layout()
+        if not self.isVisible() or layout is None:
+            return
+        layout.activate()
+        need = layout.totalHeightForWidth(self.width()) if layout.hasHeightForWidth() else layout.totalSizeHint().height()
+        if need > self.height():
+            self.resize(self.width(), need)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self.fit_height()
 
     def options(self) -> dict:
         """Voľby pre `translate_one`; `resume` platí len pre súbory, ktoré majú uložený stav (zoznam `saved`)."""
@@ -24107,6 +24302,19 @@ class TranslateSettingsTab(QWidget):
         form.addRow(T("Predvolený model"), self.default_model)
         form.addRow(T("Predvolený cieľový jazyk"), self.default_target)
         form.addRow(T("Predvolený tón"), self.default_tone)
+        self.glossary_rows = QVBoxLayout()
+        self.glossary_rows.setSpacing(4)
+        self.glossary_language = QComboBox()
+        for code, name in translate_languages():
+            self.glossary_language.addItem(f"{name} ({code})", code)
+        self.glossary_language.setCurrentIndex(max(0, self.glossary_language.findData(translate_default_target() or LANG_CODE)))
+        glossary_add = QHBoxLayout()
+        glossary_add.addWidget(self.glossary_language)
+        for title, slot in ((T("Vybrať…"), self.pick_glossary), (T("Nový…"), self.new_glossary)):
+            button = QPushButton(title)
+            button.clicked.connect(lambda _c=False, slot=slot: slot())
+            glossary_add.addWidget(button)
+        glossary_add.addStretch(1)
         self.catalog_box = QVBoxLayout()
         self.catalog_box.setSpacing(8)
         self.installed = True
@@ -24147,8 +24355,13 @@ class TranslateSettingsTab(QWidget):
         layout.addWidget(self.hardware_label)
         layout.addLayout(form)
         layout.addWidget(small(T("Predvolené voľby sa predvyplnia v okne Preložiť…; tam ich môžete vždy zmeniť.")))
+        layout.addWidget(heading(T("Slovníky")))
+        layout.addLayout(self.glossary_rows)
+        layout.addLayout(glossary_add)
+        layout.addWidget(small(T("Slovník určí, ako sa majú prekladať mená a odborné výrazy; väčšinou ho netreba. Okno Preložiť… ho vyberie podľa cieľového jazyka. Pridaním sa doterajší slovník toho jazyka nahradí (súbor ostane).")))
         layout.addWidget(heading(T("Katalóg modelov")))
         layout.addLayout(self.catalog_box)
+        self.fill_glossaries()
         layout.addWidget(self.download_note)
         layout.addLayout(buttons)
         layout.addStretch(1)
@@ -24168,6 +24381,55 @@ class TranslateSettingsTab(QWidget):
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and not self.installed and self.recheck.isEnabled():
             self.refresh()
         super().changeEvent(event)
+
+    def fill_glossaries(self) -> None:
+        """Jazyky so slovníkom (každý s Upraviť a Odobrať); Odobrať len zabudne priradenie, súbor nemaže."""
+        while self.glossary_rows.count():
+            old = self.glossary_rows.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
+        stored = translate_glossaries()
+        for code, name in translate_languages():
+            path = stored.get(code)
+            if not path:
+                continue
+            line = QWidget()
+            row = QHBoxLayout(line)
+            row.setContentsMargins(0, 0, 0, 0)
+            label = QLabel()
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setText(label.fontMetrics().elidedText(f"{name} – {os.path.basename(path)}", Qt.TextElideMode.ElideMiddle, 300))
+            label.setToolTip(html.escape(path))
+            row.addWidget(label, 1)
+            edit = QPushButton(T("Upraviť"))
+            edit.clicked.connect(lambda _c=False, path=path: open_glossary_editor(self.window(), path))
+            remove = QPushButton(T("Odobrať"))
+            remove.clicked.connect(lambda _c=False, code=code: self.remove_glossary(code))
+            row.addWidget(edit)
+            row.addWidget(remove)
+            self.glossary_rows.addWidget(line)
+        if not self.glossary_rows.count():
+            none = QLabel(T("Žiadny jazyk zatiaľ nemá vlastný slovník."))
+            none.setWordWrap(True)
+            none.setStyleSheet("color: palette(placeholder-text)")
+            self.glossary_rows.addWidget(none)
+
+    def add_glossary(self, code: str, path: str) -> None:
+        if path:
+            translate_set_glossary(code, path)
+            self.fill_glossaries()
+
+    def pick_glossary(self) -> None:
+        code = self.glossary_language.currentData()
+        self.add_glossary(code, QFileDialog.getOpenFileName(self, T("Vyberte súbor so slovníkom"), "", "")[0])
+
+    def new_glossary(self) -> None:
+        code = self.glossary_language.currentData()
+        self.add_glossary(code, create_glossary(self.window(), code))
+
+    def remove_glossary(self, code: str) -> None:
+        translate_set_glossary(code, "")
+        self.fill_glossaries()
 
     def downloads_changed(self) -> None:
         if self.status is not None:
@@ -26776,11 +27038,12 @@ class MainWindow(QMainWindow):
         # Preložiť…: súbory označené v aktívnom paneli; bez Ollamy a modelu je vypnuté a pod ním je „Ako nainštalovať prekladač…“.
         self.ai_translate_action = add(ai, "Preložiť…", self.translate_selection)
         self.ai_translate_help = add(ai, "Ako nainštalovať prekladač…", self.translate_install_help)
+        self.ai_glossaries = add(ai, "Slovníky prekladu…", lambda: self.open_settings("translate"))
         ai.addSeparator()
         ai_actions.append(add(ai, "Nastavenia AI…", lambda: self.open_settings("ai")))
         self.ai_menu = ai
         # Položky skupín, ktoré sa dajú skryť v okne Funkcie a doplnky (kľúč ponuky → akcie).
-        self.feature_actions = {"tv": [send_tv_action], "ai": ai_actions, "translate": [self.ai_translate_action, self.ai_translate_help],
+        self.feature_actions = {"tv": [send_tv_action], "ai": ai_actions, "translate": [self.ai_translate_action, self.ai_translate_help, self.ai_glossaries],
                                 "cloud": [cloud_action]}
         ai.aboutToShow.connect(self.update_ai_menu)
 
