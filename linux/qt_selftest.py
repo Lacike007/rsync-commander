@@ -772,7 +772,7 @@ check(rc.Servers.port(host) is None and rc.Servers.key(host) is None, "pripojeni
 # Kôš: zmazané položky sú v ňom, vysypanie ich odstráni natrvalo
 check(window.trash_count() > 0, f"v koši sú zmazané položky ({window.trash_count()})")
 window.empty_trash()
-wait(lambda: not window.deletions.active)
+wait(lambda: not window.trash_asking and not window.deletions.active)   # na Windowse sa kôš najprv spočíta na pozadí
 check(window.trash_count() == 0 and not any((base / "data" / "Trash" / "info").iterdir()), "vysypanie koša")
 
 # --- Mazanie na pozadí: okno priebehu, Zastaviť, Skryť, otázka po neúspechu, ukončenie, duplicity -------------------------
@@ -1169,6 +1169,20 @@ if second.groups:
     check(all(os.path.exists(p) for p in _kept), "duplicity: nové okno nezmaže jediný súbor, ktorý po bežiacom mazaní ostane")
 second.done(0)
 check(wait(del_idle, 10) and sorted(os.listdir(_dups)) == [os.path.basename(p) for p in _kept], "duplicity: po zatvorení okna ostal práve jeden")
+
+# Plný Kôš Windows sa počíta aj sekundy: počítanie nesmie zastaviť okno a platí len posledný výsledok
+_windows, _asked = rc.ON_WINDOWS, []
+rc.ON_WINDOWS = True
+window.trash_count = lambda: (time.sleep(.6), 7)[1]
+window.ask_empty_trash = _asked.append
+_began = time.monotonic()
+window.update_trash_button()
+window.empty_trash()
+window.empty_trash()   # druhé kliknutie, kým sa počíta
+check(time.monotonic() - _began < .3 and not _asked, f"kôš: počítanie nezdrží okno ({time.monotonic() - _began:.2f} s)")
+check(wait(lambda: not window.trash_asking, 5) and _asked == [7], f"kôš: otázka príde raz a po spočítaní ({_asked})")
+rc.ON_WINDOWS = _windows
+del window.trash_count, window.ask_empty_trash
 
 # Vysypávanie koša na pozadí (mimo Windowsu; nástroj systému nahrádza pomalý program)
 if not WIN:

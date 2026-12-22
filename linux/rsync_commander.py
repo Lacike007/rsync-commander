@@ -30992,13 +30992,43 @@ class MainWindow(QMainWindow):
         except OSError:
             return 0
 
+    def count_trash(self, then: Callable) -> None:
+        """Počet položiek v Koši → `then(počet)` v hlavnom vlákne. Plný Kôš Windows počíta aj sekundy, okno pritom nesmie stáť."""
+        if not ON_WINDOWS:
+            then(self.trash_count())
+            return
+
+        def work() -> None:
+            count = self.trash_count()
+            try:
+                self.remoteDone.emit(lambda: then(count))
+            except RuntimeError:
+                pass   # okno medzitým zaniklo
+        threading.Thread(target=work, daemon=True).start()
+
     def update_trash_button(self) -> None:
-        icon = QIcon.fromTheme("user-trash-full" if self.trash_count() else "user-trash")
-        if not icon.isNull():
-            self.trash_button.setIcon(icon)
+        self.trash_generation = generation = getattr(self, "trash_generation", 0) + 1
+
+        def show(count: int) -> None:
+            icon = QIcon.fromTheme("user-trash-full" if count else "user-trash")
+            if generation == self.trash_generation and not icon.isNull():   # platí len posledné počítanie
+                self.trash_button.setIcon(icon)
+        self.count_trash(show)
 
     def empty_trash(self) -> None:
-        count = self.trash_count()
+        if getattr(self, "trash_asking", False):
+            return   # druhé kliknutie, kým sa počíta alebo je otvorená otázka
+        self.trash_asking = True
+
+        def ask(count: int) -> None:
+            try:
+                if not self.quitting:
+                    self.ask_empty_trash(count)
+            finally:
+                self.trash_asking = False
+        self.count_trash(ask)
+
+    def ask_empty_trash(self, count: int) -> None:
         if count == 0:
             self.update_trash_button()
             self.status(T("Kôš je prázdny."))
