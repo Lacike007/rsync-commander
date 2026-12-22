@@ -40,7 +40,17 @@ final class AlertKeys {
     }
 
     private var cancelButton: NSButton? {
-        buttons.first { $0.title == L("Zrušiť") || $0.title == "Cancel" } ?? buttons.last
+        let all = buttons
+        return Self.cancelIndex(all.map(\.title)).map { all[$0] }
+    }
+
+    /// Ktoré tlačidlo znamená Esc: vždy to, ktoré nič nespustí (Zrušiť, Zavrieť, OK…), až potom posledné („Nechať bežať“). Bez
+    /// tohto poradia by Esc v okne „OK / Otvoriť stránku“ otvoril stránku.
+    static func cancelIndex(_ titles: [String]) -> Int? {
+        for safe in [L("Zrušiť"), "Cancel", L("Zavrieť"), "OK", L("Neskôr"), L("Zmeniť heslo")] {
+            if let index = titles.firstIndex(of: safe) { return index }
+        }
+        return titles.indices.last
     }
 
     private func handle(_ event: NSEvent) -> Bool {
