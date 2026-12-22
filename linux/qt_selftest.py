@@ -778,6 +778,7 @@ check(window.trash_count() == 0 and not any((base / "data" / "Trash" / "info").i
 # --- Mazanie na pozadí: okno priebehu, Zastaviť, Skryť, otázka po neúspechu, ukončenie, duplicity -------------------------
 # Kôš sa tu nepoužíva: presun doň nahrádza pomalý presun do priečinka testu.
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QImage  # noqa: E402
 
 del_base = base / "mazanie"
 del_bin = del_base / "bin"
@@ -1350,6 +1351,111 @@ rc.TRASH_HELPER, rc.TRASH_HELPER_COMMAND = sys.platform != "darwin", None
 
 rc.move_to_trash_one = _real_to_trash
 window.set_active(window.right)
+
+# Mená, ktoré Qt neprenesie (mimo UTF-8): „ab.txt“ vedľa „a\\udcffb.txt“ sa nikdy nesmie zameniť
+_bad, _good = "a\udcffb.txt", "ab.txt"
+check(rsc_trash.qt_safe("žltý ✓ 😀.txt") and not rsc_trash.qt_safe(_bad) and not rsc_trash.qt_safe("a\ud800b"),
+      "mená: čo Qt neprenesie, sa pozná")
+check(rc.shown_name(_bad) == "a\ufffdb.txt" and rc.shown_name(_good) == _good, "mená: na zobrazenie s náhradným znakom")
+_names_dir, _ = made_up("odd names", 0)
+_bad_path, _good_path = str(_names_dir / _bad), str(_names_dir / _good)
+Path(_good_path).write_bytes(b"keep me")
+try:
+    Path(_bad_path).write_bytes(b"trash me")
+    _real_names = True
+except (OSError, ValueError):
+    _real_names = False   # macOS také meno nevytvorí: beží náhrada
+_qt_got: list = []
+_gio_got: list = []
+_gio_code = [0]
+
+
+def _fake_gio(argv, **_kw):
+    _gio_got.append(argv)
+    if _real_names and _gio_code[0] == 0:
+        os.replace(argv[2], os.fsencode(del_bin / f"gio-{time.monotonic_ns()}"))
+    return _sp.CompletedProcess(argv, _gio_code[0])
+
+
+_saved = (rsc_trash.subprocess.run, rsc_trash.shutil.which, rsc_trash.ON_WINDOWS)
+rsc_trash.subprocess.run, rsc_trash.shutil.which, rsc_trash.ON_WINDOWS = _fake_gio, lambda _n: "/usr/bin/gio", False
+try:
+    _moved = rsc_trash.to_trash(_bad_path, _qt_got.append)
+    check(_moved and not _qt_got and _gio_got == [[b"/usr/bin/gio", b"trash", os.fsencode(_bad_path)]],
+          "mená: do Koša cez gio s menom v bajtoch, Qt ho nedostane")
+    check(Path(_good_path).read_bytes() == b"keep me" and (not _real_names or not os.path.lexists(_bad_path)),
+          "mená: presunul sa správny súbor, „ab.txt“ ostal")
+    _gio_code[0] = 1
+    check(rsc_trash.to_trash(_bad_path, _qt_got.append) is False and not _qt_got, "mená: chyba gio nie je úspech")
+    for _which, _win, _code in ((lambda _n: None, False, "no-gio"), (lambda _n: "/usr/bin/gio", True, "windows")):
+        rsc_trash.shutil.which, rsc_trash.ON_WINDOWS = _which, _win
+        try:
+            rsc_trash.to_trash(_bad_path, _qt_got.append)
+            _got = None
+        except rsc_trash.Unsafe as _error:
+            _got = _error.code
+        check(_got == _code and not _qt_got and rc.unsafe_trash_text(_code), f"mená: jasná chyba ({_code})")
+finally:
+    rsc_trash.subprocess.run, rsc_trash.shutil.which, rsc_trash.ON_WINDOWS = _saved
+
+# Mazanie cez appku (aj skutočný pomocník) so skutočnými menami: len Linux, „gio“ je náhrada v PATH
+if _real_names and not WIN:
+    Path(_bad_path).write_bytes(b"trash me")
+    _tools = del_base / "tools"
+    _tools.mkdir()
+    (_tools / "gio").write_text(f'#!/bin/sh\nmv -- "$2" "{del_bin}/gio-real"\n')
+    (_tools / "gio").chmod(0o755)
+    _old_path = os.environ.get("PATH", "")
+    os.environ["PATH"] = f"{_tools}{os.pathsep}{_old_path}"
+    try:
+        for _with_helper in (False, True):
+            Path(_bad_path).write_bytes(b"trash me")
+            rc.TRASH_HELPER, rc.TRASH_HELPER_COMMAND = _with_helper, None
+            rc.move_to_trash_one = _real_to_trash
+            _job = run_job(rc.DeleteJob("trash", [_bad_path]))
+            check(_job.succeeded == [_bad_path] and not os.path.lexists(_bad_path) and Path(_good_path).read_bytes() == b"keep me",
+                  f"mená: mazanie {'s pomocníkom' if _with_helper else 'v appke'} zmaže správny súbor ({_job.failed!r})")
+    finally:
+        os.environ["PATH"] = _old_path
+        rc.TRASH_HELPER, rc.TRASH_HELPER_COMMAND = sys.platform != "darwin", None
+
+# Ťahanie, signály, čítanie a zápis cez Qt, jadro cez QProcess
+_entries = [rc.Entry(_bad, _bad_path, False), rc.Entry(_good, _good_path, False)]
+_model = rc.FileModel()
+_model.set_entries(list(_entries), None, True)
+_data = _model.mimeData([_model.index(0, 0), _model.index(1, 0)])
+check(sorted(rc.dragged_paths(_data)) == sorted([_bad_path, _good_path]) and not _data.urls(),
+      "mená: ťahanie medzi panelmi zachová bajty, adresy pre iné appky sa vtedy nedajú")
+check(_model.index(0, 0).data() in (_good, "a\ufffdb.txt") and {_model.index(r, 0).data() for r in (0, 1)} == {_good, "a\ufffdb.txt"},
+      "mená: v paneli sú rozlíšiteľné")
+if not WIN:
+    from PySide6.QtCore import QByteArray, QMimeData, QUrl  # noqa: E402
+    _external = QMimeData()
+    _external.setUrls([QUrl.fromEncoded(QByteArray(b"file:///tmp/a%FFb.txt"))])
+    check(rc.dragged_paths(_external) == ["/tmp/a\udcffb.txt"], f"mená: pustenie z inej appky ({rc.dragged_paths(_external)!r})")
+_view = rc.PaneTable()
+_seen: list = []
+_view.dropped.connect(lambda paths, row, move: _seen.append(paths))
+_view.dropped.emit([_bad_path], -1, False)
+check(_seen == [[_bad_path]], f"mená: signál nesie cestu nezmenenú ({_seen!r})")
+import re as _re  # noqa: E402
+check(not _re.search(r"Signal\([^)]*\b(str|list|dict)\b", Path(rc.__file__).read_text(encoding="utf-8")),
+      "mená: žiadny signál nedeklaruje str, list ani dict (prevádzajú sa)")
+for _what, _call in (("čítanie obrázka", lambda: rc.read_image(_bad_path)),
+                     ("zápis obrázka", lambda: rc.write_image(QImage(2, 2, QImage.Format.Format_RGB32), _bad_path, "png", 0)),
+                     ("zápis PDF", lambda: rc.images_to_pdf([QImage(2, 2, QImage.Format.Format_RGB32)], _bad_path + ".pdf"))):
+    try:
+        _call()
+        _refused = False
+    except RuntimeError:
+        _refused = True
+    check(_refused and Path(_good_path).read_bytes() == b"keep me" and not os.path.exists(_good_path + ".pdf"), f"mená: {_what} sa odmietne")
+check(rc.risky_to_open(_bad_path) and rc.open_with_apps([_bad_path]) == ([], ""), "mená: neznámy typ sa sám neotvorí")
+_answers: list = []
+rc.run_engine_json(window, ["--pair-check", _bad_path, _good_path], _answers.append)
+check(wait(lambda: _answers, 10) and _answers[0]["ok"] is False and "a\ufffdb.txt" in _answers[0]["error"],
+      f"mená: jadro sa s takým menom nespustí ({_answers!r})")
+check(rc.safe_folder(str(_names_dir / "x\udcff" / "y")) == str(_names_dir), "mená: do nastavení ide nadradený priečinok")
 
 # Obľúbené
 rc.Favorites.save([])

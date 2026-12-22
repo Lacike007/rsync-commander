@@ -3096,5 +3096,8 @@
  "Mazanie sa prerušilo pre chybu.": "La eliminación se interrumpió por un error.",
  "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Es posible que la carpeta «%@» solo se haya eliminado en parte.",
  "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "El resultado de «%@» no es seguro: compruébelo.",
- "Pomocný proces na presun do Koša neočakávane skončil.": "El proceso auxiliar que mueve a la papelera terminó inesperadamente."
+ "Pomocný proces na presun do Koša neočakávane skončil.": "El proceso auxiliar que mueve a la papelera terminó inesperadamente.",
+ "„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "«%@»: el nombre contiene caracteres que aquí no se pueden tratar. Cámbiele el nombre.",
+ "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "El nombre contiene caracteres que impiden moverlo a la papelera: falta la herramienta gio.",
+ "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "El nombre contiene caracteres que impiden moverlo a la papelera."
 }

@@ -2910,7 +2910,10 @@
 "Mazanie sa prerušilo pre chybu.": "La suppression a été interrompue par une erreur.",
 "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Le dossier « %@ » n’a peut-être été supprimé qu’en partie.",
 "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Le résultat pour « %@ » n’est pas certain : vérifiez-le.",
-"Pomocný proces na presun do Koša neočakávane skončil.": "Le processus auxiliaire de mise à la corbeille s’est arrêté de façon inattendue."
+"Pomocný proces na presun do Koša neočakávane skončil.": "Le processus auxiliaire de mise à la corbeille s’est arrêté de façon inattendue.",
+"„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "« %@ » : le nom contient des caractères qui ne peuvent pas être traités ici. Renommez-le.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Le nom contient des caractères qui empêchent la mise à la corbeille : l’outil gio est absent.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Le nom contient des caractères qui empêchent la mise à la corbeille."
 },
 "es": {
 "Zvuk a video": "Audio y vídeo",
@@ -5823,7 +5826,10 @@
 "Mazanie sa prerušilo pre chybu.": "La eliminación se interrumpió por un error.",
 "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Es posible que la carpeta «%@» solo se haya eliminado en parte.",
 "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "El resultado de «%@» no es seguro: compruébelo.",
-"Pomocný proces na presun do Koša neočakávane skončil.": "El proceso auxiliar que mueve a la papelera terminó inesperadamente."
+"Pomocný proces na presun do Koša neočakávane skončil.": "El proceso auxiliar que mueve a la papelera terminó inesperadamente.",
+"„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "«%@»: el nombre contiene caracteres que aquí no se pueden tratar. Cámbiele el nombre.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "El nombre contiene caracteres que impiden moverlo a la papelera: falta la herramienta gio.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "El nombre contiene caracteres que impiden moverlo a la papelera."
 },
 "cs": {
 "Zvuk a video": "Zvuk a video",
@@ -8736,7 +8742,10 @@
 "Mazanie sa prerušilo pre chybu.": "Mazání přerušila chyba.",
 "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Složka „%@“ může být smazána jen částečně.",
 "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Výsledek položky „%@“ není jistý – zkontrolujte ji.",
-"Pomocný proces na presun do Koša neočakávane skončil.": "Pomocný proces pro přesun do Koše neočekávaně skončil."
+"Pomocný proces na presun do Koša neočakávane skončil.": "Pomocný proces pro přesun do Koše neočekávaně skončil.",
+"„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "„%@“: název obsahuje znaky, se kterými se tu nedá pracovat. Přejmenujte ho.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Název obsahuje znaky, se kterými se do Koše přesunout nedá – chybí nástroj gio.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Název obsahuje znaky, se kterými se do Koše přesunout nedá."
 },
 "pl": {
 "Zvuk a video": "Dźwięk i wideo",
@@ -11649,6 +11658,9 @@
 "Mazanie sa prerušilo pre chybu.": "Usuwanie przerwał błąd.",
 "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Folder „%@” mógł zostać usunięty tylko częściowo.",
 "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Wynik dla „%@” nie jest pewny – sprawdź ten element.",
-"Pomocný proces na presun do Koša neočakávane skončil.": "Proces pomocniczy przenoszący do kosza nieoczekiwanie się zakończył."
+"Pomocný proces na presun do Koša neočakávane skončil.": "Proces pomocniczy przenoszący do kosza nieoczekiwanie się zakończył.",
+"„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "„%@”: nazwa zawiera znaki, których nie można tu obsłużyć. Zmień ją.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Nazwa zawiera znaki, z którymi nie można przenieść do kosza – brakuje narzędzia gio.",
+"Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Nazwa zawiera znaki, z którymi nie można przenieść do kosza."
 }
 }

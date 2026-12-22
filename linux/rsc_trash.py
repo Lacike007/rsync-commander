@@ -4,7 +4,7 @@ PySide6 pri QFile.moveToTrash drží zámok interpretra (GIL), takže ani samost
 priečinok, stojí celé okno. Appka preto spustí samu seba v skrytom režime (FLAG) a cestu po ceste mu ju pošle na vstup.
 
 Protokol (riadky JSON): pomocník najprv pošle {"ready": true}; požiadavka {"path", "check", "expect"} dostane práve jednu
-odpoveď {"ok", "changed"?, "error"?}. Ďalšia sa posiela až po odpovedi: Zastaviť teda dokončí len rozrobenú položku a keď
+odpoveď {"ok", "changed"?, "error"?, "code"?}. Ďalšia sa posiela až po odpovedi: Zastaviť teda dokončí len rozrobenú položku a keď
 appka skončí či spadne, vstup sa zavrie, pomocník dokončí najviac tú jednu a skončí. Pomocník neberie cesty z príkazového
 riadka ani z prostredia, nevytvára okná, nesiaha na nastavenia a bez FLAG nerobí nič."""
 from __future__ import annotations
@@ -13,6 +13,7 @@ import contextlib
 import json
 import os
 import queue
+import shutil
 import stat
 import subprocess
 import sys
@@ -66,6 +67,43 @@ def com_apartment():
             ctypes.windll.ole32.CoUninitialize()
 
 
+# MARK: - Mená, ktoré Qt neprenesie
+
+def qt_safe(path: str) -> bool:
+    """Prejde cesta cez str → QString → str bez zmeny? PySide potichu zahodí osamelé náhradné znaky (mená mimo UTF-8, ktoré
+    Python drží ako U+DC80–DCFF), a z „report\\udcff.txt“ by sa stal iný, existujúci „report.txt“. Takú cestu Qt nikdy
+    nedostane. Pri inom kódovaní súborového systému ako UTF-8 by Qt zapísalo iné bajty, aj to je nie."""
+    try:
+        data = path.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return ON_WINDOWS or os.fsencode(path) == data
+
+
+class Unsafe(OSError):
+    """Takéto meno sa do Koša presunúť nedá. code: "windows" alebo "no-gio" (text prekladá appka)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def to_trash(path: str, qt_trash) -> bool:
+    """Jediná cesta k presunu do Koša (pomocník aj appka). `qt_trash(cesta)` dostane len meno, ktoré Qt neskomolí; iné
+    presunie na Linuxe „gio trash“ s menom v bajtoch a úspech platí, len keď položka naozaj zmizla."""
+    if qt_safe(path):
+        return qt_trash(path)
+    if ON_WINDOWS:
+        raise Unsafe("windows")
+    gio = shutil.which("gio")
+    if not gio:
+        raise Unsafe("no-gio")
+    full = os.path.abspath(path)
+    done = subprocess.run([os.fsencode(gio), b"trash", os.fsencode(full)], stdin=subprocess.DEVNULL,  # console-ok: not on Windows (gio)
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return done.returncode == 0 and not os.path.lexists(full)
+
+
 # MARK: - Pomocník
 
 def serve(incoming, outgoing, trash) -> None:
@@ -91,7 +129,9 @@ def serve(incoming, outgoing, trash) -> None:
                     if not say({"ok": False, "changed": True}):
                         return
                     continue
-            answer = {"ok": bool(trash(path))}
+            answer = {"ok": bool(to_trash(path, trash))}
+        except Unsafe as error:
+            answer = {"ok": False, "code": error.code}
         except Exception as error:  # noqa: BLE001 – chyba jednej položky sa ohlási, pomocník beží ďalej
             answer = {"ok": False, "error": str(error)}
         if not say(answer):

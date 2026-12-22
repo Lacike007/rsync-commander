@@ -3096,5 +3096,8 @@
  "Mazanie sa prerušilo pre chybu.": "Mazání přerušila chyba.",
  "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Složka „%@“ může být smazána jen částečně.",
  "Výsledok položky „%@“ nie je istý – skontrolujte ju.": "Výsledek položky „%@“ není jistý – zkontrolujte ji.",
- "Pomocný proces na presun do Koša neočakávane skončil.": "Pomocný proces pro přesun do Koše neočekávaně skončil."
+ "Pomocný proces na presun do Koša neočakávane skončil.": "Pomocný proces pro přesun do Koše neočekávaně skončil.",
+ "„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "„%@“: název obsahuje znaky, se kterými se tu nedá pracovat. Přejmenujte ho.",
+ "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Název obsahuje znaky, se kterými se do Koše přesunout nedá – chybí nástroj gio.",
+ "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Název obsahuje znaky, se kterými se do Koše přesunout nedá."
 }
