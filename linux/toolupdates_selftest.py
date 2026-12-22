@@ -766,7 +766,7 @@ if sys.platform != "win32":
         check(all(name in _rp.NO_OWNER_FS for name in ("virtiofs", "vboxsf", "fuse.vmhgfs-fuse", "prl_fs", "fuse.gvfsd-fuse", "fuse.rclone", "davfs", "fuse.davfs2",
                                                        "ceph", "glusterfs", "lustre", "afs", "cifs", "nfs4", "exfat", "fuse.sshfs")) and "ext4" not in _rp.NO_OWNER_FS and "apfs" not in _rp.NO_OWNER_FS,
               "zoznam súborových systémov bez vlastníkov/sieťových")
-        check(_rp.R_NOOWNERS.endswith("na miestny disk.") and "vymeniteľný" in _rp.R_NOOWNERS and "domovsk" not in _rp.R_NOOWNERS, "dôvod pre disk bez vlastníkov: miestny disk, nie domovský priečinok")
+        check(_rp.R_NOOWNERS.endswith("na miestny disk.") and "vymeniteľný" not in _rp.R_NOOWNERS and "domovsk" not in _rp.R_NOOWNERS, "dôvod pre disk bez vlastníkov: miestny disk, nie domovský priečinok")
         if sys.platform == "darwin":
             _info2 = _rp._mac_statfs("/")
             check(_info2 is not None and _info2[0] & _rp.MNT_LOCAL and not _rp._default_no_owner("/"), f"macOS: koreňový disk je miestny a má vlastníkov {_info2}")
@@ -777,6 +777,75 @@ if sys.platform != "win32":
                 check(_rp._default_no_owner("/x"), "macOS: MNT_IGNORE_OWNERSHIP = bez vlastníkov")
             with _mock.patch.object(_rp, "_mac_statfs", lambda path: (0x00001000, "apfs")):
                 check(not _rp._default_no_owner("/x"), "macOS: miestny APFS je v poriadku")
+        # Odkaz ležiaci na disku bez vlastníkov (alebo sieťovom) sa odmietne, aj keď cieľ je na miestnom disku
+        _nl = _t2 / "netlink"
+        _nl.mkdir()
+        os.symlink(_ff, _nl / "ffmpeg")
+        os.symlink(_nl / "ffmpeg", _t2 / "chain-to-netlink")
+        _rp.no_owner_detector[0] = lambda real: real.endswith("/netlink")
+        try:
+            check(_rp.trust_problem(str(_nl / "ffmpeg")) == _rp.R_NOOWNERS and _rp.trust_problem(str(_t2 / "chain-to-netlink")) == _rp.R_NOOWNERS
+                  and _rp.trust_problem(_ff) is None, "odkaz (aj uprostred reťaze) na disku bez vlastníkov sa odmietne, cieľ sám prejde")
+        finally:
+            _rp.no_owner_detector[0] = _saved_det
+
+        # ACL: pravidlo nad záznamami (všade), Linux s náhradným čítaním, macOS so skutočným chmod +a
+        _me, _all = os.getuid(), _rp.MAC_ACL_DANGEROUS
+        def _entry(rights, tag=_rp.MAC_ACL_ALLOW, inherit=False, kind="group", number=12):
+            return (tag, inherit, rights, kind, number)
+        _others = _rp._mac_acl_allows_others
+        check(all(_others([_entry(1 << bit)], _me, True) for bit in (2, 4, 5, 6, 12, 13)), "ACL: povolenie zápisu pre everyone")
+        check(not _others([_entry(sum(1 << bit for bit in (1, 3, 7, 8, 9, 10, 11))), _entry(_all, tag=_rp.MAC_ACL_DENY), _entry(_all, inherit=True)], _me, False),
+              "ACL: čítanie, zápis atribútov, zamietnutie a len-dedenie nevadia")
+        check(not _others([_entry(_all, kind="user", number=_me), _entry(_all, kind="user", number=0)], _me, False), "ACL: ja a root smú")
+        check(not _others([_entry(_all, number=80)], _me, True) and _others([_entry(_all, number=80)], _me, False)
+              and _others([_entry(_all, kind="user", number=80)], _me, True) and _others([_entry(_all, kind=None, number=0)], _me, True),
+              "ACL: admin len tam, kde sa mu už verí; nezistiteľný záznam je nedôveryhodný")
+        def _acl_fails(*args):
+            raise OSError(5, "io")
+        with _mock.patch.object(_rp, "mac_acl_of", [_acl_fails]), _mock.patch.object(_rp, "linux_acl_of", [_acl_fails]), _mock.patch.object(_rp, "IS_MAC", True):
+            check(_rp.trust_problem(_ff) == _rp.R_UNTRUSTED, "ACL sa nedá prečítať = nedôveryhodné")
+        _gwf = _f2("posix", "ffmpeg", 0o775)
+        os.chmod(_t2 / "posix", 0o755)
+        with _mock.patch.object(_rp, "IS_MAC", False), _mock.patch.object(_rp, "_private_group", lambda gid, me: True):
+            with _mock.patch.object(_rp, "linux_acl_of", [lambda path: False]):
+                check(_rp.trust_problem(_gwf) is None, "Linux: súkromná skupina bez ACL prejde")
+            with _mock.patch.object(_rp, "linux_acl_of", [lambda path: path == os.path.realpath(_gwf)]):
+                check(_rp.trust_problem(_gwf) == _rp.R_FILE, "Linux: ACL na súbore so zápisom pre skupinu ruší výnimku")
+            os.chmod(_t2 / "posix", 0o775)
+            with _mock.patch.object(_rp, "linux_acl_of", [lambda path: path == os.path.realpath(str(_t2 / "posix"))]):
+                check(_rp.trust_problem(_gwf) == _rp.R_DIR, "Linux: ACL na priečinku so zápisom pre skupinu ruší výnimku")
+            os.chmod(_t2 / "posix", 0o755)
+            os.chmod(_gwf, 0o755)
+            with _mock.patch.object(_rp, "linux_acl_of", [lambda path: True]):
+                check(_rp.trust_problem(_gwf) is None, "Linux: ACL bez zápisu pre skupinu (maska) nevadí")
+        if sys.platform == "darwin":
+            _af = _f2("acl/bin", "ffmpeg")
+            _ad = str(_t2 / "acl" / "bin")
+            def _chmod_acl(*args):
+                return subprocess.run(["/bin/chmod", *args], capture_output=True).returncode == 0
+            check(_rp.trust_problem(_af) is None, "ACL: súbor bez ACL prejde")
+            for _what, _target_path, _rule in (("súbore", _af, "everyone allow write"), ("súbore (append)", _af, "everyone allow append"),
+                                              ("súbore (chown)", _af, "everyone allow chown"), ("súbore (skupina admin)", _af, "group:admin allow write"),
+                                              ("priečinku (add_file)", _ad, "everyone allow add_file"), ("priečinku (delete_child)", _ad, "everyone allow delete_child"),
+                                              ("priečinku (writesecurity)", _ad, "group:staff allow writesecurity"),
+                                              ("vzdialenejšom priečinku", str(_t2 / "acl"), "everyone allow add_subdirectory")):
+                _added = _chmod_acl("+a", _rule, _target_path)
+                check(_added and _rp.trust_problem(_af) is not None and _rp.tool_path_problem("ffmpeg", _af) is not None, f"ACL na {_what} sa odmietne")
+                _chmod_acl("-N", _target_path)
+            import getpass as _getpass
+            for _what, _target_path, _rule in (("zamietnutie", _ad, "everyone deny delete"), ("čítanie", _af, "everyone allow read"),
+                                              ("len na dedenie", _ad, "everyone allow add_file,only_inherit,file_inherit"),
+                                              ("admin na mojom priečinku", _ad, "group:admin allow add_file"), ("ja", _af, f"user:{_getpass.getuser()} allow write")):
+                _added = _chmod_acl("+a", _rule, _target_path)
+                check(_added and _rp.trust_problem(_af) is None, f"ACL {_what} prejde")
+                _chmod_acl("-N", _target_path)
+            os.symlink(_af, _t2 / "acl-link")
+            check(_chmod_acl("-h", "+a", "everyone allow delete", str(_t2 / "acl-link")) and _rp.trust_problem(str(_t2 / "acl-link")) is not None,
+                  "ACL na samotnom odkaze sa odmietne")
+            import pwd as _pwd
+            _home_acl = _rp._mac_acl(_pwd.getpwuid(_me).pw_dir)   # skutočný domovský priečinok (len čítanie)
+            check(not _rp._mac_acl_allows_others(_home_acl, _me, False), "bežné „everyone deny delete“ na domovskom priečinku nevadí")
         # L5: whisper
         check("whisper" not in _rp.TOOL_NAMES["whisper-cli"] and _rp.custom_for_name("whisper") is None, "whisper-cli neprijme meno „whisper“ (openai-whisper)")
     finally:
@@ -803,6 +872,11 @@ check(_rp.path_verdict("/a\ud800b") == "chars", "znaky: osamelý surrogát (len 
 check(_rp._byte_length("é") == 2 and _rp._byte_length("\U0001f600") == 4 and _rp._byte_length("\ud800") == 3, "dĺžka sa počíta v bajtoch UTF-8")
 
 # NULL DACL, podmienené a neznáme ACE, vnorené zátvorky
+_ADMIN500 = "S-1-5-21-1-2-3-500"
+check(not _rp.sddl_grants_shared_write("O:LAD:(A;;FA;;;LA)(A;;FA;;;SY)", me=_ADMIN500), "SDDL: LA je vstavaný Administrátor = ja, keď moje SID končí -500")
+check(_rp.sddl_grants_shared_write("O:LAD:(A;;FA;;;SY)", me="S-1-5-21-1-2-3-1001") and _rp.sddl_grants_shared_write("O:BAD:(A;;FA;;;LA)", me="S-1-5-21-1-2-3-1001")
+      and _rp.sddl_grants_shared_write("O:BAD:(A;;FA;;;LA)") and _rp.sddl_grants_shared_write("O:BAD:(A;;FA;;;LG)", me=_ADMIN500),
+      "SDDL: LA pre iného používateľa (a iné skratky pre Administrátora) sa neuznáva")
 check(_rp.sddl_grants_shared_write("O:BAD:NO_ACCESS_CONTROL", me="S-1-5-21-1-2-3-1001"), "SDDL: NULL DACL (NO_ACCESS_CONTROL) = všetci = zdieľané")
 check(_rp.sddl_grants_shared_write("O:BAG:SY", me="S-1-5-21-1-2-3-1001"), "SDDL: chýbajúci DACL = zdieľané")
 check(_rp.sddl_grants_shared_write("O:BAD:(XA;;FA;;;S-1-5-21-1-2-3-1002;(Member_of{SID(BA)}))", me="S-1-5-21-1-2-3-1001"), "SDDL: podmienené povoľovacie ACE (XA) pre cudzie SID = zdieľané")

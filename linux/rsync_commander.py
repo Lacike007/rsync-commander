@@ -2486,7 +2486,7 @@ EN = {
     "cesta je príliš dlhá": "the path is too long",
     "program musí mať príponu .exe": "the program must have the .exe extension",
     "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "the program must be on a fixed disk of this computer (a program on a removable or network disk could be swapped)",
-    "Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "A disk without file owners, a network disk or a removable disk: the program on it could be swapped. Copy it to a local disk.",
+    "Disk bez vlastníkov súborov alebo sieťový disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "A disk without file owners or a network disk: the program on it could be swapped. Copy it to a local disk.",
     "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Other users of this computer can also write to this folder and could replace the program. Use it anyway?",
     "priečinok je zapisovateľný aj pre iných": "the folder is writable by others too",
     "cesta teraz vedie cez odkaz – vyberte ju znova": "the path now goes through a link – choose it again",

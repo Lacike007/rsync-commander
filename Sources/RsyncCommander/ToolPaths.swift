@@ -8,6 +8,7 @@ enum ToolPaths {
 #else
 #if canImport(Darwin)
 import Darwin
+import Darwin.membership   // mbr_uuid_to_id (ACL)
 #elseif canImport(Glibc)
 import Glibc
 #endif
@@ -164,11 +165,98 @@ enum ToolPaths {
         return info.st_uid == me && privateGroup(info.st_gid, me)
     }
 
+    // MARK: ACL (port rsc_paths._acl_problem)
+
+    struct ACLEntry {
+        var allow: Bool
+        var inheritOnly: Bool
+        var rights: UInt64
+        var user: Bool?   // nil = nedá sa zistiť, komu patrí
+        var id: UInt32
+    }
+
+    /// zápis dát/add_file (1<<2), delete (1<<4), append/add_subdirectory (1<<5), delete_child (1<<6), writesecurity (1<<12), chown (1<<13)
+    static let aclDangerous: UInt64 = 1 << 2 | 1 << 4 | 1 << 5 | 1 << 6 | 1 << 12 | 1 << 13
+
+    /// Dáva niektorý povoľovací záznam nebezpečné právo niekomu inému než mne, rootovi (a, ak `adminOK`, skupine admin)?
+    /// Zamietacie záznamy („everyone deny delete“ na domovskom priečinku) a záznamy len na dedenie sa na objekt nevzťahujú.
+    static func aclAllowsOthers(_ entries: [ACLEntry], _ me: uid_t, adminOK: Bool) -> Bool {
+        entries.contains { entry in
+            if !entry.allow || entry.inheritOnly || entry.rights & aclDangerous == 0 { return false }
+            if entry.user == true && (entry.id == 0 || entry.id == me) { return false }
+            if entry.user == false && entry.id == adminGid && adminOK { return false }
+            return true
+        }
+    }
+
+    /// Len pre testy: nahradí čítanie ACL. nil = ACL sa nedá prečítať.
+    nonisolated(unsafe) static var aclReader: (String, Bool) -> [ACLEntry]? = { defaultACL($0, follow: $1) }
+
+    #if os(macOS)
+    /// Bez ACL prázdne pole, iná chyba nil. Volá sa až po úspešnom stat/lstat, takže ENOENT tu znamená „bez ACL“.
+    static func defaultACL(_ path: String, follow: Bool) -> [ACLEntry]? {
+        errno = 0
+        guard let acl = follow ? acl_get_file(path, ACL_TYPE_EXTENDED) : acl_get_link_np(path, ACL_TYPE_EXTENDED) else {
+            return errno == ENOENT || errno == ENOTSUP || errno == EOPNOTSUPP ? [] : nil
+        }
+        defer { acl_free(UnsafeMutableRawPointer(acl)) }
+        var result: [ACLEntry] = []
+        var entry: acl_entry_t?
+        var which = ACL_FIRST_ENTRY.rawValue
+        while acl_get_entry(acl, which, &entry) == 0, let current = entry {
+            which = ACL_NEXT_ENTRY.rawValue
+            var tag = ACL_UNDEFINED_TAG
+            var rights: acl_permset_mask_t = 0
+            var flags: acl_flagset_t?
+            guard acl_get_tag_type(current, &tag) == 0, acl_get_permset_mask_np(current, &rights) == 0,
+                  acl_get_flagset_np(UnsafeMutableRawPointer(current), &flags) == 0, let flagset = flags else { return nil }
+            let inheritOnly = acl_get_flag_np(flagset, ACL_ENTRY_ONLY_INHERIT)
+            if inheritOnly < 0 { return nil }
+            var item = ACLEntry(allow: tag != ACL_EXTENDED_DENY, inheritOnly: inheritOnly != 0, rights: UInt64(rights), user: nil, id: 0)
+            if let qualifier = acl_get_qualifier(current) {
+                var id: id_t = 0
+                var type: Int32 = -1
+                if mbr_uuid_to_id(qualifier.assumingMemoryBound(to: UInt8.self), &id, &type) == 0 && (type == 0 || type == 1) {
+                    item.user = type == 0
+                    item.id = id
+                }
+                acl_free(qualifier)
+            }
+            result.append(item)
+        }
+        return result
+    }
+    #else
+    /// Linux: POSIX ACL sa len zistí (xattr system.posix_acl_access); jeho prítomnosť je jeden „neznámy“ záznam.
+    static func defaultACL(_ path: String, follow: Bool) -> [ACLEntry]? {
+        typealias GetXattr = @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>, UnsafeMutableRawPointer?, Int) -> Int
+        guard let symbol = dlsym(dlopen(nil, RTLD_NOW), follow ? "getxattr" : "lgetxattr") else { return nil }
+        if unsafeBitCast(symbol, to: GetXattr.self)(path, "system.posix_acl_access", nil, 0) >= 0 {
+            return [ACLEntry(allow: true, inheritOnly: false, rights: aclDangerous, user: nil, id: 0)]
+        }
+        return errno == ENODATA || errno == ENOTSUP || errno == EOPNOTSUPP ? [] : nil
+    }
+    #endif
+
+    /// Pustí ACL zapisovať aj niekoho iného? Skupine admin sa dôveruje len tam, kde už teraz: pri priečinku roota alebo mojom.
+    /// Linux: ACL spolu so zápisom pre skupinu (maska ACL) ruší aj výnimku pre súkromnú skupinu a priečinok roota.
+    private static func aclProblem(_ path: String, _ info: stat, _ me: uid_t, follow: Bool = true) -> (unsafe: Bool, unreadable: Bool) {
+        #if !os(macOS)
+        if !follow || info.st_mode & 0o020 == 0 { return (false, false) }
+        #endif
+        guard let entries = aclReader(path, follow) else { return (false, true) }
+        let adminOK = (info.st_mode & S_IFMT) != S_IFREG && (info.st_uid == 0 || info.st_uid == me)
+        return (aclAllowsOthers(entries, me, adminOK: adminOK), false)
+    }
+
     private static func dirProblem(_ folder: String, _ me: uid_t, strict: Bool) -> String? {
         guard let info = statOf(folder), (info.st_mode & S_IFMT) == S_IFDIR else { return L("súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)") }
         if info.st_uid != 0 && info.st_uid != me { return L("\(folder) nepatrí vám ani rootovi.") }
         if info.st_mode & 0o002 != 0 && (strict || !(info.st_mode & 0o1000 != 0 && info.st_uid == 0)) { return L("Priečinok \(folder) je zapisovateľný pre skupinu alebo ostatných.") }
         if !groupWriteOK(info, me) { return L("Priečinok \(folder) je zapisovateľný pre skupinu alebo ostatných.") }
+        let acl = aclProblem(folder, info, me)
+        if acl.unreadable { return L("súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)") }
+        if acl.unsafe { return L("Priečinok \(folder) je zapisovateľný pre skupinu alebo ostatných.") }
         return nil
     }
 
@@ -189,6 +277,10 @@ enum ToolPaths {
                 if count > hops { return (fail, candidate) }
                 if let problem = dirProblem(resolved, me, strict: true) { return (problem, candidate) }
                 if info.st_uid != 0 && info.st_uid != me { return (L("\(candidate) nepatrí vám ani rootovi."), candidate) }
+                let acl = aclProblem(candidate, info, me, follow: false)
+                if acl.unreadable { return (fail, candidate) }
+                if acl.unsafe { return (L("Súbor \(candidate) je zapisovateľný pre skupinu alebo ostatných."), candidate) }
+                if noOwnerDetector(resolved) { return (noOwnerReason(), candidate) }
                 guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: candidate) else { return (fail, candidate) }
                 if isAbsolute(target) { resolved = "/" }
                 stack.append(contentsOf: splitBytes(target, 0x2F).reversed())
@@ -213,6 +305,9 @@ enum ToolPaths {
         if info.st_mode & 0o002 != 0 || (info.st_mode & 0o020 != 0 && !(info.st_uid == me && privateGroup(info.st_gid, me))) {
             return L("Súbor \(file) je zapisovateľný pre skupinu alebo ostatných.")
         }
+        let acl = aclProblem(file, info, me)
+        if acl.unreadable { return fail }
+        if acl.unsafe { return L("Súbor \(file) je zapisovateľný pre skupinu alebo ostatných.") }
         return nil
     }
 
@@ -226,6 +321,8 @@ enum ToolPaths {
         "cifs", "smb3", "smbfs", "nfs", "nfs4", "9p", "afpfs", "webdav", "davfs", "fuse.davfs2", "ceph", "glusterfs", "lustre", "afs",
         "fuse.sshfs", "fusefs", "macfuse", "fuse.rclone", "fuse.gvfsd-fuse", "virtiofs", "vboxsf", "fuse.vmhgfs-fuse", "prl_fs",
     ]
+
+    static func noOwnerReason() -> String { L("Disk bez vlastníkov súborov alebo sieťový disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.") }
 
     static func defaultNoOwner(_ real: String) -> Bool {
         #if os(macOS)
@@ -271,7 +368,7 @@ enum ToolPaths {
         guard (target.st_mode & S_IFMT) == S_IFREG else { return notFile }
         guard accepted.contains(baseName(path)) else { return L("názov súboru nezodpovedá programu") }
         guard access(path, X_OK) == 0 else { return L("súbor nie je spustiteľný") }
-        if noOwnerDetector(resolved) { return L("Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.") }
+        if noOwnerDetector(resolved) { return noOwnerReason() }
         return trustProblem(path, uid: uid)
     }
 
