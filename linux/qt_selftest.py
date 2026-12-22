@@ -80,7 +80,7 @@ def wait(condition, timeout=30.0) -> bool:
 
 def idle(window) -> bool:
     return (not window.left.loading and not window.right.loading and not window.transfers.busy
-            and not window.transfers.queue and window.pending == 0)
+            and not window.transfers.queue and window.pending == 0 and not window.deletions.active)
 
 
 def select(pane, names) -> None:
@@ -742,7 +742,253 @@ check(rc.Servers.port(host) is None and rc.Servers.key(host) is None, "pripojeni
 # Kôš: zmazané položky sú v ňom, vysypanie ich odstráni natrvalo
 check(window.trash_count() > 0, f"v koši sú zmazané položky ({window.trash_count()})")
 window.empty_trash()
+wait(lambda: not window.deletions.active)
 check(window.trash_count() == 0 and not any((base / "data" / "Trash" / "info").iterdir()), "vysypanie koša")
+
+# --- Mazanie na pozadí: okno priebehu, Zastaviť, Skryť, otázka po neúspechu, ukončenie, duplicity -------------------------
+# Kôš sa tu nepoužíva: presun doň nahrádza pomalý presun do priečinka testu.
+from PySide6.QtCore import Qt  # noqa: E402
+
+del_base = base / "mazanie"
+del_bin = del_base / "bin"
+del_bin.mkdir(parents=True)
+_real_to_trash = rc.move_to_trash_one
+del_calls: list = []
+del_delay = [0.0]
+
+
+def fake_to_trash(path):
+    del_calls.append(path)
+    time.sleep(del_delay[0])
+    if "locked" in os.path.basename(path):
+        return False
+    os.replace(path, del_bin / f"{len(del_calls)}-{time.monotonic_ns()}")
+    return True
+
+
+def made_up(name, count, prefix="photo"):
+    folder = del_base / name
+    folder.mkdir(parents=True, exist_ok=True)
+    files = [str(folder / f"{prefix} {i:03}.jpg") for i in range(count)]
+    for file in files:
+        Path(file).write_bytes(b"x")
+    return folder, files
+
+
+def del_idle():
+    return not window.deletions.active
+
+
+def progress_windows(parent=None):
+    return [w for w in (parent or window).findChildren(rc.DeleteProgressDialog) if w.isVisible()]
+
+
+rc.move_to_trash_one = fake_to_trash
+_slow, slow_files = made_up("invoices", 30)
+_other, _ = made_up("notes", 2, "note")
+window.set_active(window.left)
+window.left.navigate(str(_slow))
+wait(lambda: idle(window) and len(window.left.model.rows) == 31)
+window.left.table.selectAll()
+del_delay[0] = 0.1
+_ticks: list = []
+_tick = QTimer()
+_tick.timeout.connect(lambda: _ticks.append(1))
+_tick.start(50)
+answers["box"], answers["shown"] = rc.T("Zmazať"), []
+_began = time.monotonic()
+window.delete()
+answers["box"] = None
+check(time.monotonic() - _began < 0.5 and window.deletions.active and not progress_windows(),
+      "mazanie: volanie nečaká na koniec a okno priebehu ešte nie je")
+check(window.deletions.affects(str(_slow)) and not window.deletions.affects(str(_other)), "mazanie: dotknutý je len priečinok, v ktorom sa maže")
+check(not window.deletions.trash([slow_files[-1]]) and not window.deletions.trash([str(_slow)]),
+      "mazanie: tá istá cesta ani priečinok nad ňou sa nezačne mazať druhýkrát")
+check(wait(lambda: progress_windows(), 3), "mazanie: po pol sekunde sa ukáže nemodálne okno priebehu")
+progress = progress_windows()[0]
+check(not progress.isModal() and progress.bar.maximum() == 30 and progress.count.text() and window.transfers.delete_note.isVisible(),
+      f"mazanie: počet v okne a priebeh v stavovom riadku ({progress.count.text()})")
+check(len(_ticks) >= 5, f"mazanie: slučka udalostí beží ({len(_ticks)} tikov)")
+check(len(window.left.model.rows) == 31, "mazanie: panel sa počas mazania po každom súbore neobnovuje")
+window.left.navigate(str(_other))
+check(wait(lambda: not window.left.loading and any(e.name == "note 001.jpg" for e in window.left.model.rows), 10),
+      "mazanie: počas mazania sa dá otvoriť iný priečinok")
+progress.hide_button.click()
+wait(lambda: False, 0.3)
+check(not progress.isVisible() and window.deletions.active and window.transfers.delete_note.isVisible(), "mazanie: Skryť okno, priebeh ostáva")
+window.transfers.delete_note.click()
+progress.reject()   # Esc
+check(not progress.isVisible() and not window.deletions.jobs[0].cancel_event.is_set(), "mazanie: Esc nezastaví, len skryje")
+window.transfers.delete_note.click()
+progress.close()    # krížik
+check(not progress.isVisible() and not window.deletions.jobs[0].cancel_event.is_set(), "mazanie: krížik nezastaví, len skryje")
+window.transfers.delete_note.click()
+progress.stop_button.click()
+check(wait(del_idle, 10), "mazanie: Zastaviť mazanie ukončí")
+_tick.stop()
+_left = sum(os.path.exists(f) for f in slow_files)
+_done = 30 - _left
+check(_left > 0 and len(del_calls) == _done, f"mazanie: po Zastaviť sa ďalšie položky neskúšali ({_done} z 30)")
+check(window.transfers.label.text() == rc.T("Zastavené. Presunuté do Koša: %d z %d") % (_done, 30)
+      and progress.title.text() == window.transfers.label.text() and progress.hide_button.text() == rc.T("Zavrieť"),
+      f"mazanie: výsledok povie, koľko sa presunulo ({window.transfers.label.text()})")
+check(not any(rc.T("Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?") in t for t in answers["shown"]),
+      "mazanie: nespracované sa neponúkajú na zmazanie natrvalo")
+check(window.left.path == str(_other), "mazanie: po skončení sa panel nevracia späť")
+progress.close()
+
+# Jediný priečinok: neurčitý priebeh; rýchle mazanie okno vôbec neukáže
+_one, _ = made_up("single", 3)
+del_delay[0] = 1.0
+window.deletions.trash([str(_one)])
+check(wait(lambda: progress_windows(), 3) and progress_windows()[0].bar.maximum() == 0, "mazanie: jediný priečinok má neurčitý priebeh")
+wait(del_idle, 10)
+del_delay[0] = 0.0
+_quick, quick_files = made_up("quick", 3)
+window.deletions.trash(quick_files)
+wait(del_idle, 10)
+check(not any(map(os.path.exists, quick_files)) and not progress_windows()
+      and window.transfers.label.text() == rc.T("Presunuté do Koša: %d") % 3, "mazanie: krátke prebehne bez okna")
+
+# Neúspešné: jedna otázka, predvolené je Zrušiť; natrvalo len po potvrdení, odkaz sa nesleduje, zmenené sa nezmaže
+_mixed, mixed_files = made_up("mixed", 3)
+_locked = [str(_mixed / "locked a"), str(_mixed / "locked b.jpg")]
+(_mixed / "locked a").mkdir()
+Path(_locked[1]).write_bytes(b"x")
+_safe, safe_files = made_up("target", 2)
+if not WIN:
+    os.symlink(_safe, _mixed / "locked a" / "shortcut")
+_boxes: list = []
+_patched_exec = QMessageBox.exec
+_press = ["cancel"]
+_replace = [False]
+
+
+def del_box_exec(self):
+    _boxes.append((self.text(), self.defaultButton().text() if self.defaultButton() else "", [b.text() for b in self.buttons()]))
+    if _replace[0]:   # kým je otázka otvorená, súbor nahradí priečinok s rovnakým menom
+        os.remove(_locked[1])
+        os.mkdir(_locked[1])
+        Path(_locked[1], "keep.txt").write_bytes(b"x")
+    for button in self.buttons():
+        if (self.standardButton(button) == QMessageBox.StandardButton.Cancel) == (_press[0] == "cancel"):
+            button.click()
+            break
+    return 0
+
+
+QMessageBox.exec = del_box_exec
+_results: list = []
+window.deletions.trash(mixed_files + _locked, offer_permanent=True, finished=lambda r, f: _results.append((r, f)))
+check(wait(lambda: _results, 10) and len(_boxes) == 1 and all(map(os.path.exists, _locked)) and _results[0][1] == _locked,
+      f"mazanie: neúspešné sa ponúknu jednou otázkou a bez súhlasu ostanú ({len(_boxes)})")
+check(bool(_boxes) and _boxes[0][1] not in ("", rc.T("Zmazať natrvalo")), f"mazanie: predvolené tlačidlo otázky je Zrušiť ({_boxes[:1]})")
+_press[0] = "delete"
+_replace[0] = True
+_boxes.clear()
+_results.clear()
+_warned: list = []
+_real_warn = window.warn
+window.warn = lambda title, text="": _warned.append(text)
+window.deletions.trash(_locked, offer_permanent=True, finished=lambda r, f: _results.append((r, f)))
+check(wait(lambda: _results, 10) and not os.path.exists(_locked[0]) and os.path.exists(os.path.join(_locked[1], "keep.txt"))
+      and _results[0] == ([_locked[0]], [_locked[1]]) and len(_warned) == 1,
+      f"mazanie: po potvrdení natrvalo; medzitým nahradená položka sa nezmaže ({_results})")
+check(all(map(os.path.exists, safe_files)), "mazanie: odkaz vnútri sa nesledoval, cieľ ostal")
+QMessageBox.exec = _patched_exec
+window.warn = _real_warn
+if not WIN:
+    os.symlink(_safe, _mixed / "locked link")
+    _results.clear()
+    window.deletions.trash([str(_mixed / "locked link")], offer_permanent=True, finished=lambda r, f: _results.append((r, f)))
+    check(wait(lambda: _results, 10) and not os.path.lexists(_mixed / "locked link") and all(map(os.path.exists, safe_files)),
+          "mazanie: označený odkaz sa zmaže sám, cieľ ostane")
+
+# Čo zaberá miesto a Duplicity: okno priebehu patrí oknu; po jeho zatvorení prejde pod hlavné a mazanie pokračuje
+_space, _ = made_up("space", 4)
+del_delay[0] = 0.4
+space = rc.SpaceDialog(window, str(_space))
+space.show()
+wait(lambda: space.table.rowCount() == 4, 15)
+space.table.selectAll()
+answers["box"] = "Presunúť do koša"
+space.trash()
+answers["box"] = None
+space.table.selectAll()
+check(space.deleting and not space.trash_button.isEnabled(), "čo zaberá miesto: počas mazania sa odtiaľ mazať nedá")
+check(wait(lambda: progress_windows(space), 3), "čo zaberá miesto: okno priebehu je nad týmto oknom")
+space.done(0)
+check(progress_windows() and window.deletions.active, "čo zaberá miesto: po zatvorení okna priebeh ostáva a mazanie beží")
+check(wait(del_idle, 10) and not os.listdir(_space), "čo zaberá miesto: mazanie dobehlo")
+
+_dups = del_base / "doubles"
+_dups.mkdir()
+for name in ("one.txt", "two.txt", "three.txt"):
+    (_dups / name).write_bytes(b"same made-up content")
+dialog = rc.DuplicatesDialog(window, str(_dups))
+dialog.show()
+wait(lambda: not dialog.searching and dialog.groups, 10)
+dialog.mark_all()
+_kept = [p for p in (i[0] for i in dialog.groups[0]) if p not in dialog.marked]
+answers["box"] = "Presunúť do koša"
+dialog.trash()
+answers["box"] = None
+_item = dialog.table.item(1, 0)
+check(dialog.deleting and not dialog.mark_button.isEnabled() and not dialog.trash_button.isEnabled()
+      and not _item.flags() & Qt.ItemFlag.ItemIsUserCheckable, "duplicity: počas mazania sa nedá označovať ani mazať")
+dialog.mark_all()
+dialog.trash()
+check(len(window.deletions.jobs) == 1, "duplicity: druhé mazanie z okna sa nespustí")
+dialog.done(0)
+second = rc.DuplicatesDialog(window, str(_dups))
+second.show()
+wait(lambda: not second.searching, 10)
+if second.groups:
+    second.marked = set(_kept)
+    _before = len(del_calls)
+    second.trash()
+    check(all(os.path.exists(p) for p in _kept), "duplicity: nové okno nezmaže jediný súbor, ktorý po bežiacom mazaní ostane")
+second.done(0)
+check(wait(del_idle, 10) and sorted(os.listdir(_dups)) == [os.path.basename(p) for p in _kept], "duplicity: po zatvorení okna ostal práve jeden")
+
+# Vysypávanie koša na pozadí (mimo Windowsu; nástroj systému nahrádza pomalý program)
+if not WIN:
+    _tools = rc.TRASH_TOOLS
+    rc.TRASH_TOOLS = ([sys.executable, "-c", "import time; time.sleep(20)"],)
+    (window.trash_folder() / "files" / "old notes.txt").write_bytes(b"x")
+    window.empty_trash()
+    _kept_file = made_up("while-emptying", 1)[1]
+    check(window.deletions.active and not window.deletions.trash(_kept_file) and os.path.exists(_kept_file[0]),
+          "kôš: kým sa vysypáva, nič sa doň nepresúva")
+    check(wait(lambda: progress_windows(), 3) and progress_windows()[0].bar.maximum() == 0, "kôš: vysypávanie má neurčitý priebeh")
+    _stopping = progress_windows()[0]
+    _stopping.stop_button.click()
+    check(wait(del_idle, 10) and window.trash_count() > 0, "kôš: Zastaviť ukončí vysypávanie")
+    _stopping.close()
+    rc.TRASH_TOOLS = ()
+    window.empty_trash()
+    check(wait(del_idle, 10) and window.trash_count() == 0 and window.transfers.label.text() == rc.T("Kôš je vysypaný."),
+          "kôš: vysypanie na pozadí")
+    rc.TRASH_TOOLS = _tools
+
+# Ukončenie appky počas mazania
+_quit, quit_files = made_up("quitting", 20)
+del_delay[0] = 0.2
+del_calls.clear()
+_results.clear()
+window.deletions.trash(quit_files, offer_permanent=True, finished=lambda r, f: _results.append(1))
+wait(lambda: del_calls, 5)
+_box, _wait_button = window.delete_quit_box()
+check(_box.defaultButton() is _wait_button and _box.escapeButton() is _wait_button and window.quit_work()["delete"],
+      "ukončenie počas mazania: appka sa pýta, predvolené aj Esc je Počkať")
+_job = window.deletions.jobs[0]
+window.deletions.stop_all()
+check(_job.finished and _job.stopped and len(del_calls) == _job.processed < 20 and not window.deletions.active and not progress_windows(),
+      f"ukončenie počas mazania: dokončí sa len rozrobená položka ({_job.processed} z 20)")
+wait(lambda: False, 0.3)
+check(not _results, "ukončenie počas mazania: po ňom sa už nič neotvára")
+rc.move_to_trash_one = _real_to_trash
+window.set_active(window.right)
 
 # Obľúbené
 rc.Favorites.save([])
@@ -3949,6 +4195,7 @@ check(len(dialog.marked) == 2 and dialog.trash_button.isEnabled(), "duplicity: o
 answers["box"] = "Presunúť do koša"
 dialog.trash()
 answers["box"] = None
+wait(lambda: not window.deletions.active)
 check(any(b.text() == rc.T("Prepísať a zmazať…") for b in dialog.trash_box.buttons()) == rc.shred_offered(),
       "duplicity: potvrdenie ponúka aj Prepísať a zmazať")
 check(not dialog.groups and dialog.trashed and sum(1 for p in (dup / "x.bin", dup / "pod" / "y.bin") if p.exists()) == 1

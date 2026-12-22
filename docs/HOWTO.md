@@ -718,6 +718,7 @@ Everything applies to the active pane. The same actions are in the right-click m
 
 When deleting you choose **Move to Trash** (can be undone) or **Delete Permanently** (cannot).
 Some network volumes have no Trash – only permanent deletion works there.
+Deleting runs in the background and you can keep browsing; if it takes longer, a small window shows the progress, with **Stop** (items not yet processed stay) and **Hide** (the status line keeps showing the progress).
 
 ### Overwrite and Delete
 

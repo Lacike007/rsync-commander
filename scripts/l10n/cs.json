@@ -3071,5 +3071,22 @@
  "Najviac %@ položiek (teraz %@).": "Nejvýše %@ položek (nyní %@).",
  "Slovník sa nepodarilo uložiť.": "Slovník se nepodařilo uložit.",
  "Čo je slovník a kde ho vziať?": "Co je slovník a kde ho vzít?",
- "Slovník je zoznam výrazov, ktoré sa majú preložiť presne podľa vás: mená, odborné pojmy, názvy vo firme. Bežné slová doň netreba, model ich pozná.\n\nPríklady:\nGreen Valley → Green Valley (meno ostane)\nMr. Smith → pán Smith\nprinter → tlačiareň\n\nVytvoríte ho tlačidlom „Nový…“: vpíšete dvojice, alebo do tabuľky vložíte dva stĺpce skopírované z tabuľkového programu. Cez „Vybrať…“ sa dá použiť aj súbor s dvoma stĺpcami uložený ako CSV (UTF-8) alebo text s tabulátormi.\n\nÚradné výrazy si môžete vyhľadať na týchto stránkach a potrebné si prepísať:": "Slovník je seznam výrazů, které se mají přeložit přesně podle vás: jména, odborné pojmy, názvy ve firmě. Běžná slova do něj nepatří, model je zná.\n\nPříklady:\nGreen Valley → Green Valley (jméno zůstane)\nMr. Smith → pan Smith\nprinter → tiskárna\n\nVytvoříte ho tlačítkem „Nový…“: vepíšete dvojice, nebo do tabulky vložíte dva sloupce zkopírované z tabulkového programu. Přes „Vybrat…“ lze použít i soubor se dvěma sloupci uložený jako CSV (UTF-8) nebo jako text s tabulátory.\n\nÚřední výrazy si můžete vyhledat na těchto stránkách a potřebné si opsat:"
+ "Slovník je zoznam výrazov, ktoré sa majú preložiť presne podľa vás: mená, odborné pojmy, názvy vo firme. Bežné slová doň netreba, model ich pozná.\n\nPríklady:\nGreen Valley → Green Valley (meno ostane)\nMr. Smith → pán Smith\nprinter → tlačiareň\n\nVytvoríte ho tlačidlom „Nový…“: vpíšete dvojice, alebo do tabuľky vložíte dva stĺpce skopírované z tabuľkového programu. Cez „Vybrať…“ sa dá použiť aj súbor s dvoma stĺpcami uložený ako CSV (UTF-8) alebo text s tabulátormi.\n\nÚradné výrazy si môžete vyhľadať na týchto stránkach a potrebné si prepísať:": "Slovník je seznam výrazů, které se mají přeložit přesně podle vás: jména, odborné pojmy, názvy ve firmě. Běžná slova do něj nepatří, model je zná.\n\nPříklady:\nGreen Valley → Green Valley (jméno zůstane)\nMr. Smith → pan Smith\nprinter → tiskárna\n\nVytvoříte ho tlačítkem „Nový…“: vepíšete dvojice, nebo do tabulky vložíte dva sloupce zkopírované z tabulkového programu. Přes „Vybrat…“ lze použít i soubor se dvěma sloupci uložený jako CSV (UTF-8) nebo jako text s tabulátory.\n\nÚřední výrazy si můžete vyhledat na těchto stránkách a potřebné si opsat:",
+ "Presúvam do Koša…": "Přesouvám do Koše…",
+ "Mažem natrvalo…": "Mažu natrvalo…",
+ "Vysypávam kôš…": "Vysypávám koš…",
+ "Vysypávanie koša sa zastavilo – časť položiek v ňom ostala.": "Vysypávání koše se zastavilo – část položek v něm zůstala.",
+ "Zastavené. Presunuté do Koša: %@ z %@": "Zastaveno. Přesunuto do Koše: %@ z %@",
+ "Zastavené. Zmazané natrvalo: %@ z %@": "Zastaveno. Smazáno natrvalo: %@ z %@",
+ "Mazanie": "Mazání",
+ "Skryť": "Skrýt",
+ "Zastavujem po tejto položke…": "Zastavuji po této položce…",
+ "Kôš sa práve vysypáva. Počkajte, kým to skončí.": "Koš se právě vysypává. Počkejte, až to skončí.",
+ "Tieto položky sa už mažú.": "Tyto položky se už mažou.",
+ "Položky, ktoré sa už mažú, sa vynechali: %@": "Vynechány položky, které se už mažou: %@",
+ "Ešte beží iné mazanie do Koša. Počkajte, kým skončí.": "Ještě probíhá mazání do Koše. Počkejte, až skončí.",
+ "Mazanie ešte beží": "Mazání ještě běží",
+ "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Pokud appku ukončíte teď, dokončí se už jen právě zpracovávaná položka a ostatní zůstanou na místě.",
+ "Zastaviť a ukončiť": "Zastavit a ukončit",
+ "Počkajte, kým skončí mazanie.": "Počkejte, až skončí mazání."
 }

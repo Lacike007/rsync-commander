@@ -5387,6 +5387,11 @@ if (modeFlag("--watch-selftest") != nil) {
     print(failed == 0 ? "all passed" : "failed")
     exit(failed == 0 ? 0 : 1)
 }
+// Mazanie na pozadí: okno priebehu, Zastaviť, otázka po neúspechu, ukončenie, duplicity: --delete-selftest
+if modeFlag("--delete-selftest") != nil {
+    pinSlovakForSelfTest()
+    exit(DeletionsTests.run())
+}
 #endif
 
 // Šifrovaný export obľúbených: tam a späť, zlé heslo, zmenený súbor, kontrola cudzích položiek. --favorites-selftest

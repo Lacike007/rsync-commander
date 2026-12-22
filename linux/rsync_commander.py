@@ -2576,6 +2576,26 @@ EN = {
     "Stiahnuť (%s)": "Download (%s)",
     "Najprv nainštalujte Ollamu.": "Install Ollama first.",
     "Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": "The smallest model. It is not in the official Ollama library, so the app does not download it; if you have it, the app uses it.",
+    "Presúvam do Koša…": "Moving to Trash…",
+    "Mažem natrvalo…": "Deleting permanently…",
+    "Vysypávam kôš…": "Emptying the trash…",
+    "Vysypávanie koša sa zastavilo – časť položiek v ňom ostala.": "Emptying the trash was stopped – some items are still in it.",
+    "Zastavené. Presunuté do Koša: %d z %d": "Stopped. Moved to Trash: %d of %d",
+    "Zastavené. Zmazané natrvalo: %d z %d": "Stopped. Deleted permanently: %d of %d",
+    "Presunuté do Koša: %d": "Moved to Trash: %d",
+    "Zmazané natrvalo: %d": "Permanently deleted: %d",
+    "Mazanie": "Deleting",
+    "Skryť": "Hide",
+    "%d z %d": "%d of %d",
+    "Zastavujem po tejto položke…": "Stopping after this item…",
+    "Kôš sa práve vysypáva. Počkajte, kým to skončí.": "The trash is being emptied. Wait until it finishes.",
+    "Tieto položky sa už mažú.": "These items are already being deleted.",
+    "Položky, ktoré sa už mažú, sa vynechali: %d": "Skipped items that are already being deleted: %d",
+    "Ešte beží iné mazanie do Koša. Počkajte, kým skončí.": "Items are still being moved to Trash. Wait until that finishes.",
+    "Mazanie ešte beží": "Deleting is still running",
+    "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "If you quit now, only the item being processed is finished and the rest stay where they are.",
+    "Zastaviť a ukončiť": "Stop and Quit",
+    "Počkajte, kým skončí mazanie.": "Wait until deleting finishes.",
 }
 
 
@@ -7536,8 +7556,21 @@ class Pane(QWidget):
     def _folder_changed(self, _path: str) -> None:
         # Zmeny prichádzajú v dávkach (kopírovanie, rozbaľovanie): obnoví sa raz po krátkej pauze, a veľký priečinok,
         # ktorého výpis trvá dlho, primerane redšie.
+        if self._deleting_here():
+            return   # pri mazaní by sa panel obnovoval po každom súbore; obnoví sa raz na konci
         if not self.watch_timer.isActive():
             self.watch_timer.start(int(min(5000, max(400, self.watch_cost * 4))))
+
+    def _deleting_here(self) -> bool:
+        deletions = getattr(self.window_ref, "deletions", None)
+        return deletions is not None and bool(deletions.entries) and self.plain and bool(self.path) and deletions.affects(self.path)
+
+    def after_deletion(self) -> None:
+        """Po skončení mazania: jedno tiché obnovenie tam, kde panel práve je (bez presunu a bez prevzatia klávesnice)."""
+        if self.watched and self.path == self.watched:
+            self._auto_refresh()
+        else:
+            self.reload()
 
     def _mount_now(self, path: str) -> str:
         """Prípojný bod (vo Windowse koreň disku), na ktorom leží lokálna cesta alebo archív."""
@@ -7632,7 +7665,7 @@ class Pane(QWidget):
         """Tiché obnovenie po zmene v priečinku: označenie, kurzor aj posun zoznamu ostanú, kde boli."""
         if self._check_gone():
             return
-        if not self.plain or self.path != self.watched:
+        if not self.plain or self.path != self.watched or self._deleting_here():
             return
         busy = (self.loading or self.process is not None or QApplication.mouseButtons() != Qt.MouseButton.NoButton
                 or self.table.state() == QAbstractItemView.State.EditingState)
@@ -11862,6 +11895,7 @@ class Transfers(QWidget):
         self.jobs: list[Job] = []
         self.shred_tasks: list[ShredTask] = []
         self.media_tasks: list[MediaTask] = []
+        self.delete_jobs = lambda: []   # bežiace mazania na pozadí (MainWindow ich napojí); nie sú v zozname Prenosy
         self.queue: list[Job] = []
         self.active: list[Job] = []
         # Prenos, ktorého priebeh ukazuje riadok pod panelmi a výstup výpis.
@@ -11917,6 +11951,12 @@ class Transfers(QWidget):
         row.addWidget(self.picker)
         row.addWidget(self.label, 1)
         row.addWidget(self.progress)
+        # Priebeh mazania na pozadí; klik znova ukáže okno s priebehom (MainWindow ho napojí).
+        self.delete_note = QToolButton()
+        self.delete_note.setAutoRaise(True)
+        self.delete_note.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.delete_note.hide()
+        row.addWidget(self.delete_note)
         row.addWidget(self.pause_button)
         row.addWidget(self.cancel_button)
         # Budík: ukáže sa, len keď je niečo naplánované; klik ukáže naplánované prenosy (MainWindow ho napojí).
@@ -11960,7 +12000,7 @@ class Transfers(QWidget):
         """Bežiace úlohy mimo prenosov (médiá, rýchle akcie, prepisovanie), ktoré pracujú na disku s týmto koreňom."""
         if mounts is None:
             mounts = [] if ON_WINDOWS else system_mounts()
-        return [t for t in self.tasks if task_touches(t, root, mounts)]
+        return [t for t in (*self.tasks, *self.delete_jobs()) if task_touches(t, root, mounts)]
 
     def add_media(self, task: MediaTask) -> None:
         self.media_tasks.append(task)
@@ -18505,6 +18545,523 @@ class SpaceUsage:
         return sum(i[1] for i in items), items
 
 
+# MARK: - Mazanie na pozadí (kôš, natrvalo, vysypanie koša) -------------------------------------------
+
+DELETE_WINDOW_DELAY = 0.5     # okno priebehu sa ukáže, až keď mazanie trvá dlhšie (s)
+DELETE_TICK_MS = 100          # okno sa obnovuje najviac 10-krát za sekundu, aj pri 50 000 položkách
+DELETE_QUIT_WAIT = 5.0        # pri ukončení sa na práve spracúvanú položku čaká v okne; potom ju vlákno dokončí bez okna
+ACTIVE_DELETIONS: set = set()
+
+
+def move_to_trash_one(path: str) -> bool:
+    """Jedna položka do koša systému. Windows: keby sa do Koša nezmestila, Qt presun odmietne (nikdy ju potichu nezmaže)."""
+    return QFile.moveToTrash(path)
+
+
+@contextlib.contextmanager
+def com_apartment():
+    """Windows: Kôš ide cez COM (IFileOperation), vlákno s mazaním si ho preto pripraví ako STA a po sebe uvoľní."""
+    result = -1
+    if ON_WINDOWS:
+        try:
+            import ctypes
+            result = ctypes.windll.ole32.CoInitializeEx(None, 0x2 | 0x4)   # APARTMENTTHREADED | DISABLE_OLE1DDE
+        except (OSError, AttributeError):
+            pass
+    try:
+        yield
+    finally:
+        if result >= 0:
+            ctypes.windll.ole32.CoUninitialize()
+
+
+def item_identity(path: str) -> tuple | None:
+    """Zariadenie, číslo položky a druh bez sledovania odkazov (aj spojení Windows); None = položka tam nie je."""
+    try:
+        info = os.lstat(path)
+    except (OSError, ValueError):
+        return None
+    return info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode), getattr(info, "st_reparse_tag", 0)
+
+
+def deletion_key(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def key_chain(key: str):
+    """Cesta a všetky jej nadradené priečinky."""
+    while True:
+        yield key
+        parent = os.path.dirname(key)
+        if parent == key:
+            return
+        key = parent
+
+
+class DeleteJob:
+    """Jedno mazanie vo vlastnom vlákne. Zoznam ciest sa po potvrdení nemení. Vlákno nesiaha na okná ani neposiela signály:
+    mení len tieto obyčajné premenné a okno si ich číta časovačom."""
+
+    def __init__(self, kind: str, paths: list[str], identities: dict | None = None) -> None:
+        self.kind = kind   # "trash", "permanent", "empty"
+        self.paths = list(paths)
+        self.identities = dict(identities) if identities is not None else None
+        self.total = len(self.paths)
+        self.processed = 0
+        self.current = ""
+        self.succeeded: list[str] = []
+        self.failed: list[tuple[str, str]] = []   # (cesta, chyba); len položky, ktoré sa naozaj skúšali
+        self.stopped = False       # zastavené skôr, než sa spracovalo všetko
+        self.cancel_event = threading.Event()
+        self.finished = False
+        self.trash_folder: Path | None = None   # len "empty" mimo Windows
+        self.left_in_trash = 0
+        self.thread: threading.Thread | None = None
+        self.folders = sorted({os.path.dirname(os.path.abspath(p)) for p in self.paths})   # vysunutie disku s nimi počká
+        self.real_folders: list[str] = []   # skutočné cesty; zisťujú sa vo vlákne úlohy
+
+    @property
+    def active(self) -> bool:
+        return not self.finished
+
+    def cancel(self) -> None:
+        self.cancel_event.set()
+
+    def start(self) -> None:
+        ACTIVE_DELETIONS.add(self)
+        # Nie „daemon“: aj pri ukončení appky sa rozrobená položka dokončí (ďalšia sa už nezačne).
+        self.thread = threading.Thread(target=self.run, daemon=False)
+        self.thread.start()
+
+    def run(self) -> None:
+        try:
+            self.real_folders = real_folders(self.folders)
+            with com_apartment():
+                {"trash": self._trash, "permanent": self._permanent, "empty": self._empty}[self.kind]()
+        except Exception as error:  # noqa: BLE001 – chyba vlákna sa ukáže, nikdy nevyzerá ako úspech
+            self.failed.append((self.current, f"{type(error).__name__}: {error}"))
+        finally:
+            self.finished = True
+            ACTIVE_DELETIONS.discard(self)
+
+    def _trash(self) -> None:
+        if self.identities is None:
+            self.identities = {path: item_identity(path) for path in self.paths}
+        for path in self.paths:
+            if self.cancel_event.is_set():
+                self.stopped = True
+                return
+            self.current = path
+            try:
+                if move_to_trash_one(path):
+                    self.succeeded.append(path)
+                else:
+                    self.failed.append((path, ""))
+            except (OSError, ValueError) as error:
+                self.failed.append((path, str(error)))
+            self.processed += 1
+
+    def _permanent(self) -> None:
+        """Rovnaké pravidlá ako „Prepísať a zmazať“ bez prepisovania (rsc_shred): odkaz a spojenie sa zmaže samo, do iného
+        disku sa nevstupuje, každá položka sa tesne pred zmazaním overí."""
+        companions: set[str] = set()
+        for path in self.paths:
+            if self.cancel_event.is_set():
+                self.stopped = True
+                return
+            self.current = path
+            now = item_identity(path)
+            if now is None and path in companions:
+                self.succeeded.append(path)   # „._meno“ zmizlo spolu so svojím súborom
+            elif now is None or (self.identities is not None and self.identities.get(path) != now):
+                self.failed.append((path, T("medzitým sa zmenil, nezmazaný")))
+            elif stat.S_ISLNK(now[2]):
+                # Zmaže sa len odkaz sám, nech ukazuje kamkoľvek (aj na celý disk či domovský priečinok).
+                try:
+                    os.unlink(path)
+                    self.succeeded.append(path)
+                except OSError as error:
+                    self.failed.append((path, error.strerror or str(error)))
+            else:
+                plan = rsc_shred.plan([path])
+                companions.update(plan.companions)
+                errors = list(plan.problems)
+                for item in plan.items:
+                    # Zastaviť platí aj vnútri veľkého priečinka (po súbore): čo sa nezmazalo, ostane.
+                    if self.cancel_event.is_set():
+                        self.stopped = True
+                        return
+                    self.current = item.path
+                    errors += rsc_shred.run(rsc_shred.Plan(items=[item]), overwrite=False)[0]
+                if errors:
+                    self.failed.append((path, "; ".join(errors[:3])))
+                else:
+                    self.succeeded.append(path)
+            self.processed += 1
+
+    def _empty(self) -> None:
+        if ON_WINDOWS:
+            # Kôš Windowsu: bez ďalšej otázky systému (už sme sa opýtali), bez okna s priebehom a bez zvuku.
+            if not windows_empty_recycle_bin():
+                self.failed.append(("", ""))
+            self.left_in_trash = windows_recycle_bin_count()
+            return
+        folder = self.trash_folder
+        errors: list[str] = []
+        # Nástroj systému vysype kôš tak, že o tom vie aj Dolphin a plocha; bez neho to spravíme sami.
+        for tool in TRASH_TOOLS:
+            if shutil.which(tool[0]):
+                try:
+                    process = subprocess.Popen(tool, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # console-ok: not on Windows (Linux trash tools)
+                    deadline = time.monotonic() + 300
+                    while process.poll() is None:
+                        if self.cancel_event.wait(0.05) or time.monotonic() > deadline:
+                            process.terminate()
+                            try:
+                                process.wait(5)
+                            except subprocess.TimeoutExpired:
+                                process.kill()
+                                process.wait()
+                            break
+                except OSError as error:
+                    errors.append(str(error))
+                break
+
+        def names(part: str) -> list[str]:
+            try:
+                return os.listdir(folder / part)
+            except OSError:
+                return []
+        for part in ("files", "info"):
+            for name in names(part):
+                if self.cancel_event.is_set():
+                    break
+                self.current = name
+                target = folder / part / name
+                try:
+                    if target.is_dir() and not target.is_symlink():
+                        shutil.rmtree(target)
+                    else:
+                        target.unlink()
+                except OSError as error:
+                    errors.append(f"{name}: {error}")
+        self.left_in_trash = len(names("files"))
+        if self.cancel_event.is_set():
+            self.stopped = bool(self.left_in_trash)
+            return
+        try:
+            (folder / "directorysizes").unlink()
+        except OSError:
+            pass
+        if self.left_in_trash:
+            self.failed.extend(("", text) for text in errors or [""])
+
+
+def delete_title(kind: str) -> str:
+    return T("Presúvam do Koša…") if kind == "trash" else T("Mažem natrvalo…") if kind == "permanent" else T("Vysypávam kôš…")
+
+
+def delete_result_text(job: DeleteJob) -> str:
+    done = len(job.succeeded)
+    if job.kind == "empty":
+        if job.stopped:
+            return T("Vysypávanie koša sa zastavilo – časť položiek v ňom ostala.")
+        return "" if job.failed or job.left_in_trash else T("Kôš je vysypaný.")
+    if job.stopped:
+        return (T("Zastavené. Presunuté do Koša: %d z %d") if job.kind == "trash" else T("Zastavené. Zmazané natrvalo: %d z %d")) % (done, job.total)
+    return (T("Presunuté do Koša: %d") if job.kind == "trash" else T("Zmazané natrvalo: %d")) % done
+
+
+class DeleteProgressDialog(QDialog):
+    """Nemodálne okno priebehu. Skryť, krížik aj Esc okno len skryjú; mazanie zastaví iba tlačidlo Zastaviť."""
+
+    def __init__(self, parent: QWidget, job: DeleteJob) -> None:
+        super().__init__(parent)
+        self.job = job
+        self.done_showing = False
+        self.setWindowTitle(T("Mazanie"))
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.title = QLabel(delete_title(job.kind))
+        font = self.title.font()
+        font.setBold(True)
+        self.title.setFont(font)
+        self.count = QLabel()
+        self.name = QLabel()
+        self.name.setTextFormat(Qt.TextFormat.PlainText)
+        self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.bar = QProgressBar()
+        self.bar.setTextVisible(False)
+        self.stop_button = QPushButton(T("Zastaviť"))
+        self.stop_button.clicked.connect(self.stop)
+        if job.kind == "empty" and ON_WINDOWS:
+            self.stop_button.setEnabled(False)   # vysypanie Koša Windowsu sa v polovici zastaviť nedá
+        self.hide_button = QPushButton(T("Skryť"))
+        self.hide_button.clicked.connect(self.hide)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        for button in (self.stop_button, self.hide_button):
+            button.setAutoDefault(False)
+            buttons.addWidget(button)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        for widget in (self.title, self.count, self.name, self.bar):
+            layout.addWidget(widget)
+        layout.addLayout(buttons)
+        self.setMinimumWidth(440)
+        self.refresh()
+
+    @staticmethod
+    def counted(job: DeleteJob) -> bool:
+        """Jediný priečinok a vysypanie koša nemajú známy počet: priebeh je neurčitý, percentá sa nevymýšľajú."""
+        return job.kind != "empty" and job.total > 1
+
+    def refresh(self) -> None:
+        if self.done_showing:
+            return
+        job = self.job
+        if self.counted(job):
+            self.count.setText(T("%d z %d") % (job.processed, job.total))
+            self.bar.setRange(0, job.total)
+            self.bar.setValue(job.processed)
+        else:
+            self.count.hide()
+            self.bar.setRange(0, 0)
+        name = os.path.basename(job.current.rstrip("/\\")) or job.current
+        self.name.setText(self.name.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, max(200, self.name.width())))
+
+    def stop(self) -> None:
+        self.job.cancel()
+        self.stop_button.setEnabled(False)
+        self.title.setText(T("Zastavujem po tejto položke…"))
+
+    def show_result(self, text: str) -> None:
+        self.done_showing = True
+        self.title.setText(text)
+        for widget in (self.count, self.name, self.bar, self.stop_button):
+            widget.hide()
+        self.hide_button.setText(T("Zavrieť"))
+
+
+class Deletions(QObject):
+    """Spoločné pre panely, „Čo zaberá miesto“, duplicity a vysypanie koša: spúšťa mazania na pozadí, ukazuje priebeh,
+    po skončení raz obnoví dotknuté panely a ohlási výsledok."""
+
+    def __init__(self, window: "MainWindow") -> None:
+        super().__init__(window)
+        self.window_ = window
+        self.entries: list[dict] = []
+        self.pending_callbacks = 0
+        self.timer = QTimer(self)
+        self.timer.setInterval(DELETE_TICK_MS)
+        self.timer.timeout.connect(self._tick)
+
+    @property
+    def jobs(self) -> list[DeleteJob]:
+        return [e["job"] for e in self.entries]
+
+    @property
+    def active(self) -> bool:
+        return bool(self.entries) or self.pending_callbacks > 0
+
+    def _busy(self) -> tuple[set, set]:
+        keys, parents = set(), set()
+        for job in self.jobs:
+            for path in job.paths:
+                key = deletion_key(path)
+                keys.add(key)
+                parents.update(list(key_chain(key))[1:])
+        return keys, parents
+
+    def is_busy(self, path: str, busy: tuple[set, set] | None = None) -> bool:
+        """Spracúva sa táto cesta, priečinok nad ňou alebo niečo v nej?"""
+        keys, parents = busy or self._busy()
+        key = deletion_key(path)
+        return key in parents or any(part in keys for part in key_chain(key))
+
+    def affects(self, folder: str) -> bool:
+        """Mení sa obsah tohto priečinka bežiacim mazaním? Panel sa vtedy sám neobnovuje; obnoví sa raz na konci."""
+        key = deletion_key(folder)
+        return any(self._touches(job, key) for job in self.jobs)
+
+    def _touches(self, job: DeleteJob, key: str) -> bool:
+        if job.kind == "empty":
+            return job.trash_folder is not None and deletion_key(str(job.trash_folder)) in key_chain(key)
+        cached = getattr(job, "keys", None)
+        if cached is None:
+            cached = job.keys = ({deletion_key(p) for p in job.paths}, {os.path.dirname(deletion_key(p)) for p in job.paths})
+        keys, parents = cached
+        return key in parents or any(part in keys for part in key_chain(key))
+
+    def _emptying(self) -> bool:
+        return any(job.kind == "empty" for job in self.jobs)
+
+    def trash(self, paths: list[str], host: QWidget | None = None, offer_permanent: bool = False, finished=None) -> bool:
+        """Presun do koša. Po skončení sa pri `offer_permanent` raz spýta na zmazanie neúspešných natrvalo.
+        `finished(zmazané, neúspešné)` sa zavolá úplne na konci. False = nič sa nespustilo."""
+        host = host or self.window_
+        # Kým sa kôš vysypáva, nič sa doň nepresúva (vysypalo by sa to hneď tiež).
+        if self._emptying():
+            QMessageBox.warning(host, T("Mazanie"), T("Kôš sa práve vysypáva. Počkajte, kým to skončí."))
+            return False
+        free = self._free(paths, host)
+        if not free:
+            return False
+        self._start(DeleteJob("trash", free), host, lambda job: self._after_trash(job, host, offer_permanent, finished))
+        return True
+
+    def _free(self, paths: list[str], host: QWidget) -> list[str]:
+        """Bez ciest, ktoré práve spracúva iné mazanie."""
+        busy = self._busy()
+        free = [p for p in dict.fromkeys(paths) if not self.is_busy(p, busy)]
+        if not free:
+            QMessageBox.warning(host, T("Mazanie"), T("Tieto položky sa už mažú."))
+        elif len(free) < len(dict.fromkeys(paths)):
+            self.window_.status(T("Položky, ktoré sa už mažú, sa vynechali: %d") % (len(dict.fromkeys(paths)) - len(free)))
+        return free
+
+    def empty(self) -> bool:
+        if any(job.kind == "trash" for job in self.jobs) or self._emptying():
+            self.window_.warn(T("Mazanie"), T("Ešte beží iné mazanie do Koša. Počkajte, kým skončí."))
+            return False
+        job = DeleteJob("empty", [])
+        if not ON_WINDOWS:
+            job.trash_folder = self.window_.trash_folder()
+        self._start(job, self.window_, self._after_empty)
+        return True
+
+    def _after_empty(self, job: DeleteJob) -> None:
+        if (job.failed or job.left_in_trash) and not job.stopped:
+            self.window_.warn(T("Nepodarilo sa"), "\n".join(text for _path, text in job.failed if text)[:800])
+
+    def _after_trash(self, job: DeleteJob, host: QWidget, offer_permanent: bool, finished) -> None:
+        def report(removed: list[str], failed: list[str]) -> None:
+            if finished is not None:
+                finished(removed, failed)
+        failed = [path for path, _text in job.failed]
+        if not offer_permanent or not failed:
+            report(job.succeeded, failed)
+            return
+        # Napr. na disku bez koša (USB kľúč, sieťový disk): natrvalo len po ďalšom potvrdení.
+        names = "\n".join("• " + os.path.basename(p) for p in failed[:8]) + ("\n…" if len(failed) > 8 else "")
+        box = QMessageBox(QMessageBox.Icon.Warning, T("Kôš nie je k dispozícii"),
+                          T("Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?") + "\n\n" + names,
+                          parent=host if host.isVisible() else self.window_)
+        go = box.addButton(T("Zmazať natrvalo"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        free = self._free(failed, self.window_) if box.clickedButton() is go else []
+        if not free:
+            report(job.succeeded, failed)
+            return
+
+        def after(second: DeleteJob) -> None:
+            if second.failed:
+                self.window_.warn(T("Nepodarilo sa"), "\n".join(f"{os.path.basename(p)}: {text}" for p, text in second.failed)[:800])
+            report(job.succeeded + second.succeeded, [p for p in failed if p not in set(second.succeeded)])
+        self._start(DeleteJob("permanent", free, job.identities), self.window_, after)
+
+    def _start(self, job: DeleteJob, host: QWidget, callback) -> None:
+        self.entries.append({"job": job, "host": host, "callback": callback, "window": None, "started": time.monotonic()})
+        job.start()
+        self.timer.start()
+
+    def _tick(self) -> None:
+        now = time.monotonic()
+        for entry in list(self.entries):
+            job = entry["job"]
+            if job.finished:
+                self.entries.remove(entry)
+                self._finish(entry)
+                continue
+            if entry["window"] is None and now - entry["started"] >= DELETE_WINDOW_DELAY:
+                entry["window"] = DeleteProgressDialog(entry["host"], job)
+                entry["window"].show()
+            elif entry["window"] is not None:
+                entry["window"].refresh()
+        self._update_note(now)
+        if not self.entries:
+            self.timer.stop()
+
+    def _update_note(self, now: float) -> None:
+        """Priebeh v stavovom riadku (aj po „Skryť“); klik okno znova ukáže."""
+        note = self.window_.transfers.delete_note
+        shown = [e["job"] for e in self.entries if now - e["started"] >= DELETE_WINDOW_DELAY]
+        if not shown:
+            note.hide()
+            return
+        job = shown[0]
+        text = delete_title(job.kind)
+        if DeleteProgressDialog.counted(job):
+            text += " " + T("%d z %d") % (job.processed, job.total)
+        note.setText(text)
+        note.setToolTip(plain(job.current))
+        note.show()
+
+    def show_windows(self) -> None:
+        for entry in self.entries:
+            if entry["window"] is not None:
+                entry["window"].show()
+                entry["window"].raise_()
+
+    def _finish(self, entry: dict) -> None:
+        job, window = entry["job"], entry["window"]
+        for pane in (self.window_.left, self.window_.right):
+            if pane.virtual is not None:
+                pane.reload()
+            elif pane.plain and (job.kind == "empty" or self._touches(job, deletion_key(pane.path))):
+                pane.after_deletion()
+        self.window_.update_trash_button()
+        text = delete_result_text(job)
+        if text and not self.window_.transfers.busy:
+            self.window_.status(text)
+        if window is not None:
+            if job.stopped and window.isVisible() and text:
+                window.show_result(text)
+            else:
+                window.hide()
+                window.deleteLater()
+        self.pending_callbacks += 1
+
+        def call() -> None:
+            try:
+                entry["callback"](job)
+            finally:
+                self.pending_callbacks -= 1
+        QTimer.singleShot(0, call)
+
+    def host_closed(self, host: QWidget) -> None:
+        """Okno, z ktorého sa mazanie spustilo, sa zatvára: priebeh prejde pod hlavné okno."""
+        for entry in self.entries:
+            if entry["host"] is host:
+                entry["host"] = self.window_
+        for window in host.findChildren(DeleteProgressDialog):
+            visible = window.isVisible()
+            window.setParent(self.window_, window.windowFlags())
+            if visible:
+                window.show()
+
+    def stop_all(self, seconds: float = DELETE_QUIT_WAIT) -> None:
+        """Ukončenie appky: ďalšie položky sa nezačnú, na rozrobenú sa chvíľu počká."""
+        self.timer.stop()
+        for entry in self.entries:
+            entry["job"].cancel()
+            if entry["window"] is not None:
+                entry["window"].hide()
+        deadline = time.monotonic() + seconds
+        for job in self.jobs:
+            if job.thread is not None:
+                job.thread.join(max(0.0, deadline - time.monotonic()))
+        self.entries = []
+        self.window_.transfers.delete_note.hide()
+
+
+def cancel_deletions() -> None:
+    for job in list(ACTIVE_DELETIONS):
+        job.cancel()
+
+
 class SpaceDialog(QDialog):
     """Okno „Čo zaberá miesto“ nad priečinkom panela: dvojklik na priečinok ide dovnútra, Hore späť."""
     loaded = Signal(int, int, object)
@@ -18633,7 +19190,7 @@ class SpaceDialog(QDialog):
         chosen = self.selected()
         self.up_button.setEnabled(self.parent_folder() is not None)
         self.show_button.setEnabled(len(chosen) == 1)
-        self.trash_button.setEnabled(bool(chosen))
+        self.trash_button.setEnabled(bool(chosen) and not self.deleting)
 
     def open_item(self) -> None:
         chosen = self.selected()
@@ -18685,14 +19242,27 @@ class SpaceDialog(QDialog):
             return
         if box.clickedButton() is not go:
             return
-        failed = [c[0] for c in chosen if not QFile.moveToTrash(os.path.join(self.folder, c[0]))]
-        self.trashed = True
-        self.load()
-        # Ukáže sa po načítaní, inak by správu hneď prepísal súčet.
-        self.notice = T("Do koša sa nepodarilo presunúť: %s") % ", ".join(failed) if failed else None
+        folder = self.folder
+
+        def finished(_removed: list[str], failed: list[str]) -> None:
+            self.deleting = False
+            self.trashed = True
+            if not self.isVisible():
+                return
+            if self.folder == folder:
+                self.load()
+                # Ukáže sa po načítaní, inak by správu hneď prepísal súčet.
+                self.notice = T("Do koša sa nepodarilo presunúť: %s") % ", ".join(os.path.basename(p) for p in failed) if failed else None
+            self.update_buttons()
+        if self.window_.deletions.trash([os.path.join(folder, c[0]) for c in chosen], host=self, finished=finished):
+            self.deleting = True
+            self.update_buttons()
+
+    deleting = False   # kým beží presun do koša z tohto okna, mazať sa odtiaľ znova nedá
 
     def done(self, result: int) -> None:
         self.run += 1
+        self.window_.deletions.host_closed(self)
         super().done(result)
 
 
@@ -18707,6 +19277,7 @@ class DuplicatesDialog(QDialog):
         self.marked: set[str] = set()
         self.run = 0
         self.searching = False
+        self.deleting = False   # beží presun do koša: označovanie ani mazanie sa nedá
         self.target: tuple[str, str] | None = None
         self.trashed = False
         self.setWindowTitle(T("Hľadať duplicity"))
@@ -18811,8 +19382,18 @@ class DuplicatesDialog(QDialog):
                 self.table.setItem(row, 1, date)
                 self.rows.append((g, f))
         self.table.blockSignals(False)
+        self._lock_marks()
         self.update_status()
         self.update_buttons()
+
+    def _lock_marks(self) -> None:
+        self.table.blockSignals(True)
+        for row, place in enumerate(self.rows):
+            if place is not None:
+                item = self.table.item(row, 0)
+                flag = Qt.ItemFlag.ItemIsUserCheckable
+                item.setFlags(item.flags() & ~flag if self.deleting else item.flags() | flag)
+        self.table.blockSignals(False)
 
     def _item_changed(self, item: QTableWidgetItem) -> None:
         place = self.rows[item.row()] if item.row() < len(self.rows) else None
@@ -18845,12 +19426,14 @@ class DuplicatesDialog(QDialog):
         return self.rows[rows[0].row()]
 
     def update_buttons(self) -> None:
-        self.mark_button.setEnabled(bool(self.groups))
+        self.mark_button.setEnabled(bool(self.groups) and not self.deleting)
         self.panel_button.setEnabled(bool(self.groups))
-        self.trash_button.setEnabled(bool(self.marked))
+        self.trash_button.setEnabled(bool(self.marked) and not self.deleting)
         self.show_button.setEnabled(self.selected_place() is not None)
 
     def mark_all(self) -> None:
+        if self.deleting:
+            return
         self.marked = {item[0] for g in self.groups for item in g[1:]}
         self.fill()
 
@@ -18870,8 +19453,14 @@ class DuplicatesDialog(QDialog):
         self.accept()
 
     def trash(self) -> None:
-        # Nikdy nezmizne celá skupina: aspoň jeden súbor z každej musí ostať.
-        if any(all(item[0] in self.marked for item in g) for g in self.groups):
+        if self.deleting:
+            return
+        # Nikdy nezmizne celá skupina: aspoň jeden súbor z každej musí ostať. Súbor, ktorý práve maže iné mazanie
+        # (napr. z predošlého okna duplicít), sa za ostávajúci nepočíta.
+        deletions = self.parent().deletions
+        busy = deletions._busy()
+        if any(any(item[0] in self.marked for item in g)
+               and all(item[0] in self.marked or deletions.is_busy(item[0], busy) for item in g) for g in self.groups):
             QMessageBox.warning(self, T("V niektorej skupine sú označené všetky súbory"),
                                 T("Aspoň jeden súbor z každej skupiny musí ostať. Odznačte ho a skúste znova."))
             return
@@ -18917,17 +19506,27 @@ class DuplicatesDialog(QDialog):
             return
         if box.clickedButton() is not go:
             return
-        failed = {path for path in self.marked if not QFile.moveToTrash(path)}
-        gone = self.marked - failed
-        self.trashed = self.trashed or bool(gone)
-        self.groups = [g for g in ([item for item in g if item[0] not in gone] for g in self.groups) if len(g) > 1]
-        self.marked = failed
-        self.fill()
-        if failed:
-            self.status.setText(T("Do koša sa nepodarilo presunúť: %d") % len(failed))
+        def finished(removed: list[str], failed: list[str]) -> None:
+            self.deleting = False
+            gone = set(removed)
+            self.trashed = self.trashed or bool(gone)
+            if not self.isVisible():
+                return
+            self.groups = [g for g in ([item for item in g if item[0] not in gone] for g in self.groups) if len(g) > 1]
+            self.marked -= gone
+            self.fill()
+            if failed:
+                self.status.setText(T("Do koša sa nepodarilo presunúť: %d") % len(failed))
+        paths = [item[0] for group in self.groups for item in group if item[0] in self.marked]
+        if deletions.trash(paths, host=self, finished=finished):
+            self.deleting = True
+            self._lock_marks()
+            self.update_buttons()
 
     def done(self, result: int) -> None:
         self.run += 1
+        if hasattr(self.parent(), "deletions"):
+            self.parent().deletions.host_closed(self)
         super().done(result)
 
 
@@ -21453,6 +22052,8 @@ def device_work_running(window) -> bool:
 
 def work_wait_text(tasks: list, transfers_running: bool = False) -> str:
     """Čo napísať, keď niečo bráni práci s diskom: podľa toho, čo naozaj beží (prenos, ukladanie stôp a titulkov, rýchla akcia)."""
+    if not transfers_running and tasks and all(isinstance(t, DeleteJob) for t in tasks):
+        return T("Počkajte, kým skončí mazanie.")
     if transfers_running or any(not isinstance(t, MediaTask) for t in tasks) or not tasks:
         return T("Počkajte, kým skončí prebiehajúci prenos.")
     kinds = {t.kind for t in tasks}
@@ -22143,6 +22744,11 @@ class ShredDialog(QDialog):
         busy = getattr(window, "transfers", None)  # hlavné okno; úloha prepisovania už beží
         if busy is not None and busy.shredding:
             plain_warning(window, T("Prepisovanie ešte beží"), "")
+            return
+        deletions = getattr(window, "deletions", None)
+        busy = deletions._busy() if deletions is not None else None
+        if deletions is not None and any(deletions.is_busy(path, busy) for path in paths):
+            plain_warning(window, T("Tieto položky sa už mažú."), "")
             return
         ShredDialog.planning = True
         folder = os.path.dirname(os.path.abspath(paths[0]))
@@ -26755,6 +27361,7 @@ def terminate_gracefully(app) -> None:
         with contextlib.suppress(Exception):
             each.quitting = each.signalled = True   # na signál sa nikto nepýta: okno zruší prenosy, uloží stav a zavrie sa
             each.cancel_media_tasks(4.0)
+    cancel_deletions()
     cancel_cloud_adds()
     app.quit()
     app.exit(0)
@@ -26764,6 +27371,7 @@ def install_quit_handlers(app) -> None:
     app.quit_cleanup = QuitCleanup(app)
     app.installEventFilter(app.quit_cleanup)
     app.aboutToQuit.connect(cancel_cloud_adds)
+    app.aboutToQuit.connect(cancel_deletions)
     if not ON_WINDOWS:
         # SIGTERM/SIGINT (odhlásenie, `kill`); časovač dáva Pythonu šancu spracovať signál.
         signal.signal(signal.SIGTERM, lambda *_args: terminate_gracefully(app))
@@ -27609,6 +28217,9 @@ class MainWindow(QMainWindow):
         self.remote_editor.status.connect(self.status)
         self.remote_editor.failure.connect(self.warn)
         self.transfers = Transfers()
+        self.deletions = Deletions(self)
+        self.transfers.delete_note.clicked.connect(self.deletions.show_windows)
+        self.transfers.delete_jobs = lambda: self.deletions.jobs
         self.transfers.finishedJob.connect(self.job_finished)
         global SCHEDULER
         if SCHEDULER is None:
@@ -28410,7 +29021,7 @@ class MainWindow(QMainWindow):
 
     def rebuild(self) -> None:
         """Po zmene jazyka: okno sa postaví nanovo. Kým beží prenos, zmena sa prejaví až pri ďalšom spustení."""
-        if self.transfers.busy or self.transfers.queue or self.pending or self.transfers.working or ShredDialog.planning:
+        if self.transfers.busy or self.transfers.queue or self.pending or self.transfers.working or ShredDialog.planning or self.deletions.active:
             self.warn(T("Jazyk sa zmení pri ďalšom spustení"), T("Práve beží prenos, okno sa preto teraz nepostaví nanovo."))
             return
         if self.remote_editor.sessions:
@@ -29056,23 +29667,40 @@ class MainWindow(QMainWindow):
         box.setEscapeButton(wait)
         return box, wait
 
+    def delete_quit_box(self) -> tuple[QMessageBox, QPushButton]:
+        """Otázka pri ukončení, kým beží mazanie. Vráti okno a tlačidlo „Počkať“."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Mazanie ešte beží"), parent=self)
+        box.setInformativeText(T("Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste."))
+        wait = box.addButton(T("Počkať"), QMessageBox.ButtonRole.RejectRole)
+        box.addButton(T("Zastaviť a ukončiť"), QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(wait)
+        box.setEscapeButton(wait)
+        return box, wait
+
     def quit_work(self) -> dict:
         """Čo by ukončenie prerušilo: bežiace úlohy (médiá, rýchle akcie, prepisovanie) a prenosy; {id: objekt} (objekt drží
         odkaz, aby sa id po skončení úlohy nepoužilo pre novú)."""
         def keyed(items) -> dict:
             return {id(item): item for item in items}
-        return {"media": keyed(t for t in self.transfers.media_tasks if t.active),
+        return {"delete": keyed(j for j in self.deletions.jobs if j.active),
+                "media": keyed(t for t in self.transfers.media_tasks if t.active),
                 "shred": keyed(t for t in self.transfers.shred_tasks if t.active),
                 "transfer": keyed((*self.transfers.active, *self.transfers.queue))}
 
     def confirm_quit(self) -> bool:
         """Všetky otázky pri ukončení; nič sa nezruší, kým používateľ na každú neodpovie „ukončiť“. Po otázkach sa znova
         skontroluje, či sa medzitým nerozbehlo niečo, na čo sa ešte nepýtalo (modálne okno nezastaví časovače ani plánovač)."""
-        answered: dict[str, dict] = {"media": {}, "shred": {}, "transfer": {}}
+        answered: dict[str, dict] = {"delete": {}, "media": {}, "shred": {}, "transfer": {}}
         scheduled_asked = False
         for _round in range(5):
             work = self.quit_work()
             news = {kind: set(items) - set(answered[kind]) for kind, items in work.items()}
+            if news["delete"]:
+                box, wait = self.delete_quit_box()
+                box.exec()
+                if box.clickedButton() is wait:
+                    return False
+                answered["delete"].update(work["delete"])
             if news["media"]:
                 box, wait = self.media_quit_box()
                 box.exec()
@@ -29127,6 +29755,7 @@ class MainWindow(QMainWindow):
                 self.quitting = False
                 event.ignore()
                 return
+            self.deletions.stop_all()
             if self.transfers.media_busy:
                 self.cancel_media_tasks()
             if self.transfers.shredding:
@@ -30057,7 +30686,6 @@ class MainWindow(QMainWindow):
             return
         if box.clickedButton() is not go:
             return
-        errors = []
         if pane.remote:
             host = split_remote(pane.path)[0]
             paths = [split_remote(e.path)[1] for e in entries]
@@ -30069,31 +30697,7 @@ class MainWindow(QMainWindow):
                 pane.reload()
             self._ssh_async(host, "rm -rf -- " + " ".join(self._remote_arg(p) for p in paths), deleted)
             return
-        else:
-            from PySide6.QtCore import QFile
-            untrashable = [e for e in entries if not QFile.moveToTrash(e.path)]
-            if untrashable:
-                # Napr. na disku bez koša (USB kľúč, sieťový disk): natrvalo len po ďalšom potvrdení.
-                names = "\n".join("• " + e.name for e in untrashable[:8]) + ("\n…" if len(untrashable) > 8 else "")
-                box = QMessageBox(QMessageBox.Icon.Warning, T("Kôš nie je k dispozícii"),
-                                  T("Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?") + "\n\n" + names,
-                                  parent=self)
-                go = box.addButton(T("Zmazať natrvalo"), QMessageBox.ButtonRole.DestructiveRole)
-                box.addButton(QMessageBox.StandardButton.Cancel)
-                box.exec()
-                if box.clickedButton() is go:
-                    for entry in untrashable:
-                        try:
-                            if os.path.isdir(entry.path) and not os.path.islink(entry.path):
-                                shutil.rmtree(entry.path)
-                            else:
-                                os.unlink(entry.path)
-                        except OSError as error:
-                            errors.append(f"{entry.name}: {error}")
-        if errors:
-            self.warn(T("Nepodarilo sa"), "\n".join(errors)[:800])
-        pane.reload()
-        self.update_trash_button()
+        self.deletions.trash([e.path for e in entries], offer_permanent=True)
 
     # Kôš
 
@@ -30127,47 +30731,7 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() is not go:
             return
-        if ON_WINDOWS:
-            # Kôš Windowsu: bez ďalšej otázky systému (už sme sa opýtali), bez okna s priebehom a bez zvuku.
-            if windows_empty_recycle_bin() and self.trash_count() == 0:
-                self.status(T("Kôš je vysypaný."))
-            else:
-                self.warn(T("Nepodarilo sa"))
-            self.update_trash_button()
-            return
-        errors: list[str] = []
-        # Nástroj systému vysype kôš tak, že o tom vie aj Dolphin a plocha; bez neho to spravíme sami.
-        for tool in TRASH_TOOLS:
-            if shutil.which(tool[0]):
-                try:
-                    subprocess.run(tool, capture_output=True, timeout=300, check=False)  # console-ok: not on Windows (Linux trash tools)
-                except (OSError, subprocess.TimeoutExpired) as error:
-                    errors.append(str(error))
-                break
-        if self.trash_count():
-            folder = self.trash_folder()
-            for part in ("files", "info"):
-                for name in os.listdir(folder / part) if (folder / part).is_dir() else []:
-                    target = folder / part / name
-                    try:
-                        if target.is_dir() and not target.is_symlink():
-                            shutil.rmtree(target)
-                        else:
-                            target.unlink()
-                    except OSError as error:
-                        errors.append(f"{name}: {error}")
-            try:
-                (folder / "directorysizes").unlink()
-            except OSError:
-                pass
-        if self.trash_count():
-            self.warn(T("Nepodarilo sa"), "\n".join(errors)[:800])
-        else:
-            self.status(T("Kôš je vysypaný."))
-        self.update_trash_button()
-        for pane in (self.left, self.right):
-            if pane.plain:
-                pane.reload()
+        self.deletions.empty()
 
     def edit(self) -> None:
         if self.cloud_blocked():

@@ -42,6 +42,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private var buttons: [JobMode: NSButton] = [:]
     private let hiddenToggle = NSButton(checkboxWithTitle: L("Skryté súbory"), target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")
+    /// Priebeh mazania na pozadí; klik znova ukáže okno s priebehom.
+    private let deleteNote = NSButton(title: "", target: nil, action: nil)
     private var highlighted: JobMode?
     /// Tlačidlá s textom v lište pod panelmi – klasická téma ich kreslí ako lištu kláves z DOS-u.
     private var barButtons: [NSButton] = []
@@ -230,7 +232,18 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         NotificationCenter.default.addObserver(forName: TransferScheduler.didChange, object: nil, queue: .main) { [weak self] _ in
             self?.updateScheduleButton()
         }
-        let bottomRow = NSStackView(views: [logToggle, jobPicker, statusLabel, pauseButton, cancelButton, scheduleButton, transfersButton])
+        deleteNote.bezelStyle = .inline
+        deleteNote.target = self
+        deleteNote.action = #selector(showDeletions)
+        deleteNote.isHidden = true
+        deleteNote.setContentCompressionResistancePriority(.defaultLow + 1, for: .horizontal)
+        NotificationCenter.default.addObserver(forName: Deletions.changed, object: nil, queue: nil) { [weak self] _ in
+            self?.updateDeleteNote()
+        }
+        NotificationCenter.default.addObserver(forName: Deletions.finished, object: nil, queue: nil) { [weak self] note in
+            if let job = note.object as? DeleteJob { self?.deletionFinished(job) }
+        }
+        let bottomRow = NSStackView(views: [logToggle, jobPicker, statusLabel, deleteNote, pauseButton, cancelButton, scheduleButton, transfersButton])
         bottomRow.orientation = .horizontal
         bottomRow.spacing = 6
 
@@ -608,7 +621,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     /// Cesty bežiacich prenosov a prepisovania (bez panelov, tie sa pri vysúvaní vrátia domov).
     private func activeTaskPaths() -> [String] {
         (jobs?() ?? []).filter { $0.state.isActive }
-            .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) } + ShredTasks.activePaths
+            .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) } + ShredTasks.activePaths + Deletions.activePaths
     }
 
     private func offerEject(_ root: String) {
@@ -1951,35 +1964,28 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 return
             default: return
             }
-            self.statusLabel.stringValue = L("Mažem \(paths.count == 1 ? names[0] : L("položky (\(paths.count))"))…")
-            DispatchQueue.global(qos: .userInitiated).async {
-                var errors: [String] = []
-                for path in paths {
-                    let url = URL(fileURLWithPath: path)
-                    do {
-                        if permanent {
-                            try FileManager.default.removeItem(at: url)
-                        } else {
-                            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-                        }
-                    } catch {
-                        errors.append("\(url.lastPathComponent): \(error.localizedDescription)")
-                    }
-                }
-                DispatchQueue.main.async {
-                    self.left.reload()
-                    self.right.reload()
-                    let done = paths.count - errors.count
-                    self.statusLabel.stringValue = permanent ? L("Zmazané natrvalo: \(done)") : L("Presunuté do Koša: \(done)")
-                    if !errors.isEmpty {
-                        self.warn(L("Niektoré položky sa nepodarilo zmazať"),
-                                  errors.prefix(8).joined(separator: "\n")
-                                    + (permanent ? "" : L("\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.")))
-                    }
-                    pane.focus()
-                }
+            // Beží na pozadí (Deletions): panely sa dajú ďalej prechádzať, po skončení sa obnovia.
+            if permanent {
+                Deletions.permanent(paths, host: self.window)
+            } else {
+                Deletions.trash(paths, host: self.window, offerPermanent: true)
             }
+            pane.focus()
         }
+    }
+
+    @objc private func showDeletions() { Deletions.showPanels() }
+
+    private func updateDeleteNote() {
+        let text = Deletions.note
+        deleteNote.isHidden = text == nil
+        if let text { deleteNote.title = text }
+    }
+
+    /// Jedno obnovenie dotknutých panelov tam, kde práve sú (bez presunu a bez prevzatia klávesnice).
+    private func deletionFinished(_ job: DeleteJob) {
+        for pane in [left, right] where pane.isVirtual || job.touches(pane.path) { pane.reloadAfterDeletion() }
+        statusLabel.stringValue = job.resultText
     }
 
     /// Na serveri Kôš nie je – ponúkame len zmazanie natrvalo.

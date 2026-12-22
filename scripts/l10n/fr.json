@@ -3071,5 +3071,22 @@
  "Najviac %@ položiek (teraz %@).": "%@ entrées au maximum (actuellement %@).",
  "Slovník sa nepodarilo uložiť.": "Impossible d’enregistrer le glossaire.",
  "Čo je slovník a kde ho vziať?": "Qu’est-ce qu’un glossaire et où le trouver ?",
- "Slovník je zoznam výrazov, ktoré sa majú preložiť presne podľa vás: mená, odborné pojmy, názvy vo firme. Bežné slová doň netreba, model ich pozná.\n\nPríklady:\nGreen Valley → Green Valley (meno ostane)\nMr. Smith → pán Smith\nprinter → tlačiareň\n\nVytvoríte ho tlačidlom „Nový…“: vpíšete dvojice, alebo do tabuľky vložíte dva stĺpce skopírované z tabuľkového programu. Cez „Vybrať…“ sa dá použiť aj súbor s dvoma stĺpcami uložený ako CSV (UTF-8) alebo text s tabulátormi.\n\nÚradné výrazy si môžete vyhľadať na týchto stránkach a potrebné si prepísať:": "Un glossaire est une liste de termes à traduire exactement comme vous le souhaitez : noms propres, termes techniques, noms propres à votre entreprise. Les mots courants n’y sont pas utiles, le modèle les connaît.\n\nExemples :\nGreen Valley → Green Valley (le nom reste)\nMr. Smith → M. Smith\nprinter → imprimante\n\nCréez-en un avec le bouton « Nouveau… » : saisissez les paires ou collez dans le tableau deux colonnes copiées depuis un tableur. Avec « Choisir… », vous pouvez aussi utiliser un fichier à deux colonnes enregistré en CSV (UTF-8) ou en texte avec tabulations.\n\nVous pouvez chercher les termes officiels sur ces sites et recopier ceux qu’il vous faut :"
+ "Slovník je zoznam výrazov, ktoré sa majú preložiť presne podľa vás: mená, odborné pojmy, názvy vo firme. Bežné slová doň netreba, model ich pozná.\n\nPríklady:\nGreen Valley → Green Valley (meno ostane)\nMr. Smith → pán Smith\nprinter → tlačiareň\n\nVytvoríte ho tlačidlom „Nový…“: vpíšete dvojice, alebo do tabuľky vložíte dva stĺpce skopírované z tabuľkového programu. Cez „Vybrať…“ sa dá použiť aj súbor s dvoma stĺpcami uložený ako CSV (UTF-8) alebo text s tabulátormi.\n\nÚradné výrazy si môžete vyhľadať na týchto stránkach a potrebné si prepísať:": "Un glossaire est une liste de termes à traduire exactement comme vous le souhaitez : noms propres, termes techniques, noms propres à votre entreprise. Les mots courants n’y sont pas utiles, le modèle les connaît.\n\nExemples :\nGreen Valley → Green Valley (le nom reste)\nMr. Smith → M. Smith\nprinter → imprimante\n\nCréez-en un avec le bouton « Nouveau… » : saisissez les paires ou collez dans le tableau deux colonnes copiées depuis un tableur. Avec « Choisir… », vous pouvez aussi utiliser un fichier à deux colonnes enregistré en CSV (UTF-8) ou en texte avec tabulations.\n\nVous pouvez chercher les termes officiels sur ces sites et recopier ceux qu’il vous faut :",
+ "Presúvam do Koša…": "Mise à la corbeille…",
+ "Mažem natrvalo…": "Suppression définitive…",
+ "Vysypávam kôš…": "Vidage de la corbeille…",
+ "Vysypávanie koša sa zastavilo – časť položiek v ňom ostala.": "Le vidage de la corbeille a été arrêté – certains éléments y sont encore.",
+ "Zastavené. Presunuté do Koša: %@ z %@": "Arrêté. Placés dans la corbeille : %@ sur %@",
+ "Zastavené. Zmazané natrvalo: %@ z %@": "Arrêté. Supprimés définitivement : %@ sur %@",
+ "Mazanie": "Suppression",
+ "Skryť": "Masquer",
+ "Zastavujem po tejto položke…": "Arrêt après cet élément…",
+ "Kôš sa práve vysypáva. Počkajte, kým to skončí.": "La corbeille est en cours de vidage. Attendez la fin.",
+ "Tieto položky sa už mažú.": "Ces éléments sont déjà en cours de suppression.",
+ "Položky, ktoré sa už mažú, sa vynechali: %@": "Éléments déjà en cours de suppression, ignorés : %@",
+ "Ešte beží iné mazanie do Koša. Počkajte, kým skončí.": "Des éléments sont encore placés dans la corbeille. Attendez la fin.",
+ "Mazanie ešte beží": "La suppression est encore en cours",
+ "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Si vous quittez maintenant, seul l’élément en cours est terminé et les autres restent à leur place.",
+ "Zastaviť a ukončiť": "Arrêter et quitter",
+ "Počkajte, kým skončí mazanie.": "Attendez la fin de la suppression."
 }

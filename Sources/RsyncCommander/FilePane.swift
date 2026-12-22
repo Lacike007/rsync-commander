@@ -566,12 +566,13 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     /// Zmeny prichádzajú v dávkach (kopírovanie, rozbaľovanie): obnoví sa raz po krátkej pauze, a veľký
     /// priečinok, ktorého výpis trvá dlho, primerane redšie.
     private func folderChanged() {
-        guard !watchPending else { return }
+        // Pri mazaní by sa panel obnovoval po každom súbore; obnoví sa raz na konci (reloadAfterDeletion).
+        guard !watchPending, !(isPlainFolder && Deletions.affects(path)) else { return }
         watchPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + min(5, max(0.4, watchCost * 4))) { [weak self] in
             guard let self else { return }
             self.watchPending = false
-            guard self.isPlainFolder, self.path == self.watchedPath || self.path == self.watchLost else { return }
+            guard self.isPlainFolder, self.path == self.watchedPath || self.path == self.watchLost, !Deletions.affects(self.path) else { return }
             self.watchLost = ""
             if self.leaveIfGone() { return }
             // Počas ťahania alebo označovania myšou sa zoznam pod rukou nemení – skúsi sa o chvíľu.
@@ -587,6 +588,19 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             if row >= 0, self.table.selectedRow < 0, !self.entries.isEmpty {
                 self.table.selectRowIndexes([min(row, self.entries.count - 1)], byExtendingSelection: false)
             }
+        }
+    }
+
+    /// Po skončení mazania: obnoví miestny priečinok či výsledky hľadania; kurzor ostane na tom istom riadku.
+    func reloadAfterDeletion() {
+        if isVirtual { reload(); return }
+        guard isPlainFolder else { return }
+        watchLost = ""
+        if leaveIfGone() { return }
+        let row = table.selectedRow
+        reload()
+        if row >= 0, table.selectedRow < 0, !entries.isEmpty {
+            table.selectRowIndexes([min(row, entries.count - 1)], byExtendingSelection: false)
         }
     }
 

@@ -3071,5 +3071,22 @@
  "Najviac %@ položiek (teraz %@).": "Como máximo %@ entradas (ahora %@).",
  "Slovník sa nepodarilo uložiť.": "No se pudo guardar el glosario.",
  "Čo je slovník a kde ho vziať?": "¿Qué es un glosario y dónde conseguirlo?",
- "Slovník je zoznam výrazov, ktoré sa majú preložiť presne podľa vás: mená, odborné pojmy, názvy vo firme. Bežné slová doň netreba, model ich pozná.\n\nPríklady:\nGreen Valley → Green Valley (meno ostane)\nMr. Smith → pán Smith\nprinter → tlačiareň\n\nVytvoríte ho tlačidlom „Nový…“: vpíšete dvojice, alebo do tabuľky vložíte dva stĺpce skopírované z tabuľkového programu. Cez „Vybrať…“ sa dá použiť aj súbor s dvoma stĺpcami uložený ako CSV (UTF-8) alebo text s tabulátormi.\n\nÚradné výrazy si môžete vyhľadať na týchto stránkach a potrebné si prepísať:": "Un glosario es una lista de términos que deben traducirse exactamente como usted quiere: nombres propios, términos técnicos, nombres de su empresa. Las palabras corrientes no hacen falta, el modelo las conoce.\n\nEjemplos:\nGreen Valley → Green Valley (el nombre se mantiene)\nMr. Smith → Sr. Smith\nprinter → impresora\n\nCréelo con el botón «Nuevo…»: escriba los pares o pegue en la tabla dos columnas copiadas de una hoja de cálculo. Con «Elegir…» también puede usar un archivo de dos columnas guardado como CSV (UTF-8) o como texto separado por tabuladores.\n\nPuede buscar los términos oficiales en estos sitios y copiar los que necesite:"
+ "Slovník je zoznam výrazov, ktoré sa majú preložiť presne podľa vás: mená, odborné pojmy, názvy vo firme. Bežné slová doň netreba, model ich pozná.\n\nPríklady:\nGreen Valley → Green Valley (meno ostane)\nMr. Smith → pán Smith\nprinter → tlačiareň\n\nVytvoríte ho tlačidlom „Nový…“: vpíšete dvojice, alebo do tabuľky vložíte dva stĺpce skopírované z tabuľkového programu. Cez „Vybrať…“ sa dá použiť aj súbor s dvoma stĺpcami uložený ako CSV (UTF-8) alebo text s tabulátormi.\n\nÚradné výrazy si môžete vyhľadať na týchto stránkach a potrebné si prepísať:": "Un glosario es una lista de términos que deben traducirse exactamente como usted quiere: nombres propios, términos técnicos, nombres de su empresa. Las palabras corrientes no hacen falta, el modelo las conoce.\n\nEjemplos:\nGreen Valley → Green Valley (el nombre se mantiene)\nMr. Smith → Sr. Smith\nprinter → impresora\n\nCréelo con el botón «Nuevo…»: escriba los pares o pegue en la tabla dos columnas copiadas de una hoja de cálculo. Con «Elegir…» también puede usar un archivo de dos columnas guardado como CSV (UTF-8) o como texto separado por tabuladores.\n\nPuede buscar los términos oficiales en estos sitios y copiar los que necesite:",
+ "Presúvam do Koša…": "Moviendo a la papelera…",
+ "Mažem natrvalo…": "Eliminando definitivamente…",
+ "Vysypávam kôš…": "Vaciando la papelera…",
+ "Vysypávanie koša sa zastavilo – časť položiek v ňom ostala.": "Se detuvo el vaciado de la papelera: algunos elementos siguen en ella.",
+ "Zastavené. Presunuté do Koša: %@ z %@": "Detenido. Movidos a la papelera: %@ de %@",
+ "Zastavené. Zmazané natrvalo: %@ z %@": "Detenido. Eliminados definitivamente: %@ de %@",
+ "Mazanie": "Eliminación",
+ "Skryť": "Ocultar",
+ "Zastavujem po tejto položke…": "Se detendrá tras este elemento…",
+ "Kôš sa práve vysypáva. Počkajte, kým to skončí.": "Se está vaciando la papelera. Espere a que termine.",
+ "Tieto položky sa už mažú.": "Estos elementos ya se están eliminando.",
+ "Položky, ktoré sa už mažú, sa vynechali: %@": "Se omitieron los elementos que ya se están eliminando: %@",
+ "Ešte beží iné mazanie do Koša. Počkajte, kým skončí.": "Todavía se están moviendo elementos a la papelera. Espere a que termine.",
+ "Mazanie ešte beží": "La eliminación sigue en curso",
+ "Ak appku ukončíte teraz, dokončí sa už len práve spracúvaná položka a ostatné ostanú na mieste.": "Si sale ahora, solo se terminará el elemento en curso y los demás se quedarán donde están.",
+ "Zastaviť a ukončiť": "Detener y salir",
+ "Počkajte, kým skončí mazanie.": "Espere a que termine la eliminación."
 }
