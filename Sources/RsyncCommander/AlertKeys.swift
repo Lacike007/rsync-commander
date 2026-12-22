@@ -7,11 +7,12 @@ import AppKit
 final class AlertKeys {
     private var monitor: Any?
     private weak var window: NSWindow?
-    private let buttons: [NSButton]
+    private let current: () -> [NSButton]
+    private var buttons: [NSButton] { current() }
 
-    private init(window: NSWindow, buttons: [NSButton]) {
+    private init(window: NSWindow, buttons: @escaping () -> [NSButton]) {
         self.window = window
-        self.buttons = buttons
+        current = buttons
     }
 
     static func attach(to alert: NSAlert) {
@@ -21,7 +22,12 @@ final class AlertKeys {
     /// Aj pre vlastné okná s radom tlačidiel.
     static func attach(window: NSWindow, buttons: [NSButton]) {
         guard !buttons.isEmpty else { return }
-        let keys = AlertKeys(window: window, buttons: buttons)
+        attach(window: window) { buttons }
+    }
+
+    /// Okno s kartami: tlačidlá sa berú vždy z práve zobrazenej karty.
+    static func attach(window: NSWindow, current: @escaping () -> [NSButton]) {
+        let keys = AlertKeys(window: window, buttons: current)
         // Sledovanie drží samo seba, kým dialóg nezmizne.
         keys.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             keys.handle(event) ? nil : event
@@ -44,6 +50,7 @@ final class AlertKeys {
         }
         guard event.window === window else { return false }
         let typing = window.firstResponder is NSText
+        let inTable = window.firstResponder is NSTableView   // v zozname patria šípky zoznamu
         switch event.keyCode {
         case 53: // Esc
             guard let cancelButton else { return false }
@@ -54,11 +61,11 @@ final class AlertKeys {
             move(event.modifierFlags.contains(.shift) ? -1 : 1, vertical: nil)
             return true
         case 123, 124: // ← →
-            guard !typing else { return false }
+            guard !typing, !inTable else { return false }
             move(event.keyCode == 124 ? 1 : -1, vertical: false)
             return true
         case 125, 126: // ↓ ↑
-            guard !typing else { return false }
+            guard !typing, !inTable else { return false }
             move(event.keyCode == 125 ? 1 : -1, vertical: true)
             return true
         default:

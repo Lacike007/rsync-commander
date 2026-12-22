@@ -1134,6 +1134,24 @@ class RcSession:
 
 # --- hlavná trieda ---------------------------------------------------------------------------------------------------------
 
+# Krátky zoznam úložísk (len meno, typ, služba – žiadne tajomstvo) vedľa konfigurácie: ponuka priečinkov ho ukáže hneď, bez rclone
+# a bez kľúčenky. Zapisuje ho jadro po každom úspešnom výpise, pridaní a odstránení (aj z `rscc cloud`).
+STORAGES_CACHE = "storages.json"
+
+
+def cached_storages(config_dir) -> list[dict]:
+    """[{name, type, service}] z posledného známeho stavu; poškodený alebo chýbajúci súbor = prázdny zoznam (nikdy nevyhodí výnimku)."""
+    try:
+        with open(Path(config_dir) / STORAGES_CACHE, "rb") as handle:
+            data = json.loads(handle.read(1 << 16).decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [{"name": item["name"], "type": item["type"], "service": service_of_type(item["type"])} for item in data[:200]
+            if isinstance(item, dict) and valid_name(item.get("name")) and isinstance(item.get("type"), str) and len(item["type"]) <= 40]
+
+
 class Cloud:
     """Všetko okolo rclone pre jednu konfiguráciu. Vlákna: metódy sa dajú volať súbežne (zoznam počas prenosu)."""
 
@@ -1307,6 +1325,22 @@ class Cloud:
         return done
 
     # -- zdroje
+    def remember_storages(self, remotes: list[dict]) -> None:
+        """Uloží krátky zoznam úložísk (atomicky, 0600). Chyba zápisu nič nepokazí – ponuka len ostane pri staršom zozname."""
+        if not self.dir.is_dir():
+            return
+        data = json.dumps([{"name": r["name"], "type": r["type"]} for r in remotes]).encode("utf-8")
+        temp = None
+        try:
+            handle, temp = tempfile.mkstemp(prefix=".storages-", dir=self.dir)   # vzniká s právami 0600
+            with os.fdopen(handle, "wb") as out:
+                out.write(data)
+            os.replace(temp, self.dir / STORAGES_CACHE)
+        except OSError:
+            if temp:
+                with contextlib.suppress(OSError):
+                    os.unlink(temp)
+
     def remotes(self) -> list[dict]:
         """[{name, type, service}] (zdroj s menom, ktoré nespĺňa pravidlá, sa zahodí; tajomstvá sa nikdy nevypisujú)."""
         done = self.run_ok(["listremotes", "--long"], cap=1 << 20)
@@ -1315,6 +1349,7 @@ class Cloud:
             match = re.fullmatch(r"([^\s:]+):\s+(\S+)", line.strip())
             if match and valid_name(match.group(1)):
                 out.append({"name": match.group(1), "type": match.group(2), "service": service_of_type(match.group(2))})
+        self.remember_storages(out)
         return out
 
     def exists(self, name: str) -> bool:
@@ -1513,11 +1548,17 @@ class Cloud:
         done = self.run(["config", "delete", name])
         if done.rc != 0 and not quiet:
             raise CloudError(T("Úložisko sa nedá odstrániť: %s") % error_text(done.err_lines))
+        if done.rc == 0:
+            self.remember_storages([r for r in cached_storages(self.dir) if r["name"] != name])
 
     # -- práca v zdroji
     def list_dir(self, name: str, path: str = "", cancel=None) -> dict:
         spec = remote_spec(name, path)
-        done = self.run_ok(["lsjson", "--no-mimetype", "--", spec], timeout=SHORT_TIMEOUT, cap=LIST_CAP, cancel=cancel)
+        done = self.run(["lsjson", "--no-mimetype", "--", spec], timeout=SHORT_TIMEOUT, cap=LIST_CAP, cancel=cancel)
+        if done.rc != 0:
+            if not self.exists(name):   # odstránené inde: povedať to jasne (výpis úložísk ho zároveň vyradí z ponuky)
+                raise CloudError(T("Úložisko „%s“ neexistuje.") % name)
+            raise CloudError(error_text(done.err_lines, (self._password or "",)) or T("rclone zlyhal (kód %d).") % done.rc)
         entries, skipped, truncated = parse_lsjson(done.out.decode("utf-8", "replace"))
         return {"entries": entries, "skipped": skipped, "truncated": truncated}
 

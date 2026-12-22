@@ -450,7 +450,10 @@ EN = {
     "Filtrovať názvy v tomto priečinku (Ctrl+F)": "Filter names in this folder (Ctrl+F)",
     "O úroveň vyššie (Backspace)": "Up one level (Backspace)",
     "Obľúbené priečinky a disky": "Favorite folders and disks",
-    "Pripojiť sa k serveru alebo sieťovému priečinku": "Connect to a server or network folder",
+    "Pripojiť sa k serveru, sieťovému priečinku alebo cloudu": "Connect to a server, a network folder or the cloud",
+    "Server": "Server",
+    "Cloudové úložisko…": "Cloud Storage…",
+    "Úložisko „%s“ je pripojené.": "The storage “%s” is connected.",
     "/cesta alebo user@server:/cesta": "/path or user@server:/path",
     "Disky": "Disks", "Servery": "Servers",
     "Vysunúť": "Eject", "Vysúvam…": "Ejecting…", "Vysunuté: %s": "Ejected: %s",
@@ -6873,7 +6876,7 @@ class Pane(QWidget):
         self.favorites_menu.setToolTipsVisible(True)
         self.favorites_menu.aboutToShow.connect(self._fill_favorites)
         self.favorites_button.setMenu(self.favorites_menu)
-        connect = tool(QIcon.fromTheme("globe", QIcon.fromTheme("network-server")), T("Pripojiť sa k serveru alebo sieťovému priečinku"), "@")
+        connect = tool(QIcon.fromTheme("globe", QIcon.fromTheme("network-server")), T("Pripojiť sa k serveru, sieťovému priečinku alebo cloudu"), "@")
         connect.clicked.connect(lambda: self.command.emit("connect"))
         self.path_field = QLineEdit()
         self.path_field.setPlaceholderText(T("/cesta, user@server:/cesta alebo cloud://názov/cesta"))
@@ -8590,11 +8593,17 @@ class Pane(QWidget):
             for title, root in ejectable:
                 eject_menu.addAction(title.replace("&", "&&"), lambda t=title, p=root: self.eject_volume(t, p)).setToolTip(plain(root))
         clouds = cloud_places()
-        if clouds:
-            menu.addSection(T("Cloudové úložiská"))
-            for title, root in clouds:
-                action = menu.addAction(themed("folder-cloud", themed("folder")), title, lambda p=root: self.navigate(p))
-                action.setToolTip(plain(root))
+        menu.addSection(T("Cloudové úložiská"))
+        for title, root in clouds:
+            action = menu.addAction(themed("folder-cloud", themed("folder")), title, lambda p=root: self.navigate(p))
+            action.setToolTip(plain(root))
+        # Nastavené úložiská rclone z posledného známeho zoznamu (súbor): bez rclone a bez kľúčenky.
+        for storage in rsc_cloud.cached_storages(data_dir() / "cloud"):
+            label = "%s (%s, rclone)" % (storage["name"], cloud_short_title(storage))
+            menu.addAction(themed("folder-cloud", themed("folder")), label.replace("&", "&&"),
+                           lambda n=storage["name"]: (self.window_ref.set_active(self), self.navigate(rsc_cloud.format_address(n, ""))))
+        # Karta Cloud okna Pripojiť sa k serveru; samotná ponuka rclone nespúšťa.
+        menu.addAction(themed("folder-cloud", themed("folder")), T("Cloudové úložisko…"), lambda: self.command.emit("cloud"))
         recents = Recents.items()
         if recents:
             menu.addSection(T("Naposledy použité ciele"))
@@ -24788,6 +24797,12 @@ WINDOWS: list = []
 CLOUD_GOOGLE_CONSOLE = "https://console.cloud.google.com/apis/credentials"   # pevný odkaz (len https)
 
 
+def cloud_short_title(storage: dict) -> str:
+    """Krátky názov služby do ponuky priečinkov."""
+    return {"s3": "S3", "onedrive": "OneDrive", "dropbox": "Dropbox", "drive": "Google Drive", "protondrive": "Proton Drive"}.get(
+        storage.get("service"), storage.get("type", "?"))
+
+
 def cloud_service_title(service: str) -> str:
     return {"s3": T("S3 (Amazon, MinIO, Wasabi, Cloudflare R2…)"), "onedrive": "OneDrive", "dropbox": "Dropbox", "drive": "Google Drive",
             "protondrive": T("Proton Drive (experimentálne)")}.get(service, service)
@@ -24807,6 +24822,8 @@ class CloudAddDialog(QDialog):
         self.cancel = threading.Event()
         self.bridge: rsc_cloudui.AnswerBridge | None = None
         self.running = False
+        self.added = ""   # meno práve pridaného úložiska
+        self.came_forward = 0
         self.opened_url = ""
         self.services = list(rsc_cloud.SERVICES)
         self.authUrl.connect(self._auth_url)
@@ -25030,6 +25047,7 @@ class CloudAddDialog(QDialog):
             QTimer.singleShot(0, self._fit)
             return
         name, service, values = read
+        self.pending_name = name
         self.running = True
         self.cancel = threading.Event()
         self.bridge = rsc_cloudui.AnswerBridge(self.questioned.emit, self.cancel)
@@ -25131,10 +25149,25 @@ class CloudAddDialog(QDialog):
             self.opened_url = url
             QDesktopServices.openUrl(QUrl(url))
 
+    def _come_forward(self) -> None:
+        """Po prihlásení v prehliadači je appka v pozadí: okná sa obnovia a dajú dopredu, raz pre každý výsledok alebo otázku.
+        Kde systém vziať popredie nedovolí, upozorní položka na paneli úloh (`QApplication.alert`)."""
+        self.came_forward += 1
+        chain = [self]
+        while chain[0].parentWidget() is not None:
+            chain.insert(0, chain[0].parentWidget().window())
+        for window in chain:
+            if window.isMinimized():
+                window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
+            window.raise_()
+        self.activateWindow()
+        QApplication.alert(chain[0])
+
     def _question(self, question: dict) -> None:
         """Ďalšia otázka rclone (napr. ktorý disk): výber zo zoznamu alebo vlastný text. Zrušenie zruší pridanie."""
         if not self.running or self.bridge is None:
             return
+        self._come_forward()
         title = T("Cloudové úložisko – otázka")
         text = plain(question.get("text") or question.get("name") or "")
         options = question.get("options") or []
@@ -25166,6 +25199,7 @@ class CloudAddDialog(QDialog):
         if cancelled:
             super().reject()
             return
+        self._come_forward()
         if error:
             self.progress_box.hide()
             self.form_box.show()
@@ -25176,19 +25210,27 @@ class CloudAddDialog(QDialog):
             self.name_hint.setStyleSheet("color: #b00020")
             QTimer.singleShot(0, self._fit)
             return
+        self.added = getattr(self, "pending_name", "")
         self.accept()
 
 
-class CloudStoragesDialog(QDialog):
-    """Cloudové úložisko…: zoznam nastavených úložísk (názov, služba), Pridať, Odstrániť, Otvoriť v paneli."""
+class CloudStoragesTab(QWidget):
+    """Karta „Cloud“ okna Pripojiť sa k serveru: zoznam nastavených úložísk (názov, služba), Pridať, Odstrániť, Otvoriť v paneli,
+    alebo vysvetlenie, keď rclone chýba. Stav sa číta na pozadí až pri prvom zobrazení karty (`load`)."""
 
     loaded = Signal(object)    # stav z rsc_cloudui.status()
     removed = Signal(str)      # text chyby ("" = odstránené)
 
-    def __init__(self, parent: "MainWindow", result: dict) -> None:
-        super().__init__(parent)
-        self.window_ref = parent
-        self.setWindowTitle(T("Cloudové úložisko"))
+    def __init__(self, window: "MainWindow", dialog: QDialog) -> None:
+        super().__init__()
+        self.window_ref = window
+        self.dialog = dialog
+        self.asked = False    # stav sa už začal zisťovať
+        self.closed = False   # okno je zavreté: neskorý výsledok sa zahodí
+        self.missing = False
+        self.added = ""       # práve pridané: po načítaní sa vyberie
+        self.chosen = ""      # úložisko, ktoré sa má po zavretí okna otvoriť v paneli
+        self.tools_wanted = False
         self.remotes: list[dict] = []
         self.table = QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels([T("Názov"), T("Služba")])
@@ -25206,32 +25248,92 @@ class CloudStoragesDialog(QDialog):
         self.add_button = QPushButton(T("Pridať…"))
         self.remove_button = QPushButton(T("Odstrániť…"))
         self.open_button = QPushButton(T("Otvoriť v paneli"))
-        close = QPushButton(T("Zavrieť"))
+        self.close_button = QPushButton(T("Zavrieť"))
+        self.tools_button = QPushButton(T("Pomocné nástroje…"))
+        self.tools_button.clicked.connect(self._tools)
         self.add_button.clicked.connect(self.add)
         self.remove_button.clicked.connect(self.remove)
         self.open_button.clicked.connect(self.open_in_pane)
-        close.clicked.connect(self.accept)
+        self.close_button.clicked.connect(dialog.reject)
+        for button in (self.add_button, self.remove_button, self.open_button, self.close_button, self.tools_button):
+            button.setAutoDefault(False)
+        # Dva rady: pri dlhších prekladoch by sa päť tlačidiel do jedného nezmestilo.
         row = QHBoxLayout()
-        for button in (self.add_button, self.remove_button, self.open_button):
+        for button in (self.add_button, self.remove_button, self.tools_button):
             row.addWidget(button)
         row.addStretch(1)
-        row.addWidget(close)
+        done_row = QHBoxLayout()
+        done_row.addStretch(1)
+        done_row.addWidget(self.close_button)
+        done_row.addWidget(self.open_button)
+        how = QLabel(T("Cloudové úložiská (S3, OneDrive, Dropbox, Google Drive, Proton Drive) fungujú cez program rclone (licencia MIT)."))
+        how.setWordWrap(True)
+        self.missing_text = QLabel()
+        self.missing_text.setWordWrap(True)
+        self.missing_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         info = QLabel(T("Súbory zostávajú v cloude; appka ich len zobrazuje a kopíruje (F5) medzi cloudom a týmto počítačom. "
                         "Úložisko otvoríte v paneli ako cloud://názov/."))
         info.setWordWrap(True)
+        self.info = info
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
+        layout.addWidget(how)
         layout.addWidget(info)
+        layout.addWidget(self.missing_text)
         layout.addWidget(self.table, 1)
         layout.addWidget(self.note)
+        layout.addStretch(0)
         layout.addLayout(row)
+        layout.addLayout(done_row)
         self.loaded.connect(self._apply)
         self.removed.connect(self._removed)
-        self._apply(result)
+        self._show_missing(False)
+        self.add_button.setEnabled(False)
+        self._update_buttons()
+
+    def _show_missing(self, missing: bool) -> None:
+        self.missing = missing
+        for widget in (self.info, self.table, self.note, self.add_button, self.remove_button, self.open_button):
+            widget.setVisible(not missing)
+        self.missing_text.setVisible(missing)
+        self.tools_button.setVisible(missing)
+
+    def primary_button(self) -> QPushButton:
+        return self.tools_button if self.missing else self.open_button
+
+    def load(self) -> None:
+        if not self.asked:
+            self.asked = True
+            self.refresh(T("Zisťujem cloud…"))
+
+    def _tools(self) -> None:
+        self.tools_wanted = True
+        self.dialog.accept()
+
+    @staticmethod
+    def missing_explanation(info: dict) -> str:
+        """rclone chýba, je príliš starý alebo nie je dôveryhodný: vysvetlenie, ako ho doplniť."""
+        if info.get("untrusted"):
+            text = T("rclone na zadanej ceste nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie ho môcť meniť nikto iný).")
+        elif info.get("found"):
+            text = T("rclone je príliš starý (%s, treba aspoň %s). Aktualizujte ho (rclone.org).") % (info.get("version") or "?", info.get("minimum"))
+        else:
+            text = T("rclone nie je nainštalovaný. Je to voliteľný nástroj, ktorý appka nebalí; nainštalujte ho z rclone.org.")
+        hint = ("winget install Rclone.Rclone" if ON_WINDOWS
+                else "sudo apt install rclone\n" + T("Balík z distribúcie býva starší, než appka potrebuje – vtedy použite rclone.org/downloads."))
+        return text + "\n\n" + T("Inštalácia:") + "\n" + hint
 
     def _apply(self, result: dict) -> None:
+        if self.closed:
+            return
         self.remotes = list(result.get("remotes", []))
         info = result.get("info") or {}
+        # Bez `info` sa stav nepodarilo zistiť: ukáže sa skutočný dôvod (nie „rclone nie je nainštalovaný“).
+        missing = bool(info) and (not info.get("found") or bool(info.get("too_old")))
+        self._show_missing(missing)
+        if missing:
+            self.missing_text.setText(self.missing_explanation(info))
+            self._default_changed()
+            return
         self.table.setRowCount(len(self.remotes))
         for index, remote in enumerate(self.remotes):
             title = cloud_service_title(remote["service"]) if remote.get("service") else rsc_cloudui.display_text(remote.get("type", "?"), 40)
@@ -25247,7 +25349,19 @@ class CloudStoragesDialog(QDialog):
         else:
             self.note.setText(T("rclone %s") % rsc_cloudui.display_text(info.get("version") or "?", 20))
         self.add_button.setEnabled(not message)
+        index = next((i for i, r in enumerate(self.remotes) if r["name"] == self.added), -1)
+        if index >= 0:
+            self.table.selectRow(index)
+            self.table.setFocus()
+            self.note.setText(T("Úložisko „%s“ je pripojené.") % self.added)
+        self.added = ""
         self._update_buttons()
+        self._default_changed()
+
+    def _default_changed(self) -> None:
+        """Enter patrí hlavnému tlačidlu karty, ktorá je zobrazená."""
+        if self.isVisible():
+            self.primary_button().setDefault(True)
 
     def _update_buttons(self) -> None:
         has = self.table.currentRow() >= 0 and self.table.currentRow() < len(self.remotes)
@@ -25258,13 +25372,15 @@ class CloudStoragesDialog(QDialog):
         row = self.table.currentRow()
         return self.remotes[row]["name"] if 0 <= row < len(self.remotes) else None
 
-    def refresh(self) -> None:
-        self.note.setText(T("Načítavam…"))
+    def refresh(self, waiting: str = "") -> None:
+        self.note.setText(waiting or T("Načítavam…"))
 
         def work() -> None:
             try:
                 result = rsc_cloudui.status()
-            except Exception as problem:  # noqa: BLE001
+            except rsc_cloud.CloudError as problem:
+                result = {"info": None, "remotes": [], "message": str(problem) or "?"}
+            except Exception as problem:  # noqa: BLE001 – nikdy nezhodí okno
                 result = {"info": None, "remotes": [], "message": type(problem).__name__}
             with contextlib.suppress(RuntimeError):
                 self.loaded.emit(result)
@@ -25273,6 +25389,7 @@ class CloudStoragesDialog(QDialog):
     def add(self) -> None:
         dialog = CloudAddDialog(self, [r["name"] for r in self.remotes])
         if dialog.exec():
+            self.added = dialog.added
             self.refresh()
 
     def remove(self) -> None:
@@ -25311,8 +25428,8 @@ class CloudStoragesDialog(QDialog):
         name = self.selected_name()
         if not name:
             return
-        self.accept()
-        self.window_ref.cloud_open(name)
+        self.chosen = name
+        self.dialog.accept()
 
 
 def open_https_link(url: str) -> None:
@@ -27190,7 +27307,7 @@ class MainWindow(QMainWindow):
         handlers = {"copy": lambda: self.transfer("copy"), "move": lambda: self.transfer("move"),
                     "mirror": lambda: self.transfer("mirror"), "verify": lambda: self.transfer("verify"),
                     "mkdir": self.new_folder, "delete": self.delete, "rename": self.rename, "edit": self.edit,
-                    "connect": self.connect_dialog, "compare": self.compare_folders, "preview": self.toggle_preview, "info": self.show_info,
+                    "connect": self.connect_dialog, "cloud": self.cloud_dialog, "compare": self.compare_folders, "preview": self.toggle_preview, "info": self.show_info,
                     "checksums": self.checksums, "diff_files": self.diff_files, "attributes": self.change_attributes, "ask_ai": self.ask_ai, "space_usage": self.space_usage, "ai_agent": self.open_ai_agent, "cast": self.send_to_tv,
                     "ai_settings": lambda: self.open_settings("ai")}
         handlers[name]()
@@ -28105,49 +28222,8 @@ class MainWindow(QMainWindow):
         return False
 
     def cloud_dialog(self) -> None:
-        """Súbor → Cloudové úložisko…: stav rclone a zoznam úložísk sa zisťuje na pozadí (kľúčenka, rclone)."""
-        self.status(T("Zisťujem cloud…"))
-
-        def work() -> None:
-            try:
-                result = rsc_cloudui.status()
-            except rsc_cloud.CloudError as problem:
-                result = {"info": None, "remotes": [], "message": str(problem) or "?"}
-            except Exception as problem:  # noqa: BLE001 – nikdy nezhodí okno
-                result = {"info": None, "remotes": [], "message": type(problem).__name__}
-            with contextlib.suppress(RuntimeError):
-                self.remoteDone.emit(lambda: self._cloud_status_ready(result))
-        threading.Thread(target=work, daemon=True).start()
-
-    def _cloud_status_ready(self, result: dict) -> None:
-        self.status("")
-        info = result.get("info")
-        if not info:   # stav sa nepodarilo zistiť: skutočný dôvod (nie „rclone nie je nainštalovaný“)
-            self.warn(T("Cloudové úložisko"), rsc_cloudui.display_text(result.get("message") or "?", 600))
-            return
-        if not info["found"] or info["too_old"]:
-            self.cloud_missing(info)
-            return
-        CloudStoragesDialog(self, result).exec()
-
-    def cloud_missing(self, info: dict | None) -> None:
-        """rclone chýba, je príliš starý alebo nie je dôveryhodný: vysvetlenie, ako ho doplniť, a tlačidlo do Pomocných nástrojov."""
-        if info and info.get("untrusted"):
-            text = T("rclone na zadanej ceste nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie ho môcť meniť nikto iný).")
-        elif info and info.get("found"):
-            text = T("rclone je príliš starý (%s, treba aspoň %s). Aktualizujte ho (rclone.org).") % (info.get("version") or "?", info.get("minimum"))
-        else:
-            text = T("rclone nie je nainštalovaný. Je to voliteľný nástroj, ktorý appka nebalí; nainštalujte ho z rclone.org.")
-        hint = ("winget install Rclone.Rclone" if ON_WINDOWS
-                else "sudo apt install rclone\n" + T("Balík z distribúcie býva starší, než appka potrebuje – vtedy použite rclone.org/downloads."))
-        box = QMessageBox(QMessageBox.Icon.Information, T("Cloudové úložisko"), text, parent=self)
-        box.setInformativeText(T("Cloudové úložiská (S3, OneDrive, Dropbox, Google Drive, Proton Drive) fungujú cez program rclone (licencia MIT).")
-                               + "\n\n" + T("Inštalácia:") + "\n" + hint)
-        tools = box.addButton(T("Pomocné nástroje…"), QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(T("Zavrieť"), QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        if box.clickedButton() is tools:
-            DependenciesDialog(self).exec()
+        """Súbor → Cloudové úložisko…: okno Pripojiť sa k serveru na karte Cloud."""
+        self.connect_dialog("cloud")
 
     def cloud_open(self, name: str) -> None:
         """Otvorí úložisko v aktívnom paneli (cloud://MENO/)."""
@@ -28387,8 +28463,9 @@ class MainWindow(QMainWindow):
                 plain_warning(self, T("Kopírovanie do cloudu a z cloudu"), plain(task.result_text))
         start_media_task(self, title, work, finish, local_folder, kind="cloud")
 
-    def connect_dialog(self) -> None:
-        """Rovnaké polia ako na macOS: typ, server, používateľ, port, kľúč, priečinok, názov, obľúbené."""
+    def connect_dialog(self, tab: str = "server") -> None:
+        """Karta Server (rovnaké polia ako na macOS: typ, server, používateľ, port, kľúč, priečinok, názov, obľúbené) a karta Cloud
+        (`tab="cloud"`). Server aj úložisko sa otvoria v paneli, z ktorého sa okno otvorilo."""
         pane = self.active
         dialog = QDialog(self)
         dialog.setWindowTitle(T("Pripojiť sa k serveru"))
@@ -28438,7 +28515,8 @@ class MainWindow(QMainWindow):
             key.setText(Servers.key(current) or "")
             name.setText(next((i.get("name", "") for i in Favorites.load() if i["path"] == pane.path), ""))
 
-        layout = QVBoxLayout(dialog)
+        server_page = QWidget()
+        layout = QVBoxLayout(server_page)
         note = QLabel(T("SSH / SFTP: prehliadanie a prenos cez rsync. Použite tie isté údaje ako pre SFTP; server musí mať nainštalovaný rsync. SMB, AFP a NFS pripojí systém ako disk a nájdete ho potom v ponuke Disky."))
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -28552,11 +28630,35 @@ class MainWindow(QMainWindow):
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
+        cloud = CloudStoragesTab(self, dialog)
+        tabs = QTabWidget()
+        tabs.addTab(server_page, T("Server"))
+        tabs.addTab(cloud, T("Cloud"))
+        outer = QVBoxLayout(dialog)
+        outer.addWidget(tabs)
+
+        def tab_changed(index: int) -> None:
+            # Predvolené tlačidlo (Enter) patrí len viditeľnej karte: na karte Cloud sa Enterom nikdy nepripája k serveru.
+            if index == 1:
+                go.setDefault(False)
+                go.setAutoDefault(False)
+                cloud.load()
+                cloud.primary_button().setDefault(True)
+                cloud.table.setFocus()
+            else:
+                cloud.primary_button().setDefault(False)
+                go.setAutoDefault(True)
+                go.setDefault(True)
+                server.setFocus()
+        tabs.currentChanged.connect(tab_changed)
         dialog.resize(540, dialog.sizeHint().height())
         server.setFocus()
+        if tab == "cloud":
+            tabs.setCurrentIndex(1)
         recheck()
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         ping_state["open"] = False   # neskoré výsledky kontroly sa zahodia
+        cloud.closed = True
         debounce.stop()
         if ping_state["cancel"] is not None:
             ping_state["cancel"].set()
@@ -28564,6 +28666,13 @@ class MainWindow(QMainWindow):
             self.import_filezilla()
             return
         if not accepted:
+            return
+        if cloud.tools_wanted:
+            DependenciesDialog(self).exec()
+            return
+        self.set_active(pane)
+        if cloud.chosen:
+            self.cloud_open(cloud.chosen)
             return
         if kind.currentIndex() == 0:
             self.connect_to(server.text(), user.text(), port.text(), key.text(), folder.text(), name.text(), favorite.isChecked())

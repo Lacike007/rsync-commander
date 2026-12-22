@@ -425,7 +425,7 @@ EN = {
 "Priečinok:": "Folder:",
 "Pripojiť": "Connect",
 "Finder pripája disk – po pripojení ho nájdete v ponuke Disky.": "Finder is mounting the volume – once connected you will find it under Volumes.",
-"Pripojiť sa k serveru alebo sieťovému priečinku": "Connect to a server or network folder",
+"Pripojiť sa k serveru, sieťovému priečinku alebo cloudu": "Connect to a server, a network folder or the cloud",
 "Pripájam sa a načítavam…": "Connecting and loading…",
 "Zobrazovať ikonu v menu lište": "Show icon in the menu bar",
 "Zapnuté: po zatvorení okna ostane appka v menu lište, kde vidno aj priebeh prenosov. Vypnuté: appka ostane v Docku ako bežná aplikácia a priebeh ukazuje okno Prenosy a odznak na ikone v Docku.": "On: after you close the window the app stays in the menu bar, which also shows transfer progress. Off: the app stays in the Dock like a regular application, and progress is shown in the Transfers window and as a badge on the Dock icon.",

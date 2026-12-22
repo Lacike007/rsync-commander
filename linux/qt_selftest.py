@@ -7481,7 +7481,116 @@ check("Cloudové úložisko…" in menu_texts and menu_texts.index("Cloudové ú
       "menu: Cloudové úložisko… hneď za Pripojiť sa k serveru…")
 
 # Okno so zoznamom úložísk
-dialog = rc.CloudStoragesDialog(window, rsc_cloudui.status())
+def connect_probe(tab, action):
+    """Otvorí okno Pripojiť sa k serveru, `action(okno, karty, karta_cloud)` v ňom niečo urobí a okno sa zavrie (ak sa nezavrelo samo)."""
+    seen: dict = {}
+
+    def run() -> None:
+        box = app.activeModalWidget()
+        tabs = box.findChild(rc.QTabWidget) if box is not None else None
+        if tabs is None:
+            QTimer.singleShot(50, run)
+            return
+        try:
+            action(box, tabs, box.findChild(rc.CloudStoragesTab))
+        finally:
+            if box.isVisible():
+                box.reject()
+    QTimer.singleShot(50, run)
+    window.connect_dialog(tab)
+    return seen
+
+
+def enter(widget) -> None:
+    for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+        QApplication.sendEvent(widget, QKeyEvent(kind, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
+
+
+from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtGui import QKeyEvent  # noqa: E402
+asked_status: list = []
+_real_info = fake.info
+fake.info = lambda: asked_status.append(1) or _real_info()
+connected: list = []
+_real_connect_to, _real_cloud_open = window.connect_to, window.cloud_open
+window.connect_to = lambda *a, **k: connected.append(("server", a[0]))
+window.cloud_open = lambda name: connected.append(("cloud", name, window.active))
+
+
+def on_server(box, tabs, cloud) -> None:
+    wait(lambda: False, 1)
+    check(tabs.currentIndex() == 0 and not asked_status and not cloud.asked, "okno pripojenia: karta Server je predvolená a rclone sa nespúšťa")
+    line = next(w for w in box.findChildren(rc.QLineEdit) if w.placeholderText() == "server.example.com")
+    line.setText("server.invalid")
+    enter(line)
+    check(not box.isVisible() and box.result() == rc.QDialog.DialogCode.Accepted, "okno pripojenia: Enter na karte Server pripája")
+
+
+connect_probe("server", on_server)
+check([c[:2] for c in connected] == [("server", "server.invalid")], f"okno pripojenia: pripája sa k zadanému serveru ({connected})")
+connected.clear()
+
+
+def on_cloud(box, tabs, cloud) -> None:
+    tabs.setCurrentIndex(1)
+    check(wait(lambda: cloud.table.rowCount() == 1, 10) and len(asked_status) == 1, "karta Cloud: stav sa zistí raz, pri prvom zobrazení")
+    enter(cloud.table)
+    check(box.isVisible() and not connected, "karta Cloud: Enter bez výberu nič nespustí, ani pripojenie k serveru")
+    tabs.setCurrentIndex(0)
+    tabs.setCurrentIndex(1)
+    check(len(asked_status) == 1, "karta Cloud: prepínanie kariet stav nezisťuje znova")
+    cloud.table.selectRow(0)
+    enter(cloud.table)
+    check(not box.isVisible(), "karta Cloud: Enter otvorí vybrané úložisko a zavrie okno")
+
+
+window.set_active(window.right)
+connect_probe("server", on_cloud)
+check(connected == [("cloud", "mys3", window.right)], f"karta Cloud: úložisko sa otvorí v paneli, z ktorého sa okno otvorilo ({len(connected)})")
+window.set_active(window.left)
+window.connect_to, window.cloud_open = _real_connect_to, _real_cloud_open
+fake.info = _real_info
+
+
+def on_added(box, tabs, cloud) -> None:
+    wait(lambda: cloud.table.rowCount() == 1, 10)
+    check(tabs.currentIndex() == 1, "Súbor → Cloudové úložisko…: rovno karta Cloud")
+    cloud.added = "mys3"
+    cloud.refresh()
+    check(wait(lambda: "mys3" in cloud.note.text(), 10) and cloud.table.currentRow() == 0 and cloud.open_button.isDefault(),
+          f"po pridaní: nové úložisko je vybrané, povie sa to a „Otvoriť v paneli“ je predvolené ({cloud.table.currentRow()}, {cloud.note.text()!r}, {cloud.open_button.isDefault()})")
+    cloud._apply({"info": {"found": False, "too_old": False}, "remotes": []})
+    check(cloud.missing and "rclone" in cloud.missing_text.text() and cloud.tools_button.isVisible() and not cloud.table.isVisible()
+          and bool(cloud.missing_text.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse),
+          "karta Cloud: bez rclone vysvetlenie s príkazom a „Pomocné nástroje…“")
+    cloud._apply({"info": {"found": True, "too_old": False, "version": "1.76.1"}, "remotes": []})
+    check(not cloud.missing and cloud.table.rowCount() == 0 and not cloud.open_button.isEnabled() and bool(cloud.note.text()), "karta Cloud: prázdny zoznam")
+
+
+connect_probe("cloud", on_added)
+# po prihlásení v prehliadači: okno sa obnoví a dá dopredu, raz za výsledok; zrušenie popredie neberie
+forward = rc.CloudAddDialog(window, [])
+window.showMinimized()
+forward.running = True
+forward._finished("chyba", False)
+check(forward.came_forward == 1 and not window.isMinimized(), "do popredia: po prihlásení sa obnoví aj minimalizované okno")
+forward.running = True
+forward._finished("", True)
+check(forward.came_forward == 1, "do popredia: zrušenie popredie neberie")
+window.showNormal()
+# zoznam do ponuky priečinkov je len zo súboru
+(rc.data_dir() / "cloud").mkdir(parents=True, exist_ok=True)
+(rc.data_dir() / "cloud" / rsc_cloud.STORAGES_CACHE).write_text('[{"name":"onedrive","type":"onedrive"}]', encoding="utf-8")
+_calls_before = len(fake.calls)
+window.left._fill_favorites()
+menu_items = [a.text() for a in window.left.favorites_menu.actions()]
+check("onedrive (OneDrive, rclone)" in menu_items and "Cloudové úložisko…" in menu_items
+      and menu_items.index("onedrive (OneDrive, rclone)") < menu_items.index("Cloudové úložisko…") and len(fake.calls) == _calls_before,
+      f"ponuka priečinkov: úložiská a položka Cloudové úložisko… bez spustenia rclone ({menu_items})")
+(rc.data_dir() / "cloud" / rsc_cloud.STORAGES_CACHE).unlink()
+dialog = rc.CloudStoragesTab(window, rc.QDialog(window))
+dialog.load()
+wait(lambda: dialog.table.rowCount() == 1, 10)
 check(dialog.table.rowCount() == 1 and dialog.table.item(0, 0).text() == "mys3" and not dialog.remove_button.isEnabled(), "okno: zoznam úložísk")
 dialog.table.selectRow(0)
 check(dialog.remove_button.isEnabled() and dialog.open_button.isEnabled() and dialog.selected_name() == "mys3", "okno: výber povolí Odstrániť a Otvoriť")
@@ -7693,7 +7802,7 @@ for _name, _fn in _inspect.getmembers(rc.MainWindow, _inspect.isfunction):
     _src = _inspect.getsource(_fn)
     if _re.search(r"(self\.active\.path|pane\.path|selected_entries|self\.passive\.path)", _src) and not _re.search(r"cloud", _src, _re.I):
         _unguarded.append(_name)
-check(sorted(_unguarded) == sorted(["_connecting", "_pane_moved", "connect_dialog", "forget_pair", "open_file_list", "same_path", "save_state"]),
+check(sorted(_unguarded) == sorted(["_connecting", "_pane_moved", "forget_pair", "open_file_list", "same_path", "save_state"]),
       f"cloud: metódy okna s cestou panela bez ohľadu na cloud sú len prehľadané bezpečné ({sorted(_unguarded)})")
 
 # A5: návrh AI nikdy nekopíruje do druhého panela, ak je ním cloud
@@ -7761,9 +7870,14 @@ window.cloud_checking = False
 rsc_cloudui.set_factory(None)
 rsc_cloudui.reset()
 warned.clear()
-window.cloud_dialog()
-check(wait(lambda: bool(warned), 10) and "nie je v tomto okne nastavený" in warned[-1][1] and "nainštalovaný" not in warned[-1][1],
-      f"cloud_dialog: skutočná chyba stavu sa ukáže ({warned[-1:]})")
+
+
+def on_broken(box, tabs, cloud) -> None:
+    check(wait(lambda: "nie je v tomto okne nastavený" in cloud.note.text(), 10) and not cloud.missing and "nainštalovaný" not in cloud.note.text(),
+          f"karta Cloud: skutočná chyba stavu sa ukáže ({cloud.note.text()})")
+
+
+connect_probe("cloud", on_broken)
 rsc_cloudui.set_factory(lambda: fake)
 rsc_cloudui.reset()
 # B8: neúspešný prvý výpis pri prechode z cloudu A do cloudu B vráti panel tam, kde bol
@@ -7827,13 +7941,14 @@ class MissingCloud(FakeCloud):
 
 rsc_cloudui.set_factory(lambda: MissingCloud())
 rsc_cloudui.reset()
-answers["shown"] = []
-answers["box"] = "Zavrieť"
-window.cloud_missing(rsc_cloudui.status()["info"])
-check(any("rclone nie je nainštalovaný" in t for t in answers["shown"]), "rclone chýba: okno s vysvetlením")
+def on_missing(box, tabs, cloud) -> None:
+    check(wait(lambda: cloud.missing, 10) and "rclone nie je nainštalovaný" in cloud.missing_text.text() and cloud.tools_button.isVisible(),
+          "rclone chýba: karta Cloud to vysvetlí")
+
+
+connect_probe("cloud", on_missing)
 tool_names = [t["name"] for t in rc.DependenciesDialog.tools()]
 check("rclone" in tool_names, "Pomocné nástroje: rclone je v zozname")
-answers["box"] = None
 rsc_cloudui.set_factory(lambda: fake)
 rsc_cloudui.reset()
 window.warn = _orig_warn

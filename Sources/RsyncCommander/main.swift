@@ -166,6 +166,24 @@ if let flag = modeFlag("--dialog-snapshots"), flag + 1 < CommandLine.arguments.c
         add.testGoogle(own: own)
         window(add.testPanel, own ? "cloud-add-gdrive-own" : "cloud-add-gdrive")
     }
+    for (suffix, look) in [("", NSAppearance.Name.aqua), ("-dark", .darkAqua)] {
+        for state in ["server", "cloud", "cloud-empty", "cloud-missing"] {
+            let connect = ConnectWindow(panePath: folder, tab: .server)
+            if state != "server" {
+                var shown = CloudStatus()
+                if state != "cloud-missing" { shown.found = true; shown.version = "1.76.1" }
+                if state == "cloud" { shown.remotes = [CloudRemote(name: "onedrive", type: "onedrive", service: "onedrive"), CloudRemote(name: "gdrive", type: "drive", service: "drive")] }
+                connect.cloud.testApply(shown)
+                connect.tabs.selectTabViewItem(at: 1)
+            }
+            connect.panel.appearance = NSAppearance(named: look)
+            if let view = connect.panel.contentView {
+                view.wantsLayer = true
+                connect.panel.appearance?.performAsCurrentDrawingAppearance { view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
+                snap(view, "connect-\(state)\(suffix)")
+            }
+        }
+    }
     window(TidyController(folder: folder, showHidden: false).panel, "tidy")
     window(CompareController(left: folder, right: other.path, options: JobOptions()).panel, "compare")
     window(DuplicatesController(folder: folder).panel, "duplicates")
@@ -2245,6 +2263,73 @@ if (modeFlag("--cloud-selftest") != nil) {
     let ownBody = ownKey.testRead()
     check(ownBody?["client_id"] as? String == "123-abc.apps.googleusercontent.com" && ownBody?["client_secret"] as? String == "GOCSPX-test"
           && ownKey.testGoogleFields.secret.stringValue.isEmpty, "Google Drive: vlastný kľúč ide do jadra a pole s tajomstvom sa vyprázdni")
+    // Okno „Pripojiť sa k serveru“ s kartami Server a Cloud (nič sa nezobrazuje na obrazovke).
+    func statusRequests() -> Int { ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").components(separatedBy: "\n").filter { $0.contains("\"status\"") }.count }
+    var connectResult: ConnectWindow.Result?
+    let requestsBefore = statusRequests()
+    let onServer = ConnectWindow(panePath: "/tmp", tab: .server)
+    onServer.testBegin { connectResult = $0 }
+    spin(1) { false }
+    check(statusRequests() == requestsBefore && !onServer.cloud.loaded && onServer.selectedTab == .server,
+          "okno pripojenia: karta Server je predvolená a stav cloudu sa nezisťuje")
+    check(onServer.connectButton.keyEquivalent == "\r" && onServer.cloud.openButton.keyEquivalent == "", "okno pripojenia: na karte Server je predvolené „Pripojiť“")
+    check(onServer.testEnter() && connectResult == .connect, "okno pripojenia: Enter na karte Server pripája")
+    connectResult = nil
+    let tabbed = ConnectWindow(panePath: "/tmp", tab: .server)
+    tabbed.testBegin { connectResult = $0 }
+    tabbed.tabs.selectTabViewItem(at: 1)
+    spin(10) { tabbed.cloud.table.numberOfRows > 0 }
+    check(statusRequests() == requestsBefore + 1 && tabbed.cloud.table.numberOfRows == 1 && !tabbed.cloud.isMissing, "karta Cloud: pri prvom zobrazení sa stav zistí raz a ukáže úložiská")
+    check(tabbed.connectButton.keyEquivalent == "" && tabbed.cloud.openButton.keyEquivalent == "\r", "karta Cloud: predvolené tlačidlo je „Otvoriť v paneli“")
+    _ = tabbed.testEnter()
+    check(connectResult == nil, "karta Cloud: Enter bez výberu nič nespustí, ani pripojenie k serveru")
+    tabbed.tabs.selectTabViewItem(at: 0)
+    tabbed.tabs.selectTabViewItem(at: 1)
+    spin(1) { false }
+    check(statusRequests() == requestsBefore + 1, "karta Cloud: prepínanie kariet stav nezisťuje znova")
+    tabbed.cloud.table.selectRowIndexes([0], byExtendingSelection: false)
+    check(tabbed.testEnter() && connectResult == .cloud("fake1"), "karta Cloud: Enter otvorí vybrané úložisko")
+    let added = ConnectWindow(panePath: "/tmp", tab: .cloud)
+    spin(10) { added.cloud.table.numberOfRows > 0 }
+    added.cloud.added("fake1")
+    spin(10) { added.cloud.table.selectedRow == 0 }
+    check(added.cloud.table.selectedRow == 0 && added.cloud.note.stringValue.contains("fake1") && added.cloud.openButton.isEnabled
+          && added.cloud.openButton.keyEquivalent == "\r", "po pridaní: nové úložisko je vybrané, povie sa to a „Otvoriť v paneli“ je predvolené")
+    added.cloud.testApply(CloudStatus())
+    check(added.cloud.isMissing && added.cloud.missingText.isSelectable && added.cloud.missingText.stringValue.contains("rclone")
+          && added.cloud.primaryButton === added.cloud.toolsButton && added.cloud.toolsButton.keyEquivalent == "\r", "karta Cloud: bez rclone vysvetlenie s príkazom a „Pomocné nástroje…“")
+    var empty = CloudStatus()
+    empty.found = true
+    added.cloud.testApply(empty)
+    check(!added.cloud.isMissing && added.cloud.table.numberOfRows == 0 && !added.cloud.openButton.isEnabled && !added.cloud.note.stringValue.isEmpty, "karta Cloud: prázdny zoznam")
+    let late = ConnectWindow(panePath: "/tmp", tab: .server)
+    late.testBegin { _ in }
+    late.tabs.selectTabViewItem(at: 1)
+    late.cancelButton.performClick(nil)
+    late.cloud.onClose?()
+    spin(2) { false }
+    check(late.cloud.table.numberOfRows == 0, "karta Cloud: neskorý stav po zavretí okna sa zahodí")
+    // Po prihlásení v prehliadači sa okno dá dopredu raz za každý výsledok alebo otázku.
+    var activations = 0
+    let realActivate = CloudAddDialog.activateApp
+    CloudAddDialog.activateApp = { activations += 1 }
+    let forward = CloudAddDialog(existing: [], services: driveServices)
+    forward.testAsk(CloudQuestion(qid: 1, name: "drive_id", text: "Disk", type: "string", defaultValue: "", exclusive: false, options: [], secret: false))
+    check(activations == 1 && forward.cameForward == 1, "do popredia: otázka rclone")
+    forward.testFinish(name: "gdrive", error: "x", cancelled: false)
+    check(activations == 2, "do popredia: neúspešné prihlásenie")
+    forward.testFinish(name: "gdrive", error: nil, cancelled: true)
+    check(activations == 2, "do popredia: zrušenie popredie neberie")
+    forward.testFinish(name: "gdrive", error: nil, cancelled: false)
+    check(activations == 3 && forward.addedName == "gdrive", "do popredia: hotovo, meno nového úložiska je známe")
+    CloudAddDialog.activateApp = realActivate
+    // Zoznam do ponuky priečinkov: len zo súboru, poškodené položky sa zahodia.
+    Cloud.testStoragesFile = base + "/storages.json"
+    try? #"[{"name":"onedrive","type":"onedrive"},{"name":"../x","type":"s3"},{"name":"gd","type":"drive"},5]"#.write(toFile: base + "/storages.json", atomically: true, encoding: .utf8)
+    check(Cloud.cachedStorages().map(\.label) == ["onedrive (OneDrive, rclone)", "gd (Google Drive, rclone)"], "ponuka priečinkov: úložiská z uloženého zoznamu")
+    try? "{zle".write(toFile: base + "/storages.json", atomically: true, encoding: .utf8)
+    check(Cloud.cachedStorages().isEmpty, "ponuka priečinkov: poškodený zoznam je prázdny")
+    Cloud.testStoragesFile = nil
     CloudAddDialog.stopTimeout = 0.6
     let stuckDialog = CloudAddDialog(existing: [], services: addServices)
     stuckDialog.testFields.s3Secret.stringValue = "TAJNE-3"

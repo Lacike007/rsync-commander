@@ -6656,7 +6656,9 @@ class CloudServe(CastServe):
     def do_status(self, request, number, cancel) -> None:
         info = self.cloud.info()
         remotes = []
-        if info["found"] and not info["too_old"] and self.cloud.config_state() != "missing":
+        if info["found"] and not info["too_old"] and self.cloud.config_state() == "missing":
+            self.cloud.remember_storages([])
+        elif info["found"] and not info["too_old"]:
             try:
                 remotes = self.cloud.remotes()
             except self.engine.CloudError as problem:

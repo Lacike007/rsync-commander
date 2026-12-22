@@ -551,6 +551,31 @@ check(error and HINT not in error, f"Drive s vlastným kľúčom: chyba bez doda
 seen, sent, error = oauth_run("sk7", "dropbox", {"fail_at": 0})
 check(error and HINT not in error, "Dropbox: chyba bez dodatku o spoločnom kľúči")
 canned(folder, "oauth", {})
+# krátky zoznam úložísk pre ponuku priečinkov: po výpise, pridaní a odstránení; len meno a typ
+cloud.add_s3("menu1", "Minio", "AKIAMENU", "SECRETMENU")
+cache = Path(cloud.dir) / rc.STORAGES_CACHE
+check("menu1" in [r["name"] for r in rc.cached_storages(cloud.dir)] and b"SECRETMENU" not in cache.read_bytes() and b"AKIAMENU" not in cache.read_bytes(),
+      "zoznam pre ponuku: po pridaní obsahuje nové úložisko a žiadne tajomstvo")
+check(sys.platform == "win32" or stat.S_IMODE(cache.stat().st_mode) == 0o600, "zoznam pre ponuku: práva 0600")
+cloud.remove("menu1")
+check("menu1" not in [r["name"] for r in rc.cached_storages(cloud.dir)], "zoznam pre ponuku: po odstránení zmizne")
+calls_before = len(log_of(folder))
+rc.cached_storages(cloud.dir)
+check(len(log_of(folder)) == calls_before, "zoznam pre ponuku: čítanie nespúšťa rclone")
+cache.write_text(json.dumps([{"name": "gone", "type": "s3"}, {"name": "../x", "type": "s3"}, 5, {"name": "ok_x", "type": 7}]))
+check(rc.cached_storages(cloud.dir) == [{"name": "gone", "type": "s3", "service": "s3"}], "zoznam pre ponuku: nepriateľské položky sa zahodia")
+canned(folder, "lsjson", {"rc": 1, "err": ["didn't find section in config file"]})
+try:
+    cloud.list_dir("gone", "")
+    check(False, "odstránené úložisko hlási chybu")
+except rc.CloudError as problem:
+    check("neexistuje" in str(problem) and "gone" not in [r["name"] for r in rc.cached_storages(cloud.dir)],
+          f"odstránené úložisko: jasná chyba a zmizne zo zoznamu ({problem})")
+canned(folder, "lsjson", {})
+for text in ("{zle", "\xff"):
+    cache.write_bytes(text.encode("latin-1"))
+    check(rc.cached_storages(cloud.dir) == [], "zoznam pre ponuku: poškodený súbor je prázdny zoznam")
+cloud.remotes()
 # ďalšie otázky (výber disku)
 canned(folder, "oauth", {"questions": [
     {"Name": "config_type", "Help": "Type of connection\x1b[31m", "Default": "onedrive", "DefaultStr": "onedrive", "Type": "string", "Exclusive": True,
