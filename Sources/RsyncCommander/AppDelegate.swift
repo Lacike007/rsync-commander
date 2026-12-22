@@ -544,12 +544,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             }
             // K odlišným súborom ešte zistíme veľkosti na oboch stranách, aby bolo vidno, čo sa čím prepíše.
             OverwriteCheck.details(result, options: options) { [weak self] target, source in
+                // Stav súborov hneď po zistení údajov, ktoré otázka ukáže – tá môže na rad prísť až oveľa neskôr.
+                let seen = OverwriteRecheck.Snapshot(result: result, target: target, source: source)
+                    .stamped(options.destination).shown
                 // Po jednom a mimo hlavnej fronty; odpoveď platí pre tento prenos (options), bez nej sa nič nespustí.
                 self?.askInTurn(options.shortTitle) { [weak self] in
                     guard let self else { return }
-                    // Stav súborov pred otázkou – to, čo ukazuje.
-                    let seen = OverwriteRecheck.Snapshot(result: result, target: target, source: source)
-                        .stamped(options.destination).shown
                     guard let skipped = OverwriteCheck.askEach(result, options: options, target: target, source: source) else {
                         self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
                         return

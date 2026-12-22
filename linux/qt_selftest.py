@@ -10475,6 +10475,19 @@ for _as_windows in (_windows, True):
               f"zostarnutá kontrola: prepísaný ukázaný súbor sa pýta znova (Windows {_as_windows})")
     finally:
         rc.ON_WINDOWS = _windows
+# Windows: súbor nahradený iným s rovnakou veľkosťou aj časom (rsync zapisuje nový a premenuje ho) prezradí číslo súboru.
+rc.ON_WINDOWS = True
+try:
+    _a = _stale / "ciel" / "a.txt"
+    _a.write_text("povodny")
+    _shown, _before = _O.seen(_dest, _conflicts), os.stat(_a)
+    (_stale / "ciel" / "a.nove").write_text("novy xx")
+    os.utime(_stale / "ciel" / "a.nove", ns=(_before.st_atime_ns, _before.st_mtime_ns))
+    os.replace(_stale / "ciel" / "a.nove", _a)
+    check(_O.unshown(_conflicts, _shown, [], _dest) == _conflicts,
+          "zostarnutá kontrola: nahradený súbor s rovnakou veľkosťou aj časom sa na Windowse pýta znova")
+finally:
+    rc.ON_WINDOWS = _windows
 # Server: súbor bez údajov je po cudzom zápise neukázaný; po odpovedi sa bez ďalšieho zápisu nepýta.
 _unknown = [("c", "r", "?", "?")]
 check(_O.unshown(_unknown, _O.seen("srv:/x", _unknown), [], "srv:/x", False) == _unknown

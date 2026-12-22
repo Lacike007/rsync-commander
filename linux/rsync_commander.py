@@ -13670,8 +13670,8 @@ class OverwriteCheck:
 
     @staticmethod
     def stamp(destination: str, path: str) -> "tuple | None":
-        """Presný stav miestneho súboru v cieli: veľkosť a čas zmeny v ns, mimo Windowsu aj čas zmeny stavu (na
-        Windowse je st_ctime čas vzniku). Porovnáva sa stav so stavom, nie s časom kontroly: hodiny a časy súborov
+        """Presný stav miestneho súboru v cieli: veľkosť a čas zmeny v ns, mimo Windowsu aj čas zmeny stavu; na
+        Windowse (st_ctime je tam čas vzniku) číslo súboru v NTFS, ktoré sa zmení, keď ho rsync nahradí. Porovnáva sa stav so stavom, nie s časom kontroly: hodiny a časy súborov
         majú rôznu presnosť a súbor datovaný do budúcnosti by sa pýtal stále."""
         if is_remote(destination):
             return None
@@ -13679,7 +13679,10 @@ class OverwriteCheck:
             info = os.lstat(os.path.join(destination, path))
         except OSError:
             return None
-        return (info.st_size, info.st_mtime_ns) + (() if ON_WINDOWS else (info.st_ctime_ns,))
+        if not ON_WINDOWS:
+            return (info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        # Niektoré súborové systémy číslo nedávajú (0): vtedy len veľkosť a čas.
+        return (info.st_size, info.st_mtime_ns) + ((info.st_ino,) if info.st_ino else ())
 
     @staticmethod
     def seen(destination: str, conflicts: list, answered: bool = False) -> dict:
