@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wszystko, co potrafi Rsync Commander, i jak jest testowany – Rsync Commander</title>
-<meta name="description" content="Przegląd wszystkich funkcji Rsync Commandera, dwupanelowego menedżera plików opartego na rsync dla macOS, Linuxa i Windows: transfery, serwery, narzędzia, harmonogram, terminal, opcjonalne AI i bezpieczeństwo.">
+<meta name="description" content="Przegląd wszystkich funkcji Rsync Commandera, dwupanelowego menedżera plików opartego na rsync dla macOS, Linuksa i Windows: transfery, serwery, narzędzia, harmonogram, terminal, opcjonalne AI i bezpieczeństwo.">
 <meta property="og:title" content="Wszystko, co potrafi Rsync Commander">
-<meta property="og:description" content="Przegląd wszystkich funkcji Rsync Commandera, dwupanelowego menedżera plików opartego na rsync dla macOS, Linuxa i Windows: transfery, serwery, narzędzia, harmonogram, terminal, opcjonalne AI i bezpieczeństwo.">
+<meta property="og:description" content="Przegląd wszystkich funkcji Rsync Commandera, dwupanelowego menedżera plików opartego na rsync dla macOS, Linuksa i Windows: transfery, serwery, narzędzia, harmonogram, terminal, opcjonalne AI i bezpieczeństwo.">
 <meta property="og:image" content="https://lacike007.github.io/rsync-commander/assets/social-preview.png">
 <meta property="og:url" content="https://lacike007.github.io/rsync-commander/pl/features.html">
 <meta name="twitter:card" content="summary_large_image">
@@ -43,8 +43,16 @@
 <main>
 <section id="g1">
   <div class="wrap">
-    <h2>Wszystko, co potrafi</h2>
-    <p class="intro">Rsync Commander to bezpłatny dwupanelowy menedżer plików oparty na rsync dla macOS, Linuxa i Windows, z tym samym silnikiem w terminalu (<code>rscc</code>). AI jest opcjonalne i domyślnie wyłączone. Jeśli funkcji nie ma na wszystkich systemach, jest to zaznaczone w danym wierszu; w przeciwnym razie działa wszędzie. Receptury krok po kroku są w <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/HOWTO.md">poradniku</a> (po angielsku).</p>
+    <h1 class="page">Wszystko, co potrafi</h1>
+    <p class="intro">Rsync Commander to bezpłatny dwupanelowy menedżer plików oparty na rsync dla macOS, Linuksa i Windows, z tym samym silnikiem w terminalu (<code>rscc</code>). AI jest opcjonalne i domyślnie wyłączone. Jeśli funkcji nie ma na wszystkich systemach, jest to zaznaczone w danym wierszu; w przeciwnym razie działa wszędzie. Receptury krok po kroku są w <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/HOWTO.md">poradniku</a> (po angielsku).</p>
+    <ul class="toc">
+      <li><a href="#g1">Transfery i synchronizacja · Panele i nawigacja</a></li>
+      <li><a href="#g2">Serwery · Narzędzia</a></li>
+      <li><a href="#g3">Harmonogram i zapisane zadania · Terminal</a></li>
+      <li><a href="#g4">Opcjonalne AI (domyślnie wyłączone) · Bezpieczeństwo</a></li>
+      <li><a href="#g5">Platformy i instalacja · Języki</a></li>
+      <li><a href="#testing">Jak jest testowany</a></li>
+    </ul>
     <div class="panes">
       <div class="pane">
         <div class="pane-title">Transfery i synchronizacja</div>
@@ -58,7 +66,7 @@
           <li>Próbny przebieg, wzorce wykluczeń, tylko nowsze pliki, pomijanie istniejących, kompresja, własne argumenty rsynca i podgląd dokładnego polecenia.</li>
           <li>Porównywanie folderów z podglądem: przy każdym pliku wybierasz, czy i w którą stronę ma zostać przesłany.</li>
           <li>Zapisane zadania: regularny transfer lub kopia zapasowa jednym kliknięciem.</li>
-          <li>Usługi Findera na Macu: Kopiuj do, Przenieś do, Lustrzana kopia do, Weryfikuj z w menu kontekstowym.</li>
+          <li>Usługi Findera na Macu: Kopiuj do, Przenieś do, Utwórz kopię lustrzaną w, Weryfikuj względem w menu kontekstowym.</li>
         </ul>
       </div>
       <div class="pane">
@@ -76,8 +84,8 @@
           <li>Szybkie czynności: kompresja do ZIP, 7z lub tar.gz, konwersja obrazów (JPEG, PNG, HEIC, TIFF, PDF), obracanie, tworzenie PDF z obrazów i dokumentów (dokumenty wymagają LibreOffice, a w Windows także Microsoft Office).</li>
           <li>Terminal lub SSH w otwartym folderze.</li>
           <li>Jasny i ciemny wygląd, motyw Norton / Volkov Commander, więcej gotowych motywów i własne kolory.</li>
-          <li>Ikona na pasku menu (zasobnik w Linuxie i Windows) albo zwykła aplikacja w Docku.</li>
-          <li>Informacje o pliku lub folderze (⌘I na Macu, Alt+Enter w Linuksie i Windows oraz w <code>rscc ui</code>): ścieżka, typ, dokładny rozmiar, daty, uprawnienia i właściciel (w Windows atrybuty), cel dowiązania, dysk i jego wolne miejsce. Rozmiar folderu i liczby elementów są obliczane w tle; długość, ścieżki dźwiękowe i napisy filmu pochodzą z ffprobe, gdy zainstalowano ffmpeg; przy obrazach widać wymiary i datę wykonania. Dla folderu będącego kopią roboczą Gita pojawia się sekcja Git: gałąź, commity przed i za według ostatniego fetch, liczby zmienionych, dodanych do indeksu i nieśledzonych plików, ostatni commit; nigdy nie robi fetch i nie uruchamia filtrów ani hooków samego repozytorium. Serwery i archiwa pokazują tylko to, co zna lista. Nowość w 3.4.0.</li>
+          <li>Ikona na pasku menu (zasobnik w Linuksie i Windows) albo zwykła aplikacja w Docku.</li>
+          <li>Informacje o pliku lub folderze (⌘I na Macu, Alt+Enter w Linuksie, w Windows i w <code>rscc ui</code>): ścieżka, rozmiar, daty, uprawnienia, cel dowiązania i wolne miejsce. Rozmiar folderu jest liczony w tle; przy filmie widać długość i ścieżki, gdy zainstalowano ffmpeg, przy obrazie wymiary. Dla kopii roboczej Gita pojawia się gałąź i zmiany, bez wykonywania fetch i uruchamiania hooków repozytorium.</li>
         </ul>
       </div>
     </div>
@@ -93,11 +101,11 @@
           <li>Z serwera na serwer: serwer A w jednym panelu, serwer B w drugim, F5. rsync działa na A i wysyła prosto do B z przypiętym kluczem hosta B albo przez ten komputer, gdy A nie sięga do B. Także <code>rscc copy srvA:/x srvB:/y</code>.</li>
           <li>Serwery w pobliżu: znajduje w sieci lokalnej komputery, które ogłaszają SSH lub udostępnianie plików (Bonjour / mDNS).</li>
           <li>Import witryn z FileZilla.</li>
-          <li>Udziały sieciowe: SMB, AFP i NFS na Macu i w Linuxie, SMB w Windows.</li>
+          <li>Udziały sieciowe: SMB, AFP i NFS na Macu i w Linuksie, SMB w Windows.</li>
           <li>Pomoc dla urządzeń sieciowych: wysyłanie i pobieranie przez TFTP (firmware, konfiguracje) oraz konsola szeregowa przez kabel USB.</li>
-          <li>Wolne miejsce w stopce panelu: dla serwerów przez SSH (sprawdzane poleceniem <code>df</code> w tle przez otwarte połączenie, bez pytania o hasło; jeśli serwer nie odpowie w 5 sekund, nic nie jest pokazane), a także dla pendrive'ów, dysków sieciowych i, przy otwartym archiwum, dysku, na którym leży. Przed wysłaniem więcej, niż jest wolnego miejsca, ostrzeżenie proponuje Kontynuuj mimo to. W Windows serwer, który przyjmuje tylko hasło (bez klucza), nie pokaże wolnego miejsca. Nowość w 3.4.0.</li>
-          <li>Okno Połącz z serwerem pokazuje, czy port SSH serwera odpowiada (zwykłe połączenie, bez logowania, nic nie jest wysyłane); serwer za hostem pośredniczącym nie jest sprawdzany. Nowość w 3.4.0.</li>
-          <li>Chmura przez rclone (opcjonalne zewnętrzne narzędzie): S3, OneDrive, Dropbox, Google Drive i Proton Drive (eksperymentalnie) otwierają się w panelu jako <code>cloud://nazwa/folder</code>; logujesz się sam w przeglądarce. F5 kopiuje w obie strony, a wiersz wyniku uczciwie mówi, czy porównano sumy kontrolne, czy tylko rozmiary. Przenoszenie, lustro, zadania zaplanowane i AI nie dotykają chmury. Także <code>rscc cloud</code>. Google Drive przez rclone może nie działać (o logowaniu decyduje Google); na Macu i w Windows zalecana jest aplikacja Google. Nowość w 3.5.0.</li>
+          <li>Wolne miejsce w stopce panelu: na serwerach przez SSH, pendrive’ach i dyskach sieciowych. Przed wysłaniem plików, które się nie zmieszczą, ostrzeżenie proponuje Kontynuuj mimo to. W Windows serwer, który przyjmuje tylko hasło, nie pokazuje wolnego miejsca.</li>
+          <li>Okno Połącz z serwerem pokazuje, czy port SSH serwera odpowiada (zwykłe połączenie, bez logowania, nic nie jest wysyłane); serwer za hostem pośredniczącym nie jest sprawdzany.</li>
+          <li>Chmura przez rclone (opcjonalne zewnętrzne narzędzie): S3, OneDrive, Dropbox, Google Drive i Proton Drive (eksperymentalnie) otwierają się w panelu jako <code>cloud://nazwa/folder</code>; logowanie odbywa się w Twojej przeglądarce. F5 kopiuje w obie strony, a wiersz wyniku uczciwie mówi, czy porównano sumy kontrolne, czy tylko rozmiary. Przenoszenie, kopia lustrzana, zadania zaplanowane i AI nie dotykają chmury. Także <code>rscc cloud</code>. Google Drive przez rclone może nie działać (o logowaniu decyduje Google); na Macu i w Windows zalecana jest aplikacja Google.</li>
         </ul>
       </div>
       <div class="pane">
@@ -117,12 +125,12 @@
           <li>Zmiana nazwy pendrive’a, karty lub dysku zewnętrznego: zmienia się tylko nazwa woluminu, bez formatowania; okno sprawdza nazwę względem reguł systemu plików. Także <code>rscc label-device</code>.</li>
           <li>Opróżnianie kosza z menu Plik (Linux, Windows).</li>
           <li>Okno Narzędzia pomocnicze: pokazuje, które programy pomocnicze są zainstalowane, do czego służą i jakie polecenie je instaluje.</li>
-          <li>Narzędzia do PDF: podział na strony, wyodrębnianie stron, obracanie, zmniejszanie rozmiaru, blokowanie hasłem otwarcia i odblokowywanie; wynikiem jest nowy plik obok oryginału. Na Macu robi to PDFKit, w Linuksie i Windows biblioteka pypdf (w Windows dołączona) lub qpdf; zmniejszanie wymaga Ghostscripta (AGPL), jeśli go zainstalujesz, a aplikacja tylko go wywołuje. Także <code>rscc pdf</code> i F9 w <code>rscc ui</code>. Nowość w 3.4.0.</li>
-          <li>Ścieżki dźwiękowe i napisy filmów MKV (także MKA, MKS, WebM): odznacz dubbingi i napisy, których nie chcesz, wybierz ścieżki domyślne i zapisz nowy plik obok oryginału albo zapisz napisy osobno. Kilka filmów naraz z jednym wyborem języków. Praca widnieje jako wiersz w Transferach i można ją zatrzymać. Wymaga MKVToolNix, który aplikacja tylko wywołuje i nie dołącza. Także <code>rscc mkv</code> i F9 w <code>rscc ui</code>. Nowość w 3.4.0.</li>
-          <li>Wysyłanie na telewizor lub projektor bez kabla: filmy, muzyka, zdjęcia, PDF-y i prezentacje trafiają na urządzenia DLNA/UPnP i Chromecast w tej samej sieci; urządzenia są wykrywane automatycznie. Pliki są udostępniane tylko temu urządzeniu z jednorazowego adresu, a odtwarzaniem steruje się z komputera (pauza, ±10 s, ±1 min, skok do czasu, poprzedni i następny, głośność). Czego urządzenie nie odtworzy, tego konwersji dokona ffmpeg. Dla projektorów obsługujących tylko Miracast jest Powiel ekran (panel Cast w Windows, AirPlay na Macu, GNOME Network Displays w Linuksie). Także <code>rscc cast</code> i F9 w <code>rscc ui</code>. Nowość w 3.4.0. Film 4K lub HDR dla Chromecasta jest automatycznie zamieniany na 1080p SDR, odrzucony plik dostaje jasny komunikat, a każde wysłanie zapisuje prywatny dziennik.</li>
-          <li>Tłumaczenie offline (menu AI lub prawy przycisk): dokumenty i napisy (txt, md, srt, vtt, docx, odt, epub), napisy w filmie MKV oraz tekst z PDF-ów i obrazów tłumaczy model działający lokalnie w Ollamie, na dowolny z 51 języków. Nic nie opuszcza komputera, oryginał nigdy nie jest nadpisywany, a tłumaczenie zapisuje się na bieżąco, można je zapisać częściowo i wznowić. Aplikacja może zainstalować Ollamę oraz pobrać lub usunąć modele, zawsze dopiero po Twoim potwierdzeniu; na czas tłumaczenia sama uruchamia Ollamę, a potem ją zatrzymuje. Nowość w 3.5.0.</li>
-          <li>Funkcje i dodatki (menu Pomoc): jedno okno porządkuje funkcje opcjonalne według tego, co chcesz robić, pokazuje, co jest gotowe lub czego brakuje, brakujący program instaluje dopiero po pokazaniu dokładnego polecenia i Twoim potwierdzeniu, i potrafi ukryć menu, których nie używasz; instalator Windows ma na to osobną stronę. Narzędzia pomocnicze pokazują wersję każdego narzędzia, oznaczają zbyt stare, oferują Aktualizuj przez menedżer pakietów i sprawdzanie nowszych wersji. Krótkie wprowadzenie przy pierwszym uruchomieniu i Co nowego po aktualizacji. Nowość w 3.5.0.</li>
-          <li>Time Machine na Macu: podłączony dysk kopii oferuje Wykonaj kopię teraz, Zatrzymaj i Otwórz kopie (z kopii można kopiować na zewnątrz, nigdy do nich). Wysuwanie wysuwa razem wszystkie woluminy jednego dysku, a gdy coś blokuje dysk, podaje, który program go używa. Nowość w 3.5.0.</li>
+          <li>Narzędzia do PDF: podział na strony, wyodrębnianie stron, obracanie, zmniejszanie rozmiaru, blokowanie hasłem otwarcia i odblokowywanie; wynikiem jest nowy plik obok oryginału. Na Macu robi to PDFKit, w Linuksie i Windows biblioteka pypdf (w Windows dołączona) lub qpdf; zmniejszanie wymaga Ghostscripta (AGPL), jeśli go zainstalujesz, a aplikacja tylko go wywołuje. Także <code>rscc pdf</code> i F9 w <code>rscc ui</code>.</li>
+          <li>Ścieżki dźwiękowe i napisy filmów MKV (także MKA, MKS, WebM): odznacz dubbingi i napisy, których nie chcesz, wybierz ścieżki domyślne i zapisz nowy plik obok oryginału albo zapisz napisy osobno. Kilka filmów naraz z jednym wyborem języków. Praca widnieje jako wiersz w Transferach i można ją zatrzymać. Wymaga MKVToolNix, który aplikacja tylko wywołuje i nie dołącza. Także <code>rscc mkv</code> i F9 w <code>rscc ui</code>.</li>
+          <li>Wysyłanie na telewizor lub projektor bez kabla: filmy, muzyka, zdjęcia, PDF-y i prezentacje trafiają na urządzenia DLNA/UPnP i Chromecast w tej samej sieci, a odtwarzaniem sterujesz z komputera. Czego urządzenie nie odtworzy, przekonwertuje ffmpeg (film 4K lub HDR dla Chromecasta na 1080p). Dla projektorów tylko z Miracast jest Powiel ekran. Także <code>rscc cast</code> i F9 w <code>rscc ui</code>.</li>
+          <li>Tłumaczenie offline (menu AI lub prawy przycisk): dokumenty i napisy (txt, md, srt, vtt, docx, odt, epub), napisy w filmie MKV oraz tekst z PDF-ów i obrazów tłumaczy model działający lokalnie w Ollamie, na dowolny z 51 języków. Nic nie opuszcza komputera, oryginał nigdy nie jest nadpisywany, a tłumaczenie zapisuje się na bieżąco, można je zapisać częściowo i wznowić. Aplikacja może zainstalować Ollamę oraz pobrać lub usunąć modele, zawsze dopiero po Twoim potwierdzeniu; na czas tłumaczenia sama uruchamia Ollamę, a potem ją zatrzymuje.</li>
+          <li>Funkcje i dodatki (menu Pomoc): jedno okno pokazuje funkcje opcjonalne, co jest gotowe, a czego brakuje. Brakujący program jest instalowany dopiero po pokazaniu dokładnego polecenia i Twoim potwierdzeniu, a nieużywane menu można ukryć. Narzędzia pomocnicze pokazują wersje i proponują aktualizacje.</li>
+          <li>Time Machine na Macu: podłączony dysk kopii oferuje Utwórz kopię teraz, Zatrzymaj tworzenie kopii i Otwórz kopie (z kopii można kopiować na zewnątrz, nigdy do nich). Wysuwanie wysuwa razem wszystkie woluminy jednego dysku, a gdy coś blokuje dysk, podaje, który program go używa.</li>
         </ul>
       </div>
     </div>
@@ -143,7 +151,7 @@
       <div class="pane">
         <div class="pane-title">Terminal</div>
         <ul>
-          <li><code>rscc</code> (pakiet <code>rsync-commander-cli</code> na serwerach z Linuxem): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, cast, pdf, mkv, policy, mcp, ui. Ten sam silnik, te same ulubione i hasła co w oknie. cast, pdf i mkv są nowe.</li>
+          <li><code>rscc</code> (pakiet <code>rsync-commander-cli</code> na serwerach z Linuksem): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, cast, pdf, mkv, translate, transcribe, cloud, tools, policy, mcp, ui. Ten sam silnik, te same ulubione i hasła co w oknie.</li>
           <li>Stworzony do skryptów i crona: kody wyjścia (0 gotowe, 1 błąd, 2 różnice, 3 złe użycie, 4 serwer nieosiągalny, 130 przerwano), postęp w <code>--json</code>, <code>--dry-run</code>, <code>--yes</code> dla kopii lustrzanej bez terminala.</li>
           <li><code>rscc rm</code> usuwa do kosza, trwale (<code>--permanent</code>) lub z nadpisaniem (<code>--overwrite</code>).</li>
           <li><code>rscc ui</code>: dwa panele jak w Midnight Commanderze, także przez ssh. Kopiowanie, przenoszenie, zmiana nazwy, nowy folder, usuwanie (także z nadpisaniem), kolejka, archiwa jako foldery, porównywanie, zmiana nazw grupowo, duplikaty, sumy kontrolne, wyszukiwanie plików, TFTP, konsola szeregowa, kopia lustrzana, weryfikacja, cztery motywy kolorystyczne. W 3.4.0 doszły informacje o pliku, Wyślij na telewizor lub projektor, narzędzia do PDF oraz ścieżki dźwiękowe i napisy MKV.</li>
@@ -164,8 +172,9 @@
           <li>Menu AI: zapytaj Claude, ChatGPT, Gemini lub Copilota o zaznaczone pliki w przeglądarce (bez klucza, aplikacja sama niczego nie wysyła) albo otwórz agenta AI (Claude Code, Gemini CLI, Codex, GitHub Copilot CLI) w folderze.</li>
           <li>Z własnym kluczem API (Claude, OpenAI, Gemini) lub własnym serwerem (Ollama, LM Studio) odpowiedzi pojawiają się w aplikacji. Klucze są przechowywane w systemowym portfelu, nigdy w pliku ustawień.</li>
           <li>Co zrobić z zaznaczonymi? (AI): mówisz, czego chcesz, a AI proponuje najwyżej sześć kroków ze stałej listy (ZIP, PDF, konwersja obrazów, rozpoznawanie tekstu, sumy kontrolne, nowy folder, zmiana nazw, kopia do drugiego panelu). Wysyłane są tylko nazwy, rodzaje i rozmiary. Widzisz każdy krok, odznaczasz to, czego nie chcesz, i nic nie jest usuwane ani nadpisywane.</li>
-          <li>Uporządkuj folder (AI) z możliwością cofnięcia, podsumowanie porównania folderów, wyjaśnienie nieudanego transferu, propozycje nazw w Zmień nazwy grupowo oraz wypełnianie formularzy z jednego zdania (wyszukiwanie plików, wykluczenia, harmonogram).</li>
-          <li>Serwer MCP (<code>rscc mcp</code>): Claude Desktop i Claude Code mogą przeglądać, wyszukiwać, porównywać, obliczać sumy kontrolne, kopiować i weryfikować oraz odczytać, który transfer się nie udał i dlaczego. Przenoszenie i kopia lustrzana tylko z <code>--allow-changes</code>. Nigdy nie czyta ani nie zapisuje miejsc z danymi uwierzytelniającymi (klucze SSH i GPG, tokeny, profile przeglądarek, magazyny haseł, historia powłoki) ani miejsc logowania i autostartu, a rozpoznaje je po miejscu i po tożsamości pliku, nie tylko po nazwie. Tryb domyślny ogranicza się do Twojego folderu domowego, folderu tymczasowego i dysków zewnętrznych. Serwery tylko przez SSH, nigdy przez demona rsync. Hasła do serwerów pochodzą tylko z systemowego portfela. Transfery uruchomione przez AI są anulowane, gdy się rozłączy. Wzmocniony w 17 niezależnych rundach przeglądu dla 3.3.0. Wyraźnie szybsze wyszukiwanie i uruchamianie transferów; to, co jest chronione, się nie zmieniło. Nowość w 3.4.0.</li>
+          <li>Uporządkuj folder (AI) z możliwością cofnięcia, podsumowanie porównania folderów, wyjaśnienie nieudanego transferu, propozycje nazw w oknie Zmień nazwy grupowo oraz wypełnianie formularzy z jednego zdania (wyszukiwanie plików, wykluczenia, harmonogram).</li>
+          <li>Serwer MCP (<code>rscc mcp</code>): Claude Desktop i Claude Code mogą przeglądać, wyszukiwać, porównywać, liczyć sumy kontrolne, kopiować, weryfikować i sprawdzić, który transfer się nie udał i dlaczego. Przenoszenie i kopia lustrzana tylko z <code>--allow-changes</code>.</li>
+          <li>Serwer MCP nigdy nie czyta ani nie zapisuje miejsc z danymi logowania (klucze SSH i GPG, tokeny, profile przeglądarek, magazyny haseł, historia powłoki) ani miejsc uruchamianych przy logowaniu czy starcie; rozpoznaje je po położeniu i po tożsamości pliku, nie tylko po nazwie. Domyślnie pozostaje w folderze domowym, tymczasowym i na dyskach zewnętrznych, z serwerami łączy się tylko przez SSH, a po rozłączeniu anuluje swoje transfery.</li>
           <li>Serwer MCP nie może wymazać urządzenia ani rozpocząć transferu z serwera na serwer.</li>
         </ul>
       </div>
@@ -180,7 +189,7 @@
           <li>Zapisane hasła: przechowywane tylko w systemowym portfelu, wydawane wyłącznie ssh uruchomionemu przez samą aplikację, opcjonalnie z Touch ID na Macu; administrator może zabronić zapisanych haseł na całym komputerze.</li>
           <li>Po anulowanym lub nieudanym nadpisywaniu urządzenia aplikacja trzyma dysk zablokowany, dopóki macOS naprawdę nie przestanie na niego zapisywać, a okno Transfery mówi, kiedy można go formatować.</li>
           <li>Wymazanie i zmiana nazwy urządzenia ponownie sprawdzają tożsamość urządzenia (numer seryjny, rozmiar, model, partycje) przed każdym nieodwracalnym krokiem; potwierdzasz wynikiem prostego działania po zobaczeniu całego wiersza urządzenia.</li>
-          <li>Podpisane aktualizacje: Windows weryfikuje podpis pobranego instalatora; pakiety dla Linuxa pochodzą z podpisanego repozytorium apt; skrypt instalacyjny sprawdza podpisany manifest i sumy kontrolne SHA-256. Na Macu aplikacja sama niczego nie pobiera ani nie instaluje.</li>
+          <li>Podpisane aktualizacje: Windows weryfikuje podpis pobranego instalatora; pakiety dla Linuksa pochodzą z podpisanego repozytorium apt; skrypt instalacyjny sprawdza podpisany manifest i sumy kontrolne SHA-256. Na Macu aplikacja sama niczego nie pobiera ani nie instaluje.</li>
           <li>Nazwy serwerów, ścieżki kluczy i wzorce wykluczeń są sprawdzane przed użyciem; nazwy zaczynające się od myślnika są wszędzie odrzucane.</li>
         </ul>
       </div>
@@ -194,18 +203,17 @@
         <div class="pane-title">Platformy i instalacja</div>
         <ul>
           <li>macOS 13 lub nowszy (Apple silicon i Intel), Windows 10 lub 11 (64-bitowy, bez uprawnień administratora), Linux (Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22; x86_64).</li>
-          <li>Jednowierszowy instalator dla macOS i Linuxa; instalator dla Windows; repozytorium apt; pakiety <code>.deb</code>, w tym pakiet tylko dla terminala; tar.gz dla innych dystrybucji.</li>
-          <li>Aktualizacje: jednym kliknięciem w Windows, systemowym aktualizatorem w Linuxie, nowym zipem na Macu; codzienne sprawdzanie nowej wersji, które można wyłączyć.</li>
+          <li>Jednowierszowy instalator dla macOS i Linuksa; instalator dla Windows; repozytorium apt; pakiety <code>.deb</code>, w tym pakiet tylko dla terminala; tar.gz dla innych dystrybucji.</li>
+          <li>Aktualizacje: jednym kliknięciem w Windows, systemowym aktualizatorem w Linuksie, nowym zipem na Macu; codzienne sprawdzanie nowej wersji, które można wyłączyć.</li>
           <li>Bezpłatny i open source (MIT).</li>
-          <li>Wersje przenośne dla Windows (zip) i Linuksa (tar.gz): rozpakować i uruchomić, także z pendrive'a. Ustawienia, ulubione, logi i modele zamiany mowy na tekst zostają w folderze <code>data</code> obok programu, zapisane hasła do serwerów są domyślnie wyłączone, a aplikacja informuje o nowej wersji, ale sama niczego nie aktualizuje. Każda jest też w mniejszej wersji tylko dla terminala (<code>rscc</code> z dwoma panelami, bez okna). Wersja z oknem dla Linuksa wymaga PySide6 z dystrybucji. Pakiety dla Windows są też mniejsze niż wcześniej. Nowość w 3.4.0.</li>
-          <li>Windows na ARM (ARM64) ma własny natywny instalator i przenośne zipy, a Linux ma AppImage: jeden plik z własnym Pythonem i Qt. Nowość w 3.5.0.</li>
+          <li>Wersje przenośne dla Windows (zip) i Linuksa (tar.gz): wystarczy rozpakować i uruchomić, także z pendrive’a. Ustawienia i dane zostają w folderze <code>data</code> obok programu, zapisywanie haseł do serwerów jest domyślnie wyłączone i nic nie aktualizuje się samo. Każda jest też w mniejszej wersji tylko dla terminala. W Linuksie okno wymaga PySide6 z dystrybucji.</li>
+          <li>Windows na ARM (ARM64) ma własny natywny instalator i przenośne zipy, a Linux ma AppImage: jeden plik z własnym Pythonem i Qt.</li>
         </ul>
       </div>
       <div class="pane">
         <div class="pane-title">Języki</div>
         <ul>
-          <li>Słowacki, angielski, czeski, francuski, hiszpański i polski, do przełączenia w trakcie działania aplikacji; domyślnie język systemu. Francuski, hiszpański, czeski i polski zostały przetłumaczone przez AI.</li>
-          <li><code>rscc</code> mówi w tych samych językach.</li>
+          <li>Słowacki, angielski, czeski, francuski, hiszpański i polski, do przełączenia w trakcie działania aplikacji; domyślnie język systemu. Francuski, hiszpański, czeski i polski zostały przetłumaczone przez AI. <code>rscc</code> mówi w tych samych językach.</li>
         </ul>
       </div>
     </div>
@@ -215,21 +223,19 @@
   <div class="wrap">
     <h2>Jak jest testowany</h2>
     <p class="intro">Menedżerowi plików, który kopiuje, przenosi i usuwa Twoje pliki, trzeba móc zaufać, a zaufanie wymaga
-      dowodów. Każda zmiana przechodzi te same automatyczne kontrole na macOS, Linuxie i Windows, a GitHub uruchamia je
+      dowodów. Każda zmiana przechodzi te same automatyczne kontrole na macOS, Linuksie i Windows, a GitHub uruchamia je
       ponownie dla wszystkich trzech systemów przy każdym wypchnięciu zmian.</p>
     <div class="panes">
       <div class="pane">
         <div class="pane-title">~/kazda-zmiana</div>
         <dl>
-          <dt>Około 2&nbsp;800 kontroli w kodzie źródłowym</dt>
-          <dd>Autotesty silnika (około 680), okno Qt (869), <code>rscc</code> z serwerem MCP (543),
-            <code>rscc ui</code> (155), wymazywanie urządzeń (334), zmiana nazwy woluminu (145), Nadpisz i usuń (46).
-            Kontrola w pętli wykonuje się więcej niż raz, więc podczas jednego uruchomienia sprawdzanych jest jeszcze więcej.</dd>
+          <dt>Ponad 2&nbsp;700 kontroli w kodzie źródłowym</dt>
+          <dd>Testy silnika, okna Qt, <code>rscc</code> z serwerem MCP, <code>rscc ui</code>, wymazywania urządzeń, zmiany nazwy woluminu i funkcji Nadpisz i usuń.</dd>
           <dt>Prawdziwa praca, nie tylko testy jednostkowe</dt>
           <dd>Główny skrypt testowy ma około 40 kroków: prawdziwe transfery między folderami, wznawiane transfery,
-            weryfikację, udawany serwer AI, udawany serwer TFTP oraz sprawdzenie, że w Windows nie migają okna konsoli.</dd>
+            weryfikację, atrapę serwera AI, atrapę serwera TFTP oraz sprawdzenie, że w Windows nie migają okna konsoli.</dd>
           <dt>Także pakiety</dt>
-          <dd>Pakiety <code>.deb</code> dla Linuxa są budowane, a ich zawartość sprawdzana przy każdym pełnym uruchomieniu;
+          <dd>Pakiety <code>.deb</code> dla Linuksa są budowane, a ich zawartość sprawdzana przy każdym pełnym uruchomieniu;
             GitHub buduje też instalator dla Windows i go testuje.</dd>
         </dl>
       </div>
@@ -238,7 +244,7 @@
         <dl>
           <dt>22 godziny testów w dwa i pół dnia</dt>
           <dd>Między 3.2.1 a 3.3.0 zestaw testów uruchomiono 28 razy na własnych komputerach projektu, w tym 21 razy na
-            macOS, Linuxie i Windows jednocześnie, a do tego 16 pełnych uruchomień na GitHubie. Od 12 grudnia: 127 uruchomień, około 32 godzin.</dd>
+            macOS, Linuksie i Windows jednocześnie, a do tego 16 pełnych uruchomień na GitHubie.</dd>
           <dt>17 niezależnych rund przeglądu bezpieczeństwa</dt>
           <dd>Samej ochrony serwera AI, a do tego osobne przeglądy aplikacji na Maca, okna Qt i kodu, który
             wymazuje urządzenia i zmienia ich nazwy. Każde znalezisko zostało naprawione i ponownie przetestowane; runda się liczyła tylko wtedy,

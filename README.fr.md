@@ -4,7 +4,7 @@
 
 Un gestionnaire de fichiers à deux panneaux (dans l’esprit de Total Commander) construit sur `rsync`, pour **macOS**, **Linux** et **Windows**, **avec l’IA quand vous le voulez**.
 Transferts avec vérification, serveurs via SSH, sauvegardes planifiées et suppression sécurisée – dans une fenêtre et dans le terminal.
-L’IA est facultative et désactivée par défaut ; si vous l’activez, elle propose quoi faire des fichiers sélectionnés et répond à des questions à leur sujet. Site web : **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
+L’IA est facultative et désactivée par défaut ; si vous l’activez, elle propose quoi faire des fichiers sélectionnés et répond à des questions à leur sujet. Site web : **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/fr/)**
 
 **[English](README.md)** · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · Français · **[Español](README.es.md)** · **[Polski](README.pl.md)**
 
@@ -18,7 +18,7 @@ L’IA est facultative et désactivée par défaut ; si vous l’activez, elle p
 Vous n’avez pas besoin de l’IA pour utiliser Rsync Commander : elle est désactivée par défaut et l’application fonctionne pleinement sans elle. Si vous l’activez,
 elle vous aide dans ce que vous faites déjà avec vos fichiers – et elle n’agit jamais seule.
 
-- **Que faire des éléments sélectionnés ?** Dites ce que vous voulez (« prépare ça pour l’envoyer à un client ») et l’IA
+- **Que faire de la sélection ?** Dites ce que vous voulez (« prépare ça pour l’envoyer à un client ») et l’IA
   propose des étapes parmi un ensemble fixe que l’app sait faire – nouveau dossier, ZIP, PDF, conversion d’images,
   reconnaissance de texte, sommes de contrôle, copie vers l’autre panneau. Vous les vérifiez et décochez ce que vous
   voulez ; rien n’est supprimé ni écrasé. Seuls les noms, les types et les tailles sont envoyés.
@@ -34,8 +34,8 @@ elle vous aide dans ce que vous faites déjà avec vos fichiers – et elle n’
 
 | | |
 |---|---|
-| ![Que faire des éléments sélectionnés ? (IA)](docs/screenshots/fr/ai-plan.png) | ![Réponse de l’IA dans l’app](docs/screenshots/fr/ai-answer.png) |
-| **Que faire des éléments sélectionnés ?** – étapes proposées, exécutées seulement après votre vérification | **Des réponses directement dans l’app** avec votre propre clé |
+| ![Que faire de la sélection ? (IA)](docs/screenshots/fr/ai-plan.png) | ![Réponse de l’IA dans l’app](docs/screenshots/fr/ai-answer.png) |
+| **Que faire de la sélection ?** – étapes proposées, exécutées seulement après votre vérification | **Des réponses directement dans l’app** avec votre propre clé |
 
 ## Fonctionnalités
 

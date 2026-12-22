@@ -2,9 +2,9 @@
 
 # Rsync Commander
 
-Dwupanelowy menedżer plików (w stylu Total Commandera) zbudowany na `rsync`, dla **macOS**, **Linuxa** i **Windows**, **z AI, gdy tego chcesz**.
+Dwupanelowy menedżer plików (w stylu Total Commandera) zbudowany na `rsync`, dla **macOS**, **Linuksa** i **Windows**, **z AI na życzenie**.
 Transfery z weryfikacją, serwery przez SSH, zaplanowane kopie zapasowe i bezpieczne usuwanie – w oknie i w terminalu.
-AI jest opcjonalne i domyślnie wyłączone; jeśli je włączysz, podpowiada, co zrobić z zaznaczonymi plikami, i odpowiada na pytania o nie. Strona: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
+AI jest opcjonalne i domyślnie wyłączone; jeśli je włączysz, podpowiada, co zrobić z zaznaczonymi plikami, i odpowiada na pytania o nie. Strona: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/pl/)**
 
 **[English](README.md)** · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[Français](README.fr.md)** · **[Español](README.es.md)** · Polski
 

@@ -43,8 +43,16 @@
 <main>
 <section id="g1">
   <div class="wrap">
-    <h2>Todo lo que sabe hacer</h2>
+    <h1 class="page">Todo lo que sabe hacer</h1>
     <p class="intro">Rsync Commander es un gestor de archivos gratuito de dos paneles sobre rsync para macOS, Linux y Windows, con el mismo motor en el terminal (<code>rscc</code>). La IA es opcional y viene desactivada por defecto. Cuando una función no está en todos los sistemas, la línea lo indica; si no, funciona en todos. Las recetas paso a paso están en la <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/HOWTO.md">guía práctica</a> (en inglés).</p>
+    <ul class="toc">
+      <li><a href="#g1">Transferencias y sincronización · Paneles y navegación</a></li>
+      <li><a href="#g2">Servidores · Herramientas</a></li>
+      <li><a href="#g3">Programación y tareas guardadas · Terminal</a></li>
+      <li><a href="#g4">IA opcional (desactivada por defecto) · Seguridad</a></li>
+      <li><a href="#g5">Plataformas e instalación · Idiomas</a></li>
+      <li><a href="#testing">Cómo se prueba</a></li>
+    </ul>
     <div class="panes">
       <div class="pane">
         <div class="pane-title">Transferencias y sincronización</div>
@@ -58,7 +66,7 @@
           <li>Simulación, patrones de exclusión, solo actualizar, omitir los existentes, compresión, tus propios argumentos de rsync y una vista previa del comando exacto.</li>
           <li>Comparar carpetas con vista previa: para cada archivo eliges si se transfiere y en qué dirección.</li>
           <li>Tareas guardadas: una transferencia o copia de seguridad habitual con un clic.</li>
-          <li>Servicios del Finder en el Mac: Copiar a, Mover a, Espejo a, Verificar con, desde el menú contextual.</li>
+          <li>Servicios del Finder en el Mac: Copiar a, Mover a, Reflejar en, Verificar con, desde el menú contextual.</li>
         </ul>
       </div>
       <div class="pane">
@@ -77,7 +85,7 @@
           <li>Terminal o SSH en la carpeta abierta.</li>
           <li>Apariencia clara y oscura, un tema Norton / Volkov Commander, más temas predefinidos y colores personalizados.</li>
           <li>Icono en la barra de menús (bandeja en Linux y Windows) o una app normal en el Dock.</li>
-          <li>Información de un archivo o una carpeta (⌘I en el Mac, Alt+Enter en Linux y Windows y en <code>rscc ui</code>): ruta, tipo, tamaño exacto, fechas, permisos y propietario (atributos en Windows), destino de un enlace, el disco y su espacio libre. El tamaño y los recuentos de una carpeta se calculan en segundo plano; la duración, las pistas de audio y los subtítulos de un vídeo vienen de ffprobe cuando ffmpeg está instalado; en las imágenes se muestran las dimensiones y la fecha de captura. Para una carpeta que es una copia de trabajo de Git hay una sección Git: rama, commits por delante o por detrás según el último fetch, número de archivos modificados, preparados y sin seguimiento, y el último commit; nunca hace fetch y nunca ejecuta los filtros ni los hooks del propio repositorio. Los servidores y los archivos comprimidos muestran solo lo que sabe el listado. Novedad de la 3.4.0.</li>
+          <li>Información de un archivo o una carpeta (⌘I en el Mac, Alt+Enter en Linux, Windows y <code>rscc ui</code>): ruta, tamaño, fechas, permisos, destino del enlace y espacio libre. El tamaño de una carpeta se calcula en segundo plano; en un vídeo se ven la duración y las pistas si ffmpeg está instalado, y en una imagen sus dimensiones. En una copia de trabajo de Git aparecen la rama y los cambios, sin hacer fetch ni ejecutar los hooks del repositorio.</li>
         </ul>
       </div>
     </div>
@@ -95,9 +103,9 @@
           <li>Importación de sitios desde FileZilla.</li>
           <li>Recursos compartidos de red: SMB, AFP y NFS en el Mac y Linux, SMB en Windows.</li>
           <li>Ayudas para dispositivos de red: subida y descarga por TFTP (firmware, configuraciones) y una consola serie por cable USB.</li>
-          <li>Espacio libre en el pie de un panel: para servidores por SSH (se consulta con <code>df</code> en segundo plano por la conexión abierta, sin pedir nunca una contraseña; si el servidor no responde en 5 segundos, no se muestra nada), y también para lápices USB, unidades de red y, en un archivo comprimido abierto, el disco que lo contiene. Antes de subir más de lo que cabe, un aviso ofrece Continuar de todos modos. En Windows, un servidor que solo acepta contraseña (sin clave) no muestra espacio libre. Novedad de la 3.4.0.</li>
-          <li>Conectar al servidor muestra si el puerto SSH del servidor responde (una conexión simple, sin iniciar sesión, no se envía nada); un servidor detrás de un salto no se comprueba. Novedad de la 3.4.0.</li>
-          <li>Almacenamiento en la nube con rclone (herramienta externa opcional): S3, OneDrive, Dropbox, Google Drive y Proton Drive (experimental) se abren en un panel como <code>cloud://nombre/carpeta</code>; usted inicia sesión en el navegador. F5 copia en ambos sentidos y la línea de resultado dice con honestidad si se compararon sumas de comprobación o solo tamaños. Mover, espejo, tareas programadas e IA no tocan la nube. También <code>rscc cloud</code>. Google Drive con rclone puede no funcionar (Google decide sobre el inicio de sesión); en Mac y Windows se recomienda la aplicación de Google. Novedad de la 3.5.0.</li>
+          <li>Espacio libre en el pie de un panel: en servidores por SSH, lápices USB y unidades de red. Antes de una subida que no cabría, un aviso ofrece Continuar de todos modos. En Windows, un servidor que solo acepta contraseña no muestra espacio libre.</li>
+          <li>Conectar al servidor muestra si el puerto SSH del servidor responde (una conexión simple, sin iniciar sesión, no se envía nada); un servidor detrás de un salto no se comprueba.</li>
+          <li>Almacenamiento en la nube con rclone (herramienta externa opcional): S3, OneDrive, Dropbox, Google Drive y Proton Drive (experimental) se abren en un panel como <code>cloud://nombre/carpeta</code>; tú inicias sesión en el navegador. F5 copia en ambos sentidos y la línea de resultado dice con honestidad si se compararon sumas de comprobación o solo tamaños. Mover, espejo, tareas programadas e IA no tocan la nube. También <code>rscc cloud</code>. Google Drive con rclone puede no funcionar (Google decide sobre el inicio de sesión); en Mac y Windows se recomienda la aplicación de Google.</li>
         </ul>
       </div>
       <div class="pane">
@@ -111,18 +119,18 @@
           <li>Fecha y atributos en bloque: fecha de modificación (también a partir del EXIF de una foto), solo lectura, oculto, ejecutable.</li>
           <li>Qué ocupa espacio: los elementos más grandes de una carpeta, también en un servidor; profundizar, mostrar en el panel, mover a la Papelera.</li>
           <li>Reconocer texto (OCR) en imágenes y PDF escaneados; solo en este ordenador (Mac: Vision, Windows: Windows OCR, Linux: tesseract).</li>
-          <li>Voz a texto para audio y vídeo con un whisper.cpp local; no se sube ningún audio. Los modelos se descargan y gestionan en Ajustes. El texto aparece en directo y cada frase terminada se guarda; Detener lo conserva y puede continuar más tarde.</li>
+          <li>Voz a texto para audio y vídeo con un whisper.cpp local; no se sube ningún audio. Los modelos se descargan y gestionan en Ajustes. El texto aparece en directo y cada frase terminada se guarda; Detener lo conserva y puedes continuar más tarde.</li>
           <li>Sobrescribir y eliminar (F8): los archivos se sobrescriben antes de eliminarlos. Es fiable en lápices USB, tarjetas de memoria y discos duros; en SSD, sistemas de archivos con copia en escritura, discos de red y carpetas en la nube la app dice con honestidad que no garantiza nada. El progreso se muestra en la ventana Transferencias.</li>
           <li>Borrar un lápiz USB, una tarjeta o un disco externo completos: eliges el método, <em>solo formatear (rápido)</em> o <em>sobrescribir todo y formatear (lento, el predeterminado)</em>. Se ofrecen lápices USB, tarjetas y discos duros y SSD USB externos, nunca discos internos, del sistema o de copia de seguridad, hasta 2 TiB. También <code>rscc wipe-device</code>.</li>
           <li>Renombrar un lápiz USB, una tarjeta o un disco externo: solo cambia el nombre del volumen, sin formatear; el diálogo comprueba el nombre según las reglas del sistema de archivos. También <code>rscc label-device</code>.</li>
           <li>Vaciar la Papelera desde el menú Archivo (Linux, Windows).</li>
           <li>Ventana Herramientas auxiliares: muestra qué programas auxiliares están instalados, para qué sirven y el comando que los instala.</li>
-          <li>Herramientas para PDF: dividir en páginas, extraer páginas, girar, reducir el tamaño, proteger con una contraseña de apertura y desbloquear; el resultado es un archivo nuevo junto al original. En el Mac lo hace PDFKit, en Linux y Windows la biblioteca pypdf (incluida en Windows) o qpdf; reducir necesita Ghostscript (AGPL), si lo instalas, y la app solo lo llama. También <code>rscc pdf</code> y F9 en <code>rscc ui</code>. Novedad de la 3.4.0.</li>
-          <li>Pistas de audio y subtítulos de películas MKV (también MKA, MKS, WebM): desmarca los doblajes y subtítulos que no quieras, elige las pistas predeterminadas y guarda un archivo nuevo junto al original, o guarda los subtítulos por separado. Varias películas a la vez con una sola elección de idiomas. El trabajo aparece como una fila en Transferencias y se puede detener. Necesita MKVToolNix, que la app solo llama y no incluye. También <code>rscc mkv</code> y F9 en <code>rscc ui</code>. Novedad de la 3.4.0.</li>
-          <li>Enviar a una tele o un proyector sin cable: vídeos, música, fotos, PDF y presentaciones van a dispositivos DLNA/UPnP y Chromecast de la misma red; los dispositivos se encuentran solos. Los archivos se sirven solo a ese dispositivo desde una dirección de un solo uso y la reproducción se controla desde el ordenador (pausa, ±10 s, ±1 min, saltar a un momento, anterior y siguiente, volumen). ffmpeg convierte lo que el dispositivo no puede reproducir. Para proyectores que solo admiten Miracast está Duplicar pantalla (el panel Cast en Windows, AirPlay en el Mac, GNOME Network Displays en Linux). También <code>rscc cast</code> y F9 en <code>rscc ui</code>. Novedad de la 3.4.0. Una película 4K o HDR para Chromecast se convierte automáticamente a 1080p SDR, un archivo rechazado recibe un mensaje claro y cada envío escribe un registro privado.</li>
-          <li>Traducción sin conexión (menú IA o clic derecho): documentos y subtítulos (txt, md, srt, vtt, docx, odt, epub), subtítulos dentro de una película MKV y el texto de PDF e imágenes los traduce un modelo que funciona en local con Ollama, a cualquiera de 51 idiomas. Nada sale del ordenador, el original nunca se sobrescribe y la traducción se guarda sola, se puede guardar parcialmente y reanudar. La app puede instalar Ollama y descargar o eliminar modelos, solo tras tu confirmación; inicia Ollama para traducir y lo detiene después. Novedad de la 3.5.0.</li>
-          <li>Funciones y complementos (menú Ayuda): una ventana ordena las funciones opcionales según lo que quiera hacer, muestra qué está listo o qué falta, instala un programa que falta solo tras mostrar el comando exacto y su confirmación, y puede ocultar los menús que no usa; el instalador de Windows tiene una página para lo mismo. Herramientas auxiliares muestra la versión de cada herramienta, marca las demasiado antiguas, ofrece Actualizar con el gestor de paquetes y buscar versiones nuevas. Una breve visita en el primer arranque y Novedades tras una actualización. Novedad de la 3.5.0.</li>
-          <li>Time Machine en el Mac: un disco de copias conectado ofrece Copiar ahora, Detener y Abrir copias (se puede copiar desde las copias, nunca hacia ellas). Expulsar saca juntos todos los volúmenes de un disco y, si algo retiene el disco, indica qué programa lo usa. Novedad de la 3.5.0.</li>
+          <li>Herramientas para PDF: dividir en páginas, extraer páginas, girar, reducir el tamaño, proteger con una contraseña de apertura y desbloquear; el resultado es un archivo nuevo junto al original. En el Mac lo hace PDFKit, en Linux y Windows la biblioteca pypdf (incluida en Windows) o qpdf; reducir necesita Ghostscript (AGPL), si lo instalas, y la app solo lo llama. También <code>rscc pdf</code> y F9 en <code>rscc ui</code>.</li>
+          <li>Pistas de audio y subtítulos de películas MKV (también MKA, MKS, WebM): desmarca los doblajes y subtítulos que no quieras, elige las pistas predeterminadas y guarda un archivo nuevo junto al original, o guarda los subtítulos por separado. Varias películas a la vez con una sola elección de idiomas. El trabajo aparece como una fila en Transferencias y se puede detener. Necesita MKVToolNix, que la app solo llama y no incluye. También <code>rscc mkv</code> y F9 en <code>rscc ui</code>.</li>
+          <li>Enviar a una TV o un proyector sin cable: vídeos, música, fotos, PDF y presentaciones van a dispositivos DLNA/UPnP y Chromecast de la misma red, y la reproducción se controla desde el ordenador. Lo que el dispositivo no puede reproducir lo convierte ffmpeg (una película 4K o HDR, a 1080p para Chromecast). Para proyectores que solo admiten Miracast está Duplicar pantalla. También <code>rscc cast</code> y F9 en <code>rscc ui</code>.</li>
+          <li>Traducción sin conexión (menú IA o clic derecho): documentos y subtítulos (txt, md, srt, vtt, docx, odt, epub), subtítulos dentro de una película MKV y el texto de PDF e imágenes los traduce un modelo que funciona en local con Ollama, a cualquiera de 51 idiomas. Nada sale del ordenador, el original nunca se sobrescribe y la traducción se guarda sola, se puede guardar parcialmente y reanudar. La app puede instalar Ollama y descargar o eliminar modelos, solo tras tu confirmación; inicia Ollama para traducir y lo detiene después.</li>
+          <li>Funciones y complementos (menú Ayuda): una ventana muestra las funciones opcionales, qué está listo y qué falta. Un programa que falta se instala solo después de ver el comando exacto y confirmarlo, y los menús que no uses se pueden ocultar. Herramientas auxiliares muestra las versiones y ofrece actualizarlas.</li>
+          <li>Time Machine en el Mac: un disco de copias conectado ofrece Hacer copia ahora, Detener la copia y Abrir copias (se puede copiar desde las copias, nunca hacia ellas). Expulsar saca juntos todos los volúmenes de un disco y, si algo retiene el disco, indica qué programa lo usa.</li>
         </ul>
       </div>
     </div>
@@ -143,10 +151,10 @@
       <div class="pane">
         <div class="pane-title">Terminal</div>
         <ul>
-          <li><code>rscc</code> (paquete <code>rsync-commander-cli</code> en servidores Linux): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, cast, pdf, mkv, policy, mcp, ui. El mismo motor, los mismos favoritos y contraseñas que la ventana. cast, pdf y mkv son nuevos.</li>
+          <li><code>rscc</code> (paquete <code>rsync-commander-cli</code> en servidores Linux): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, cast, pdf, mkv, translate, transcribe, cloud, tools, policy, mcp, ui. El mismo motor, los mismos favoritos y contraseñas que la ventana.</li>
           <li>Pensado para scripts y cron: códigos de salida (0 hecho, 1 error, 2 diferencias, 3 uso incorrecto, 4 servidor inaccesible, 130 interrumpido), progreso con <code>--json</code>, <code>--dry-run</code>, <code>--yes</code> para hacer espejo sin terminal.</li>
           <li><code>rscc rm</code> elimina a la Papelera, de forma permanente (<code>--permanent</code>) o sobrescribiendo (<code>--overwrite</code>).</li>
-          <li><code>rscc ui</code>: dos paneles como Midnight Commander, también por ssh. Copiar, mover, renombrar, carpeta nueva, eliminar (también sobrescribiendo), cola, archivos comprimidos como carpetas, comparar, renombrado por lotes, duplicados, sumas de comprobación, buscar archivos, TFTP, consola serie, espejo, verificar, cuatro temas de color. La 3.4.0 añadió información de un archivo, Enviar a una tele, las herramientas para PDF y las pistas de audio y subtítulos MKV.</li>
+          <li><code>rscc ui</code>: dos paneles como Midnight Commander, también por ssh. Copiar, mover, renombrar, carpeta nueva, eliminar (también sobrescribiendo), cola, archivos comprimidos como carpetas, comparar, renombrado por lotes, duplicados, sumas de comprobación, buscar archivos, TFTP, consola serie, espejo, verificar, cuatro temas de color. La 3.4.0 añadió información de un archivo, Enviar a TV o proyector, las herramientas para PDF y las pistas de audio y subtítulos MKV.</li>
           <li>Mensajes en el idioma de la app; los nombres de archivo que vienen de servidores se muestran con los caracteres de control escapados.</li>
           <li>Linux, macOS y Windows; en el Mac necesita Python 3.</li>
         </ul>
@@ -163,9 +171,10 @@
           <li>No se envía nada a ninguna parte hasta que actives la IA, y los archivos solo se envían cuando pulsas Enviar; antes la ventana muestra qué se envía y adónde.</li>
           <li>El menú IA: pregunta a Claude, ChatGPT, Gemini o Copilot sobre los archivos seleccionados en el navegador (sin clave, la app no envía nada por sí sola), o abre un agente de IA (Claude Code, Gemini CLI, Codex, GitHub Copilot CLI) en la carpeta.</li>
           <li>Con tu propia clave de API (Claude, OpenAI, Gemini) o tu propio servidor (Ollama, LM Studio), las respuestas aparecen en la app. Las claves se guardan en el llavero del sistema, nunca en el archivo de ajustes.</li>
-          <li>¿Qué hacer con los elementos seleccionados? (IA): dices lo que quieres y la IA propone como máximo seis pasos de una lista fija (ZIP, PDF, convertir imágenes, reconocer texto, sumas de comprobación, una carpeta nueva, renombrar, copiar al otro panel). Solo se envían nombres, tipos y tamaños. Ves cada paso, desmarcas lo que no quieras y no se elimina ni se sobrescribe nada.</li>
+          <li>¿Qué hacer con lo seleccionado? (IA): dices lo que quieres y la IA propone como máximo seis pasos de una lista fija (ZIP, PDF, convertir imágenes, reconocer texto, sumas de comprobación, una carpeta nueva, renombrar, copiar al otro panel). Solo se envían nombres, tipos y tamaños. Ves cada paso, desmarcas lo que no quieras y no se elimina ni se sobrescribe nada.</li>
           <li>Ordenar la carpeta (IA) con Deshacer, resumir una comparación de carpetas, explicar una transferencia fallida, sugerir nombres en el renombrado por lotes y rellenar formularios a partir de una frase (buscar archivos, exclusiones, programación).</li>
-          <li>Servidor MCP (<code>rscc mcp</code>): Claude Desktop y Claude Code pueden explorar, buscar, comparar, calcular sumas de comprobación, copiar y verificar, y leer qué transferencia falló y por qué. Mover y espejo solo con <code>--allow-changes</code>. Nunca lee ni escribe en lugares de credenciales (claves SSH y GPG, tokens, perfiles de navegador, almacenes de contraseñas, historial del shell) ni en lugares de inicio de sesión y arranque, y los reconoce por el lugar y por la identidad del archivo, no solo por su nombre. El modo predeterminado se limita a tu carpeta personal, la carpeta temporal y las unidades externas. Servidores solo por SSH, nunca el demonio de rsync. Las contraseñas de servidor vienen solo del llavero del sistema. Las transferencias iniciadas por la IA se cancelan cuando esta se desconecta. Reforzado en 17 rondas de revisión independientes para la 3.3.0. Búsqueda e inicio de transferencias notablemente más rápidos; lo que se protege no ha cambiado. Novedad de la 3.4.0.</li>
+          <li>Servidor MCP (<code>rscc mcp</code>): Claude Desktop y Claude Code pueden explorar, buscar, comparar, calcular sumas de comprobación, copiar, verificar y saber qué transferencia falló y por qué. Mover y espejo solo con <code>--allow-changes</code>.</li>
+          <li>El servidor MCP nunca lee ni escribe en lugares con credenciales (claves SSH y GPG, tokens, perfiles de navegador, almacenes de contraseñas, historial del shell) ni en lugares de inicio de sesión y arranque; los reconoce por la ubicación y por la identidad del archivo, no solo por el nombre. De forma predeterminada se limita a tu carpeta personal, la temporal y las unidades externas, llega a los servidores solo por SSH y cancela sus transferencias al desconectarse.</li>
           <li>El servidor MCP no puede borrar un dispositivo ni iniciar una transferencia de servidor a servidor.</li>
         </ul>
       </div>
@@ -197,15 +206,14 @@
           <li>Instalador de una línea para macOS y Linux; instalador para Windows; repositorio apt; paquetes <code>.deb</code>, incluido uno solo para terminal; tar.gz para otras distribuciones.</li>
           <li>Actualizaciones: un clic en Windows, el actualizador del sistema en Linux, un zip nuevo en el Mac; una comprobación diaria de versión nueva que se puede desactivar.</li>
           <li>Gratuito y de código abierto (MIT).</li>
-          <li>Versiones portátiles para Windows (zip) y Linux (tar.gz): descomprimir y ejecutar, también desde un lápiz USB. Los ajustes, los favoritos, los registros y los modelos de voz a texto se quedan en una carpeta <code>data</code> junto al programa, las contraseñas guardadas de servidores están desactivadas por defecto, y la app avisa de una versión nueva pero no actualiza nada por sí misma. Cada una existe también en una versión más pequeña solo para la terminal (<code>rscc</code> con sus dos paneles, sin ventana). La versión con ventana para Linux necesita PySide6 de la distribución. Los paquetes de Windows también son más pequeños que antes. Novedad de la 3.4.0.</li>
-          <li>Windows en ARM (ARM64) tiene su propio instalador nativo y zips portátiles, y Linux tiene un AppImage: un solo archivo con su propio Python y Qt. Novedad de la 3.5.0.</li>
+          <li>Versiones portátiles para Windows (zip) y Linux (tar.gz): descomprimir y ejecutar, también desde un lápiz USB. Los ajustes y los datos se quedan en una carpeta <code>data</code> junto al programa, guardar contraseñas de servidores está desactivado por defecto y nada se actualiza solo. Cada una existe también en una versión más pequeña solo para terminal. En Linux, la ventana necesita PySide6 de la distribución.</li>
+          <li>Windows en ARM (ARM64) tiene su propio instalador nativo y zips portátiles, y Linux tiene un AppImage: un solo archivo con su propio Python y Qt.</li>
         </ul>
       </div>
       <div class="pane">
         <div class="pane-title">Idiomas</div>
         <ul>
-          <li>Eslovaco, inglés, checo, francés, español y polaco, intercambiables mientras la app funciona; por defecto sigue el idioma del sistema. El francés, el español, el checo y el polaco los tradujo una IA.</li>
-          <li><code>rscc</code> habla los mismos idiomas.</li>
+          <li>Eslovaco, inglés, checo, francés, español y polaco, intercambiables mientras la app funciona; por defecto sigue el idioma del sistema. El francés, el español, el checo y el polaco los tradujo una IA. <code>rscc</code> habla los mismos idiomas.</li>
         </ul>
       </div>
     </div>
@@ -221,10 +229,8 @@
       <div class="pane">
         <div class="pane-title">~/cada-cambio</div>
         <dl>
-          <dt>Unas 2800 comprobaciones en el código fuente</dt>
-          <dd>Autopruebas del motor (unas 680), la ventana Qt (869), <code>rscc</code> con el servidor MCP (543),
-            <code>rscc ui</code> (155), borrado de dispositivos (334), renombrado de volúmenes (145), Sobrescribir y eliminar (46).
-            Una comprobación dentro de un bucle se ejecuta más de una vez, así que en una pasada se comprueba aún más.</dd>
+          <dt>Más de 2700 comprobaciones en el código fuente</dt>
+          <dd>Autopruebas del motor, la ventana Qt, <code>rscc</code> con el servidor MCP, <code>rscc ui</code>, borrado de dispositivos, renombrado de volúmenes y Sobrescribir y eliminar.</dd>
           <dt>Trabajo real, no solo pruebas unitarias</dt>
           <dd>El script de pruebas principal tiene unos 40 pasos: transferencias reales entre carpetas, transferencias reanudadas,
             verificación, un servidor de IA simulado, un servidor TFTP simulado y una comprobación de que en Windows no parpadea ninguna ventana de consola.</dd>
@@ -238,7 +244,7 @@
         <dl>
           <dt>22 horas de pruebas en dos días y medio</dt>
           <dd>Entre la 3.2.1 y la 3.3.0 el conjunto de pruebas se ejecutó 28 veces en las máquinas del propio proyecto, 21 de ellas en
-            macOS, Linux y Windows a la vez, y además 16 pasadas completas en GitHub. Desde el 12 de diciembre: 127 ejecuciones, unas 32 horas.</dd>
+            macOS, Linux y Windows a la vez, y además 16 pasadas completas en GitHub.</dd>
           <dt>17 rondas independientes de revisión de seguridad</dt>
           <dd>Solo sobre la protección del servidor de IA, además de revisiones aparte de la app para Mac, la ventana Qt y el
             código que borra y renombra dispositivos. Cada hallazgo se corrigió y se volvió a probar; una ronda solo contaba
@@ -255,7 +261,7 @@
         copiado, así que la app ahora deja los enlaces fuera de un movimiento. Tras una sobrescritura cancelada, macOS sigue escribiendo en
         el lápiz durante varios minutos, así que la app mantiene el dispositivo bloqueado hasta que realmente se ha calmado.
         Los nombres de archivo con una barra invertida en los patrones de exclusión no coincidían exactamente.
-        Las pruebas no demuestran que no haya errores: si encuentras uno, por favor <a href="https://github.com/Lacike007/rsync-commander/issues/new/choose">infórmalo</a>.
+        Las pruebas no demuestran que no haya errores: si encuentras uno, <a href="https://github.com/Lacike007/rsync-commander/issues/new/choose">comunícalo</a>.
         <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/DEVELOPMENT.md">Ejecuta las pruebas tú mismo</a> (en inglés)</p>
     </div>
   </div>

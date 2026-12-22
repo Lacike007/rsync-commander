@@ -43,8 +43,16 @@
 <main>
 <section id="g1">
   <div class="wrap">
-    <h2>Everything it can do</h2>
+    <h1 class="page">Everything it can do</h1>
     <p class="intro">Rsync Commander is a free two-pane file manager built on rsync for macOS, Linux and Windows, with the same engine in the terminal (<code>rscc</code>). AI is optional and off by default. Where a feature is not on all systems, the line says so; otherwise it works everywhere. Step-by-step recipes are in the <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/HOWTO.md">how-to guide</a>.</p>
+    <ul class="toc">
+      <li><a href="#g1">Transfers and sync · Panes and navigation</a></li>
+      <li><a href="#g2">Servers · Tools</a></li>
+      <li><a href="#g3">Scheduling and saved jobs · Terminal</a></li>
+      <li><a href="#g4">Optional AI (off by default) · Safety</a></li>
+      <li><a href="#g5">Platforms and install · Languages</a></li>
+      <li><a href="#testing">How it is tested</a></li>
+    </ul>
     <div class="panes">
       <div class="pane">
         <div class="pane-title">Transfers and sync</div>
@@ -77,7 +85,7 @@
           <li>Terminal or SSH in the open folder.</li>
           <li>Light and dark appearance, a Norton / Volkov Commander theme, more ready-made themes and custom colors.</li>
           <li>Menu bar icon (tray on Linux and Windows) or a regular Dock app.</li>
-          <li>Information about a file or folder (⌘I on the Mac, Alt+Enter on Linux and Windows and in <code>rscc ui</code>): path, type, exact size, dates, permissions and owner (attributes on Windows), link target, the disk and its free space. A folder's size and counts are worked out in the background; length, audio tracks and subtitles of a video come from ffprobe when ffmpeg is installed; images show their dimensions and date taken. For a folder that is a Git work tree there is a Git section: branch, commits ahead or behind as of the last fetch, counts of changed, staged and untracked files, last commit; it never fetches and never runs the repository's own filters or hooks. Servers and archives show only what the listing knows. New in 3.4.0.</li>
+          <li>Information about a file or folder (⌘I on the Mac, Alt+Enter on Linux, Windows and in <code>rscc ui</code>): path, size, dates, permissions, link target and free space. A folder’s size is worked out in the background; videos show length and tracks when ffmpeg is installed, images their dimensions. A Git work tree also shows branch and changes, without ever fetching or running the repository’s own hooks.</li>
         </ul>
       </div>
     </div>
@@ -95,9 +103,9 @@
           <li>Import of sites from FileZilla.</li>
           <li>Network shares: SMB, AFP and NFS on the Mac and Linux, SMB on Windows.</li>
           <li>Network device helpers: TFTP upload and download (firmware, configurations) and a serial console over a USB cable.</li>
-          <li>Free space in the footer of a pane: for servers over SSH (asked with <code>df</code> in the background over the open connection, never asking for a password; nothing is shown when the server does not answer within 5 seconds), and also for USB sticks, network volumes and, for an open archive, the disk holding it. Before an upload larger than the free space, a warning offers Continue anyway. On Windows a server that only accepts a password (no key) shows no free space. New in 3.4.0.</li>
-          <li>Connect to Server shows whether the server's SSH port answers (a plain connection, no login, nothing is sent); a server behind a jump host is not probed. New in 3.4.0.</li>
-          <li>Cloud storage through rclone (optional external tool): S3, OneDrive, Dropbox, Google Drive and Proton Drive (experimental) open in a pane as <code>cloud://name/folder</code>; you sign in yourself in the browser. F5 copies both ways, and the result line says honestly whether checksums were compared or only sizes. Move, mirror, scheduled jobs and AI do not touch the cloud. Also <code>rscc cloud</code>. Google Drive through rclone may not work (Google decides about the sign-in); on the Mac and Windows Google’s own app is recommended. New in 3.5.0.</li>
+          <li>Free space in the footer of a pane: on servers over SSH, USB sticks and network disks. Before an upload that would not fit, a warning offers Continue anyway. On Windows, a server that only accepts a password shows no free space.</li>
+          <li>Connect to Server shows whether the server's SSH port answers (a plain connection, no login, nothing is sent); a server behind a jump host is not probed.</li>
+          <li>Cloud storage through rclone (optional external tool): S3, OneDrive, Dropbox, Google Drive and Proton Drive (experimental) open in a pane as <code>cloud://name/folder</code>; you sign in yourself in the browser. F5 copies both ways, and the result line says honestly whether checksums were compared or only sizes. Move, mirror, scheduled jobs and AI do not touch the cloud. Also <code>rscc cloud</code>. Google Drive through rclone may not work (Google decides about the sign-in); on the Mac and Windows Google’s own app is recommended.</li>
         </ul>
       </div>
       <div class="pane">
@@ -107,7 +115,7 @@
           <li>Find files by name and, optionally, by text inside; also on a server.</li>
           <li>Find duplicates: files with identical content (SHA-256); mark the copies and move them to the Trash.</li>
           <li>Compare files: two text files line by line in colour, binary files byte by byte.</li>
-          <li>Batch rename: name mask with a counter, find and replace, regular expressions, letter case, ready-made recipes of your own; a table shows every new name and blocks collisions. With AI on, it can suggest names by content.</li>
+          <li>Batch rename: name mask with a counter, find and replace, regular expressions, letter case, ready-made recipes and your own; a table shows every new name and blocks collisions. With AI on, it can suggest names by content.</li>
           <li>Date and attributes in bulk: date modified (also from a photo's EXIF), read-only, hidden, executable.</li>
           <li>What takes up space: the largest items of a folder, also on a server; go deeper, show in the pane, move to the Trash.</li>
           <li>Recognize text (OCR) in images and scanned PDFs; runs on this computer only (Mac: Vision, Windows: Windows OCR, Linux: tesseract).</li>
@@ -117,12 +125,12 @@
           <li>Rename a USB stick, card or external disk: only the volume name changes, no formatting; the dialog checks the name against the rules of the file system. Also <code>rscc label-device</code>.</li>
           <li>Empty the Trash from the File menu (Linux, Windows).</li>
           <li>Helper Tools window: shows which helper programs are installed, what they are for and the command that installs them.</li>
-          <li>PDF tools: split into pages, extract pages, rotate, reduce the size, lock with a password to open and unlock; the result is a new file next to the original. On the Mac PDFKit does it, on Linux and Windows the pypdf library (bundled on Windows) or qpdf; reducing needs Ghostscript (AGPL) if you install it, which the app only calls. Also <code>rscc pdf</code> and F9 in <code>rscc ui</code>. New in 3.4.0.</li>
-          <li>Audio tracks and subtitles of MKV films (also MKA, MKS, WebM): untick the dubs and subtitles you do not want, choose the default tracks and save a new file next to the original, or save the subtitles separately. Several films at once with one choice of languages. The work runs as a row in Transfers and can be stopped. It needs MKVToolNix, which the app only calls and does not bundle. Also <code>rscc mkv</code> and F9 in <code>rscc ui</code>. New in 3.4.0.</li>
-          <li>Send to a TV or projector without a cable: videos, music, photos, PDFs and presentations go to DLNA/UPnP devices and Chromecast on the same network; devices are found automatically. Files are served only to that device from a one-time address, and playback is controlled from the computer (pause, ±10 s, ±1 min, jump to a time, previous and next, volume). ffmpeg converts what the device cannot play. For projectors that only do Miracast there is Mirror Screen (the Cast pane on Windows, AirPlay on the Mac, GNOME Network Displays on Linux). Also <code>rscc cast</code> and F9 in <code>rscc ui</code>. New in 3.4.0. A 4K or HDR film for a Chromecast is converted to 1080p SDR automatically, a refused file gets a clear message, and every send writes a private log.</li>
-          <li>Offline translation (AI menu or right-click): documents and subtitles (txt, md, srt, vtt, docx, odt, epub), subtitles inside an MKV film and the text of PDFs and images are translated by a model that runs locally in Ollama, into any of 51 languages. Nothing leaves the computer, the original is never overwritten, and the translation saves itself as it goes, can be saved partially and resumed. The app can install Ollama and download or delete models, only after you confirm; it starts Ollama for a translation and stops it afterwards. New in 3.5.0.</li>
-          <li>Features and add-ons (Help menu): one window lists the optional features by what you want to do, shows what is ready or missing, installs a missing program only after showing the exact command and your confirmation, and can hide the menus you do not use; the Windows installer has a page for the same choice. Helper Tools show each tool's version, flag too old ones, offer Update through the package manager and a check for newer versions. A short tour at the first start and What's new after an update. New in 3.5.0.</li>
-          <li>Time Machine on the Mac: a connected backup disk offers Back Up Now, Stop and Open Backups (you can copy out of the backups, never into them). Eject takes all volumes of one disk together and, if something holds the disk, names the program that uses it. New in 3.5.0.</li>
+          <li>PDF tools: split into pages, extract pages, rotate, reduce the size, lock with a password to open and unlock; the result is a new file next to the original. On the Mac PDFKit does it, on Linux and Windows the pypdf library (bundled on Windows) or qpdf; reducing needs Ghostscript (AGPL) if you install it, which the app only calls. Also <code>rscc pdf</code> and F9 in <code>rscc ui</code>.</li>
+          <li>Audio tracks and subtitles of MKV films (also MKA, MKS, WebM): untick the dubs and subtitles you do not want, choose the default tracks and save a new file next to the original, or save the subtitles separately. Several films at once with one choice of languages. The work runs as a row in Transfers and can be stopped. It needs MKVToolNix, which the app only calls and does not bundle. Also <code>rscc mkv</code> and F9 in <code>rscc ui</code>.</li>
+          <li>Send to a TV or projector without a cable: videos, music, photos, PDFs and presentations go to DLNA/UPnP devices and Chromecast on the same network, and you control playback from the computer. What the device cannot play, ffmpeg converts (a 4K or HDR film to 1080p for Chromecast). For Miracast-only projectors there is Mirror Screen. Also <code>rscc cast</code> and F9 in <code>rscc ui</code>.</li>
+          <li>Offline translation (AI menu or right-click): documents and subtitles (txt, md, srt, vtt, docx, odt, epub), subtitles inside an MKV film and the text of PDFs and images are translated by a model that runs locally in Ollama, into any of 51 languages. Nothing leaves the computer, the original is never overwritten, and the translation saves itself as it goes, can be saved partially and resumed. The app can install Ollama and download or delete models, only after you confirm; it starts Ollama for a translation and stops it afterwards.</li>
+          <li>Features and add-ons (Help menu): one window shows the optional features, what is ready and what is missing. A missing program is installed only after you see the exact command and confirm it, and menus you do not use can be hidden. Helper Tools show each version and offer updates.</li>
+          <li>Time Machine on the Mac: a connected backup disk offers Back Up Now, Stop and Open Backups (you can copy out of the backups, never into them). Eject takes all volumes of one disk together and, if something holds the disk, names the program that uses it.</li>
         </ul>
       </div>
     </div>
@@ -143,7 +151,7 @@
       <div class="pane">
         <div class="pane-title">Terminal</div>
         <ul>
-          <li><code>rscc</code> (package <code>rsync-commander-cli</code> on Linux servers): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, cast, pdf, mkv, policy, mcp, ui. Same engine, favorites and passwords as the window. cast, pdf and mkv are new.</li>
+          <li><code>rscc</code> (package <code>rsync-commander-cli</code> on Linux servers): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, cast, pdf, mkv, translate, transcribe, cloud, tools, policy, mcp, ui. Same engine, favorites and passwords as the window.</li>
           <li>Made for scripts and cron: exit codes (0 done, 1 error, 2 differences, 3 wrong usage, 4 server unreachable, 130 interrupted), <code>--json</code> progress, <code>--dry-run</code>, <code>--yes</code> for mirroring without a terminal.</li>
           <li><code>rscc rm</code> deletes to the Trash, permanently (<code>--permanent</code>) or with overwriting (<code>--overwrite</code>).</li>
           <li><code>rscc ui</code>: two panes like Midnight Commander, also over ssh. Copy, move, rename, new folder, delete (also overwrite), queue, archives as folders, compare, batch rename, duplicates, checksums, find files, TFTP, serial console, mirror, verify, four colour themes. Information about a file, Send to a TV, the PDF tools and MKV audio tracks and subtitles were added in 3.4.0.</li>
@@ -165,7 +173,8 @@
           <li>With your own API key (Claude, OpenAI, Gemini) or your own server (Ollama, LM Studio) the answers appear in the app. Keys are stored in the system wallet, never in the settings file.</li>
           <li>What to do with the selected? (AI): you say what you want and the AI proposes at most six steps from a fixed list (ZIP, PDF, convert images, recognize text, checksums, a new folder, rename, copy to the other pane). Only names, kinds and sizes are sent. You see every step, untick what you do not want, and nothing is deleted or overwritten.</li>
           <li>Sort Folder (AI) with Undo, Summarize a folder comparison, Explain a failed transfer, suggest names in Batch Rename, and fill in forms from a sentence (find files, exclusions, schedule).</li>
-          <li>MCP server (<code>rscc mcp</code>): Claude Desktop and Claude Code can browse, find, compare, compute checksums, copy and verify, and read which transfer failed and why. Move and mirror only with <code>--allow-changes</code>. It never reads or writes credential places (SSH and GPG keys, tokens, browser profiles, password stores, shell history) or login and startup places, and recognises them by place and by the file's identity, not only by its name. The default mode keeps to your home folder, the temporary folder and external drives. Servers only over SSH, never the rsync daemon. Server passwords come only from the system wallet. Transfers started by the AI are cancelled when it disconnects. Hardened over 17 independent review rounds for 3.3.0. Noticeably faster searching and starting transfers; what is protected has not changed. New in 3.4.0.</li>
+          <li>MCP server (<code>rscc mcp</code>): Claude Desktop and Claude Code can browse, find, compare, checksum, copy and verify, and read which transfer failed and why. Move and mirror only with <code>--allow-changes</code>.</li>
+          <li>The MCP server never reads or writes places with credentials (SSH and GPG keys, tokens, browser profiles, password stores, shell history) or login and startup places; it recognises them by location and by the file’s identity, not only by name. By default it keeps to your home folder, the temporary folder and external drives, reaches servers only over SSH, and cancels its transfers when it disconnects.</li>
           <li>The MCP server cannot erase a device or start a server to server transfer.</li>
         </ul>
       </div>
@@ -180,7 +189,7 @@
           <li>Saved passwords: kept only in the system wallet, handed out only to an ssh the app started itself, optional Touch ID on the Mac; an administrator can forbid saved passwords for the whole computer.</li>
           <li>After a cancelled or failed overwrite of a device, the app keeps the disk locked until macOS has really stopped writing to it, and the Transfers window says when it is free to format.</li>
           <li>Device erase and rename re-check the device identity (serial number, size, model, partitions) before every destructive step; you confirm with a small sum after seeing the whole device line.</li>
-          <li>Signed updates: Windows verifies the signature of the downloaded installer; Linux packages come from a signed apt repository; the install script checks a signed manifest and SHA-256 checksums. The app never downloads or installs anything on its own on the Mac.</li>
+          <li>Signed updates: Windows verifies the signature of the downloaded installer; Linux packages come from a signed apt repository; the install script checks a signed manifest and SHA-256 checksums. The app never installs an update on its own on the Mac.</li>
           <li>Server names, key paths and exclude patterns are checked before use; names beginning with a hyphen are refused everywhere.</li>
         </ul>
       </div>
@@ -197,15 +206,14 @@
           <li>One-line installer for macOS and Linux; Windows installer; apt repository; <code>.deb</code> packages including a terminal-only package; tar.gz for other distributions.</li>
           <li>Updates: one click on Windows, the system updater on Linux, a new zip on the Mac; a daily check for a new version that can be turned off.</li>
           <li>Free and open source (MIT).</li>
-          <li>Portable versions for Windows (zip) and Linux (tar.gz): unpack and start, also from a USB stick. Settings, favorites, logs and speech models stay in a <code>data</code> folder next to the program, saved server passwords are off by default, and the app tells you about a new version but updates nothing itself. Each also comes as a smaller terminal-only version (<code>rscc</code> with its two panes, no window). The Linux window version needs PySide6 from the distribution. The Windows packages are also smaller than before. New in 3.4.0.</li>
-          <li>Windows on ARM (ARM64) has its own native installer and portable zips, and Linux has an AppImage: one file with its own Python and Qt. New in 3.5.0.</li>
+          <li>Portable versions for Windows (zip) and Linux (tar.gz): unpack and start, also from a USB stick. Settings and data stay in a <code>data</code> folder next to the program, saved server passwords are off by default, and nothing updates by itself. Each also comes as a smaller terminal-only version. On Linux the window needs PySide6 from the distribution.</li>
+          <li>Windows on ARM (ARM64) has its own native installer and portable zips, and Linux has an AppImage: one file with its own Python and Qt.</li>
         </ul>
       </div>
       <div class="pane">
         <div class="pane-title">Languages</div>
         <ul>
-          <li>Slovak, English, Czech, French, Spanish and Polish, switchable while the app runs; follows the system language by default. French, Spanish, Czech and Polish were translated by AI.</li>
-          <li><code>rscc</code> speaks the same languages.</li>
+          <li>Slovak, English, Czech, French, Spanish and Polish, switchable while the app runs; follows the system language by default. French, Spanish, Czech and Polish were translated by AI. <code>rscc</code> speaks the same languages.</li>
         </ul>
       </div>
     </div>
@@ -221,10 +229,8 @@
       <div class="pane">
         <div class="pane-title">~/every-change</div>
         <dl>
-          <dt>About 2,800 checks in the source</dt>
-          <dd>Engine self-tests (about 680), the Qt window (869), <code>rscc</code> with the MCP server (543),
-            <code>rscc ui</code> (155), device erase (334), volume rename (145), Overwrite and Delete (46).
-            A check inside a loop runs more than once, so a run checks even more.</dd>
+          <dt>More than 2,700 checks in the source</dt>
+          <dd>Self-tests of the engine, the Qt window, <code>rscc</code> with the MCP server, <code>rscc ui</code>, device erase, volume rename and Overwrite and Delete.</dd>
           <dt>Real work, not only unit checks</dt>
           <dd>The main test script has about 40 steps: real transfers between folders, resumed transfers,
             verification, a fake AI server, a fake TFTP server, and a check that no console window flashes on Windows.</dd>
@@ -238,7 +244,7 @@
         <dl>
           <dt>22 hours of test runs in two and a half days</dt>
           <dd>Between 3.2.1 and 3.3.0 the test set ran 28 times on this project's own machines, 21 of them on
-            macOS, Linux and Windows at once, plus 16 full runs on GitHub. Since 12 December: 127 runs, about 32 hours.</dd>
+            macOS, Linux and Windows at once, plus 16 full runs on GitHub.</dd>
           <dt>17 independent security review rounds</dt>
           <dd>On the protection of the AI server alone, plus separate reviews of the Mac app, the Qt window and the
             code that erases and renames devices. Every finding was fixed and tested again; a round counted only

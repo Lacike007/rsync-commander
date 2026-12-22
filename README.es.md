@@ -4,7 +4,7 @@
 
 Un gestor de archivos de dos paneles (al estilo de Total Commander) construido sobre `rsync`, para **macOS**, **Linux** y **Windows**, **con IA cuando tú quieras**.
 Transferencias con verificación, servidores por SSH, copias de seguridad programadas y borrado seguro – en una ventana y en el terminal.
-La IA es opcional y viene desactivada por defecto; si la activas, sugiere qué hacer con los archivos seleccionados y responde preguntas sobre ellos. Sitio web: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
+La IA es opcional y viene desactivada por defecto; si la activas, sugiere qué hacer con los archivos seleccionados y responde preguntas sobre ellos. Sitio web: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/es/)**
 
 **[English](README.md)** · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[Français](README.fr.md)** · Español · **[Polski](README.pl.md)**
 
@@ -18,7 +18,7 @@ La IA es opcional y viene desactivada por defecto; si la activas, sugiere qué h
 No necesitas la IA para usar Rsync Commander: viene desactivada por defecto y la aplicación funciona por completo sin ella. Si la activas,
 te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 
-- **¿Qué hacer con los elementos seleccionados?** Di lo que quieres («prepara esto para enviarlo a un cliente») y la IA
+- **¿Qué hacer con lo seleccionado?** Di lo que quieres («prepara esto para enviarlo a un cliente») y la IA
   propone pasos de un conjunto fijo que la app sabe hacer – carpeta nueva, ZIP, PDF, convertir imágenes, reconocer
   texto, sumas de comprobación, copiar al otro panel. Tú los revisas y desmarcas; no se elimina ni se sobrescribe nada.
   Solo se envían nombres, tipos y tamaños.
@@ -34,8 +34,8 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 
 | | |
 |---|---|
-| ![¿Qué hacer con los elementos seleccionados? (IA)](docs/screenshots/es/ai-plan.png) | ![Respuesta de la IA en la app](docs/screenshots/es/ai-answer.png) |
-| **¿Qué hacer con los elementos seleccionados?** – pasos sugeridos, se ejecutan solo después de que los revises | **Respuestas dentro de la app** con tu propia clave |
+| ![¿Qué hacer con lo seleccionado? (IA)](docs/screenshots/es/ai-plan.png) | ![Respuesta de la IA en la app](docs/screenshots/es/ai-answer.png) |
+| **¿Qué hacer con lo seleccionado?** – pasos sugeridos, se ejecutan solo después de que los revises | **Respuestas dentro de la app** con tu propia clave |
 
 ## Qué hace
 

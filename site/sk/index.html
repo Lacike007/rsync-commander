@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rsync Commander – dvojpanelový správca súborov nad rsyncom, s AI na požiadanie</title>
-<meta name="description" content="Dvojpanelový správca súborov nad rsyncom pre macOS, Linux a Windows: prenosy s overením, voliteľná AI (predvolene vypnutá), servery cez SSH, naplánované zálohy, bezpečné mazanie. Zadarmo a s otvoreným kódom (MIT).">
-<meta property="og:title" content="Rsync Commander">
-<meta property="og:description" content="Dvojpanelový správca súborov nad rsyncom pre macOS, Linux a Windows.">
+<title>Rsync Commander – kopírujte s istotou, že nič nechýba</title>
+<meta name="description" content="Kopírujte s istotou, že nič nechýba. Dvojpanelový správca súborov nad rsyncom pre macOS, Linux a Windows. S AI na požiadanie: je voliteľná a predvolene vypnutá.">
+<meta property="og:title" content="Rsync Commander – kopírujte s istotou, že nič nechýba">
+<meta property="og:description" content="Dvojpanelový správca súborov nad rsyncom pre macOS, Linux a Windows. Kópie overuje kontrolnými súčtami.">
 <meta property="og:image" content="https://lacike007.github.io/rsync-commander/assets/social-preview.png">
 <meta property="og:url" content="https://lacike007.github.io/rsync-commander/sk/">
 <meta name="twitter:card" content="summary_large_image">
@@ -44,18 +44,16 @@
 <div class="hero">
   <div class="wrap">
     <div class="hero-text">
-      <h1>Dvojpanelový správca súborov nad rsyncom, s&nbsp;AI na požiadanie</h1>
-      <p class="lede">Kopírujte, presúvajte a zálohujte súbory medzi počítačom, diskami a servermi a majte istotu, že každý
-        súbor dorazil celý. Pre macOS, Linux a Windows aj v&nbsp;termináli.</p>
-      <p class="lede">AI je voliteľná a predvolene vypnutá. Keď ju zapnete, navrhne, čo s označenými súbormi, a odpovie
-        na otázky o nich, s vlastným kľúčom alebo s modelom na vašom počítači.</p>
+      <h1><span class="name">Rsync Commander</span> <span class="headline">Kopírujte s istotou, že nič nechýba</span></h1>
+      <p class="lede">Dvojpanelový správca súborov nad rsyncom pre macOS, Linux, Windows aj terminál. Kontrolnými súčtami overí, že každý súbor dorazil celý.</p>
+      <p class="ai-note">S AI na požiadanie: je voliteľná a predvolene vypnutá.</p>
       <p class="cta">
         <a class="button" id="hero-download" href="#download"
            data-macos="Stiahnuť pre macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/RsyncCommander.zip"
            data-windows="Stiahnuť pre Windows" data-windows-href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-x64-setup.exe"
            data-linux="Inštalovať na Linux" data-linux-href="#install">Stiahnuť</a>
         <a class="other" href="#download">Iné systémy</a>
-        <span class="version">Verzia @VERSION@, zadarmo a s otvoreným kódom (MIT)</span>
+        <span class="version">Verzia @VERSION@, zadarmo, s otvoreným kódom (MIT), bez účtu</span>
       </p>
     </div>
     <figure class="hero-shot">
@@ -64,6 +62,38 @@
     </figure>
   </div>
 </div>
+
+<section id="why">
+  <div class="wrap">
+    <h2>Na čo sa môžete spoľahnúť</h2>
+    <dl class="strengths">
+      <div>
+        <dt>Kópie sú overené</dt>
+        <dd>Po prenose cez rsync appka porovná kontrolné súčty (predvolene zapnuté) a vypíše, čo chýba alebo sa líši. Pri zapnutom overení Presunúť zmaže zdroj až po jeho úspešnom skončení.</dd>
+      </div>
+      <div>
+        <dt>Prerušenie nevadí</dt>
+        <dd>Prenos pozastavíte alebo vypadne spojenie a spustíte ho znova: rsync preskočí, čo už v cieli je, a nedokončený súbor doplní.</dd>
+      </div>
+      <div>
+        <dt>Disky aj servery pohromade</dt>
+        <dd>Počítač, USB a sieťové disky a servery cez SSH v tých istých dvoch paneloch, aj priamo zo servera na server.</dd>
+      </div>
+      <div>
+        <dt>Zálohy podľa plánu</dt>
+        <dd>V určený čas, každý deň alebo vo vybrané dni, so starými verziami odloženými bokom alebo so snímkami s dátumom.</dd>
+      </div>
+      <div>
+        <dt>Tri systémy a terminál</dt>
+        <dd>Jedna appka pre macOS, Linux a Windows. <code>rscc</code> prináša to isté jadro a obľúbené položky do skriptov, cronu a SSH.</dd>
+      </div>
+      <div>
+        <dt>Súbory zostávajú u vás</dt>
+        <dd>Preklad aj prepis reči bežia na vašom počítači s bezplatnými doplnkami. Netreba účet a nič vás nesleduje: appka sama od seba len zisťuje, či nevyšla nová verzia, a aj to sa dá vypnúť.</dd>
+      </div>
+    </dl>
+  </div>
+</section>
 
 <section id="ai" class="ai">
   <div class="wrap">
@@ -78,7 +108,7 @@
           <p>Označte súbory a napíšte, čo chcete, napríklad „priprav to na odoslanie zákazníkovi“. AI navrhne kroky
             z pevného zoznamu toho, čo appka vie: nový priečinok, ZIP, PDF, prevod obrázkov, rozpoznanie textu,
             kontrolné súčty, kópia do druhého panela. Čo nechcete, odznačíte, a zvyšok spustíte.</p>
-          <p class="privacy">Odosielajú sa len mená, druhy a veľkosti, nikdy obsah. Nič sa nemaže ani neprepisuje.</p>
+          <p class="privacy">Odosielajú sa len názvy, druhy a veľkosti, nikdy obsah. Nič sa nemaže ani neprepisuje.</p>
         </div>
         <figure><img src="../assets/screenshots/sk/ai-plan.png" width="820" height="460" loading="lazy"
              alt="Čo s označenými? (AI): štyri navrhnuté kroky pre päť fotiek"></figure>
@@ -87,7 +117,7 @@
         <div class="ai-text">
           <h3>Odpovede priamo v appke</h3>
           <p>Pýtajte sa na označené súbory: zhrnúť, preložiť, popísať fotky, alebo nech Hromadné premenovanie navrhne
-            mená podľa obsahu. AI tiež roztriedi neporiadok v priečinku (s možnosťou vrátiť), zhrnie porovnanie
+            názvy podľa obsahu. AI tiež roztriedi neporiadok v priečinku (s možnosťou vrátiť), zhrnie porovnanie
             priečinkov a vysvetlí, prečo prenos zlyhal. Hľadanie, vylúčenia či plán zálohy stačí opísať slovami
             a AI vyplní formulár.</p>
         </div>
@@ -98,7 +128,7 @@
         <div class="ai-text">
           <h3>Váš kľúč, vaša voľba</h3>
           <p>Claude, OpenAI alebo Gemini s vlastným API kľúčom, alebo model na vlastnom počítači cez Ollama či
-            LM Studio, a potom ho neopustí nič. Bez kľúča pošle ponuka AI označené súbory do Claude, ChatGPT alebo
+            LM Studio, a vtedy z počítača neodíde nič. Bez kľúča pošle ponuka AI označené súbory do Claude, ChatGPT alebo
             Gemini v prehliadači, alebo otvorí Claude Code, Gemini CLI či Codex v priečinku.</p>
           <p class="privacy">AI je vypnutá, kým ju nezapnete, a súbory sa pošlú až po kliknutí na Odoslať.</p>
         </div>
@@ -109,13 +139,8 @@
     <div class="ai-more">
       <div>
         <h3>Claude môže appku používať</h3>
-        <p>Cez MCP (<code>rscc mcp</code>) vie Claude Desktop a Claude Code zálohovať, kopírovať a overovať a zistiť,
+        <p>Cez MCP (<code>rscc mcp</code>) vedia Claude Desktop a Claude Code zálohovať, kopírovať a overovať a zistiť,
           ktorý prenos dnes zlyhal a prečo, a to len v priečinkoch, ktoré smie používať.</p>
-      </div>
-      <div>
-        <h3>Prepis reči na text, lokálne</h3>
-        <p>Nahrávky a videá sa zmenia na textové súbory cez whisper na vašom počítači. Modely sa sťahujú a spravujú
-          v Nastaveniach; zvuk sa nikam neposiela.</p>
       </div>
     </div>
   </div>
@@ -123,23 +148,17 @@
 
 <section id="features">
   <div class="wrap">
-    <h2>Čo vie</h2>
-    <p class="intro">Všetko, čo čakáte od commandera, a kopírovanie robí rsync: prenos pokračuje tam, kde prestal,
-      a porovnanie kontrolných súčtov potvrdí, že kópia je naozaj rovnaká.</p>
+    <h2>A ďalšie veci na každý deň</h2>
     <div class="panes">
       <div class="pane">
         <div class="pane-title">~/subory</div>
         <dl>
-          <dt>Prenosy, na ktoré sa dá spoľahnúť</dt>
-          <dd>Kopírovanie, presun a zrkadlenie s overením kontrolnými súčtami. Pozastavenie, zrušenie a naviazanie, limit rýchlosti meniteľný za behu.</dd>
-          <dt>Servery cez SSH</dt>
-          <dd>Prehliadanie, nahrávanie a sťahovanie priamo v paneli, prenos zo servera na server a sieťové zdieľania SMB, AFP a NFS. V pätičke je voľné miesto servera a okno Pripojiť sa k serveru ukáže, či jeho port SSH odpovedá.</dd>
           <dt>Nástroje</dt>
           <dd>Porovnanie priečinkov a súborov, hľadanie súborov a duplicít, kontrolné súčty, čo zaberá miesto, hromadné premenovanie, informácie o súbore alebo priečinku (aj stav Gitu).</dd>
-          <dt>Naplánované zálohy</dt>
-          <dd>V čase, každý deň alebo vo vybrané dni, so starými verziami bokom alebo snímkami s dátumom.</dd>
           <dt>PDF a filmy</dt>
           <dd>Rozdeliť, vybrať strany, otočiť, zmenšiť, zamknúť a odomknúť PDF. Nechať vybrané zvukové stopy a titulky filmov MKV, aj pri viacerých filmoch naraz. Bezplatné Ghostscript a MKVToolNix appka len volá, nepribaľuje.</dd>
+          <dt>Pohodlie pri práci</dt>
+          <dd>Karty, obľúbené, ťahanie myšou, náhľad a úprava súborov; šesť jazykov, svetlý a tmavý vzhľad a téma Norton / Volkov Commander.</dd>
         </dl>
       </div>
       <div class="pane">
@@ -148,13 +167,9 @@
           <dt>Prepísať a zmazať</dt>
           <dd>Zmazanie súborov tak, aby sa ťažko obnovovali (<code>F8</code>), vymazanie celého USB kľúča, pamäťovej karty alebo externého disku (len naformátovať, alebo najprv prepísať), prípadne jeho premenovanie.</dd>
           <dt>TV a projektor</dt>
-          <dd>Videá, hudbu, fotky a prezentácie pošlete do TV alebo projektora bez kábla (DLNA, Chromecast) a ovládate ich z počítača; Zrkadliť obrazovku pre zariadenia s Miracastom a AirPlay.</dd>
-          <dt>Terminál</dt>
-          <dd><code>rscc</code> do skriptov a cronu a <code>rscc ui</code> s dvoma panelmi ako v mc, aj cez ssh.</dd>
+          <dd>Videá, hudbu, fotky a prezentácie pošlete do TV alebo projektora bez kábla (DLNA, Chromecast) a ovládate ich z počítača; na zariadenia s Miracastom či AirPlay slúži Zrkadliť obrazovku.</dd>
           <dt>Sieťové zariadenia</dt>
-          <dd>Sériová konzola a TFTP nahrávanie a sťahovanie pre routery a switche.</dd>
-          <dt>Ako doma</dt>
-          <dd>Karty, obľúbené, ťahanie myšou, náhľad a úprava súborov; šesť jazykov, svetlý a tmavý vzhľad a téma Norton / Volkov Commander.</dd>
+          <dd>Sériová konzola a prenos súborov cez TFTP pre routery a prepínače.</dd>
         </dl>
       </div>
     </div>
@@ -162,7 +177,15 @@
 
     <div class="news">
       <h3>Novinky v 3.5</h3>
-      <p>Preklad offline dokumentov, titulkov (aj z filmov MKV), PDF a obrázkov cez lokálny model Ollama, prepis reči na text, ktorý sa ukladá po každej vete a dá sa v ňom pokračovať, cloudové úložiská cez rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive – experimentálne) s poctivou kontrolou, okno Funkcie a doplnky, verzie a aktualizácie pomocných nástrojov, krátka prehliadka pri prvom spustení, Time Machine na Macu, vysunutie všetkých zväzkov disku, filmy 4K na Chromecaste prevedené na 1080p, natívna verzia pre Windows ARM64 a AppImage pre Linux. <a href="https://github.com/Lacike007/rsync-commander/releases/latest">Poznámky k vydaniu</a></p>
+      <ul>
+        <li>Preklad dokumentov, titulkov (aj z filmov MKV), PDF a obrázkov bez internetu cez lokálny model Ollama</li>
+        <li>Prepis reči na text, ktorý uloží každú dokončenú vetu a dá sa v ňom neskôr pokračovať</li>
+        <li>Cloudové úložiská cez rclone: S3, OneDrive, Dropbox, Google Drive a Proton Drive (experimentálne). Pri výsledku je napísané, čo sa porovnalo; Google Drive nemusí fungovať</li>
+        <li>Okno Funkcie a doplnky, aktualizácie pomocných nástrojov a krátka prehliadka pri prvom spustení</li>
+        <li>Time Machine na Macu, vysunutie všetkých zväzkov disku, filmy 4K prevedené na 1080p pre Chromecast</li>
+        <li>Natívna verzia pre Windows ARM64 a AppImage pre Linux</li>
+      </ul>
+      <p><a href="https://github.com/Lacike007/rsync-commander/releases/latest">Poznámky k vydaniu</a></p>
     </div>
   </div>
 </section>
@@ -208,7 +231,7 @@
   <div class="wrap">
     <h2>Stiahnuť</h2>
     <p class="intro">Verzia @VERSION@. Aktualizácie prichádzajú tak, ako je na danom systéme zvykom: na Windowse
-      jedným kliknutím, na Linuxe so systémovými aktualizáciami, na Macu nový zip.</p>
+      jedným kliknutím, na Linuxe so systémovými aktualizáciami, na Macu si stiahnete nový zip.</p>
     <div class="systems">
       <div class="system" id="dl-macos">
         <h3 data-mine="váš systém">macOS</h3>
@@ -231,8 +254,10 @@
           <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-x64-cli-portable.zip">Len terminál, prenosná (zip)</a>
             <span class="file">rsync-commander-@VERSION@-windows-x64-cli-portable.zip</span></li>
         </ul>
-        <p>Windows na ARM (ARM64, napríklad notebooky so Snapdragonom) – natívna verzia. Pribalené rsync a ssh sú programy pre x64, ktoré Windows spúšťa emulovane:</p>
-        <ul>
+        <details class="arm">
+          <summary>Windows na ARM (ARM64)</summary>
+          <p>Natívna verzia. Pribalené rsync a ssh sú programy pre x64, ktoré Windows spúšťa v emulácii.</p>
+          <ul>
           <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-arm64-setup.exe">Stiahnuť inštalátor</a>
             <span class="file">rsync-commander-@VERSION@-windows-arm64-setup.exe</span></li>
           <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-arm64-portable.zip">Prenosná, bez inštalácie (zip)</a>
@@ -240,6 +265,7 @@
           <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-arm64-cli-portable.zip">Len terminál, prenosná (zip)</a>
             <span class="file">rsync-commander-@VERSION@-windows-arm64-cli-portable.zip</span></li>
         </ul>
+        </details>
         <p>Ďalšie aktualizácie: Pomocník → Skontrolovať aktualizácie… → Aktualizovať teraz.</p>
         <p class="first-run"><b>Prvé spustenie:</b> inštalátor zatiaľ nie je digitálne podpísaný, preto Windows ukáže okno „Systém Windows ochránil váš počítač“. Kliknite na <b>Ďalšie informácie → Spustiť aj tak</b>. <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.sk.md#windows">Postup krok za krokom</a></p>
       </div>
@@ -272,20 +298,20 @@
       <div>
         <h3>macOS a Linux jedným príkazom</h3>
         <p>Stiahne najnovšiu verziu, overí jej kontrolný súčet a nainštaluje ju pre vášho používateľa. Na Ubuntu 24.04 a Mint 22 (tam nie sú balíky PySide6) ju nainštaluje z tar.gz s vlastným prostredím Pythonu; nové verzie potom oznámi appka a otvorí stránku vydania, alebo príkaz spustite znova (aktualizácie cez apt tam nie sú).</p>
-        <div class="cmd"><button type="button" data-copied="Skopírované">Kopírovať</button><pre>curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh</pre></div>
+        <div class="cmd"><button type="button" data-copied="Skopírované">Kopírovať</button><pre tabindex="0">curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh</pre></div>
       </div>
       <div>
         <h3>Debian 13+, Ubuntu 25.04+, KDE neon: apt repozitár</h3>
         <p>Ručné kroky, len pre systémy s balíkmi PySide6 (nie Ubuntu 24.04 ani Mint 22: použite jednoriadkový príkaz vyššie). Aktualizácie potom prichádzajú s bežnými aktualizáciami systému (Discover, <code>apt upgrade</code>).</p>
-        <div class="cmd"><button type="button" data-copied="Skopírované">Kopírovať</button><pre>sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
+        <div class="cmd"><button type="button" data-copied="Skopírované">Kopírovať</button><pre tabindex="0">sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
 gpg --show-keys /usr/share/keyrings/rsync-commander.gpg
 sudo curl -fsSLo /etc/apt/sources.list.d/rsync-commander.sources https://lacike007.github.io/rsync-commander/rsync-commander.sources
 sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
         <p class="note">Len terminálová verzia (<code>rscc</code>, pre servery bez plochy): <code>sudo apt install rsync-commander-cli</code>.
-          Odtlačok kľúča repozitára: <code>@KEY@</code>. <code>gpg --show-keys</code> ho vypíše v skupinách po štyri: porovnajte ho bez medzier, na prvom riadku (hlavný kľúč, <code>pub</code>). Ak sa líši, zmažte stiahnutý kľúč (<code>sudo rm /usr/share/keyrings/rsync-commander.gpg</code>) a nepokračujte. Rovnaký odtlačok je zverejnený aj v repozitári, v <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.sk.md">docs/INSTALL.sk.md</a>.</p>
+          Odtlačok kľúča repozitára: <code>@KEY@</code>. <code>gpg --show-keys</code> ho vypíše v skupinách po štyri: pri porovnaní medzery ignorujte a pozrite prvý riadok (hlavný kľúč, <code>pub</code>). Ak sa líši, zmažte stiahnutý kľúč (<code>sudo rm /usr/share/keyrings/rsync-commander.gpg</code>) a nepokračujte. Rovnaký odtlačok je zverejnený aj v repozitári, v <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.sk.md">docs/INSTALL.sk.md</a>.</p>
       </div>
     </div>
-    <p class="more"><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.sk.md">Podrobnosti o inštalácii</a>: požiadavky, verzie rsyncu, zostavenie zo zdrojákov.</p>
+    <p class="more"><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.sk.md">Podrobnosti o inštalácii</a>: požiadavky, verzie rsyncu, zostavenie zo zdrojových kódov.</p>
   </div>
 </section>
 
@@ -301,7 +327,7 @@ sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
         <span>Ako appka chráni vaše dáta a ako nahlásiť zraniteľnosť.</span></li>
       <li><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/DEVELOPMENT.sk.md">Vývoj</a>
         <span>Zostavenie, testy, licencie pribalených súčastí.</span></li>
-      <li><a href="https://github.com/Lacike007/rsync-commander/issues/new/choose">Nahlásiť chybu alebo navrhnúť nápad</a>
+      <li><a href="https://github.com/Lacike007/rsync-commander/issues/new/choose">Nahlásiť chybu alebo poslať nápad</a>
         <span>Cez GitHub Issues.</span></li>
       <li><a href="https://github.com/Lacike007/rsync-commander/discussions">Opýtať sa</a>
         <span>Cez GitHub Discussions.</span></li>
@@ -321,14 +347,15 @@ sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
 </footer>
 
 <nav class="keybar" aria-label="Časti stránky">
-  <a href="#ai"><b>1</b><span>AI</span></a>
-  <a href="#features"><b>2</b><span>Funkcie</span></a>
-  <a href="#screens"><b>3</b><span>Ukážky</span></a>
-  <a href="#download"><b>4</b><span>Stiahnuť</span></a>
-  <a href="#install"><b>5</b><span>Inštalácia</span></a>
-  <a href="#docs"><b>6</b><span>Pomoc</span></a>
-  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>7</b><span>Vydania</span></a>
-  <a href="#lang"><b>8</b><span>Jazyk</span></a>
+  <a href="#why"><b>1</b><span>Výhody</span></a>
+  <a href="#ai"><b>2</b><span>AI</span></a>
+  <a href="#features"><b>3</b><span>Funkcie</span></a>
+  <a href="#screens"><b>4</b><span>Ukážky</span></a>
+  <a href="#download"><b>5</b><span>Stiahnuť</span></a>
+  <a href="#install"><b>6</b><span>Inštalácia</span></a>
+  <a href="#docs"><b>7</b><span>Pomoc</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>8</b><span>Vydania</span></a>
+  <a href="#lang"><b>9</b><span>Jazyk</span></a>
   <a href="https://github.com/Lacike007/rsync-commander"><b>10</b><span>GitHub</span></a>
 </nav>
 
