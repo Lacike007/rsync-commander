@@ -1066,6 +1066,7 @@ EN = {
     "V sieti sa nič nenašlo (SSH, SMB)": "Nothing found on the network (SSH, SMB)",
     "Aj všetko v označených priečinkoch": "Also everything inside the selected folders",
     "Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.": "Stopping… If the disk does not answer, you can close the window.",
+    "Premenovanie na serveri ešte beží – okno sa zavrie, keď skončí.": "The rename on the server is still running – the window closes when it finishes.",
     "Atribúty sa menia na tomto počítači": "Attributes Are Changed on This Computer",
     "Dátum zmeny:": "Date modified:",
     "Len na čítanie:": "Read-only:",
@@ -14237,6 +14238,11 @@ class MultiRenameDialog(QDialog):
         self.ai_running = False
         self.ai_cancelled = False
         self.ai_confirmed = False
+        # Premenovanie na serveri, ktoré práve beží vo vlákne (None = nebeží).
+        self.renaming: dict | None = None
+        self.rename_poll = QTimer(self)
+        self.rename_poll.setInterval(100)
+        self.rename_poll.timeout.connect(self._rename_finished)
         self.wants_api_settings = False
         self.setWindowTitle(T("Hromadné premenovanie (%d)") % len(names))
         self.ai_batch.connect(self._ai_batch_done)
@@ -14399,6 +14405,8 @@ class MultiRenameDialog(QDialog):
     # Náhľad
 
     def preview(self) -> None:
+        if self.renaming is not None:
+            return  # názvy sa už premenúvajú, tabuľka a tlačidlo sa nesmú zmeniť
         def number(field: QLineEdit, default: int, low: int, high: int) -> int:
             text = field.text().strip()
             try:
@@ -14502,6 +14510,8 @@ class MultiRenameDialog(QDialog):
         threading.Thread(target=work, daemon=True).start()
 
     def _ai_batch_done(self, number: int, ok: bool, result) -> None:
+        if self.renaming is not None:
+            return
         if number == -1:
             self.status.setText(T("AI číta súbory %s–%s z %s…") % (result[0], result[1], len(self.names)))
             return
@@ -14521,6 +14531,11 @@ class MultiRenameDialog(QDialog):
             self.status.setText(T("AI navrhla názvy (%s) – skontrolujte ich v tabuľke a potom Premenovať.") % self.ai_found + " " + self.status.text())
 
     def reject(self) -> None:
+        # Skript na serveri sa v polovici prerušiť nedá (ostali by dočasné názvy a chyba by sa nezobrazila): okno počká
+        # na výsledok, najdlhšie po časový limit ssh.
+        if self.renaming is not None:
+            self.status.setText(T("Premenovanie na serveri ešte beží – okno sa zavrie, keď skončí."))
+            return
         self.ai_cancelled = True
         super().reject()
 
@@ -14528,7 +14543,7 @@ class MultiRenameDialog(QDialog):
 
     def rename(self) -> None:
         pairs = [(old, new) for old, new in zip(self.names, self.results) if old != new]
-        if not pairs or any(self.problems):
+        if self.renaming is not None or not pairs or any(self.problems):
             return
         self.ai_cancelled = True  # ďalšie dávky sa už do AI neposielajú
         steps = rename_steps(pairs)
@@ -14540,9 +14555,8 @@ class MultiRenameDialog(QDialog):
             host = split_remote(self.folder)[0]
             script = rename_script(steps, rename_undo(pairs, steps),
                                    lambda name: MainWindow._remote_arg(split_remote(child_of(self.folder, name))[1]))
-            code, output = self.parent()._ssh(host, "sh -c " + shlex.quote(script))
-            self.failure = None if code == 0 else T("Niektorý z nových názvov už v priečinku existuje.") if code == 17 \
-                else (output or f"ssh {code}")
+            self._rename_remote(host, "sh -c " + shlex.quote(script))
+            return
         else:
             for old, new in steps:
                 try:
@@ -14560,6 +14574,34 @@ class MultiRenameDialog(QDialog):
                             except OSError:
                                 pass
                     break
+        self.accept()
+
+    def _rename_remote(self, host: str, command: str) -> None:
+        """Príkaz na serveri vo vlákne (pomalý či nedostupný server okno nezastaví); ovládanie je zatiaľ vypnuté."""
+        window = self.parent()
+        run = {"result": None}
+        self.renaming = run
+        for widget in self.findChildren(QWidget):
+            if isinstance(widget, (QLineEdit, QComboBox, QCheckBox, QPushButton)):
+                widget.setEnabled(False)
+
+        def work() -> None:
+            try:
+                run["result"] = window._ssh(host, command)
+            except Exception as error:  # noqa: BLE001 – okno nesmie ostať navždy „v behu“
+                run["result"] = (1, str(error) or type(error).__name__)
+
+        threading.Thread(target=work, daemon=True).start()
+        self.rename_poll.start()
+
+    def _rename_finished(self) -> None:
+        if self.renaming is None or self.renaming["result"] is None:
+            return
+        self.rename_poll.stop()
+        code, output = self.renaming["result"]
+        self.renaming = None
+        self.failure = None if code == 0 else T("Niektorý z nových názvov už v priečinku existuje.") if code == 17 \
+            else (output or f"ssh {code}")
         self.accept()
 
 

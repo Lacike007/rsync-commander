@@ -9424,6 +9424,39 @@ _frz_outcome = rc.Attributes.apply([str(_frz_dir)], "fixed", 1_400_000_000, recu
                                    progress=lambda done, total, changed: _frz_stop.set() if not total else None)
 check(_frz_outcome["stopped"] and _frz_outcome["changed"] == 0, "atribúty: zastavenie pri zostavovaní zoznamu nič nezmení")
 
+# Hromadné premenovanie na serveri: ssh beží vo vlákne
+_frz_gate = threading.Event()
+_frz_calls: list = []
+_frz_answer = [(0, "")]
+
+
+def _frz_ssh(host, command, *a, **k):
+    _frz_calls.append(command)
+    _frz_gate.wait(20)
+    return _frz_answer[0]
+
+
+window._ssh = _frz_ssh
+for _code, _expected in ((0, None), (17, rc.T("Niektorý z nových názvov už v priečinku existuje.")), (255, "spojenie spadlo")):
+    _frz_gate.clear()
+    _frz_calls.clear()
+    _frz_answer[0] = (_code, "" if _code != 255 else "spojenie spadlo")
+    _frz = rc.MultiRenameDialog(window, "user@server:/data", ["a.txt", "b.txt"], ["a.txt", "b.txt"])
+    _frz.show()
+    _frz.mask.setText("[N]-x")
+    _started = time.monotonic()
+    _frz.rename()
+    _quick = time.monotonic() - _started < 1
+    _frz.rename()
+    _frz.preview()
+    _frz.reject()
+    check(_quick and _frz_loop_runs() and len(_frz_calls) == 1 and _frz.isVisible() and not _frz.rename_button.isEnabled()
+          and not _frz.mask.isEnabled(), f"premenovanie na serveri ({_code}): okno žije, druhý štart ani zavretie nejde")
+    _frz_gate.set()
+    check(wait(lambda: not _frz.isVisible(), 10) and _frz.failure == _expected and _frz.result() == rc.QDialog.DialogCode.Accepted
+          and _frz.results == ["a-x.txt", "b-x.txt"], f"premenovanie na serveri ({_code}): výsledok {_frz.failure}")
+del window._ssh
+
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“
 window.quitting = window.signalled = True
