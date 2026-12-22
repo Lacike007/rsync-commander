@@ -1079,6 +1079,50 @@ check(_stale([_group], _marked, lambda p: False) == "changed", "duplicity: ostá
 _guard = run_job(rc.DeleteJob("trash", [dupe_files[0]], guard=lambda p: False))
 check(os.path.exists(dupe_files[0]) and _guard.failed, "duplicity: kontrola tesne pred presunom zabráni presunu")
 
+# Jediný priečinok a chyba uprostred: nesmie sa hlásiť len „nespracované: 0“
+_broke, broke_files = made_up("broke", 3)
+_count: list = []
+
+
+def _raising_run(plan, *args, **kwargs):
+    _count.append(1)
+    if len(_count) > 1:
+        raise RuntimeError("made-up failure")
+    return _real_run(plan, *args, **kwargs)
+
+
+rsc_shred.run = _raising_run
+_job = run_job(rc.DeleteJob("permanent", [str(_broke)]))
+rsc_shred.run = _real_run
+_text = rc.delete_result_text(_job)
+check(_job.aborted and "0" not in _text and "broke" in _text and sum(map(os.path.exists, broke_files)) == 2,
+      f"chyba v jedinom priečinku: môže byť zmazaný len čiastočne ({_text})")
+
+_empty_a = (1, 5, 32768, 0, 1, 2, True)
+check(rc.same_identity(_empty_a, (1, 9, 32768, 0, 1, 2, True)) and not rc.same_identity(_empty_a, (1, 9, 32768, 0, 1, 3, True))
+      and not rc.same_identity((1, 5, 32768, 0, 1, 2, False), (1, 9, 32768, 0, 1, 2, False)),
+      "prázdny súbor: iné číslo nevadí, pri neprázdnom a v inom priečinku áno")
+
+_pre, pre_files = made_up("preflight", 2)
+_before = len(del_calls)
+_job = run_job(rc.DeleteJob("trash", list(pre_files), preflight=lambda: False, needs_identities=False))
+check(len(del_calls) == _before and all(map(os.path.exists, pre_files)) and _job.identities is None,
+      "kontrola celého výberu pred presunom: nič sa nepresunie a identity sa nezisťujú")
+
+_seen: list = []
+rc.in_background(window, lambda: threading.current_thread() is threading.main_thread(), _seen.append)
+check(wait(lambda: _seen, 5) and _seen == [False], "kontrola súborov beží mimo hlavného vlákna")
+
+# Viac otvorených otázok naraz (nad sebou): ukončenie zamietne všetky
+_open = [rc.PermanentDeleteBox("made-up", window) for _ in range(2)]
+for _box_ in _open:
+    _box_.show()
+window.deletions.questions.extend(_open)
+window.deletions.stop_all()
+check(not any(b.isVisible() for b in _open), "ukončenie zavrie všetky otvorené otázky")
+window.deletions.questions.clear()
+window.deletions.quitting = False
+
 # Čo zaberá miesto a Duplicity: okno priebehu patrí oknu; po jeho zatvorení prejde pod hlavné a mazanie pokračuje
 _space, _ = made_up("space", 4)
 del_delay[0] = 0.4

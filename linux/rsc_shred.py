@@ -23,7 +23,7 @@ import secrets
 import stat
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -76,6 +76,9 @@ class Plan:
     items: list[Item] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)     # čo sa nespraví (iný disk, nedá sa prečítať…)
     companions: list[str] = field(default_factory=list)   # pridané skryté „._meno“ (macOS na FAT/exFAT)
+    # Všetky „._meno“, ktorých súbor či priečinok sa maže tiež (aj vnútri priečinkov). Idú pred ním; ak ich
+    # medzitým odstráni sám systém (macOS ich maže spolu so súborom), nie je to chyba.
+    sidecars: set[str] = field(default_factory=set)
 
     @property
     def files(self) -> list[Item]:
@@ -161,6 +164,31 @@ def forbidden(path: str) -> bool:
     return False
 
 
+def _sidecars_first(result: Plan) -> None:
+    """„._meno“ zaradí tesne pred jeho súbor či priečinok: macOS ho na FAT/exFAT premenuje aj zmaže spolu s ním,
+    takže potom by sa už nedal prepísať a jeho zmazanie by vyzeralo ako chyba."""
+    present = {item.path for item in result.items}
+    owned: dict[str, Item] = {}
+    for item in result.items:
+        folder, name = os.path.split(item.path)
+        owner = os.path.join(folder, name[2:])
+        if name.startswith("._") and len(name) > 2 and item.kind == "file" and owner in present and _is_appledouble(item.path):
+            owned[owner] = item
+    if not owned:
+        return
+    result.sidecars = {item.path for item in owned.values()}
+    ordered: list[Item] = []
+
+    def emit(item: Item) -> None:
+        if item.path in owned:
+            emit(owned[item.path])
+        ordered.append(item)
+    for item in result.items:
+        if item.path not in result.sidecars:
+            emit(item)
+    result.items = ordered
+
+
 def _identity(path: str) -> tuple[int, int]:
     st = os.stat(path)
     return st.st_dev, st.st_ino
@@ -239,6 +267,7 @@ def plan(paths: list[str], include: list[str] | None = None) -> Plan:
                 walk(folder, st.st_dev, _identity(os.path.dirname(folder)), keep_dir=True)
             except OSError:
                 continue
+    _sidecars_first(result)
     return result
 
 
@@ -309,7 +338,21 @@ class _Parent:
 
 
 def _same(st: os.stat_result, item: Item) -> bool:
-    return (st.st_dev, st.st_ino) == (item.dev, item.ino)
+    if st.st_dev != item.dev:
+        return False
+    # Prázdne súbory nemajú na FAT/exFAT (a niektorých diskoch cez FUSE) stále číslo (inode): pri prázdnom bežnom
+    # súbore v tom istom, už overenom priečinku preto iné číslo nevadí – nie je v ňom obsah, o ktorý by sa prišlo.
+    return st.st_ino == item.ino or (item.kind == "file" and item.size == 0 and stat.S_ISREG(st.st_mode) and st.st_size == 0)
+
+
+def _gone(parent: "_Parent") -> bool:
+    try:
+        parent.lstat(parent.name)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 def _overwrite(parent: _Parent, item: Item, progress: Callable[[int], None], cancelled: Callable[[], bool]) -> None:
@@ -419,10 +462,13 @@ def run(the_plan: Plan, progress: Callable[[int, str], None] | None = None,
                 except Damaged as error:
                     errors.append(f"{item.path}: {error.strerror or error}")
                     return errors, item.path
+                # Skrátený na nulu: na FAT/exFAT tým dostane iné číslo (inode), preto sa ďalej overuje ako prázdny.
+                item = replace(item, size=0)
             # Odkaz, špeciálny súbor, druhé meno pevného odkazu: zmaže sa len meno, obsah sa neprepisuje.
             _remove(parent, item, scrub=overwrite)
         except OSError as error:
-            errors.append(f"{item.path}: {error.strerror or error}")
+            if not (item.path in the_plan.sidecars and parent is not None and _gone(parent)):
+                errors.append(f"{item.path}: {error.strerror or error}")
         finally:
             if parent is not None:
                 parent.close()

@@ -8,6 +8,7 @@ pri zrušení (to ukáže, že sa naozaj zapisuje na miesto pôvodných dát).
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -336,6 +337,43 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
             worker.start()
             worker.join(timeout=5)
             check(not worker.is_alive() and bool(out) and bool(out[0][0]), "rúra podvrhnutá po pláne: nezablokuje, hlási chybu")
+
+    # 7d. Disky FAT32 a exFAT na macOS (USB kľúče, karty; rscc): „._meno“ tam systém premenúva a maže spolu so
+    #     súborom a prázdne súbory nemajú stále číslo (inode).
+    if sys.platform == "darwin":
+        for system, name in (("ExFAT", "exfat"), ("MS-DOS FAT32", "fat32")):
+            image, mount = str(base / f"{name}.dmg"), base / f"mount {name}"
+            mount.mkdir()
+            made = (subprocess.run(["hdiutil", "create", "-size", "64m", "-fs", system, "-volname", "RSCPY", image],
+                                   capture_output=True).returncode == 0
+                    and subprocess.run(["hdiutil", "attach", "-nobrowse", "-mountpoint", str(mount), image],
+                                       capture_output=True).returncode == 0)
+            check(made, f"{name}: obraz disku sa podarilo vytvoriť a pripojiť")
+            if not made:
+                continue
+            try:
+                for how in ("zmazať natrvalo", "prepísať a zmazať"):
+                    folder = mount / "photos"
+                    (folder / "inner").mkdir(parents=True)
+                    loose = [mount / "notes.txt", mount / "plain.txt", mount / "empty"]
+                    files = [folder / f"photo {i}.jpg" for i in range(50)] + [folder / "-first.txt", folder / "inner" / "empty"] + loose
+                    for index, file in enumerate(files):
+                        file.write_bytes(b"" if file.name == "empty" else b"made-up")
+                        if index % 2 == 0:
+                            subprocess.run(["xattr", "-w", "com.example.note", "note", str(file)], check=True)
+                    subprocess.run(["xattr", "-w", "com.example.note", "note", str(folder)], check=True)
+                    chosen = [str(folder), *map(str, loose)]
+                    check(any(n.startswith("._") for n in os.listdir(mount)), f"{name}: na disku sú súbory „._meno“")
+                    if how == "zmazať natrvalo":
+                        errors = rsc_shred.remove_permanently(chosen)
+                    else:
+                        outcome = rsc_shred.plan(chosen)
+                        errors = outcome.problems + rsc_shred.run(outcome)[0]
+                    left = [n for n in os.listdir(mount) if n not in (".fseventsd", ".Trashes") and not n.startswith(".Spotlight")]
+                    check(not errors and not left, f"{name}: {how} – 0 chýb, nič neostalo {errors[:3]} {left}")
+            finally:
+                subprocess.run(["hdiutil", "detach", "-force", str(mount)], capture_output=True)
+                os.remove(image)
 
     # 8. Druh disku a rady: vždy aspoň jedna veta, nikdy výnimka.
     info = rsc_shred.disk_info(str(base))

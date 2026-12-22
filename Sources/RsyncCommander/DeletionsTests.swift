@@ -216,12 +216,13 @@ enum DeletionsTests {
               && Deletions.withoutNested([base + "/nest link", through]) == [base + "/nest link", through],
               "vnorený výber: ostane len priečinok, odkaz nad položkou sa neráta")
         let holder = folder("holder", 1)
-        let approved = DeleteIdentity.map(holder.files)
+        let approved = IdentitySnapshot(holder.files)
+        _ = approved.value()   // zistené pred výmenou, ako keď používateľ potvrdzuje
         _ = rename(holder.path, base + "/holder moved")
         try? fm.createDirectory(atPath: holder.path, withIntermediateDirectories: true)
         _ = rename(base + "/holder moved/" + (holder.files[0] as NSString).lastPathComponent, holder.files[0])
         result = nil
-        Deletions.permanent(holder.files, host: nil, identities: approved, completion: done)
+        Deletions.permanent(holder.files, host: nil, snapshot: approved, completion: done)
         check(spin(5) { result != nil } && exists(holder.files[0]) && result?.failed == holder.files,
               "natrvalo: po výmene nadradeného priečinka sa nezmaže")
         spin(5, until: idle)
@@ -258,6 +259,161 @@ enum DeletionsTests {
         check(spin(5) { result != nil } && exists(kept.files[0]) && result?.failed == [kept.files[0]],
               "duplicity: kontrola tesne pred presunom zabráni presunu")
         spin(5, until: idle)
+
+        // Kontrola celého výberu pred prvou položkou (duplicity): pri zmene sa nepresunie nič
+        let whole = folder("preflight", 2)
+        result = nil
+        Deletions.trash(whole.files, host: nil, offerPermanent: false, preflight: { false }, completion: done)
+        check(spin(5) { result != nil } && whole.files.allSatisfy(exists) && result?.removed.isEmpty == true,
+              "kontrola celého výberu pred presunom: nič sa nepresunie")
+        spin(5, until: idle)
+
+        // Prázdny súbor s iným číslom (FAT/exFAT) je stále ten istý, neprázdny nie
+        let identity = { (inode: ino_t, empty: Bool) in
+            DeleteIdentity(device: 1, inode: inode, type: S_IFREG, parentDevice: 1, parentInode: 2, empty: empty)
+        }
+        check(identity(5, true).matches(identity(9, true)) && !identity(5, false).matches(identity(9, false))
+              && !identity(5, true).matches(identity(9, false)), "prázdny súbor: iné číslo nevadí, pri neprázdnom áno")
+
+        // Otázka za iným listom: ukáže sa (a začne odpočítavať) až po ňom; naraz je len jedna
+        Deletions.armDelay = 0.3
+        host.makeKeyAndOrderFront(nil)
+        let blocker = NSAlert()
+        blocker.messageText = "made-up question"
+        blocker.addButton(withTitle: "OK")
+        blocker.beginSheetModal(for: host) { _ in }
+        pump(0.3)
+        var heard: [String] = []
+        realQuestion(["/made-up/one.txt"], host) { heard.append("one \($0)") }
+        realQuestion(["/made-up/two.txt"], host) { heard.append("two \($0)") }
+        pump(0.8)
+        check(Deletions.question == nil && heard.isEmpty, "otázka za iným listom sa ešte nevytvorí ani neodpočítava")
+        host.endSheet(blocker.window)
+        let shown = Date().addingTimeInterval(3)
+        while Deletions.question == nil, Date() < shown { pump(0.01) }
+        let first = Deletions.question
+        check(first?.informativeText.contains("one.txt") == true && first?.buttons[0].isEnabled == false,
+              "po zatvorení listu sa ukáže prvá, tlačidlo ešte vypnuté")
+        pump(0.5)
+        check(first?.buttons[0].isEnabled == true && Deletions.question === first, "druhá čaká za prvou")
+        first?.buttons[1].performClick(nil)
+        pump(0.5)
+        let second = Deletions.question
+        check(heard == ["one false"] && second !== first && second?.informativeText.contains("two.txt") == true, "potom príde druhá")
+        realQuestion(["/made-up/three.txt"], host) { heard.append("three \($0)") }
+        Deletions.cancelAll()
+        pump(0.6)
+        check(Deletions.question == nil && heard == ["one false", "two false"] && host.attachedSheet == nil,
+              "ukončenie appky zavrie zobrazenú a čakajúce zahodí")
+        Deletions.quitting = false
+        Deletions.armDelay = 0.8
+        host.orderOut(nil)
+
+        // Obyčajné zmazanie nepremenúva; prepisovanie áno (protiskúška)
+        for overwrite in [false, true] {
+            let watched = folder("watched \(overwrite)", 1)
+            let descriptor = open(watched.files[0], O_EVTONLY)
+            var events: DispatchSource.FileSystemEvent = []
+            let lock = NSLock()
+            let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.rename, .delete], queue: .global())
+            source.setEventHandler { lock.lock(); events.formUnion(source.data); lock.unlock() }
+            source.resume()
+            let errors = Shred.run(Shred.plan(watched.files), overwrite: overwrite).errors
+            usleep(300_000)
+            lock.lock()
+            let seen = events
+            lock.unlock()
+            source.cancel()
+            close(descriptor)
+            check(errors.isEmpty && seen.contains(.delete) && seen.contains(.rename) == overwrite,
+                  overwrite ? "prepísanie súbor premenuje a zmaže" : "obyčajné zmazanie súbor nepremenuje")
+        }
+
+        // „._meno“: ak medzitým zmizlo samo, nie je to chyba; iné zmiznutie a skutočné zlyhanie sa hlásia
+        let apple = Data([0, 5, 0x16, 7]) + Data(repeating: 1, count: 100)
+        let sides = folder("sidecars", 1)
+        let side = sides.path + "/._" + (sides.files[0] as NSString).lastPathComponent
+        fm.createFile(atPath: side, contents: apple)
+        var plan = Shred.plan(sides.files)
+        check(plan.sidecars == [side] && plan.items.map(\.path) == [side] + sides.files, "„._meno“ ide pred svojím súborom")
+        try? fm.removeItem(atPath: side)
+        check(Shred.run(plan, overwrite: false).errors.isEmpty, "zmiznuté „._meno“ nie je chyba")
+        check(Shred.run(plan, overwrite: false).errors.count == 1, "zmiznutý súbor sám chyba je")
+        fm.createFile(atPath: sides.files[0], contents: Data("x".utf8))
+        fm.createFile(atPath: side, contents: apple)
+        plan = Shred.plan(sides.files)
+        chmod(sides.path, 0o500)
+        check(Shred.run(plan, overwrite: false).errors.count == 2 && exists(side), "„._meno“, ktoré sa nedá zmazať, sa hlási")
+        chmod(sides.path, 0o700)
+
+        // Disky FAT32 a exFAT (USB kľúče, karty): „._meno“ tam macOS maže spolu so súborom
+        for (system, name) in [("ExFAT", "exfat"), ("MS-DOS FAT32", "fat32")] {
+            let image = base + "/\(name).dmg", mount = base + "/mount \(name)"
+            try? fm.createDirectory(atPath: mount, withIntermediateDirectories: true)
+            func run(_ tool: String, _ arguments: [String]) -> Bool {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: tool)
+                process.arguments = arguments
+                process.standardOutput = FileHandle.nullDevice
+                process.standardError = FileHandle.nullDevice
+                do { try process.run() } catch { return false }
+                process.waitUntilExit()
+                return process.terminationStatus == 0
+            }
+            guard run("/usr/bin/hdiutil", ["create", "-size", "64m", "-fs", system, "-volname", "RSCDEL", image]),
+                  run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-mountpoint", mount, image]) else {
+                check(false, "\(name): obraz disku sa podarilo vytvoriť a pripojiť")
+                continue
+            }
+            defer {
+                _ = run("/usr/bin/hdiutil", ["detach", "-force", mount])
+                try? fm.removeItem(atPath: image)
+            }
+            /// Súbory, priečinok s 50 súbormi a podpriečinkom; polovica s xattr (na týchto diskoch = „._meno“).
+            func fill() -> [String] {
+                let folderPath = mount + "/photos"
+                try? fm.createDirectory(atPath: folderPath + "/inner", withIntermediateDirectories: true)
+                var files = (0..<50).map { "\(folderPath)/photo \($0).jpg" } + [folderPath + "/-first.txt", folderPath + "/inner/empty"]
+                let loose = [mount + "/notes.txt", mount + "/plain.txt", mount + "/empty"]
+                files += loose
+                for (index, file) in files.enumerated() {
+                    fm.createFile(atPath: file, contents: file.hasSuffix("empty") ? Data() : Data("made-up".utf8))
+                    if index % 2 == 0 { _ = setxattr(file, "com.example.note", "note", 4, 0, 0) }
+                }
+                _ = setxattr(folderPath, "com.example.note", "note", 4, 0, 0)
+                return [folderPath] + loose
+            }
+            /// Cez readdir: FileManager na týchto diskoch „._meno“ vo výpise skrýva.
+            func listed(_ path: String) -> [String] {
+                guard let directory = opendir(path) else { return ["?"] }
+                defer { closedir(directory) }
+                var names: [String] = []
+                while let entry = readdir(directory) {
+                    let found = withUnsafeBytes(of: entry.pointee.d_name) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+                    if found != ".", found != ".." { names.append(found) }
+                }
+                return names
+            }
+            func left() -> [String] { listed(mount).filter { $0 != ".fseventsd" && !$0.hasPrefix(".Spotlight") && $0 != ".Trashes" } }
+            var chosen = fill()
+            check(left().contains { $0.hasPrefix("._") }, "\(name): na disku sú súbory „._meno“")
+            result = nil; warnings = []
+            Deletions.permanent(chosen, host: nil, completion: done)
+            check(spin(60) { result != nil } && result?.failed.isEmpty == true && result?.removed.count == chosen.count && warnings.isEmpty && left().isEmpty,
+                  "\(name): zmazať natrvalo – všetko ok, nič neostalo \(warnings) \(left())")
+            spin(5, until: idle)
+            for overwrite in [false, true] {
+                chosen = fill()
+                let outcome = Shred.plan(chosen)
+                let inside = listed(mount + "/photos").filter { $0.hasPrefix("._") }.count
+                check(inside > 0 && outcome.items.filter { ($0.path as NSString).deletingLastPathComponent.hasSuffix("/photos")
+                    && ($0.path as NSString).lastPathComponent.hasPrefix("._") }.count == inside,
+                      "\(name): plán obsahuje aj „._meno“ vnútri priečinka (\(inside))")
+                let errors = outcome.problems + Shred.run(outcome, overwrite: overwrite).errors
+                check(errors.isEmpty && left().isEmpty,
+                      "\(name): \(overwrite ? "prepísať a zmazať" : "len zmazať") – 0 chýb, nič neostalo \(errors.prefix(3)) \(left())")
+            }
+        }
 
         // Ukončenie appky počas mazania
         let quitting = folder("quitting", 20)

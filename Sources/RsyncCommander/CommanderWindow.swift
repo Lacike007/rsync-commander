@@ -1930,7 +1930,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         if names.count > 8 { list += L("\n… a ďalších \(names.count - 8)") }
 
         // Čo presne sa schvaľuje: zisťuje sa pred otázkou, zmazanie natrvalo to porovná.
-        let approved = DeleteIdentity.map(paths)
+        let approved = IdentitySnapshot(paths)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = paths.count == 1 ? L("Zmazať „\(names[0])“?") : L("Zmazať položky (\(paths.count))?")
@@ -1968,9 +1968,9 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             }
             // Beží na pozadí (Deletions): panely sa dajú ďalej prechádzať, po skončení sa obnovia.
             if permanent {
-                Deletions.permanent(paths, host: self.window, identities: approved)
+                Deletions.permanent(paths, host: self.window, snapshot: approved)
             } else {
-                Deletions.trash(paths, host: self.window, offerPermanent: true, identities: approved)
+                Deletions.trash(paths, host: self.window, offerPermanent: true, snapshot: approved)
             }
             pane.focus()
         }

@@ -350,21 +350,23 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
             refuse(L("V niektorej skupine sú označené všetky súbory"), L("Aspoň jeden súbor z každej skupiny musí ostať. Odznačte ho a skúste znova."))
             return
         }
-        if Self.stale(groups, marked: marked, busy: busy) {
-            refuse(L("medzitým sa zmenil, nezmazaný"))
-            return
-        }
         let paths = groups.flatMap { $0.map(\.path) }.filter { marked.contains($0) }
         let snapshot = groups, chosen = marked
-        // Vo vlákne mazania, tesne pred každým súborom: nezmenil sa a z jeho skupiny stále ostáva súbor.
         var groupOf: [String: [Duplicates.File]] = [:]
         for group in snapshot { for file in group { groupOf[file.path] = group } }
+        // Súbory sa čítajú len vo vlákne mazania (pomalý disk nezdrží okno): najprv celý výber – pri zmene sa nespraví
+        // nič – a potom ešte tesne pred každým súborom.
+        var changed = false
+        let preflight: () -> Bool = {
+            changed = Self.stale(snapshot, marked: chosen, busy: busy)
+            return !changed
+        }
         let stillSafe: (String) -> Bool = { path in
             guard let group = groupOf[path] else { return false }
             return group.contains { $0.path == path && Self.unchanged($0) }
                 && group.contains { !chosen.contains($0.path) && Self.unchanged($0) }
         }
-        let started = Deletions.trash(paths, host: panel, offerPermanent: false, guardItem: stillSafe) { [weak self] removed, failed in
+        let started = Deletions.trash(paths, host: panel, offerPermanent: false, preflight: preflight, guardItem: stillSafe) { [weak self] removed, failed in
             guard let self else { return }
             self.deleting = false
             let gone = Set(removed)
@@ -372,6 +374,7 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
             self.marked.subtract(gone)
             self.rebuild()
             self.onChange?()
+            if changed { self.refuse(L("medzitým sa zmenil, nezmazaný")) }
             if !failed.isEmpty { self.status.stringValue = L("Do koša sa nepodarilo presunúť: \(failed.count)") }
         }
         if started {
@@ -413,11 +416,14 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
                     busy.beginSheetModal(for: self.panel)
                     return
                 }
-                if Self.stale(self.groups, marked: self.marked, busy: Deletions.busyFilter()) {
-                    self.refuse(L("medzitým sa zmenil, nezmazaný"))
-                    return
-                }
-                DispatchQueue.main.async {
+                let snapshot = self.groups, chosen = self.marked, filter = Deletions.busyFilter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                  let changed = Self.stale(snapshot, marked: chosen, busy: filter)
+                  DispatchQueue.main.async {
+                    if changed {
+                        self.refuse(L("medzitým sa zmenil, nezmazaný"))
+                        return
+                    }
                     ShredFlow.start(paths: paths, window: self.panel,
                                     showTransfers: { NSApp.sendAction(Selector(("showTransfers")), to: nil, from: nil) }) { status in
                         // Zmazané súbory už neexistujú; ostatné ostávajú označené.
@@ -428,6 +434,7 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
                         self.onChange?()
                         if !status.isEmpty { self.status.stringValue = status }
                     }
+                  }
                 }
                 return
             }

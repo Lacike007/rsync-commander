@@ -3092,5 +3092,7 @@
  "Mazanie sa prerušilo pre chybu. Nespracované položky: %@": "La eliminación se interrumpió por un error. Elementos sin procesar: %@",
  "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Detenido. La carpeta «%@» solo se eliminó en parte. Elementos eliminados por completo: %@ de %@",
  "Z klávesnice zmažete natrvalo len skratkou %@.": "Con el teclado, solo se puede eliminar definitivamente con el atajo %@.",
- "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "La unión apunta a un disco entero o a una carpeta del sistema, por eso no se elimina aquí: elimínela en el Explorador de archivos."
+ "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "La unión apunta a un disco entero o a una carpeta del sistema, por eso no se elimina aquí: elimínela en el Explorador de archivos.",
+ "Mazanie sa prerušilo pre chybu.": "La eliminación se interrumpió por un error.",
+ "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Es posible que la carpeta «%@» solo se haya eliminado en parte."
 }

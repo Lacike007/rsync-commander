@@ -3092,5 +3092,7 @@
  "Mazanie sa prerušilo pre chybu. Nespracované položky: %@": "Mazání přerušila chyba. Nezpracované položky: %@",
  "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Zastaveno. Složka „%@“ je smazána jen částečně. Úplně smazané položky: %@ z %@",
  "Z klávesnice zmažete natrvalo len skratkou %@.": "Z klávesnice smažete natrvalo jen zkratkou %@.",
- "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Spojení (junction) ukazuje na celý disk nebo systémovou složku, proto se tu nesmaže – smažte ho v Průzkumníku."
+ "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Spojení (junction) ukazuje na celý disk nebo systémovou složku, proto se tu nesmaže – smažte ho v Průzkumníku.",
+ "Mazanie sa prerušilo pre chybu.": "Mazání přerušila chyba.",
+ "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Složka „%@“ může být smazána jen částečně."
 }

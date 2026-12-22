@@ -3092,5 +3092,7 @@
  "Mazanie sa prerušilo pre chybu. Nespracované položky: %@": "Usuwanie przerwał błąd. Elementy nieprzetworzone: %@",
  "Zastavené. Priečinok „%@“ je zmazaný len čiastočne. Celé zmazané položky: %@ z %@": "Zatrzymano. Folder „%@” usunięto tylko częściowo. Elementy usunięte w całości: %@ z %@",
  "Z klávesnice zmažete natrvalo len skratkou %@.": "Z klawiatury usuniesz trwale tylko skrótem %@.",
- "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Połączenie (junction) wskazuje na cały dysk lub folder systemowy, dlatego nie zostanie tu usunięte – usuń je w Eksploratorze plików."
+ "Spojenie (junction) ukazuje na celý disk alebo systémový priečinok, preto sa tu nezmaže – zmažte ho v Prieskumníkovi.": "Połączenie (junction) wskazuje na cały dysk lub folder systemowy, dlatego nie zostanie tu usunięte – usuń je w Eksploratorze plików.",
+ "Mazanie sa prerušilo pre chybu.": "Usuwanie przerwał błąd.",
+ "Priečinok „%@“ môže byť zmazaný len čiastočne.": "Folder „%@” mógł zostać usunięty tylko częściowo."
 }

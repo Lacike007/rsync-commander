@@ -23,6 +23,8 @@ enum Shred {
         var items: [Item] = []
         var problems: [String] = []
         var companions: [String] = []
+        /// Všetky „._meno“, ktorých súbor či priečinok sa maže tiež (aj vnútri priečinkov). Idú pred ním.
+        var sidecars: Set<String> = []
         var files: [Item] { items.filter { $0.kind == .file } }
         var hardlinks: [Item] { items.filter { $0.kind == .hardlink } }
         var total: Int64 { files.reduce(0) { $0 + $1.size } }
@@ -71,7 +73,14 @@ enum Shred {
                     result.problems.append("\(path): \(L("priečinok sa nedá prečítať"))")
                     return
                 }
-                for name in names.sorted() { walk((path as NSString).appendingPathComponent(name), topDev, (st.st_dev, st.st_ino)) }
+                for name in names.sorted() {
+                    walk((path as NSString).appendingPathComponent(name), topDev, (st.st_dev, st.st_ino))
+                    // FileManager na FAT/exFAT „._meno“ vo výpise skrýva – bez tohto by sa neprepísali.
+                    let side = (path as NSString).appendingPathComponent("._" + name)
+                    if !name.hasPrefix("._"), let found = lstatOf(side), found.st_mode & S_IFMT == S_IFREG, isAppleDouble(side) {
+                        walk(side, topDev, (st.st_dev, st.st_ino))
+                    }
+                }
                 if keepDir { return }
             }
             if seen.insert(path).inserted { result.items.append(item) }
@@ -104,7 +113,30 @@ enum Shred {
                 walk(folder, st.st_dev, parent, keepDir: true)
             }
         }
+        sidecarsFirst(&result)
         return result
+    }
+
+    /// „._meno“ zaradí tesne pred jeho súbor či priečinok: macOS ho na FAT/exFAT premenuje aj zmaže spolu s ním,
+    /// takže potom by sa už nedal prepísať a jeho zmazanie by vyzeralo ako chyba.
+    private static func sidecarsFirst(_ result: inout Plan) {
+        let present = Set(result.items.map(\.path))
+        var owned: [String: Item] = [:]
+        for item in result.items where item.kind == .file {
+            let name = (item.path as NSString).lastPathComponent
+            guard name.hasPrefix("._"), name.count > 2 else { continue }
+            let owner = ((item.path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(String(name.dropFirst(2)))
+            if present.contains(owner), isAppleDouble(item.path) { owned[owner] = item }
+        }
+        guard !owned.isEmpty else { return }
+        result.sidecars = Set(owned.values.map(\.path))
+        var ordered: [Item] = []
+        func emit(_ item: Item) {
+            if let side = owned[item.path] { emit(side) }
+            ordered.append(item)
+        }
+        for item in result.items where !result.sidecars.contains(item.path) { emit(item) }
+        result.items = ordered
     }
 
     /// Celý disk, domovský priečinok a priečinky priamo v koreni (/Users, /System…) sa ako celok nemažú –
@@ -178,7 +210,12 @@ enum Shred {
         }
     }
 
-    private static func same(_ st: stat, _ item: Item) -> Bool { st.st_dev == item.dev && st.st_ino == item.ino }
+    /// Prázdne súbory nemajú na FAT/exFAT (a niektorých diskoch cez FUSE) stále číslo (inode): pri prázdnom bežnom súbore
+    /// v tom istom, už overenom priečinku preto iné číslo nevadí – nie je v ňom obsah, o ktorý by sa prišlo.
+    private static func same(_ st: stat, _ item: Item) -> Bool {
+        st.st_dev == item.dev && (st.st_ino == item.ino
+            || (item.kind == .file && item.size == 0 && st.st_mode & S_IFMT == S_IFREG && st.st_size == 0))
+    }
 
     private static func overwrite(_ parent: Parent, _ item: Item, progress: (Int64) -> Void, cancelled: () -> Bool) throws {
         let changed = L("súbor sa medzitým zmenil – neprepísaný")
@@ -252,13 +289,22 @@ enum Shred {
                     cancelled: () -> Bool = { false }, overwrite doOverwrite: Bool = true) -> (errors: [String], damaged: String?) {
         var errors: [String] = []
         var done: Int64 = 0
-        for item in plan.items {
+        for planned in plan.items {
+            var item = planned
             if cancelled() { return (errors, nil) }
+            var parent: Parent?
+            // „._meno“, ktoré medzitým odstránil sám systém spolu s jeho súborom, nie je chyba.
+            func gone() -> Bool {
+                guard plan.sidecars.contains(item.path), let parent else { return false }
+                var st = stat()
+                return fstatat(parent.fd, parent.name, &st, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT
+            }
             do {
-                let parent = try Parent(item)
+                let opened = try Parent(item)
+                parent = opened
                 if item.kind == .file && doOverwrite {
                     do {
-                        try overwrite(parent, item, progress: { count in
+                        try overwrite(opened, item, progress: { count in
                             done += count
                             progress?(done, item.path)
                         }, cancelled: cancelled)
@@ -267,13 +313,15 @@ enum Shred {
                     } catch let error as Damaged {
                         return (errors + ["\(item.path): \(error.text)"], item.path)
                     }
+                    // Skrátený na nulu: na FAT/exFAT tým dostane iné číslo (inode), preto sa ďalej overuje ako prázdny.
+                    item.size = 0
                 }
                 // Odkaz, špeciálny súbor, druhé meno pevného odkazu: zmaže sa len meno.
-                try remove(parent, item, scrub: doOverwrite)
+                try remove(opened, item, scrub: doOverwrite)
             } catch let error as ShredError {
-                errors.append("\(item.path): \(error.text)")
+                if !gone() { errors.append("\(item.path): \(error.text)") }
             } catch {
-                errors.append("\(item.path): \(error.localizedDescription)")
+                if !gone() { errors.append("\(item.path): \(error.localizedDescription)") }
             }
             if item.kind != .file { progress?(done, item.path) }
         }
