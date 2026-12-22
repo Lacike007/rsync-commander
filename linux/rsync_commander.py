@@ -413,7 +413,8 @@ EN = {
     "Pamäť RAM: %s · nestačí ani na najmenší model z katalógu": "Memory (RAM): %s · not enough even for the smallest model in the catalog",
     "Pamäť RAM: %s · odporúčaný model: %s": "Memory (RAM): %s · recommended model: %s",
     "Prekladový model": "Translation model",
-    "preklad súborov bez internetu; %s": "translating files without the internet; %s",
+    "preklad súborov bez internetu. %s": "translating files without the internet. %s",
+    "preklad súborov bez internetu; zisťujem…": "translating files without the internet; checking…",
     "program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)": "the program that runs the translation model (the Translate… quick action; everything stays on this computer)",
     "verzia %s": "version %s",
     "beží": "running",
@@ -23687,7 +23688,7 @@ def translate_tools() -> list[dict]:
         wait = T("zisťujem…")
         return [{"name": "Ollama", "purpose": T("program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)"),
                  "found": wait, "hint": "", "bulk": False},
-                {"id": "model:translate", "name": T("Prekladový model"), "purpose": T("preklad súborov bez internetu; %s") % wait, "found": wait, "hint": "", "bulk": False}]
+                {"id": "model:translate", "name": T("Prekladový model"), "purpose": T("preklad súborov bez internetu; zisťujem…"), "found": wait, "hint": "", "bulk": False}]
     running = status.get("state") != "not_running"
     found = None
     state_text = (T("beží (spustila ju appka, po preklade sa zastaví)") if rsc_translate.ollama_host().ours else T("beží")) if running else (
@@ -23703,7 +23704,7 @@ def translate_tools() -> list[dict]:
         {"name": "Ollama", "purpose": T("program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)"),
          "found": found, "hint": hint, "bulk": False},
         {"id": "model:translate", "name": T("Prekladový model"),
-         "purpose": T("preklad súborov bez internetu; %s") % translate_hardware_line(status),
+         "purpose": T("preklad súborov bez internetu. %s") % translate_hardware_line(status),
          "found": ", ".join(str(m["installed_as"]) for m in models) or (", ".join(str(n) for n in status["installed"][:3]) if status.get("installed") else None),
          "warning": T(best["note"]) if best and best.get("tier") == "lowest" and len(models) == 1 else None,
          "hint": "ollama pull " + translate_pull_name(status), "bulk": False},

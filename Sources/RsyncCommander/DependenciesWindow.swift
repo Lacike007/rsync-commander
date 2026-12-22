@@ -56,6 +56,7 @@ extension Dependencies {
     /// Zmena jazyka: otvorené okno sa postaví nanovo.
     static func rebuildWindow() {
         guard let open = ToolsWindowController.shared, !open.closed else { return }
+        guard !open.asking else { return }   // otvorený výber súboru alebo otázka: okno sa nezatvorí pod nimi
         let tab = open.selectedTab
         let visible = open.window.isVisible
         open.window.close()
@@ -86,7 +87,7 @@ final class ToolRowView: NSStackView {
     var toolID = ""
 }
 
-final class ToolsWindowController: NSObject, NSWindowDelegate {
+final class ToolsWindowController: NSObject, NSWindowDelegate, NSTabViewDelegate {
     static var shared: ToolsWindowController?
     private static let contentSize = NSSize(width: 660, height: 640)
 
@@ -103,11 +104,17 @@ final class ToolsWindowController: NSObject, NSWindowDelegate {
     private var actions: [ButtonAction] = []
     private var latest = ToolLatest.stored   // posledný uložený výsledok kontroly novších verzií (potichu v riadkoch)
     private var checking = false
+    private var refreshing = false   // „Skontrolovať znova“ čaká na stav Ollamy a rclone
     private var current: [Dependencies.Tool] = []
     private var pending = true
     /// Číslo poslednej obnovy: výsledok staršej sa zahodí.
     private var generation = 0
     private(set) var closed = false
+    /// Je otvorený výber súboru alebo otázka z tohto okna: tlačidlá aj zatvorenie počkajú. Panel funguje aj popri modálnom
+    /// okne (worksWhenModal), takže samotný `runModal()` by ho nezablokoval.
+    private(set) var asking = false
+    /// Tlačidlo (nástroj, akcia), na ktoré sa má vrátiť zameranie klávesnicou po vymenení riadkov.
+    private var focusWanted: (tool: String, action: String)?
 
     var selectedTab: String { (tabView.selectedTabViewItem?.identifier as? String) ?? Dependencies.tabIDs[0] }
 
@@ -124,6 +131,9 @@ final class ToolsWindowController: NSObject, NSWindowDelegate {
         window.title = L("Pomocné nástroje")
         window.isReleasedWhenClosed = false
         window.delegate = self
+        // Okná vytvorené v kóde si slučku klávesy Tab samy neprepočítavajú – bez toho by nové riadky v nej neboli.
+        window.autorecalculatesKeyViewLoop = true
+        tabView.delegate = self
 
         for tab in Dependencies.tabIDs {
             let scroll = NSScrollView()
@@ -198,6 +208,51 @@ final class ToolsWindowController: NSObject, NSWindowDelegate {
         fit(in: screen)
     }
 
+    func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        window.recalculateKeyViewLoop()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if asking { NSSound.beep() }
+        return !asking
+    }
+
+    /// Kým beží `body` (výber súboru, otázka), okno nič nerobí a nedá sa zavrieť; `body` zavolá odovzdané „hotovo“.
+    func whileAsking(_ body: (_ done: @escaping () -> Void) -> Void) {
+        guard !asking, !closed else { return }
+        asking = true
+        updateButtons()
+        body { [weak self] in
+            guard let self else { return }
+            self.asking = false
+            self.updateButtons()
+        }
+    }
+
+    private static func buttons(in view: NSView) -> [NSButton] {
+        view.subviews.flatMap { ($0 as? NSButton).map { [$0] } ?? buttons(in: $0) }
+    }
+
+    private func updateButtons() {
+        for list in lists.values {
+            for button in Self.buttons(in: list) { button.isEnabled = !asking }
+        }
+        checkButton.isEnabled = !asking && !pending && !checking
+        againButton.isEnabled = !asking && !refreshing
+        closeButton.isEnabled = !asking
+        updateFeaturesButton()
+    }
+
+    /// Vlastný dialóg: bez iného modálneho okna ako hárok tohto okna, inak (okno otvorené nad modálnym dialógom) ako ďalší
+    /// modálny dialóg nad ním.
+    private func present(_ sheet: (@escaping (NSApplication.ModalResponse) -> Void) -> Void, modal: () -> NSApplication.ModalResponse,
+                         then: @escaping (NSApplication.ModalResponse) -> Void) {
+        whileAsking { done in
+            let finish: (NSApplication.ModalResponse) -> Void = { response in done(); then(response) }
+            if NSApp.modalWindow == nil { sheet(finish) } else { finish(modal()) }
+        }
+    }
+
     /// Okno nikdy väčšie než viditeľná plocha; rozumné minimum.
     private func fit(in screen: NSRect) {
         window.contentMinSize = NSSize(width: min(560, screen.width), height: min(400, screen.height - 40))
@@ -221,7 +276,7 @@ final class ToolsWindowController: NSObject, NSWindowDelegate {
 
     /// Okno Funkcie nie je panel pre modálny režim – počas modálneho okna by sa nedalo ovládať.
     private func updateFeaturesButton() {
-        featuresButton.isEnabled = NSApp.modalWindow == nil
+        featuresButton.isEnabled = !asking && NSApp.modalWindow == nil
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -274,12 +329,15 @@ final class ToolsWindowController: NSObject, NSWindowDelegate {
     }
 
     @objc private func againTapped() {
+        guard !asking else { return }
+        refreshing = true
         againButton.isEnabled = false
         // Ollama a model sa zisťujú podprocesom: najprv čerstvý stav, potom nový zoznam.
         TranslateController.shared.refresh(force: true) { [weak self] _ in
             CloudController.shared.refresh(force: true) { _ in
                 guard let self, !self.closed else { return }
-                self.againButton.isEnabled = true
+                self.refreshing = false
+                self.updateButtons()
                 self.reload()
             }
         }
@@ -288,13 +346,14 @@ final class ToolsWindowController: NSObject, NSWindowDelegate {
     @objc private func closeTapped() { window.performClose(nil) }
 
     @objc private func featuresTapped() {
+        guard !asking else { return }
         window.close()
         Features.show()
     }
 
     /// Tlačidlo „Skontrolovať novšie verzie“: na pozadí sa opýta Homebrew a výsledok sa potichu pripíše pod nástroje.
     @objc private func checkTapped() {
-        guard !checking, !closed, !pending else { return }
+        guard !checking, !closed, !pending, !asking else { return }
         checking = true
         render(current, pending: false)
         let entries = current.compactMap { tool -> (name: String, manager: ToolUpdates.Manager)? in
@@ -320,6 +379,11 @@ final class ToolsWindowController: NSObject, NSWindowDelegate {
 
     /// Vymení riadky na všetkých kartách; karty, vybraná karta aj posunutie ostávajú.
     func render(_ list: [Dependencies.Tool], pending: Bool) {
+        // Zameranie na tlačidle riadku: riadky sa vymenia, preto si ho treba zapamätať (predbežný zoznam tlačidlá nemá).
+        if let focused = window.firstResponder as? NSButton, let action = focused.identifier?.rawValue,
+           let row = sequence(first: focused.superview, next: { $0?.superview }).compactMap({ $0 as? ToolRowView }).first {
+            focusWanted = (row.toolID, action)
+        }
         current = list
         self.pending = pending
         actions = []
@@ -365,6 +429,22 @@ final class ToolsWindowController: NSObject, NSWindowDelegate {
                 scroll.reflectScrolledClipView(scroll.contentView)
             }
         }
+        updateButtons()
+        window.recalculateKeyViewLoop()
+        restoreFocus()
+    }
+
+    private func restoreFocus() {
+        guard let wanted = focusWanted else { return }
+        // Používateľ sa medzitým presunul inam: zameranie sa mu neberie.
+        guard window.firstResponder === window || window.firstResponder == nil else { focusWanted = nil; return }
+        let row = lists[selectedTab]?.arrangedSubviews.compactMap { $0 as? ToolRowView }.first { $0.toolID == wanted.tool }
+        if let button = row.map({ Self.buttons(in: $0) })?.first(where: { $0.identifier?.rawValue == wanted.action }) {
+            window.makeFirstResponder(button)
+            focusWanted = nil
+        } else if !pending {
+            focusWanted = nil
+        }
     }
 
     private func label(_ text: String, small: Bool = false, bold: Bool = false, secondary: Bool = false, selectable: Bool = false) -> NSTextField {
@@ -391,12 +471,13 @@ final class ToolsWindowController: NSObject, NSWindowDelegate {
         return field
     }
 
-    private func button(_ title: String, _ action: @escaping () -> Void) -> NSButton {
+    private func button(_ id: String, _ title: String, _ action: @escaping () -> Void) -> NSButton {
         let handler = ButtonAction(action)
         actions.append(handler)
         let button = NSButton(title: title, target: handler, action: #selector(ButtonAction.fire))
         button.bezelStyle = .rounded
         button.controlSize = .small
+        button.identifier = NSUserInterfaceItemIdentifier(id)
         button.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         return button
     }
@@ -454,15 +535,20 @@ final class ToolsWindowController: NSObject, NSWindowDelegate {
         var buttons: [NSView] = []
         if !pending, tool.found != nil, tool.custom.path == nil, let spec = ToolUpdates.spec(named: tool.name) {
             if tool.manager == .manual {
-                buttons.append(button(L("Otvoriť stránku")) { ToolUpdates.openDownloadPage(spec) })
+                buttons.append(button("update", L("Otvoriť stránku")) { ToolUpdates.openDownloadPage(spec) })
             } else {
-                buttons.append(button(L("Aktualizovať")) { ToolUpdates.confirmAndUpdate(tool: tool.name, manager: tool.manager) })
+                buttons.append(button("update", L("Aktualizovať")) { [weak self] in
+                    self?.whileAsking { done in
+                        ToolUpdates.confirmAndUpdate(tool: tool.name, manager: tool.manager)
+                        done()
+                    }
+                })
             }
         }
         if !pending, tool.toolID != nil {
-            buttons.append(button(L("Vybrať cestu…")) { [weak self] in self?.choosePath(tool) })
+            buttons.append(button("pick", L("Vybrať cestu…")) { [weak self] in self?.choosePath(tool) })
             if tool.custom.path != nil || tool.custom.reason != nil {
-                buttons.append(button(L("Vrátiť predvolené")) { [weak self] in self?.changePath(tool, nil) })
+                buttons.append(button("reset", L("Vrátiť predvolené")) { [weak self] in self?.changePath(tool, nil) })
             }
         }
         if !buttons.isEmpty {
@@ -502,8 +588,9 @@ final class ToolsWindowController: NSObject, NSWindowDelegate {
         panel.message = L("Vybrať cestu…") + " – " + tool.name
         let currentPath = tool.custom.path ?? tool.path ?? ""
         panel.directoryURL = URL(fileURLWithPath: currentPath.hasPrefix("/") ? (currentPath as NSString).deletingLastPathComponent : "/usr/local/bin")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        changePath(tool, url.path)
+        present({ panel.beginSheetModal(for: window, completionHandler: $0) }, modal: { panel.runModal() }) { [weak self] response in
+            if response == .OK, let url = panel.url { self?.changePath(tool, url.path) }
+        }
     }
 
     /// „Vybrať cestu…“ / „Vrátiť predvolené“: overí sa hneď, neplatná cesta sa neuloží a ukáže sa dôvod; inak sa zoznam obnoví.
@@ -514,7 +601,7 @@ final class ToolsWindowController: NSObject, NSWindowDelegate {
             problem.messageText = L("Vybrať cestu…")
             problem.informativeText = reason
             problem.addButton(withTitle: "OK")
-            problem.beginKeyedSheet(for: window)
+            present({ problem.beginKeyedSheet(for: window, completionHandler: $0) }, modal: { problem.runKeyed() }) { _ in }
             return
         }
         reload()

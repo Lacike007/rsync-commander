@@ -208,7 +208,7 @@ enum Dependencies {
         let found = models.isEmpty ? (status.installed.isEmpty ? nil : status.installed.prefix(3).joined(separator: ", "))
             : models.compactMap { $0.installedAs }.joined(separator: ", ")
         let weak = models.count == 1 && models[0].tier == "lowest" ? Translate.localizedNote(models[0].note) : nil
-        return Tool(name: name, purpose: L("preklad súborov bez internetu; \(status.hardwareLine)"), found: found, warning: weak,
+        return Tool(name: name, purpose: L("preklad súborov bez internetu. \(status.hardwareLine)"), found: found, warning: weak,
                     hint: "ollama pull " + status.pullName, key: "model:translate")
     }
 
