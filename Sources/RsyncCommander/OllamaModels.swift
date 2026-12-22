@@ -70,6 +70,9 @@ final class ModelDownloads {
         alert.accessoryView = link
         alert.addButton(withTitle: L("Stiahnuť"))
         alert.addButton(withTitle: L("Zrušiť"))
+        // Predvolené tlačidlo (Enter) je Zrušiť.
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\r"
         return alert
     }
 
@@ -271,6 +274,8 @@ enum OllamaInstall {
             + command.map { ToolUpdatesText.quote($0) }.joined(separator: " ") + "\n\n" + L("Nič sa nezmení, kým to nepotvrdíte.")
         alert.addButton(withTitle: L("Nainštalovať"))
         alert.addButton(withTitle: L("Zrušiť"))
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\r"
         return alert
     }
 

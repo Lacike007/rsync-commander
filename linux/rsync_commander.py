@@ -2801,6 +2801,12 @@ def app_icon() -> QIcon:
     return QIcon.fromTheme("rsync-commander")
 
 
+def memory_size(size: int) -> str:
+    """Pamäť v dvojkových jednotkách ako na Macu (8, 16, 32 GB), nie 8,6 / 17,2 / 34,4; disky ostávajú v desiatkových."""
+    text = f"{size / (1 << 30):.2f}".rstrip("0").rstrip(".")
+    return text.replace(".", QLocale().decimalPoint()) + " GB"
+
+
 def human_size(size: int) -> str:
     return QLocale().formattedDataSize(size, 1, QLocale.DataSizeFormat.DataSizeSIFormat)
 
@@ -23177,8 +23183,9 @@ def model_download_box(parent: QWidget, entry: dict, free: int | None) -> tuple[
     box.setText(html.escape(T("Stiahnuť model %s?") % entry.get("label", "")))
     box.setInformativeText(html.escape(model_confirm_text(entry, free)).replace("\n", "<br>") + f'<br><a href="{url}">{url}</a>')
     go = box.addButton(T("Stiahnuť"), QMessageBox.ButtonRole.AcceptRole)
-    box.addButton(QMessageBox.StandardButton.Cancel)
-    box.setDefaultButton(go)
+    keep = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(keep)
+    box.setEscapeButton(keep)
     return box, go
 
 
@@ -23190,7 +23197,7 @@ def model_remove_box(parent: QWidget, entry: dict) -> tuple[QMessageBox, QPushBu
     box.setInformativeText(T("Uvoľní sa približne %s. Prídu oň aj iné programy, ktoré používajú Ollamu; nabudúce by ho bolo treba stiahnuť znova.")
                            % human_size(int(entry.get("size") or entry.get("disk") or 0)))
     go = box.addButton(T("Zmazať"), QMessageBox.ButtonRole.DestructiveRole)
-    keep = box.addButton(QMessageBox.StandardButton.Cancel)
+    keep = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(keep)
     box.setEscapeButton(keep)
     return box, go
@@ -23241,6 +23248,7 @@ class OllamaInstallDialog(QDialog):
         page = buttons.addButton(T("Otvoriť stránku"), QDialogButtonBox.ButtonRole.ActionRole)
         page.setAutoDefault(False)
         page.clicked.connect(lambda: open_external(rsc_translate.OLLAMA_DOWNLOAD_URL))
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText(T("Zavrieť"))
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
@@ -23267,8 +23275,9 @@ def offer_ollama_install(parent: QWidget, then=None) -> None:
             box.setInformativeText(T("Spustí sa tento príkaz:") + "\n\n" + rsc_toolupdates.command_text(command) + "\n\n"
                                    + T("Nič sa nezmení, kým to nepotvrdíte."))
             go = box.addButton(T("Nainštalovať"), QMessageBox.ButtonRole.AcceptRole)
-            box.addButton(QMessageBox.StandardButton.Cancel)
-            box.setDefaultButton(go)
+            keep = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(keep)
+            box.setEscapeButton(keep)
             box.exec()
             if box.clickedButton() is not go:
                 return
@@ -23277,8 +23286,14 @@ def offer_ollama_install(parent: QWidget, then=None) -> None:
             except OSError as error:
                 QMessageBox.warning(parent, T("Inštalácia sa nepodarila"), str(error))
             return
-    elif sys.platform != "darwin" and apt_installer() is not None and ollama_apt_package():
-        offer_packages(parent, ["ollama"], T("preklad súborov"), then)
+    elif sys.platform != "darwin" and apt_installer() is not None:
+        def known(found) -> None:   # apt-cache bežal vo vlákne: hlavné okno nesmie čakať
+            if found is True:
+                offer_packages(parent, ["ollama"], T("preklad súborov"), then)
+                return
+            OllamaInstallDialog(parent).exec()
+            then()
+        run_in_thread(parent, ollama_apt_package, known)
         return
     OllamaInstallDialog(parent).exec()
     then()
@@ -23419,8 +23434,8 @@ def translate_hardware_line(status: dict) -> str:
         return T("Pamäť RAM sa nepodarilo zistiť.")
     recommended = next((c for c in status.get("catalog") or [] if c.get("id") == status.get("recommended")), None)
     if recommended:
-        return T("Pamäť RAM: %s · odporúčaný model: %s") % (human_size(ram), recommended["label"])
-    return T("Pamäť RAM: %s · nestačí ani na najmenší model z katalógu") % human_size(ram)
+        return T("Pamäť RAM: %s · odporúčaný model: %s") % (memory_size(ram), recommended["label"])
+    return T("Pamäť RAM: %s · nestačí ani na najmenší model z katalógu") % memory_size(ram)
 
 
 def translate_install_command() -> str:
@@ -24237,7 +24252,7 @@ class TranslateSettingsTab(QWidget):
         head.setFont(font)
         layout.addWidget(head)
         languages = entry.get("languages")
-        facts = [T("na disku %s · pamäť RAM od %s") % (human_size(int(entry.get("disk") or 0)), human_size(int(entry.get("ram") or 0))),
+        facts = [T("na disku %s · pamäť RAM od %s") % (human_size(int(entry.get("disk") or 0)), memory_size(int(entry.get("ram") or 0))),
                  T("Jazyky: všetky z ponuky") if languages == "all"
                  else T("Jazyky:") + " " + ", ".join(str(c) for c in languages) if isinstance(languages, (list, tuple))
                  else T("Jazyky: nie sú známe (preklad sa nezakazuje)")]
@@ -25584,8 +25599,10 @@ class FeaturesDialog(QDialog):
         box.setInformativeText((T("Spustia sa tieto príkazy:") if len(plan["run"]) > 1 else T("Spustí sa tento príkaz:")) + "\n\n" + shown + "\n\n"
                                + T("Nič sa nezmení, kým to nepotvrdíte."))
         go = box.addButton(T("Nainštalovať"), QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(go)
+        keep = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+        ollama = any("ollama" in str(part).lower() for command in plan["run"] for part in command)
+        box.setDefaultButton(keep if ollama else go)   # inštalácia Ollamy: predvolené Zrušiť
+        box.setEscapeButton(keep)
         box.exec()
         if box.clickedButton() is not go:
             return

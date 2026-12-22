@@ -2062,6 +2062,8 @@ if (modeFlag("--translate-selftest") != nil) {
     let removal = ModelDownloads.confirmRemoval(catalogStatus.catalog[0])
     check(removal.buttons.map(\.title) == [L("Zmazať"), L("Zrušiť")] && removal.buttons[0].keyEquivalent == "" && removal.buttons[1].keyEquivalent == "\r"
           && removal.messageText.contains("translategemma:4b"), "model: zmazanie sa potvrdzuje, predvolené je Zrušiť")
+    let asked = [ModelDownloads.confirmDownload(missing, free: nil), OllamaInstall.confirm(["/opt/homebrew/bin/brew", "install", "ollama"])]
+    check(asked.allSatisfy { $0.buttons[0].keyEquivalent == "" && $0.buttons[1].keyEquivalent == "\r" }, "model a Ollama: predvolené tlačidlo je Zrušiť")
     check(OllamaInstall.command(brew: "/opt/homebrew/bin/brew") == ["/opt/homebrew/bin/brew", "install", "ollama"] && OllamaInstall.command(brew: nil) == nil,
           "Ollama: s Homebrew formula ollama, bez neho stránka")
     func buttons(_ view: NSView) -> [NSButton] { ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons) }

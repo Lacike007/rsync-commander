@@ -3835,8 +3835,8 @@ rscc translate --models [--json]
 rscc translate --pull MODEL [--yes]
 rscc translate --remove MODEL [--yes]
 Translates files fully offline through Ollama on this computer (127.0.0.1; the text never leaves it, models "in the cloud" are refused).
-The app neither installs nor downloads Ollama or a model: --status tells whether Ollama runs, whether a model is there and what to
-install. Formats: srt, vtt (numbers and timings are not changed), txt, md, docx, odt, epub (formatting is kept). The result is a new
+The app never installs Ollama or downloads a model by itself: --status tells whether Ollama runs, whether a model is there and what to
+install; --pull downloads a model of the catalog and --remove deletes one, both only after you confirm. Formats: srt, vtt (numbers and timings are not changed), txt, md, docx, odt, epub (formatting is kept). The result is a new
 file next to the original ("contract (en).docx", a taken name gets a number); the original is never overwritten.
 MKV films (mkv, mks, webm): one TEXT subtitle track is translated (SRT, ASS/SSA, WebVTT; picture subtitles PGS and VobSub are not) and the
 result is "Film.sk.srt" next to the film, which players load by themselves (ASS/SSA is converted to SRT: timings and text stay, styles are
@@ -5439,6 +5439,9 @@ TRANSLATE_EN = {
     "translate: --track musí byť číslo stopy (rscc translate --tracks FILM).": "translate: --track must be a track number (rscc translate --tracks FILM).",
     "translate: --tracks sa nedá spojiť s inými voľbami.": "translate: --tracks cannot be combined with other options.",
     "„%s“: nie je v ňom textová stopa titulkov, ktorú sa dá preložiť.": "“%s”: it has no text subtitle track that can be translated.",
+    "Sťahovanie zrušené.": "Download cancelled.",
+    "Spúšťam Ollamu…": "Starting Ollama…",
+    "Pozor: miesta je primálo, sťahovanie sa nemusí začať.": "Warning: there is too little space; the download may not start.",
 }
 
 
@@ -5660,7 +5663,8 @@ def cmd_translate_model(engine, action: str, name: str, assume_yes: bool, auto: 
         if action == "--pull":
             entry = engine.catalog_model(name)
         else:
-            entry = next((c for c in info["catalog"] if c["installed_as"] == name), None)
+            # aj iný nainštalovaný variant toho istého modelu (napr. translategemma:4b-it-q8_0)
+            entry = next((c for c in engine.CATALOG if name in info["installed"] and engine.catalog_match(c, name)), None)
     except engine.TranslateError as error:
         raise UsageError(str(error)) from None
     item = next((c for c in info["catalog"] if entry and c["id"] == entry["id"]), None)
@@ -5684,13 +5688,16 @@ def cmd_translate_model(engine, action: str, name: str, assume_yes: bool, auto: 
             print(T("Model podlieha podmienkam Gemma (Gemma Terms of Use): %s") % engine.GEMMA_TERMS_URL)
         else:
             print(safe(T("Zmazať model %s (%s)? Prídu oň aj iné programy, ktoré používajú Ollamu. Sťahovať by ho bolo treba znova.")
-                       % (name, human_size(item.get("size") or item["disk"]))))
+                       % (name, human_size((item.get("size") if item["installed_as"] == name else None) or item["disk"]))))
         try:
             answer = input(T("Pokračovať? [a/N] "))
         except EOFError:
             answer = ""
         if not yes(answer):
             return EXIT_FAILED
+    free = info.get("free")
+    if action == "--pull" and free is not None and free < entry["disk"] + engine.PULL_RESERVE:
+        sys.stderr.write(safe(T("Pozor: miesta je primálo, sťahovanie sa nemusí začať.")) + "\n")
     host = translate_host(engine)
 
     def note(state: str) -> None:

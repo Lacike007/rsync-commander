@@ -64,7 +64,7 @@ EN_TEXTS = {
     "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Fast, but the quality is clearly weaker (Czech words, wrong genders).",
     "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Recommended for documents and subtitles; nearly correct Slovak.",
     "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": "Best style for demanding texts, but slow; needs 32 GB RAM and a graphics card with 16 GB of memory (on a Mac with an Apple chip 32 GB RAM is enough).",
-    "Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje.": "Ollama is not running (or not installed). Install it from ollama.com and start it; the app does not install it.",
+    "Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje.": "Ollama is not running (or not installed). Install it from ollama.com and start it; the app does not install it by itself.",
     "Model „%s“ nie je nainštalovaný. Nainštalujte ho sami príkazom: ollama pull %s": "Model “%s” is not installed. Install it yourself with: ollama pull %s",
     "Žiadny prekladový model nie je nainštalovaný. Odporúčaný pre tento počítač: %s (%s). Nainštalujte ho sami príkazom: ollama pull %s": "No translation model is installed. Recommended for this computer: %s (%s). Install it yourself with: ollama pull %s",
     "Žiadny prekladový model nie je nainštalovaný. Hy-MT3 (najmenší, %s) nájdete v knižnici Ollamy; presný názov si overte tam.": "No translation model is installed. Hy-MT3 (the smallest, %s) is in the Ollama library; check the exact name there.",
@@ -123,7 +123,9 @@ EN_TEXTS.update({
     "Ollama sťahovanie odmietla: %s": "Ollama refused the download: %s",
     "Spojenie s Ollamou sa počas sťahovania prerušilo.": "The connection to Ollama was lost during the download.",
     "Sťahovanie sa skončilo, ale model medzi nainštalovanými nie je. Skúste to znova.": "The download ended, but the model is not among the installed ones. Try again.",
-    "Stiahnuté časti ostávajú v Ollame: ak budete pokračovať do hodiny, sťahovanie nadviaže (neskôr ich Ollama pri svojom štarte môže zmazať).": "Ollama keeps the downloaded parts: if you continue within an hour, the download resumes (later Ollama may delete them when it starts).",
+    "Stiahnuté časti ostávajú v Ollame: keď sťahovanie spustíte znova, Ollama obvykle pokračuje tam, kde skončila; staršie verzie môžu začať odznova.": "Ollama keeps the downloaded parts: when you start the download again, Ollama usually continues where it stopped; older versions may start again from the beginning.",
+    "Model „%s“ nie je nainštalovaný. Stiahnite ho v Nastaveniach → AI → Preklad (alebo príkazom: rscc translate --pull %s).": "Model “%s” is not installed. Download it in Settings → AI → Translation (or with: rscc translate --pull %s).",
+    "Žiadny prekladový model nie je nainštalovaný. Odporúčaný pre tento počítač: %s (%s). Stiahnite ho v Nastaveniach → AI → Preklad (alebo príkazom: rscc translate --pull %s).": "No translation model is installed. Recommended for this computer: %s (%s). Download it in Settings → AI → Translation (or with: rscc translate --pull %s).",
     "Ollamu práve používa preklad alebo iná úloha, model sa teraz nezmazal. Skúste to po jej skončení.": "Ollama is being used by a translation or another task, so the model was not deleted. Try again when it finishes.",
     "Model „%s“ nie je nainštalovaný.": "Model “%s” is not installed.",
     "Ollama model nezmazala: %s": "Ollama did not delete the model: %s",
@@ -681,7 +683,8 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
     except OllamaDown as error:
         # Ollama nebeží: čo je stiahnuté, povie priečinok modelov (ak sa dá čítať), aby okná po zastavení nehlásili „chýba“.
         folder = models_folder(external=False)
-        result["free"] = free_space(folder)
+        # Linux so systémovou službou: nevie sa, ktorý priečinok bude server používať, o mieste sa nič netvrdí.
+        result["free"] = None if sys.platform.startswith("linux") and os.path.isdir(_LINUX_SERVICE_HOME) else free_space(folder)
         result["installed"] = [n for n in disk_models(folder) if not is_cloud_name(n)]
         for item in result["catalog"]:
             item["installed_as"] = _installed_as(item, result["installed"])
@@ -707,7 +710,9 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
             return result
         if chosen not in local and chosen + ":latest" not in local:
             result["state"] = "missing"
-            result["message"] = T("Model „%s“ nie je nainštalovaný. Nainštalujte ho sami príkazom: ollama pull %s") % (model, model)
+            known = any(c.get("name") == model for c in CATALOG)   # mimo katalógu ho appka nesťahuje
+            text = T("Model „%s“ nie je nainštalovaný. Stiahnite ho v Nastaveniach → AI → Preklad (alebo príkazom: rscc translate --pull %s).") if known else T("Model „%s“ nie je nainštalovaný. Nainštalujte ho sami príkazom: ollama pull %s")
+            result["message"] = text % (model, model)
             return result
         result.update(state="ready", model=chosen if chosen in local else chosen + ":latest")
         return result
@@ -719,7 +724,7 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
         return result
     result["state"] = "missing"
     if recommended and "name" in recommended:
-        result["message"] = T("Žiadny prekladový model nie je nainštalovaný. Odporúčaný pre tento počítač: %s (%s). Nainštalujte ho sami príkazom: ollama pull %s") % (
+        result["message"] = T("Žiadny prekladový model nie je nainštalovaný. Odporúčaný pre tento počítač: %s (%s). Stiahnite ho v Nastaveniach → AI → Preklad (alebo príkazom: rscc translate --pull %s).") % (
             recommended["label"], human_size(recommended["disk"]), recommended["name"])
     else:
         result["message"] = T("Žiadny prekladový model nie je nainštalovaný. Na tento počítač nestačí ani najmenší model z katalógu (modely sa sťahujú v Nastaveniach → AI → Preklad).")
@@ -772,11 +777,10 @@ def _runs_by_us(port: int) -> bool:
 
 
 def models_folder(external: bool) -> str | None:
-    """Kam Ollama ukladá modely. `external`: server nespustila appka (v Linuxe to môže byť systémová služba s vlastným priečinkom).
-    None = priečinok sa nedá určiť alebo čítať: potom sa o mieste nič netvrdí."""
-    if external and sys.platform.startswith("linux") and os.path.isdir(_LINUX_SERVICE_HOME):
-        folder = os.path.join(_LINUX_SERVICE_HOME, ".ollama", "models")
-        return folder if os.access(folder, os.R_OK | os.X_OK) else None
+    """Kam Ollama ukladá modely. `external`: server nespustila appka; v Linuxe (systémová služba, vlastný OLLAMA_MODELS) sa jeho
+    priečinok nedá určiť s istotou: None, a o mieste sa nič netvrdí."""
+    if external and sys.platform.startswith("linux"):
+        return None
     given = os.environ.get("OLLAMA_MODELS", "")
     return given if os.path.isabs(given) else os.path.join(os.path.expanduser("~"), ".ollama", "models")
 
@@ -811,11 +815,19 @@ def disk_models(folder: str | None) -> list[str]:
     return sorted(found)
 
 
+def partial_data(folder: str | None) -> bool:
+    """Sú v priečinku modelov rozpracované časti sťahovania? (Potom treba menej miesta, než má celý model.)"""
+    try:
+        return folder is not None and next(Path(folder, "blobs").glob("sha256-*-partial*"), None) is not None
+    except OSError:
+        return False
+
+
 def _pull_error(name: str, text: str) -> TranslateError:
     low = text.lower()
     if "no space left" in low or "not enough space" in low or "disk full" in low:
         return TranslateError(T("Na disku nie je dosť miesta. Uvoľnite miesto a sťahovanie spustite znova."))
-    if "newer version" in low or "412" in low:
+    if "newer version" in low or re.search(r"(?<![0-9a-z])412(?![0-9a-z])", low):   # nie vo vnútri odtlačku
         return TranslateError(T("Táto verzia Ollamy je na tento model prístará. Aktualizujte Ollamu a skúste to znova."))
     if "file does not exist" in low or "manifest unknown" in low or "not found" in low:
         return TranslateError(T("Model „%s“ knižnica Ollamy nepozná.") % name)
@@ -826,7 +838,7 @@ def _pull_error(name: str, text: str) -> TranslateError:
 
 
 def partial_note() -> str:
-    return T("Stiahnuté časti ostávajú v Ollame: ak budete pokračovať do hodiny, sťahovanie nadviaže (neskôr ich Ollama pri svojom štarte môže zmazať).")
+    return T("Stiahnuté časti ostávajú v Ollame: keď sťahovanie spustíte znova, Ollama obvykle pokračuje tam, kde skončila; staršie verzie môžu začať odznova.")
 
 
 def pull_model(name: str, host: "OllamaHost", client: Ollama, progress: Callable[[int, int, int], None],
@@ -847,8 +859,11 @@ def pull_model(name: str, host: "OllamaHost", client: Ollama, progress: Callable
         host.acquire(cancel, auto)
         try:
             if not any(_norm_model(e["name"]) == _norm_model(name) for e in client.tags()):
-                free = free_space(models_folder(external=not host.ours))
-                if free is not None and free < entry["disk"] + PULL_RESERVE:
+                folder = models_folder(external=not host.ours)
+                free = free_space(folder)
+                # Odmietne sa len istý nedostatok: náš server (vieme, kam ukladá) a nič rozpracované. Inak stačí varovanie
+                # v potvrdení; skutočný nedostatok ohlási Ollama.
+                if host.ours and free is not None and free < entry["disk"] + PULL_RESERVE and not partial_data(folder):
                     raise TranslateError(T("Na disku s modelmi nie je dosť miesta: model má %s, voľných je %s (appka necháva rezervu %s).")
                                          % (human_size(entry["disk"]), human_size(free), human_size(PULL_RESERVE)))
             client.pull(name, progress, cancel, entry["disk"])

@@ -144,7 +144,7 @@ st = rt.status(server.client(), ram=16 << 30)
 check(st["state"] == "ready" and st["model"] == "translategemma:4b", f"stav: pripravené ({st['state']})")
 server.models = []
 st = rt.status(server.client(), ram=16 << 30)
-check(st["state"] == "missing" and "ollama pull translategemma:12b" in st["message"], "stav: chýba model, správa hovorí, čo urobiť")
+check(st["state"] == "missing" and "rscc translate --pull translategemma:12b" in st["message"], "stav: chýba model, správa hovorí, čo urobiť")
 dead = rt.Ollama(port=1)
 st = rt.status(dead, ram=8 << 30)
 check(st["state"] == "not_running" and "Ollama" in st["message"], "stav: Ollama nebeží")
@@ -686,7 +686,7 @@ code, _, err = cli(str(d / "nic.txt"), "--to", "en")
 check(code == 1, "rscc translate: chýbajúci súbor = kód 1")
 server.models = []
 code, _, err = cli(str(d / "invoice.txt"), "--to", "en")
-check(code == 1 and "ollama pull" in err, "rscc translate: chýba model = kód 1 a návod")
+check(code == 1 and "rscc translate --pull" in err, "rscc translate: chýba model = kód 1 a návod")
 code, out, _ = cli("--help")
 check(code == 0 and "--to" in out and "--status" in out, "rscc translate --help")
 
@@ -3503,12 +3503,36 @@ try:
     real_free = rt.free_space
     rt.free_space = lambda folder: 3_000_000_000
     before = len(set_fake(mport)["pulls"])
+    real_ours = rt.OllamaHost.ours
+    rt.OllamaHost.ours = property(lambda self: True)   # server spustila appka: priečinok modelov je istý
     raises("sťahovanie: málo miesta sa zistí vopred", lambda: rt.pull_model("translategemma:4b", host, client, lambda *a: None, None, True), words="rezervu")
     check(len(set_fake(mport)["pulls"]) == before, "sťahovanie: pri málo mieste sa nič nežiada")
     rt.free_space = lambda folder: None
     rt.pull_model("translategemma:4b", host, client, lambda *a: None, None, True)
     check(len(set_fake(mport)["pulls"]) == before + 1, "sťahovanie: keď sa miesto nedá zistiť, neblokuje")
+    rt.free_space = lambda folder: 3_000_000_000
+    blobs = Path(rt.models_folder(external=False)) / "blobs"
+    blobs.mkdir(parents=True, exist_ok=True)
+    (blobs / "sha256-0a1b-partial").write_bytes(b"x")
+    set_fake(mport, models=[], script=[["done"]])
+    rt.pull_model("translategemma:4b", host, client, lambda *a: None, None, True)
+    check(len(set_fake(mport)["pulls"]) == before + 2, "sťahovanie: s rozpracovanými časťami sa pre miesto neodmietne")
+    (blobs / "sha256-0a1b-partial").unlink()
+    rt.OllamaHost.ours = real_ours
+    set_fake(mport, models=[])
+    rt.pull_model("translategemma:4b", host, client, lambda *a: None, None, True)   # server nespustila appka
+    check(not host.ours and len(set_fake(mport)["pulls"]) == before + 3, "sťahovanie: pri cudzom serveri sa pre miesto neodmietne")
+    set_fake(mport, models=[])
     rt.free_space = real_free
+    real_platform = sys.platform
+    sys.platform = "linux"
+    try:
+        check(rt.models_folder(external=True) is None and rt.status(client, ram=16 * rt.GIB, vram=None)["free"] is None,
+              "Linux: cudzí server = o voľnom mieste sa nič netvrdí")
+    finally:
+        sys.platform = real_platform
+    check("prístará" not in str(rt._pull_error("m", "digest mismatch sha256:9a412bc0")) and "prístará" in str(rt._pull_error("m", "412 Precondition Failed")),
+          "412 len ako celé číslo, nie vnútri odtlačku")
     check(rt.free_space(str(oll / "nothing" / "here")) is not None and rt.models_folder(external=False).endswith(os.path.join(".ollama", "models")),
           "miesto: priečinok, ktorý ešte nie je, sa meria na nadradenom")
 
@@ -3579,6 +3603,18 @@ try:
         code, out, _ = cli("--remove", "translategemma:12b", "--yes")
         check(code == 0 and set_fake(mport)["deletes"] == ["translategemma:12b"], f"rscc --remove --yes ({code})")
         check(cli("--remove", "translategemma:12b", "--yes")[0] == 1, "rscc --remove nenainštalovaného = 1")
+        set_fake(mport, models=[{"name": "translategemma:4b"}, {"name": "translategemma:4b-it-q8_0"}], deletes=[])
+        code, out, _ = cli("--remove", "translategemma:4b-it-q8_0", "--yes")
+        check(code == 0 and set_fake(mport)["deletes"] == ["translategemma:4b-it-q8_0"], f"rscc --remove nainštalovaného variantu ({code})")
+        set_fake(mport, models=[{"name": "translategemma:4b", "size": 3_300_000_000}], deletes=[], pulls=[])
+        real_free, rt.free_space = rt.free_space, lambda folder: 1_000_000_000
+        try:
+            sys.stdin = io.StringIO("")
+            _code, _out, err = cli("--pull", "translategemma:12b", "--yes")
+            check("too little space" in err, "rscc --pull: málo miesta sa vypíše ako varovanie")
+        finally:
+            rt.free_space = real_free
+        set_fake(mport, models=[{"name": "translategemma:4b", "size": 3_300_000_000}], deletes=[], pulls=[])
 
         class Terminal(io.StringIO):
             def isatty(self) -> bool:
@@ -3625,7 +3661,7 @@ try:
     check(event(sink_m, "pull", state="failed", model="translategemma:27b") is not None, "serve: ďalší pull počas sťahovania sa odmietne")
     say({"cmd": "pull_stop"})
     stopped = event(sink_m, "pull", state="failed", model="translategemma:12b")
-    check(stopped and stopped["cancelled"] and "hour" in stopped["message"], "serve: pull_stop = zrušené, so správou o pokračovaní")
+    check(stopped and stopped["cancelled"] and "usually continues" in stopped["message"], "serve: pull_stop = zrušené, so správou o pokračovaní")
     say({"cmd": "pull", "model": "translategemma:12b", "auto": True})
     check(until(lambda: core.pull_thread.is_alive()), "serve: nové sťahovanie")
     time.sleep(0.5)
@@ -3637,6 +3673,21 @@ try:
 finally:
     mserver.kill()
     mserver.wait()
+
+# každý text nových príkazov (rscc --models/--pull/--remove, serve) a jadra pri sťahovaní je vo všetkých šiestich jazykoch
+import ast  # noqa: E402
+rscc.translate_engine()
+_wanted: set = set()
+for _path, _names in (("rscc.py", {"cmd_translate_models", "cmd_translate_model", "pull_model", "remove_model"}),
+                      ("rsc_translate.py", {"catalog_model", "pull_model", "delete_model", "_pull_error", "partial_note", "status"})):
+    for _node in ast.walk(ast.parse((Path(rt.__file__).resolve().parent / _path).read_text(encoding="utf-8"))):
+        if isinstance(_node, ast.FunctionDef) and _node.name in _names:
+            _wanted |= {c.args[0].value for c in ast.walk(_node) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "T"
+                        and c.args and isinstance(c.args[0], ast.Constant)}
+_l10n = json.loads((Path(rt.__file__).resolve().parent / "l10n.json").read_text(encoding="utf-8"))
+_missing = sorted([("en", k) for k in _wanted if k not in rscc.EN]
+                  + [(lang, k) for lang in ("cs", "fr", "es", "pl") for k in _wanted if k.replace("%s", "%@").replace("%d", "%@") not in _l10n[lang]])
+check(len(_wanted) > 25 and not _missing, f"preklady nových príkazov v šiestich jazykoch {_missing[:4]}")
 
 # modely na disku, keď Ollama nebeží
 manifests = Path(rt.models_folder(external=False)) / "manifests" / "registry.ollama.ai"
