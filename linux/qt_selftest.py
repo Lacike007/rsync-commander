@@ -1558,8 +1558,32 @@ is_favorite = window.left.path in {i["path"] for i in rc.Favorites.load()}
 wanted = ("Odobrať „%s“ z obľúbených" if is_favorite else "Pridať „%s“ do obľúbených") % here
 check(wanted in titles and "Pridať tento priečinok do obľúbených" not in titles, f"ponuka obľúbených: {wanted}")
 # ---- Vysunutie priamo z riadku disku v ponuke (⏏, Ctrl+E), bez skutočných diskov
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QKeyEvent, QMouseEvent  # noqa: E402
+
+
+class QTest:
+    """Myš a klávesy cez udalosti: modul PySide6.QtTest v distribúciách býva v samostatnom balíku a na testovacom stroji byť nemusí."""
+    @staticmethod
+    def _send(widget, kind, point, button, buttons):
+        QApplication.sendEvent(widget, QMouseEvent(kind, QPointF(point), QPointF(widget.mapToGlobal(point)), button, buttons, Qt.KeyboardModifier.NoModifier))
+
+    @staticmethod
+    def mouseMove(widget, point):  # noqa: N802
+        QTest._send(widget, QEvent.Type.MouseMove, point, Qt.MouseButton.NoButton, Qt.MouseButton.NoButton)
+
+    @staticmethod
+    def mousePress(widget, button, _modifiers, point):  # noqa: N802
+        QTest._send(widget, QEvent.Type.MouseButtonPress, point, button, button)
+
+    @staticmethod
+    def mouseRelease(widget, button, _modifiers, point):  # noqa: N802
+        QTest._send(widget, QEvent.Type.MouseButtonRelease, point, button, Qt.MouseButton.NoButton)
+
+    @staticmethod
+    def keyClick(widget, key, modifiers=Qt.KeyboardModifier.NoModifier):  # noqa: N802
+        for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            QApplication.sendEvent(widget, QKeyEvent(kind, key, modifiers))
 
 
 class _Volume:
@@ -1579,7 +1603,8 @@ _real = (rc.ON_WINDOWS, rc.QStorageInfo, rc.shutil.which, rc.MainWindow.gvfs_fol
 _real_clouds, rc.cloud_places = rc.cloud_places, lambda: []   # na inom systéme by siahlo po registroch Windowsu
 _long = "Archív fotografií & videí " * 12
 _gvfs = base / "gvfs-ejekt"
-(_gvfs / "smb-share:server=nas,share=data").mkdir(parents=True)
+if sys.platform != "win32":   # dvojbodka v názve priečinka vo Windowse nejde (a gvfs tam nie je)
+    (_gvfs / "smb-share:server=nas,share=data").mkdir(parents=True)
 _calls, _volumes = [], []
 _pane.eject_volume = lambda title, root: _calls.append(("eject", title, root))
 _pane.navigate = lambda path, *args, **kwargs: _calls.append(("go", path))
@@ -1619,7 +1644,7 @@ def _symbol(action):
 
 
 try:
-    for _windows in (False, True):
+    for _windows in ((True,) if sys.platform == "win32" else (False, True)):
         rc.ON_WINDOWS = _windows
         _system = "Windows" if _windows else "Linux"
         if _windows:
