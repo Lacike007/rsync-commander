@@ -18,6 +18,7 @@ Značku `portable.txt` dáva len balík prenosnej verzie; inštalátor ani balí
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import stat
@@ -392,6 +393,115 @@ def _group_write_ok(info: os.stat_result, uid: int) -> bool:
     return info.st_uid == uid and _private_group(info.st_gid, uid)
 
 
+# --- ACL (macOS: rozšírené ACL, Linux: POSIX ACL) ---------------------------------------------------------------------
+# Unixové práva nehovoria všetko: `chmod +a "everyone allow write"` pustí zapisovať aj pri 755. Zrkadlí ToolPaths.aclProblem v Swifte.
+MAC_ACL_EXTENDED = 0x100
+MAC_ACL_ALLOW, MAC_ACL_DENY = 1, 2
+MAC_ACL_ONLY_INHERIT = 1 << 8
+# zápis dát/add_file (1<<2), delete (1<<4), append/add_subdirectory (1<<5), delete_child (1<<6), writesecurity (1<<12), chown (1<<13)
+MAC_ACL_DANGEROUS = (1 << 2) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 12) | (1 << 13)
+_NO_ACL_ERRORS = frozenset(code for code in (errno.ENOENT, getattr(errno, "ENODATA", None), getattr(errno, "ENOTSUP", None),
+                                             getattr(errno, "EOPNOTSUPP", None)) if code is not None)
+
+
+def _mac_acl(path: str, follow: bool = True) -> list[tuple[int, bool, int, str | None, int]]:
+    """Záznamy rozšíreného ACL: (typ, len na dedenie, práva, "user"/"group"/None = nedá sa zistiť komu, uid/gid). Bez ACL prázdny
+    zoznam; iná chyba = OSError (volajúci odmietne). Volá sa až po úspešnom stat/lstat, takže ENOENT tu znamená „bez ACL“."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+
+    def bind(name: str, result, *arguments):
+        function = getattr(libc, name)
+        function.restype, function.argtypes = result, list(arguments)
+        return function
+
+    pointer, out = ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)
+    get = bind("acl_get_file" if follow else "acl_get_link_np", pointer, ctypes.c_char_p, ctypes.c_int)
+    entry_at = bind("acl_get_entry", ctypes.c_int, pointer, ctypes.c_int, out)
+    tag_of = bind("acl_get_tag_type", ctypes.c_int, pointer, ctypes.POINTER(ctypes.c_int))
+    mask_of = bind("acl_get_permset_mask_np", ctypes.c_int, pointer, ctypes.POINTER(ctypes.c_uint64))
+    flagset_of = bind("acl_get_flagset_np", ctypes.c_int, pointer, out)
+    flag_of = bind("acl_get_flag_np", ctypes.c_int, pointer, ctypes.c_int)
+    qualifier_of = bind("acl_get_qualifier", pointer, pointer)
+    free = bind("acl_free", ctypes.c_int, pointer)
+    id_of = bind("mbr_uuid_to_id", ctypes.c_int, pointer, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_int))
+    ctypes.set_errno(0)
+    acl = get(os.fsencode(path), MAC_ACL_EXTENDED)
+    if not acl:
+        code = ctypes.get_errno()
+        if code in _NO_ACL_ERRORS:
+            return []
+        raise OSError(code, "acl", path)
+    try:
+        entries: list[tuple[int, bool, int, str | None, int]] = []
+        entry, which = ctypes.c_void_p(), 0   # ACL_FIRST_ENTRY
+        while entry_at(acl, which, ctypes.byref(entry)) == 0:
+            which = -1                        # ACL_NEXT_ENTRY
+            tag, mask, flags = ctypes.c_int(), ctypes.c_uint64(), ctypes.c_void_p()
+            if tag_of(entry, ctypes.byref(tag)) or mask_of(entry, ctypes.byref(mask)) or flagset_of(entry, ctypes.byref(flags)):
+                raise OSError(ctypes.get_errno(), "acl", path)
+            inherit_only = flag_of(flags, MAC_ACL_ONLY_INHERIT)
+            if inherit_only < 0:
+                raise OSError(ctypes.get_errno(), "acl", path)
+            kind, number = None, 0
+            qualifier = qualifier_of(entry)
+            if qualifier:
+                value, id_type = ctypes.c_uint32(), ctypes.c_int()
+                if id_of(qualifier, ctypes.byref(value), ctypes.byref(id_type)) == 0 and id_type.value in (0, 1):
+                    kind, number = ("user" if id_type.value == 0 else "group"), value.value
+                free(qualifier)
+            entries.append((tag.value, bool(inherit_only), mask.value, kind, number))
+        return entries
+    finally:
+        free(acl)
+
+
+def _linux_acl(path: str) -> bool:
+    """Má súbor alebo priečinok POSIX ACL (xattr system.posix_acl_access)? Iná chyba než „nemá / nepodporuje“ = OSError."""
+    if not hasattr(os, "getxattr"):
+        return False
+    try:
+        os.getxattr(path, "system.posix_acl_access")
+    except OSError as problem:
+        if problem.errno in _NO_ACL_ERRORS:
+            return False
+        raise
+    return True
+
+
+mac_acl_of = [_mac_acl]       # testy ich nahrádzajú
+linux_acl_of = [_linux_acl]
+
+
+def _mac_acl_allows_others(entries, me: int, admin_ok: bool) -> bool:
+    """Dáva niektorý povoľovací záznam nebezpečné právo niekomu inému než mne, rootovi (a, ak `admin_ok`, skupine admin)?
+    Zamietacie záznamy („everyone deny delete“ na domovskom priečinku) a záznamy len na dedenie sa na objekt nevzťahujú."""
+    for tag, inherit_only, mask, kind, number in entries:
+        if tag == MAC_ACL_DENY or inherit_only or not mask & MAC_ACL_DANGEROUS:
+            continue
+        if kind == "user" and number in (0, me):
+            continue
+        if kind == "group" and number == ADMIN_GID and admin_ok:
+            continue
+        return True
+    return False
+
+
+def _acl_problem(path: str, info: os.stat_result, me: int, template: str, follow: bool = True) -> Problem | None:
+    """Pustí ACL zapisovať aj niekoho iného? Skupine admin sa dôveruje len tam, kde už teraz: pri priečinku roota alebo mojom.
+    Linux: ACL spolu so zápisom pre skupinu (maska ACL) znamená, že zapisovať smie aj niekto menovaný – výnimka pre súkromnú
+    skupinu ani pre priečinok roota vtedy neplatí."""
+    try:
+        if IS_MAC:
+            admin_ok = not stat.S_ISREG(info.st_mode) and info.st_uid in (0, me)
+            unsafe = _mac_acl_allows_others(mac_acl_of[0](path, follow), me, admin_ok)
+        else:
+            unsafe = bool(follow and info.st_mode & 0o020) and linux_acl_of[0](path)
+    except Exception:  # noqa: BLE001 – ACL sa nedá prečítať = nedôveryhodné
+        return problem_of(R_UNTRUSTED)
+    return problem_of(template, path) if unsafe else None
+
+
 def _dir_problem(folder: str, me: int, strict: bool) -> Problem | None:
     """Priečinok patrí rootovi alebo mne a nikto iný doň nezapíše. `strict`: ani „sticky“ priečinok root-a (/tmp) nestačí; inak sa
     root-vlastnený sticky priečinok prijme (cudzí v ňom cudzí podpriečinok nepremenuje)."""
@@ -407,7 +517,7 @@ def _dir_problem(folder: str, me: int, strict: bool) -> Problem | None:
         return problem_of(R_DIR, folder)
     if not _group_write_ok(info, me):
         return problem_of(R_DIR, folder)
-    return None
+    return _acl_problem(folder, info, me, R_DIR)
 
 
 def _dir_trusted(folder: str, uid: int) -> bool:
@@ -433,7 +543,8 @@ def _ancestors_trusted(folder: str, uid: int) -> bool:
 def _chain_problem(path: str, me: int) -> tuple[Problem | None, str]:
     """Prejde KAŽDÝ článok cesty od koreňa (aj odkazy na priečinky v ľubovoľnej hĺbke, aj vnorené odkazy; najviac HOPS skokov):
     každý priečinok na ceste musí byť dôveryhodný, každý odkaz musí patriť rootovi alebo mne a ležať v prísne dôveryhodnom priečinku
-    (inak by ho ten, kto doň smie zapisovať, mohol prepísať na iný cieľ po overení). Vráti (dôvod alebo None, skutočná cesta)."""
+    (inak by ho ten, kto doň smie zapisovať, mohol prepísať na iný cieľ po overení); ten priečinok tiež nesmie byť na disku bez
+    vlastníkov alebo sieťovom (práva tam nič nezaručujú). Vráti (dôvod alebo None, skutočná cesta)."""
     resolved, hops = "/", 0
     stack = list(reversed(path.split("/"))) if path.startswith("/") else None
     if stack is None:
@@ -462,6 +573,11 @@ def _chain_problem(path: str, me: int) -> tuple[Problem | None, str]:
                 return problem, candidate
             if info.st_uid not in (0, me):
                 return problem_of(R_OWNER, candidate), candidate
+            problem = _acl_problem(candidate, info, me, R_FILE, follow=False)
+            if problem:
+                return problem, candidate
+            if no_owner_detector[0](resolved):
+                return problem_of(R_NOOWNERS), candidate
             try:
                 target = os.readlink(candidate)
             except (OSError, ValueError):
@@ -520,7 +636,7 @@ def trust_problem(path: str, uid: int | None = None) -> Problem | None:
             return problem_of(R_OWNER, real)
         if info.st_mode & 0o002 or (info.st_mode & 0o020 and not (info.st_uid == me and _private_group(info.st_gid, me))):
             return problem_of(R_FILE, real)
-        return None
+        return _acl_problem(real, info, me, R_FILE)
     except (OSError, ValueError):
         return problem_of(R_UNTRUSTED)
 
@@ -565,7 +681,7 @@ R_LONG = "cesta je príliš dlhá"
 R_EXE = "program musí mať príponu .exe"
 R_FIXED = "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)"
 R_LINK = "cesta teraz vedie cez odkaz – vyberte ju znova"
-R_NOOWNERS = "Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk."
+R_NOOWNERS = "Disk bez vlastníkov súborov alebo sieťový disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk."
 R_SHARED = "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?"
 NOTE_SHARED = "priečinok je zapisovateľný aj pre iných"
 
@@ -857,7 +973,10 @@ def sddl_grants_shared_write(sddl: str | None, bits: int = _DIR_WRITE_BITS, me: 
     owner, aces = parsed
     trusted = set(_BASE_TRUSTED)
     if me:
-        trusted.add(normalize_sid(me))
+        mine = normalize_sid(me)
+        trusted.add(mine)
+        if mine.endswith("-500"):
+            trusted.add("LA")   # SDDL píše vstavaného Administrátora (RID 500) skratkou LA, nie úplným SID
     if check_owner and (owner is None or normalize_sid(owner) not in trusted):
         return True
     for body in aces:

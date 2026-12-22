@@ -2989,6 +2989,6 @@
  "priečinok je zapisovateľný aj pre iných": "složka je zapisovatelná i pro ostatní",
  "cesta teraz vedie cez odkaz – vyberte ju znova": "cesta nyní vede přes odkaz – vyberte ji znovu",
  "uložená skutočná cesta: %@": "uložená skutečná cesta: %@",
- "Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Disk bez vlastníků souborů, síťový nebo výměnný disk: program na něm by šel podměnit. Zkopírujte ho na místní disk.",
+ "Disk bez vlastníkov súborov alebo sieťový disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Disk bez vlastníků souborů nebo síťový disk: program na něm by šel podměnit. Zkopírujte ho na místní disk.",
  "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "program musí ležet na pevném disku tohoto počítače (program na výměnném nebo síťovém disku by šel podměnit)"
 }

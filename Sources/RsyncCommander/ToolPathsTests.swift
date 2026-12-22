@@ -94,7 +94,7 @@ extension ToolPaths {
               && parseRaw(String(repeating: "a", count: 70000)).isEmpty)
         check("pokazené nastavenie sa ignoruje", parseRaw("nie je json").isEmpty && parseRaw("[1,2]").isEmpty && parseRaw("{\"nonsense\": \"/x\"}").isEmpty)
         noOwnerDetector = { _ in true }
-        check("disk bez vlastníkov súborov", problem(tool: "ffmpeg", path: good) == L("Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk."))
+        check("disk bez vlastníkov súborov", problem(tool: "ffmpeg", path: good) == noOwnerReason())
         noOwnerDetector = { defaultNoOwner($0) }
         check("whisper-cli neprijme meno whisper", names["whisper-cli"]?.contains("whisper") == false
               && problem(tool: "whisper-cli", path: make("wh", "whisper")) == L("názov súboru nezodpovedá programu") && problem(tool: "whisper-cli", path: make("wh", "whisper-cli")) == nil)
@@ -172,6 +172,63 @@ extension ToolPaths {
         check("zoznam súborových systémov bez vlastníkov", virtual.allSatisfy { noOwnerFS.contains($0) } && !noOwnerFS.contains("apfs") && !noOwnerFS.contains("ext4"))
         #if os(macOS)
         check("koreňový disk macOS je miestny a má vlastníkov", !defaultNoOwner("/"))
+        #endif
+        // Odkaz ležiaci na disku bez vlastníkov (alebo sieťovom) sa odmietne, aj keď cieľ je na miestnom disku
+        try? fm.createDirectory(atPath: root + "/netlink", withIntermediateDirectories: true)
+        try? fm.createSymbolicLink(atPath: root + "/netlink/ffmpeg", withDestinationPath: good)
+        noOwnerDetector = { $0.hasSuffix("/netlink") }
+        check("odkaz na disku bez vlastníkov sa odmietne", trustProblem(root + "/netlink/ffmpeg") == noOwnerReason()
+              && problem(tool: "ffmpeg", path: root + "/netlink/ffmpeg") == noOwnerReason() && trustProblem(good) == nil)
+        try? fm.createSymbolicLink(atPath: root + "/tight/chain", withDestinationPath: root + "/netlink/ffmpeg")
+        check("odkaz uprostred reťaze na disku bez vlastníkov sa odmietne", trustProblem(root + "/tight/chain") == noOwnerReason())
+        noOwnerDetector = { defaultNoOwner($0) }
+
+        // ACL: pravidlo nad záznamami
+        func entry(_ rights: UInt64, allow: Bool = true, inherit: Bool = false, user: Bool? = false, id: UInt32 = 12) -> ACLEntry {
+            ACLEntry(allow: allow, inheritOnly: inherit, rights: rights, user: user, id: id)
+        }
+        let me = getuid()
+        check("ACL: povolenie zápisu pre everyone", [1 << 2, 1 << 4, 1 << 5, 1 << 6, 1 << 12, 1 << 13].allSatisfy { aclAllowsOthers([entry($0)], me, adminOK: true) })
+        check("ACL: čítanie, zápis atribútov, zamietnutie a len-dedenie nevadia",
+              !aclAllowsOthers([entry(1 << 1 | 1 << 3 | 1 << 7 | 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11), entry(aclDangerous, allow: false), entry(aclDangerous, inherit: true)], me, adminOK: false))
+        check("ACL: ja a root smú", !aclAllowsOthers([entry(aclDangerous, user: true, id: me), entry(aclDangerous, user: true, id: 0)], me, adminOK: false))
+        check("ACL: admin len tam, kde sa mu už verí", !aclAllowsOthers([entry(aclDangerous, id: adminGid)], me, adminOK: true)
+              && aclAllowsOthers([entry(aclDangerous, id: adminGid)], me, adminOK: false) && aclAllowsOthers([entry(aclDangerous, user: true, id: adminGid)], me, adminOK: true))
+        check("ACL: nezistiteľný vlastník záznamu je nedôveryhodný", aclAllowsOthers([entry(aclDangerous, user: nil, id: 0)], me, adminOK: true))
+        aclReader = { _, _ in nil }
+        check("ACL sa nedá prečítať = odmietne", trustProblem(good) != nil)
+        aclReader = { defaultACL($0, follow: $1) }
+        #if os(macOS)
+        // Skutočné ACL na dočasných súboroch
+        func acl(_ arguments: [String]) -> Bool {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/chmod")
+            process.arguments = arguments
+            guard (try? process.run()) != nil else { return false }
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        }
+        let aclFile = make("acl/bin", "ffmpeg"), aclDir = root + "/acl/bin"
+        check("ACL: súbor bez ACL prejde", trustProblem(aclFile) == nil)
+        for (what, target, rule) in [("súbore", aclFile, "everyone allow write"), ("súbore (append)", aclFile, "everyone allow append"),
+                                     ("súbore (chown)", aclFile, "everyone allow chown"), ("súbore (skupina admin)", aclFile, "group:admin allow write"),
+                                     ("priečinku (add_file)", aclDir, "everyone allow add_file"), ("priečinku (delete_child)", aclDir, "everyone allow delete_child"),
+                                     ("priečinku (writesecurity)", aclDir, "group:staff allow writesecurity"), ("vzdialenejšom priečinku", root + "/acl", "everyone allow add_subdirectory")] {
+            let added = acl(["+a", rule, target])
+            check("ACL na \(what) sa odmietne", added && trustProblem(aclFile) != nil && problem(tool: "ffmpeg", path: aclFile) != nil)
+            _ = acl(["-N", target])
+        }
+        for (what, target, rule) in [("zamietnutie", aclDir, "everyone deny delete"), ("čítanie", aclFile, "everyone allow read"),
+                                     ("len na dedenie", aclDir, "everyone allow add_file,only_inherit,file_inherit"),
+                                     ("admin na mojom priečinku", aclDir, "group:admin allow add_file"), ("ja", aclFile, "user:\(NSUserName()) allow write")] {
+            let added = acl(["+a", rule, target])
+            check("ACL \(what) prejde", added && trustProblem(aclFile) == nil)
+            _ = acl(["-N", target])
+        }
+        try? fm.createSymbolicLink(atPath: root + "/tight/acl", withDestinationPath: aclFile)
+        let linkACL = acl(["-h", "+a", "everyone allow delete", root + "/tight/acl"])
+        check("ACL na samotnom odkaze sa odmietne", linkACL && trustProblem(root + "/tight/acl") != nil)
+        check("bežné „everyone deny delete“ na domovskom priečinku nevadí", defaultACL(NSHomeDirectory(), follow: true).map { !aclAllowsOthers($0, me, adminOK: false) } == true)
         #endif
         // Použitie v hľadaní programov
         overrideStored = [:]

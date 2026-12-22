@@ -2764,7 +2764,7 @@
 "Potvrdíte to voľbou --accept-shared.": "Confirmez avec --accept-shared.",
 "cesta teraz vedie cez odkaz – vyberte ju znova": "le chemin passe maintenant par un lien – choisissez-le à nouveau",
 "uložená skutočná cesta: %@": "chemin réel enregistré : %@",
-"Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Disque sans propriétaires de fichiers, disque réseau ou amovible : le programme qui s’y trouve pourrait être remplacé. Copiez-le sur un disque local.",
+"Disk bez vlastníkov súborov alebo sieťový disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Disque sans propriétaires de fichiers ou disque réseau : le programme qui s’y trouve pourrait être remplacé. Copiez-le sur un disque local.",
 "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "le programme doit se trouver sur un disque fixe de cet ordinateur (un programme sur un disque amovible ou réseau pourrait être remplacé)"
 },
 "es": {
@@ -5532,7 +5532,7 @@
 "Potvrdíte to voľbou --accept-shared.": "Confírmelo con --accept-shared.",
 "cesta teraz vedie cez odkaz – vyberte ju znova": "la ruta ahora pasa por un enlace: elíjala de nuevo",
 "uložená skutočná cesta: %@": "se guardó la ruta real: %@",
-"Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Disco sin propietarios de archivos, de red o extraíble: el programa podría sustituirse. Cópielo en un disco local.",
+"Disk bez vlastníkov súborov alebo sieťový disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Disco sin propietarios de archivos o de red: el programa podría sustituirse. Cópielo en un disco local.",
 "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "el programa debe estar en un disco fijo de este equipo (un programa en un disco extraíble o de red podría sustituirse)"
 },
 "cs": {
@@ -8300,7 +8300,7 @@
 "Potvrdíte to voľbou --accept-shared.": "Potvrdíte to volbou --accept-shared.",
 "cesta teraz vedie cez odkaz – vyberte ju znova": "cesta nyní vede přes odkaz – vyberte ji znovu",
 "uložená skutočná cesta: %@": "uložená skutečná cesta: %@",
-"Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Disk bez vlastníků souborů, síťový nebo výměnný disk: program na něm by šel podměnit. Zkopírujte ho na místní disk.",
+"Disk bez vlastníkov súborov alebo sieťový disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Disk bez vlastníků souborů nebo síťový disk: program na něm by šel podměnit. Zkopírujte ho na místní disk.",
 "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "program musí ležet na pevném disku tohoto počítače (program na výměnném nebo síťovém disku by šel podměnit)"
 },
 "pl": {
@@ -11068,7 +11068,7 @@
 "Potvrdíte to voľbou --accept-shared.": "Potwierdź opcją --accept-shared.",
 "cesta teraz vedie cez odkaz – vyberte ju znova": "ścieżka prowadzi teraz przez dowiązanie – wybierz ją ponownie",
 "uložená skutočná cesta: %@": "zapisano rzeczywistą ścieżkę: %@",
-"Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Dysk bez właścicieli plików, sieciowy lub wymienny: program na nim mógłby zostać podmieniony. Skopiuj go na dysk lokalny.",
+"Disk bez vlastníkov súborov alebo sieťový disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Dysk bez właścicieli plików lub sieciowy: program na nim mógłby zostać podmieniony. Skopiuj go na dysk lokalny.",
 "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "program musi znajdować się na dysku stałym tego komputera (program na dysku wymiennym lub sieciowym mógłby zostać podmieniony)"
 }
 }
