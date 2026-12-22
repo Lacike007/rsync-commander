@@ -152,10 +152,47 @@ server.models = [{"name": "hy-mt-x:1.8b"}, {"name": "gpt-oss:120b-cloud"}, {"nam
 st = rt.status(server.client(), ram=8 << 30)
 check(st["state"] == "ready" and st["model"] == "hy-mt-x:1.8b" and len(st["skipped_cloud"]) == 2, "stav: Hy-MT sa nájde podľa „hy-mt“, cloudové sa vynechajú")
 check(rt.status(server.client(), model="gpt-oss:120b-cloud", ram=1)["state"] == "missing", "stav: explicitný cloudový model sa odmietne")
-check([rt.recommend_model(g << 30)["id"] if rt.recommend_model(g << 30) else None for g in (4, 8, 16, 24, 32, 64)]
+check([rt.recommend_model(g << 30, platform="darwin")["id"] if rt.recommend_model(g << 30, platform="darwin") else None for g in (4, 8, 16, 24, 32, 64)]
       == [None, "translategemma:4b", "translategemma:12b", "translategemma:12b", "translategemma:27b", "translategemma:27b"], "odporúčaný model podľa RAM")
-check(rt.recommend_model(15_500_000_000)["id"] == "translategemma:12b" and rt.recommend_model(31_000_000_000)["id"] == "translategemma:27b" and all(c["note"] for c in rt.CATALOG), "16 GB počítač s trochu menším MemTotal dostane 12b")
+check(rt.recommend_model(15_500_000_000)["id"] == "translategemma:12b" and rt.recommend_model(31_000_000_000, platform="darwin")["id"] == "translategemma:27b" and all(c["note"] for c in rt.CATALOG), "16 GB počítač s trochu menším MemTotal dostane 12b")
 check((rt.ram_bytes() or 0) > 0, "čítanie RAM funguje na tomto systéme")
+
+# grafická karta: 27B mimo Macu len so 16 GB kartou
+pick = lambda vram, ram=41 << 30, system="linux": rt.recommend_model(ram, vram, system)["id"]  # noqa: E731
+for system in ("linux", "win32"):
+    check([pick(v, system=system) for v in (None, 6 << 30, 16376 << 20, 24 << 30)] == ["translategemma:12b"] * 2 + ["translategemma:27b"] * 2,
+          f"{system}: bez karty a so 6 GB najviac 12B, so 16 a 24 GB 27B")
+    check(pick(24 << 30, ram=16 << 30, system=system) == "translategemma:12b" and pick(24 << 30, ram=8 << 30, system=system) == "translategemma:4b",
+          f"{system}: nižšie stupne podľa RAM ostávajú")
+check(pick(None, system="darwin") == "translategemma:27b", "Apple Silicon: spoločná pamäť, stačí RAM")
+gpu_dir = base / "gpu"
+gpu_dir.mkdir()
+if os.name != "nt":
+    def smi(name: str, body: str) -> str:
+        path = gpu_dir / name
+        path.write_text("#!/bin/sh\n" + body)
+        path.chmod(0o755)
+        return str(path)
+    check(rt._nvidia_memory(smi("six", "echo 6144\n")) == 6144 << 20 and rt._nvidia_memory(smi("two", "echo 6144\necho 24576\n")) == 24576 << 20, "nvidia-smi: najväčšia karta")
+    check(rt._nvidia_memory(smi("bad", "echo 24576; exit 9\n")) == 0 and rt._nvidia_memory(smi("junk", "echo '[N/A]'\n")) == 0
+          and rt._nvidia_memory(str(gpu_dir / "none")) == 0, "nvidia-smi: chyba, nezmysel a chýbajúci program = bez karty")
+    began = time.monotonic()
+    hung = rt._nvidia_memory(smi("hang", "sleep 60\n"), timeout=1.0)
+    check(hung == 0 and time.monotonic() - began < 8, "nvidia-smi, ktorý zamrzol, sa po časovom limite ukončí")
+for number, size in (("card0", 8 << 30), ("card1", 16 << 30), ("card1-DP-1", 64 << 30)):
+    (gpu_dir / "drm" / number / "device").mkdir(parents=True)
+    (gpu_dir / "drm" / number / "device" / "mem_info_vram_total").write_text(f"{size}\n")
+check(rt._amd_memory(str(gpu_dir / "drm")) == 16 << 30 and rt._amd_memory(str(gpu_dir / "nic")) == 0, "AMD: pamäť zo sysfs, len priečinky kariet")
+real_path, real_nvidia, real_amd = rt.nvidia_smi_path, rt._nvidia_memory, rt._amd_memory
+asked: list = []
+try:
+    rt.nvidia_smi_path, rt._amd_memory = (lambda: "stub"), (lambda *a: 0)
+    rt._nvidia_memory = lambda *a: asked.append(1) or (6 << 30)
+    rt._GPU_CACHE.clear()
+    check((rt.gpu_memory(), rt.gpu_memory(), len(asked)) == (6 << 30, 6 << 30, 1), "grafická karta sa zisťuje raz za beh")
+finally:
+    rt.nvidia_smi_path, rt._nvidia_memory, rt._amd_memory = real_path, real_nvidia, real_amd
+    rt._GPU_CACHE.clear()
 check(rt.normalize_language("SK") == ("sk", "Slovak") and rt.normalize_language("german")[0] == "de"
       and rt.normalize_language("pt-BR") == ("pt-br", "Portuguese (BR)"), "jazyky: kód aj názov")
 try:
@@ -168,7 +205,7 @@ except ValueError:
 server.models = [{"name": "translategemma:4b"}]
 srt_source = ("1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>Dobrý deň</i>\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000 X1:100\r\n"
               "Prvý riadok\r\nDruhý riadok\r\n\r\n3\r\n00:00:05,000 --> 00:00:06,000\r\n♪\r\n")
-srt_expected = srt_source.replace("<i>Dobrý", "T:<i>Dobrý").replace("Prvý riadok", "T:Prvý riadok")
+srt_expected = srt_source.replace("<i>Dobrý", "<i>T:Dobrý").replace("Prvý riadok", "T:Prvý riadok")
 d = folder("srt")
 (d / "notes.srt").write_bytes(srt_source.encode())
 job, out = run_job(server, d / "notes.srt")
@@ -279,7 +316,7 @@ check(len(server.chats) == 3 and Path(out).read_bytes() == srt_expected.encode()
 check(all("format" not in c and "tools" not in c and c["think"] is False and c["options"]["num_ctx"] == rt.NUM_CTX for c in server.chats),
       "požiadavka: bez „format“ a „tools“, think false, num_ctx")
 for label, answer in (("prázdny text", lambda t, c: " "), ("príliš dlhá odpoveď", lambda t, c: "x" * (20 * len(t) + 201)),
-                      ("zmenené značky", lambda t, c: t.replace("<i>", ""))):
+                      ("pridané značky", lambda t, c: t + " <b>x</b>")):
     server.answer, server.chats[:] = answer, []
     before_files = sorted(os.listdir(d))
     try:
@@ -2224,6 +2261,8 @@ import subprocess as _subprocess  # noqa: E402
 
 oll = base / "ollama-auto"
 oll.mkdir()
+(oll / "home").mkdir()   # zámky portov (a všetko ostatné z profilu) idú do dočasného priečinka, aj v podprocesoch
+os.environ.update(HOME=str(oll / "home"), USERPROFILE=str(oll / "home"), LOCALAPPDATA=str(oll / "home" / "local"))
 fake_bin = oll / "bin"
 fake_bin.mkdir()
 fake_script = fake_bin / "ollama"
@@ -2675,6 +2714,516 @@ else:
         check(rscc.translate_ollama_auto() is wanted, f"nastavenie: translateOllamaAuto={raw!r} → {wanted}")
     rscc.Settings._cache = None
     check({"can_start", "app_only"} <= set(rt.status(rt.Ollama(port=free_port()))), "status: nesie can_start a app_only")
+
+# ---------------------------------------------------------------- pomalý štart, zámok medzi procesmi, koniec appky (aj Windows)
+import rsc_mkv  # noqa: E402
+
+flaky = base / "ollama-flaky"
+flaky.mkdir()
+slow_fake = flaky / "fake_ollama.py"
+slow_fake.write_text("""import http.server, json, os, sys, time
+here = os.path.dirname(os.path.abspath(__file__))
+def setting(name):
+    try:
+        return float(open(os.path.join(here, name)).read())
+    except OSError:
+        return 0.0
+open(os.path.join(here, "pid"), "w").write(str(os.getpid()))
+time.sleep(setting("listen_after"))
+ready = time.monotonic() + setting("answer_after")
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        time.sleep(max(0.0, ready - time.monotonic()))
+        data = json.dumps({"version": "0.0.slow"}).encode()
+        try:
+            self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+        except OSError:
+            pass
+host, _, port = os.environ["OLLAMA_HOST"].rpartition(":")
+http.server.ThreadingHTTPServer((host, int(port)), H).serve_forever()
+""", encoding="utf-8")
+
+
+class PyHost(rt.OllamaHost):
+    """Falošný „program“ ollama je skript Pythonu – rovnako aj vo Windowse."""
+
+    def _argv(self, binary: str) -> list:
+        return [sys.executable, binary, "serve"]
+
+
+def py_host(port: int, **kw) -> PyHost:
+    options = dict(grace=0.5, start_timeout=20, kill_grace=1.5, finder=lambda: str(slow_fake), log_folder=str(flaky / "logs"))
+    options.update(kw)
+    return PyHost(port, **options)
+
+
+def spare_port() -> int:
+    sock = _socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+def fake_setting(listen_after: float = 0.0, answer_after: float = 0.0) -> None:
+    (flaky / "listen_after").write_text(str(listen_after))
+    (flaky / "answer_after").write_text(str(answer_after))
+    (flaky / "pid").unlink(missing_ok=True)
+
+
+def until(condition, timeout: float = 12.0) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(0.1)
+    return condition()
+
+
+def gone(port: int, timeout: float = 12.0) -> bool:
+    return until(lambda: rt.ollama_probe(port, timeout=1.5) == "absent" or (os.name == "nt" and rt.ollama_probe(port) == "absent"), timeout)
+
+
+class Mute:
+    """Port, ktorý spojenie prijme, ale neodpovie; po `answer_after` sekundách začne odpovedať ako Ollama. reset=True: hneď zavrie."""
+
+    def __init__(self, answer_after: float | None = None, reset: bool = False) -> None:
+        self.sock = _socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(32)
+        self.port = self.sock.getsockname()[1]
+        self.ready = None if answer_after is None else time.monotonic() + answer_after
+        self.reset, self.held = reset, []
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self) -> None:
+        while True:
+            try:
+                peer, _ = self.sock.accept()
+            except OSError:
+                return
+            self.held.append(peer)
+            if self.reset:
+                peer.recv(100)
+                peer.close()
+            elif self.ready is not None and time.monotonic() >= self.ready:
+                peer.recv(4096)
+                peer.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{"version":"1.0"}')
+                peer.close()
+
+    def close(self) -> None:
+        self.sock.close()
+        for peer in self.held:
+            peer.close()
+
+
+# H1: mlčiaci port nie je „iný program“
+mute = Mute()
+check(rt.ollama_probe(mute.port, timeout=0.5) == "silent", "H1: port, ktorý neodpovedá, je „silent“ (nie cudzí program)")
+mute.close()
+mute = Mute(reset=True)
+check(rt.ollama_probe(mute.port) == "silent", "H1: prerušené spojenie je „silent“")
+mute.close()
+real_connect, real_windows = rt.http.client.HTTPConnection.connect, rt._WINDOWS
+
+
+def timed_out(self) -> None:
+    raise _socket.timeout("timed out")
+
+
+rt.http.client.HTTPConnection.connect = timed_out
+try:
+    rt._WINDOWS = True
+    on_windows = rt.ollama_probe(spare_port())
+    rt._WINDOWS = False
+    elsewhere = rt.ollama_probe(spare_port())
+finally:
+    rt.http.client.HTTPConnection.connect, rt._WINDOWS = real_connect, real_windows
+check((on_windows, elsewhere) == ("absent", "silent"), f"H1: časový limit pri spájaní je vo Windowse „absent“, inde „silent“ ({on_windows}, {elsewhere})")
+mute = Mute(answer_after=4.0)
+calls_h1: list = []
+host = py_host(mute.port, finder=lambda: calls_h1.append(1) or str(slow_fake))
+mode = host.acquire(None, True)
+check(mode == "external" and not calls_h1, "H1: na pomaly odpovedajúcu Ollamu sa počká a nič sa nad ňou nespustí")
+host.release()
+host.shutdown()
+mute.close()
+mute = Mute()
+real_silent = rt.OLLAMA_SILENT_WAIT
+rt.OLLAMA_SILENT_WAIT = 2.0
+host = py_host(mute.port, finder=lambda: calls_h1.append(1) or str(slow_fake))
+began = time.monotonic()
+try:
+    host.acquire(None, True)
+    message = ""
+except rt.OllamaDown as error:
+    message = str(error)
+finally:
+    rt.OLLAMA_SILENT_WAIT = real_silent
+check(("neodpovedá" in message or "does not answer" in message) and not calls_h1 and time.monotonic() - began < 12,
+      f"H1: trvalo mlčiaci port je po ohraničenom čase jasná chyba, nič sa nespustí ({message[:40]})")
+mute.close()
+fake_setting(answer_after=6.0)   # dlhšie než jeden pokus o odpoveď: predtým „iný program“ a náš proces zabitý
+port = spare_port()
+host = py_host(port)
+try:
+    mode = host.acquire(None, True)
+except rt.OllamaDown as error:
+    mode = str(error)
+check(mode == "ours", f"H1: pomaly štartujúca Ollama sa dočká a nezabije ({mode})")
+host.release()
+host.shutdown()
+check(gone(port), "H1: po skončení sa zastaví")
+
+# M1: zámok medzi procesmi (dva objekty = dva deskriptory, ako dva procesy)
+fake_setting()
+port = spare_port()
+owner, other = py_host(port), py_host(port)
+check(owner.acquire(None, True) == "ours" and other.acquire(None, True) == "external", "M1: druhý používateľ vidí bežiacu Ollamu ako cudziu")
+lock_path = rt.ollama_lock_path(port)
+check(lock_path.startswith(str(oll / "home")) and os.path.isfile(lock_path)
+      and (os.name == "nt" or (os.stat(lock_path).st_mode & 0o777 == 0o600 and os.stat(os.path.dirname(lock_path)).st_mode & 0o777 == 0o700)),
+      "M1: súbor zámku je v súkromnom priečinku (0700/0600)")
+owner.release()
+time.sleep(2.0)
+check(rt.ollama_probe(port) == "ollama", "M1: kým ju používa iný, majiteľ ju po výdrži nezastaví")
+other.release()
+check(gone(port), "M1: po poslednom ju majiteľ zastaví")
+# majiteľ končí, iný ešte používa
+owner, other = py_host(port), py_host(port)
+owner.acquire(None, True)
+other.acquire(None, True)
+pid_left = int((flaky / "pid").read_text())
+owner.release()
+left = owner.shutdown()
+time.sleep(1.5)
+check(left == "left" and rt.ollama_probe(port) == "ollama" and not owner.ours, f"M1: končiaci majiteľ nezabije Ollamu pod rukami druhému ({left})")
+other.release()
+if os.name == "nt":
+    _subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid_left)], capture_output=True)
+check(gone(port), "M1: po poslednom používateľovi ju zastaví strážca (Windows: ostáva bežať, test ju ukončí sám)")
+# bez strážcu (Windows): `finish` počká na ostatných
+real_guard = rt._start_guard
+rt._start_guard = lambda *args: None
+try:
+    owner, other = py_host(port), py_host(port)
+    owner.acquire(None, True)
+    other.acquire(None, True)
+    owner.release()
+    waits: list = []
+    threading.Timer(2.0, other.release).start()
+    began = time.monotonic()
+    result = owner.finish(lambda: waits.append(1))
+    check(result == "stopped" and waits == [1] and time.monotonic() - began >= 1.5 and gone(port), f"M1: bez strážcu sa na druhého počká a potom sa zastaví ({result})")
+finally:
+    rt._start_guard = real_guard
+# nováčik berie zdieľaný zámok PRED zisťovaním: počas cudzieho zastavovania čaká
+stopping = rt._take_lock(rt.ollama_lock_path(port), True)
+probes: list = []
+real_probe = rt.ollama_probe
+rt.ollama_probe = lambda *args, **kw: probes.append(1) or real_probe(*args, **kw)
+newcomer = py_host(port)
+result_n: list = []
+worker = threading.Thread(target=lambda: result_n.append(newcomer.acquire(None, True)))
+try:
+    worker.start()
+    time.sleep(1.0)
+    check(worker.is_alive() and not probes, "M1: kým iný zastavuje (výhradný zámok), nováčik port ani nezisťuje")
+    rt._drop_lock(stopping)
+    worker.join(30)
+finally:
+    rt.ollama_probe = real_probe
+check(result_n == ["ours"], f"M1: po zastavení si nováčik Ollamu spustí ({result_n})")
+newcomer.release()
+newcomer.shutdown()
+# zámok, ktorý sa nedá vytvoriť (priečinok je súbor): správa sa ako predtým
+(flaky / "not-a-folder").write_text("x")
+host = py_host(spare_port(), lock_folder=str(flaky / "not-a-folder"))
+check(host.acquire(None, True) == "ours", "M1: bez zámku sa Ollama spustí ako predtým")
+host.release()
+check(gone(host.port), "M1: bez zámku sa po výdrži zastaví")
+if os.name != "nt":
+    victim = flaky / "victim"
+    victim.write_text("keep")
+    port = spare_port()
+    os.symlink(victim, rt.ollama_lock_path(port))
+    try:
+        rt._take_lock(rt.ollama_lock_path(port), False)
+        followed = True
+    except OSError:
+        followed = False
+    check(not followed and victim.read_text() == "keep", "M1: súbor zámku sa nenasleduje cez odkaz")
+
+# M1 + L1: skutočný druhý proces; tvrdé zabitie
+child_code = """import sys, time
+sys.path.insert(0, sys.argv[1])
+import rsc_translate as rt
+class H(rt.OllamaHost):
+    def _argv(self, binary):
+        return [sys.executable, binary, "serve"]
+host = H(int(sys.argv[2]), grace=0.5, kill_grace=1.5, finder=lambda: sys.argv[3], log_folder=sys.argv[4])
+print(host.acquire(None, True), flush=True)
+sys.stdin.read()
+"""
+
+
+def holder(port: int):
+    proc = _subprocess.Popen([sys.executable, "-c", child_code, str(Path(rt.__file__).resolve().parent), str(port), str(slow_fake), str(flaky / "logs")],
+                             stdin=_subprocess.PIPE, stdout=_subprocess.PIPE)
+    return proc, proc.stdout.readline().decode().strip()
+
+
+fake_setting()
+port = spare_port()
+owner = py_host(port)
+owner.acquire(None, True)
+other_proc, other_mode = holder(port)
+owner.release()
+time.sleep(2.0)
+check(other_mode == "external" and rt.ollama_probe(port) == "ollama", "M1: zámok iného procesu drží Ollamu pri živote")
+other_proc.kill()
+other_proc.wait()
+check(gone(port), "M1: po tvrdom zabití druhého procesu jadro zámok uvoľní a Ollama sa zastaví")
+port = spare_port()
+owner_proc, owner_mode = holder(port)
+check(owner_mode == "ours" and rt.ollama_probe(port) == "ollama", "L1: druhý proces spustil Ollamu")
+owner_proc.kill()
+owner_proc.wait()
+check(gone(port), "L1: po tvrdom zabití majiteľa (SIGKILL) po ňom Ollama neostane")
+if os.name != "nt":
+    port = spare_port()
+    owner_proc, _mode = holder(port)
+    user = py_host(port)
+    user.acquire(None, True)
+    owner_proc.kill()
+    owner_proc.wait()
+    time.sleep(1.5)
+    check(rt.ollama_probe(port) == "ollama", "L1: po zabití majiteľa ju strážca nechá, kým ju iný používa")
+    user.release()
+    check(gone(port), "L1: a po poslednom ju ukončí")
+
+# M2: koniec appky počas spúšťania
+fake_setting(listen_after=30)
+port = spare_port()
+host = py_host(port)
+outcome: list = []
+
+
+def start_up() -> None:
+    try:
+        outcome.append(host.acquire(None, True))
+    except rt.Cancelled:
+        outcome.append("cancelled")
+
+
+worker = threading.Thread(target=start_up)
+worker.start()
+until(lambda: (flaky / "pid").exists())
+began = time.monotonic()
+host.shutdown()
+worker.join(15)
+check(outcome == ["cancelled"] and time.monotonic() - began < 10 and not host.ours, f"M2: shutdown počas spúšťania ho preruší a proces ukončí ({outcome})")
+try:
+    host.acquire(None, True)
+    reopened = True
+except rt.Cancelled:
+    reopened = False
+check(not reopened and not host.ours, "M2: po shutdown sa už nič nespustí")
+# shutdown skôr, než proces vôbec vznikol
+fake_setting()
+real_guard, real_wait = rt._start_guard, rt.OLLAMA_SHUTDOWN_WAIT
+rt._start_guard = lambda *args: time.sleep(1.5) or real_guard(*args)
+rt.OLLAMA_SHUTDOWN_WAIT = 0.2
+try:
+    port = spare_port()
+    host = py_host(port)
+    outcome = []
+    worker = threading.Thread(target=start_up)
+    worker.start()
+    time.sleep(0.5)
+    host.shutdown()
+    worker.join(15)
+    check(outcome == ["cancelled"] and not host.ours and gone(port), f"M2: proces, ktorý vznikne až po shutdown, sa hneď ukončí ({outcome})")
+    # Ctrl+C, kým sa čaká na vznik procesu
+    if os.name != "nt":
+        fake_setting()
+        port = spare_port()
+        host = py_host(port)
+        old_int = _signal.signal(_signal.SIGINT, _signal.default_int_handler)   # test spustený na pozadí má SIGINT ignorovaný
+        threading.Timer(0.5, _signal.pthread_kill, (threading.main_thread().ident, _signal.SIGINT)).start()
+        try:
+            host.acquire(None, True)
+            interrupted = False
+        except KeyboardInterrupt:
+            interrupted = True
+        finally:
+            _signal.signal(_signal.SIGINT, old_int)
+        check(interrupted and not host.ours and gone(port), "M2: Ctrl+C počas čakania na vznik procesu ho po sebe nenechá")
+        host.shutdown()
+finally:
+    rt._start_guard, rt.OLLAMA_SHUTDOWN_WAIT = real_guard, real_wait
+# nový host po ollama_shutdown_all je zavretý
+rt.ollama_shutdown_all()
+late = rt.ollama_host(spare_port())
+check(late.closed, "M2: po ollama_shutdown_all je aj nový host zavretý")
+rt._OLLAMA_CLOSING = False
+rt._OLLAMA_HOSTS.clear()
+fake_setting()
+
+if os.name != "nt":
+    # M2: koniec `translate-serve` hneď po ollama_acquire: vlákno pre Ollamu skončí a nič neostane
+    saved_env = {k: os.environ.get(k) for k in ("RSCC_TRANSLATE_PORT", "RSC_TEST_OLLAMA", "RSC_TEST_OLLAMA_LOGS")}
+    set_mode("slow")
+    os.environ.update(RSCC_TRANSLATE_PORT=str(spare_port()), RSC_TEST_OLLAMA=str(fake_script), RSC_TEST_OLLAMA_LOGS=str(oll / "serve-logs3"))
+    old_signals = {n: _signal.getsignal(n) for n in (_signal.SIGTERM, _signal.SIGHUP)}
+    serve_obj = rscc.TranslateServe(io.BytesIO(), io.StringIO(), rscc.translate_engine())
+    serve_obj.lease_op(("acquire", True))
+    until(lambda: (fake_bin / "seen.json").exists())
+    time.sleep(0.3)
+    serve_obj.shutdown()
+    for number, handler in old_signals.items():
+        _signal.signal(number, handler)
+    check(not serve_obj.lease_thread.is_alive() and not alive(seen()["pid"]), "M2: shutdown translate-serve počká na vlákno Ollamy a nič po sebe nenechá")
+    serve_obj = rscc.TranslateServe(io.BytesIO(), io.StringIO(), rscc.translate_engine())
+    serve_obj.shutdown()
+    for number, handler in old_signals.items():
+        _signal.signal(number, handler)
+    check(serve_obj.host.closed, "M2: host, ktorý vznikne až po shutdown translate-serve, je zavretý")
+    for key, value in saved_env.items():
+        os.environ.pop(key, None) if value is None else os.environ.update({key: value})
+    rt._OLLAMA_HOSTS.clear()
+    set_mode("")
+
+    # L2: bez os.waitid (macOS s Pythonom pred 3.13) sa na koniec čaká bez zberu a zvyšok skupiny sa zabije
+    import select as _select
+    if hasattr(_select, "kqueue"):
+        real_waitid = getattr(os, "waitid", None)
+        if real_waitid is not None:
+            del os.waitid
+        try:
+            child_pid = flaky / "grandchild.pid"
+            leader = _subprocess.Popen(["/bin/sh", "-c", f'sleep 30 & echo $! > "{child_pid}"; sleep 0.3'], start_new_session=True)
+            early = rsc_mkv._wait_exit(leader, 0.05)
+            ended = rsc_mkv._wait_exit(leader, 10)
+            again = rsc_mkv._wait_exit(leader, 0)   # už zombie
+            unreaped = leader.returncode is None
+            rt.rsc_pdf._kill_group(leader)
+            leader.wait(5)
+            grandchild = int(child_pid.read_text())
+            check(not early and ended and again and unreaped and until(lambda: not alive(grandchild), 5),
+                  f"L2: kqueue čaká bez zberu, skupina s potomkom sa dá zabiť ({early}, {ended}, {again}, {unreaped})")
+        finally:
+            if real_waitid is not None:
+                os.waitid = real_waitid
+
+# L3: testovacie premenné (falošná Ollama) platia len zo zdrojového stromu
+saved_hooks = {k: os.environ.get(k) for k in ("RSCC_TRANSLATE_PORT", "RSC_TEST_OLLAMA")}
+os.environ.update(RSCC_TRANSLATE_PORT="45999", RSC_TEST_OLLAMA=sys.executable)
+in_tree = (Path(rscc.__file__).resolve().parent.parent / "Package.swift").is_file()
+check(rscc.source_checkout() == in_tree and (rscc.translate_test_hooks() is not None) == in_tree, "L3: zo zdrojového stromu testovacie premenné platia")
+sys.frozen = True
+frozen_hooks = rscc.translate_test_hooks()
+del sys.frozen
+real_file = rscc.__file__
+installed: list = []
+for where in ("Rsync Commander.app/Contents/Resources", "usr/lib/rsync-commander", "package/linux"):
+    rscc.__file__ = str(base / "installed" / where / "rscc.py")
+    installed.append(rscc.translate_test_hooks())
+rscc.__file__ = real_file
+check(frozen_hooks is None and installed == [None, None, None], "L3: zabalený program, appka ani balík testovacie premenné nečítajú")
+for key, value in saved_hooks.items():
+    os.environ.pop(key, None) if value is None else os.environ.update({key: value})
+
+# ---------------------------------------------------------------- formátovacie značky v titulkoch (translategemma ich mení)
+tagdir = folder("tags")
+REAL = {"<i>The first part takes about an hour.</i>": "*Prvá časť trvá približne hodinu.*",
+        "He <i>really</i> meant it.": "On to to vážne myslel.",
+        "{\\an8}Meanwhile, in the harbour": "{\\\\an8} Medzitým, v prístave...",
+        "The first part takes about an hour.": "*Prvá časť trvá približne hodinu.*",
+        "He really meant it.": "On to naozaj myslel vážne.",
+        "Meanwhile, in the harbour": "_Medzitým, v prístave..._"}
+seen_texts: list = []
+
+
+def like_model(text: str, call: int) -> str:
+    seen_texts.append(text)
+    return REAL.get(text, "\n".join("SK " + line for line in text.split("\n")))
+
+
+tagger = Fake()
+tagger.answer = like_model
+
+
+def cues(name: str, texts: list, header: str = "") -> Path:
+    path = tagdir / name
+    path.write_text(header + "".join(f"{n}\n00:00:{n:02d}.000 --> 00:00:{n:02d}.900\n{text}\n\n" for n, text in enumerate(texts, 1)), encoding="utf-8")
+    return path
+
+
+three = ["<i>The first part takes about an hour.</i>", "He <i>really</i> meant it.", "{\\an8}Meanwhile, in the harbour"]
+job, out = run_job(tagger, cues("real.srt", three), "sk")
+text = Path(out).read_text(encoding="utf-8")
+check(job.state["translations"] == ["<i>Prvá časť trvá približne hodinu.</i>", "On to naozaj myslel vážne.", "{\\an8}Medzitým, v prístave..."]
+      and "*" not in text and "_" not in text, f"titulky: obaľujúce značky sa vrátia presne, Markdown sa zahodí {job.state['translations']}")
+check(seen_texts == ["The first part takes about an hour.", "He <i>really</i> meant it.", "He really meant it.", "Meanwhile, in the harbour"],
+      f"titulky: značky okolo model nevidí; značka vo vete sa pri druhom pokuse vynechá {seen_texts}")
+check("1 " in (job.warning or "") and ("bez značiek" in job.warning or "without the tags" in job.warning), f"titulky: na konci je jedna poznámka s počtom ({job.warning})")
+
+seen_texts.clear()
+nested = ["<font color=\"#fff\"><b><i>Nested words here</i></b></font>", "<i>-Where are you?</i>\n<i>-At home.</i>", "<i>Both lines of\none sentence.</i>",
+          "{\\an8}<i>Up here</i>", "<i>One</i> and <i>two</i>", "<smiech> ostáva"]
+job, out = run_job(tagger, cues("nested.srt", nested), "sk")
+got = job.state["translations"]
+check(got[:4] == ["<font color=\"#fff\"><b><i>SK Nested words here</i></b></font>", "<i>SK -Where are you?</i>\n<i>SK -At home.</i>",
+                  "<i>SK Both lines of\nSK one sentence.</i>", "{\\an8}<i>SK Up here</i>"], f"titulky: vnorené značky, značky po riadkoch a cez riadky {got[:4]}")
+check(seen_texts[:4] == ["Nested words here", "-Where are you?\n-At home.", "Both lines of\none sentence.", "Up here"]
+      and "<i>One</i> and <i>two</i>" in seen_texts and "<smiech> ostáva" in seen_texts, "titulky: riadky ostávajú; dve kurzívy vo vete a neznáme značky idú do modelu")
+
+# VTT, hlas a trieda; obnovenie s titulkom bez značiek
+seen_texts.clear()
+vtt = ["<v Anna>Good evening to you", "<c.yellow>Watch the door</c>", "He <i>really</i> meant it.", "<v Bob>He <c.red>really</c> did"]
+source_vtt = cues("v.vtt", vtt, "WEBVTT\n\n")
+job, out = run_job(tagger, source_vtt, "sk")
+check(job.state["translations"][:3] == ["<v Anna>SK Good evening to you", "<c.yellow>SK Watch the door</c>", "On to naozaj myslel vážne."]
+      and job.state["translations"][3] == "<v Bob>SK He <c.red>really</c> did"
+      and seen_texts[:2] == ["Good evening to you", "Watch the door"], f"VTT: <v Meno> a <c.trieda> sa vrátia, model ich nevidí {job.state['translations']}")
+partial_state = json.loads(json.dumps(job.state))
+partial_state["translations"][3] = None
+resumed = rt.Job(str(source_vtt), "sk", model="translategemma:4b", client=tagger.client(), state=partial_state)
+resumed.run()
+check(partial_state["unformatted"] == [2] and resumed.done == 4 and "1 " in (resumed.warning or ""), "titulky: stav s prekladom bez značiek sa obnoví a počíta sa do poznámky")
+forged = json.loads(json.dumps(job.state))
+forged["translations"][2] = "<b>pridaná</b> značka"
+try:
+    rt.Job(str(source_vtt), "sk", model="translategemma:4b", client=tagger.client(), state=forged)
+    check(False, "titulky: pridaná značka v stave")
+except rt.TranslateError:
+    check(True, "titulky: stav, v ktorom značka pribudla, sa odmietne")
+old_state = json.loads(json.dumps(job.state))
+del old_state["unformatted"]
+old_state["translations"] = ["<v Anna>*staré*", "<c.yellow>staré</c>", None, "<v Bob>staré <c.red>naozaj</c>"]
+rt.Job(str(source_vtt), "sk", model="translategemma:4b", client=tagger.client(), state=old_state).run()
+check(old_state["translations"][0] == "<v Anna>*staré*", "titulky: stav spred zmeny sa obnoví bez úprav")
+
+# nič nepreložené sa nesmie tváriť ako preložené
+echo = Fake()
+echo.answer = lambda text, call: text
+job, out = run_job(echo, cues("echo.srt", ["<i>This one stays the same</i>", "This <i>one</i> stays the same"]), "sk")
+check(job.warning is not None and ("nezmenených" in job.warning or "unchanged" in job.warning), f"titulky: nepreložené s vrátenými značkami sa ohlási ({job.warning})")
+echo.answer = lambda text, call: ""
+try:
+    run_job(echo, cues("empty.srt", ["<i>Nothing</i>"]), "sk")
+    check(False, "titulky: prázdna odpoveď")
+except rt.TranslateError:
+    check(True, "titulky: prázdna odpoveď je stále chyba")
+tagger.answer = lambda text, call: "*zdôraznené*" if "*" not in text else "*kept*"
+md = tagdir / "m.md"
+md.write_text("plain words here\n\n*starred words here*\n", encoding="utf-8")
+job, out = run_job(tagger, md, "sk")
+check(job.state["translations"] == ["zdôraznené", "*kept*"], f"Markdown okolo odpovede sa zahodí len tam, kde ho zdroj nemal {job.state['translations']}")
+tagger.shutdown()
+echo.shutdown()
 
 # ---------------------------------------------------------------- každý text T() má anglický preklad
 source = Path(rt.__file__).read_text(encoding="utf-8")

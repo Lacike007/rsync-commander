@@ -18,6 +18,7 @@ import ctypes
 import errno
 import json
 import os
+import select
 import shutil
 import signal
 import stat
@@ -234,7 +235,9 @@ def _flags() -> dict:
 
 def _wait_exit(process: subprocess.Popen, timeout: float) -> bool:
     """Čaká do `timeout`, kým vedúci proces skončí, BEZ zberu (POSIX waitid WNOWAIT): zombie drží pid, takže následné
-    `killpg` nezasiahne cudziu skupinu. True = skončil."""
+    `killpg` nezasiahne cudziu skupinu. True = skončil. Bez waitid (macOS s Pythonom pred 3.13) sa čaká cez kqueue."""
+    if sys.platform != "win32" and not hasattr(os, "waitid") and hasattr(select, "kqueue"):
+        return _wait_exit_kqueue(process, timeout)
     if sys.platform == "win32" or not hasattr(os, "waitid"):
         try:
             process.wait(timeout)
@@ -251,6 +254,26 @@ def _wait_exit(process: subprocess.Popen, timeout: float) -> bool:
         if time.monotonic() >= end:
             return False
         time.sleep(0.02)
+
+
+def _wait_exit_kqueue(process: subprocess.Popen, timeout: float) -> bool:
+    """NOTE_EXIT len oznámi koniec, proces nezoberie. Už skončený (zombie) sa nedá zaregistrovať (ESRCH) = skončil."""
+    if process.returncode is not None:
+        return True
+    queue = select.kqueue()
+    try:
+        watch = select.kevent(process.pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT, fflags=select.KQ_NOTE_EXIT)
+        try:
+            events = queue.control([watch], 1, max(0.0, timeout))
+        except ProcessLookupError:
+            return True
+        for event in events:
+            if event.flags & select.KQ_EV_ERROR:
+                return event.data == errno.ESRCH
+            return True
+        return False
+    finally:
+        queue.close()
 
 
 def _kill_group(process: subprocess.Popen, sig: int | None = None) -> None:

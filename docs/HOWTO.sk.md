@@ -1052,7 +1052,7 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
 
 `rscc translate` preloží titulky a dokumenty na tomto počítači cez [Ollamu](https://ollama.com). Používa sa len model, ktorý beží u vás: adresa je vždy `127.0.0.1`, nič z počítača neodíde a modely označené ako cloudové sa odmietnu.
 
-Komandér hovorí s čímkoľvek, čo počúva na `127.0.0.1:11434`, preto na počítači zdieľanom s inými používateľmi nechajte Ollamu bežať sami (inak by tam iný používateľ mohol spustiť falošný server); nič z počítača neodíde v oboch prípadoch.
+Na počítači, ktorý zdieľate s inými ľuďmi, by program iného používateľa mohol obsadiť port Ollamy (`127.0.0.1:11434`) a dostať text, ktorý prekladáte. Na takom počítači najprv spustite vlastnú Ollamu a nechajte ju bežať.
 
 - **Formáty:** srt, vtt (čísla a časy ostanú), txt, md, docx, odt, epub (formátovanie ostane) a tri nižšie.
 - **Titulky z filmu (mkv, webm):** **Preložiť…** na filme ukáže jeho stopy s titulkami a vy vyberiete jednu (predvolene prvá textová stopa v zdrojovom jazyku, inak prvá textová). Preložiť sa dajú textové stopy (SRT, ASS/SSA, WebVTT); obrazové titulky (PGS, VobSub) sú v zozname sivé s dôvodom „obrazové titulky sa nedajú preložiť“. Film sa len číta: stopa sa vyberie do súkromného priečinka prekladu. Výsledok vznikne vedľa filmu ako `Film.sk.srt` (`.vtt` pri WebVTT), pod týmto menom ho prehrávače ako VLC, mpv, Plex či Jellyfin načítajú samy; čiastočný výsledok je `Film (sk, čiastočný).srt`, ten sa schválne nenačíta. ASS/SSA sa prevedie na SRT: text a časy ostanú, štýly, polohy a efekty sa zahodia (upozorní na to poznámka). Treba MKVToolNix (`mkvmerge`, `mkvextract`); keď chýba, appka ponúkne doplnenie ako pri ostatných nástrojoch na filmy. Stop a pokračovanie fungujú pre každú stopu zvlášť (`rscc translate Film.mkv --tracks` ich vypíše, `--track N` vyberie jednu). Titulky z mp4/m4v sa nepodporujú.
@@ -1060,7 +1060,7 @@ Komandér hovorí s čímkoľvek, čo počúva na `127.0.0.1:11434`, preto na po
 - **Výsledok:** nový súbor vedľa originálu, `meno (sk).prípona`; originál sa nikdy neprepíše a obsadené meno dostane číslo.
 - **Ollamu si nainštalujte sami** z [ollama.com](https://ollama.com) a potom stiahnite model, napríklad `ollama pull translategemma:12b`. Appka neinštaluje ani nesťahuje ani jedno.
 - **Ollama sa spúšťa a zastavuje sama:** keď je Ollama nainštalovaná, ale nebeží, appka na čas prekladu spustí `ollama serve` (len na `127.0.0.1`, s vypnutými cloudovými funkciami, výstup je v súbore `ollama-serve.log` v priečinku s logmi) a asi minútu po poslednom preklade ju zastaví, aby model nedržal pamäť. Povie to riadok v Prenosoch a ponúkne **Nechať bežať** (do skončenia appky) a **Zastaviť teraz**. Ollamu, ktorú ste spustili sami (terminál, aplikácia Ollama, služba), appka nikdy nezastavuje. Na macOS sa použije aj program vnútri aplikácie Ollama (`Ollama.app/Contents/Resources/ollama`); okno aplikácie sa nikdy nespúšťa, takže ak tento program chýba, spustite Ollamu sami. `rscc translate` s viacerými súbormi v jednom volaní drží jednu Ollamu pre všetky; v skripte, ktorý ho volá po jednom súbore, spustite `ollama serve` sami alebo pošlite všetky súbory v jednom volaní, inak sa model načíta zakaždým znova. Vypnete to v Nastaveniach → AI → Preklad (**Spúšťať a zastavovať Ollamu automaticky**) alebo cez `rscc translate --no-start-ollama`.
-- **Použitie:** `rscc translate kniha.epub --to sk` (ďalej `--from`, `--tone formal|informal`, `--model`, `--json`). `rscc translate --status` ukáže, či Ollama beží, aké modely sú nainštalované, odporúčaný model podľa pamäte tohto počítača a krátku poznámku ku každému modelu.
+- **Použitie:** `rscc translate kniha.epub --to sk` (ďalej `--from`, `--tone formal|informal`, `--model`, `--json`). `rscc translate --status` ukáže, či Ollama beží, aké modely sú nainštalované, odporúčaný model podľa pamäte a grafickej karty tohto počítača a krátku poznámku ku každému modelu.
 - **Slovník:** `--glossary vyrazy.txt` je súbor v UTF-8, na každom riadku jedna dvojica `zdroj = cieľ`; riadky začínajúce `#` sú komentáre. Najviac 200 položiek po 100 znakov na stranu; modelu sa pošlú len výrazy, ktoré sa v úseku nachádzajú. Napríklad:
 
   ```
@@ -1074,7 +1074,7 @@ Komandér hovorí s čímkoľvek, čo počúva na `127.0.0.1:11434`, preto na po
 - **Z menu AI:** **AI → Preložiť…** urobí to isté pre súbory označené v aktívnom paneli (keď chýba Ollama alebo model, je vypnuté s dovetkom „(treba Ollamu a model)“ a pod ním je **Ako nainštalovať prekladač…**). Rýchla akcia po pravom kliku ostáva ako bola.
 - **Ľubovoľná dvojica jazykov:** v okne je **Preložiť do** a **Z jazyka** (predvolene *Automaticky*), takže angličtina → francúzština alebo nemčina → slovenčina fungujú rovnako ako čokoľvek → slovenčina. Jazykov je 51 (tie, ktoré majú modely TranslateGemma; regionálne varianty ako `pt-br` či `zh-tw` fungujú v `rscc translate --to`) a ich názvy sa ukazujú v jazyku appky. Keď model nie je známy tým, že by zvolený zdrojový alebo cieľový jazyk podporoval, okno ukáže poznámku (nikdy nič neblokuje); Hy-MT3 je označený ako „jazyky nie sú známe“, lebo katalóg preň zoznam nemá.
 - **Slovník v okne:** **Slovník (nepovinný)** → **Vybrať…** vezme súbor s dvojicou `zdroj = cieľ` na riadok (ako vyššie); overí sa hneď a chyba sa ukáže pod poľom.
-- **Nastavenia → AI → Preklad:** ukáže, či Ollama beží, nebeží alebo nie je nainštalovaná, nainštalované modely, odporúčanie podľa pamäte tohto počítača a katalóg modelov s nárokmi na disk a RAM, podporovanými jazykmi a príkazom na inštaláciu každého (`ollama pull …` s tlačidlom **Kopírovať**; appka modely sama nikdy nesťahuje), a odkaz na ollama.com. Tu si zvolíte aj **predvolený model, cieľový jazyk a tón**; okno Preložiť… sa s nimi otvára.
+- **Nastavenia → AI → Preklad:** ukáže, či Ollama beží, nebeží alebo nie je nainštalovaná, nainštalované modely, odporúčanie podľa pamäte a grafickej karty tohto počítača a katalóg modelov s nárokmi na disk a RAM, podporovanými jazykmi a príkazom na inštaláciu každého (`ollama pull …` s tlačidlom **Kopírovať**; appka modely sama nikdy nesťahuje), a odkaz na ollama.com. Tu si zvolíte aj **predvolený model, cieľový jazyk a tón**; okno Preložiť… sa s nimi otvára.
 - **Priebežné ukladanie:** preklad sa ukladá po každej hotovej požiadavke, takže pri ukončení appky, páde alebo výpadku prúdu sa stratí najviac požiadavka, ktorá práve bežala. **Preložiť…** toho istého súboru do toho istého jazyka potom ponúkne **Pokračovať**. V termináli: `rscc translate SÚBOR --to sk --resume`.
 - **Uložiť, čo je hotové:** po **Stop** (tlačidlo v riadku v Prenosoch alebo v okne **Preložiť…**) **Uložiť doterajší preklad…** zapíše skutočný súbor vedľa originálu, napríklad `zmluva (sk, čiastočný).docx`: preložené úseky sú na svojom mieste, zvyšok ostane v pôvodnom jazyku. Nič sa neprepíše (obsadené meno dostane číslo), uložený stav ostáva, takže **Pokračovať** ďalej funguje a konečný súbor tým nie je dotknutý. V termináli: `rscc translate SÚBOR --to sk --save-partial`.
 
@@ -1084,7 +1084,7 @@ Komandér hovorí s čímkoľvek, čo počúva na `127.0.0.1:11434`, preto na po
 |---|---|---|---|
 | TranslateGemma 4B | asi 3,3 GB | 8 GB | rýchle skúšky; kvalita je zreteľne slabšia |
 | TranslateGemma 12B | asi 8 GB | 16 GB | **odporúčaný**: dokumenty a titulky |
-| TranslateGemma 27B | asi 17 GB | 32 GB a viac | náročné texty; najlepší štýl, pomalý |
+| TranslateGemma 27B | asi 17 GB | 32 GB a viac; na Linuxe a vo Windowse aj grafická karta so 16 GB | náročné texty; najlepší štýl, pomalý |
 
 Hy-MT3 (najmenší model) sa medzi nainštalovanými nájde podľa názvu `hy-mt`.
 
@@ -1096,7 +1096,7 @@ Apple M4, 24 GB RAM, Ollama 0.40.25, angličtina → slovenčina:
 - **36 titulkov:** 4B asi 23 s.
 - **Moby Dick** (EPUB z Projektu Gutenberg), 1. kapitola s 12B: čitateľné, no so slovnými chybami (nadpis „THE WHALE“ sa zmenil na „VLAK“). Dlhé odseky išli rýchlosťou asi 35 znakov za sekundu, pamäť asi 9 GB.
 - **Moby Dick, prvé štyri odseky** (asi 4 300 znakov) so 27B: 6 min 44 s (asi 11 znakov za sekundu), pamäť 16,6 GB, Mac silno swapoval. Štýl je zreteľne lepší, chyby ostali („Volajte mi Izmael“, „lath and plaster“ → „šalátové dosky“).
-- **Záver:** 12B na dokumenty a titulky; 27B na náročné texty na počítačoch s 32 GB a viac. Preložená kniha stačí na pochopenie, nie na vydanie.
+- **Záver:** 12B na dokumenty a titulky; 27B na náročné texty na Macoch s čipom Apple a 32 GB a viac, alebo na počítačoch s Linuxom a Windowsom s 32 GB a grafickou kartou s aspoň 16 GB. Bez takej karty appka odporučí najviac 12B; 27B si môžete zvoliť sami. Preložená kniha stačí na pochopenie, nie na vydanie.
 
 Rýchlosť závisí od vášho počítača; silná grafická karta veľmi pomáha. **Vaše vlastné výsledky radi uvítame** (počítač, RAM/GPU, model, jazyková dvojica, čas, aká bola kvalita) ako [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose) v repozitári projektu alebo e-mailom na <rsynccommander.relapse181@passmail.net>.
 

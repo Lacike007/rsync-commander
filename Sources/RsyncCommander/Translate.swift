@@ -205,7 +205,7 @@ enum Translate {
         case "Najmenší model; presný názov v Ollame si overte v jej knižnici.": return L("Najmenší model; presný názov v Ollame si overte v jej knižnici.")
         case "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": return L("Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).")
         case "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": return L("Odporúčaný na dokumenty a titulky; takmer správna slovenčina.")
-        case "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM alebo viac.": return L("Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM alebo viac.")
+        case "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": return L("Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).")
         default: return note
         }
     }
@@ -494,8 +494,10 @@ final class TranslateConnection {
     func send(_ request: [String: Any]) { client.send(request) }
     /// Zruší bežiaci preklad (jadro uloží hotové úseky).
     func cancel() { client.send(["cmd": "stop"]) }
-    /// Skončí jadro: požiada o koniec a po sekunde ho zabije.
-    func close() { client.stop() }
+    /// Jadro pri konci stihne zastaviť Ollamu a uložiť preklad (najviac ~6 s); až potom SIGTERM a SIGKILL.
+    static let closeWait: TimeInterval = 8
+    /// Skončí jadro: požiada o koniec (neblokuje) a ak do `closeWait` neskončilo, zabije ho.
+    func close() { client.stop(killAfter: Self.closeWait) }
     /// Pri ukončení appky: SIGTERM; jadro zruší prácu, uloží rozpracovaný preklad a zmaže dočasné súbory. Dostane na to
     /// najviac `wait` sekúnd (vráti sa hneď po skončení jadra), až potom SIGKILL.
     func killNow(wait: TimeInterval = 8) { client.killNow(wait: wait) }

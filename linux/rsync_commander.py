@@ -423,7 +423,7 @@ EN = {
     "Najmenší model; presný názov v Ollame si overte v jej knižnici.": "The smallest model; check its exact name in the Ollama library.",
     "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Fast, but the quality is clearly weaker (Czech words, wrong genders).",
     "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Recommended for documents and subtitles; nearly correct Slovak.",
-    "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM alebo viac.": "Best style for demanding texts, but slow; needs 32 GB RAM or more.",
+    "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": "Best style for demanding texts, but slow; needs 32 GB RAM and a graphics card with 16 GB of memory (on a Mac with an Apple chip 32 GB RAM is enough).",
     "Sieťový disk %s nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.": "The network disk %s is not connected – the transfer did not start, so nothing is written to this computer.",
     "Na mieste sieťového disku %s je teraz pripojený iný server – prenos sa nespustil.": "A different server is now connected in place of the network disk %s – the transfer did not start.",
     "Sieťový disk %s medzičasom zmizol – prenos sa zastavil, aby nič nezapísal na tento počítač.": "The network disk %s has disappeared in the meantime – the transfer stopped so nothing is written to this computer.",

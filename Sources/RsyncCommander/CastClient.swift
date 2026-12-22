@@ -212,8 +212,8 @@ final class CastClient {
 
     func discover() { send(["cmd": "discover"]) }
 
-    /// Zastaví prehrávanie, požiada motor o koniec; ak do sekundy nevyšiel, zabije ho.
-    func stop() {
+    /// Zastaví prehrávanie, požiada motor o koniec; ak do `killAfter` sekúnd nevyšiel, zabije ho. Neblokuje.
+    func stop(killAfter: TimeInterval = 1) {
         guard !stopped else { return }
         send(["cmd": "stop"])
         send(["cmd": "quit"])
@@ -221,7 +221,7 @@ final class CastClient {
         let handle = input
         writeQueue.async { try? handle?.close() }
         let p = process
-        DispatchQueue.global().asyncAfter(deadline: .now() + 1) { CastClient.kill(p) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + killAfter) { CastClient.kill(p) }
     }
 
     /// Hneď (pri ukončení aplikácie): podproces dostane SIGTERM a ak ostane, SIGKILL.
