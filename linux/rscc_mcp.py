@@ -932,7 +932,7 @@ class Server:
             SKIP_LISTS.add(skip_list)
             try:
                 try:
-                    stream = os.fdopen(handle, "w", encoding="utf-8", newline="\n")
+                    stream = os.fdopen(handle, "w", encoding="utf-8", errors="surrogateescape", newline="\n")
                 except BaseException:
                     os.close(handle)   # inak ostane súbor otvorený a Windows ho nedovolí zmazať
                     raise

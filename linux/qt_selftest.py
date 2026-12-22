@@ -1488,6 +1488,92 @@ _pane.path = _was
 _pane.load()
 wait(lambda: not _pane.loading, 15)
 
+# Predvyplnené polia: nezmenené znamená pôvodnú hodnotu; „data\\udcff“ sa nesmie zmeniť na existujúce „data“
+from PySide6.QtWidgets import QInputDialog, QLineEdit  # noqa: E402
+_bom = "\ufeffnote.txt"
+check(not rsc_trash.qt_safe(_bom) and not rsc_trash.qt_safe("\ufffea") and rsc_trash.qt_safe(str(_names_dir / _bom)),
+      "mená: značku poradia bajtov na začiatku holého mena Qt zmení")
+check(rc.unchanged_or(QLineEdit(rc.shown_name(_bom)).text(), _bom) == _bom and rc.unchanged_or("other", _bom) == "other",
+      "polia: nezmenené pole = pôvodná hodnota")
+(_names_dir / "data").mkdir()
+_real_isdir = os.path.isdir
+os.path.isdir = lambda p: True if "\udcff" in str(p) else _real_isdir(p)
+try:
+    for _old in (str(_names_dir / "data\udcff"), str(_names_dir / "data\ufffd"), "user@host:/srv/data\udcff", "user@host:/srv/data\ufffd "):
+        if _old.endswith("\ufffd"):
+            Path(_old).mkdir(exist_ok=True)
+        _edit = rc.FavoriteEditDialog(window, {"path": _old, "name": ""})
+        _edit.name.setText("renamed")
+        _edit.color.setCurrentIndex(2)
+        _edit.save()
+        check(bool(_edit.result_item) and _edit.result_item["path"] == _old and _edit.result_item["name"] == "renamed",
+              f"obľúbené: zmena názvu a farby cestu nemení ({_old[-12:]!a})")
+        _edit.deleteLater()
+    _edit = rc.FavoriteEditDialog(window, {"path": str(_names_dir / "data\udcff"), "name": "n\udcff"})
+    _edit.save()
+    check(_edit.result_item["name"] == "n\udcff", "obľúbené: nezmenený názov ostane")
+    _edit = rc.FavoriteEditDialog(window, {"path": str(_names_dir / "data\udcff"), "name": ""})
+    _edit.folder.setText(str(_names_dir / "data"))
+    _edit.save()
+    check(_edit.result_item["path"] == str(_names_dir / "data"), "obľúbené: prepísané pole platí")
+finally:
+    os.path.isdir = _real_isdir
+
+# Premenovanie potvrdené bez úpravy nespraví nič (panel, cloud, uložená úloha)
+_real_get, _real_rename, _renamed = QInputDialog.getText, os.rename, []
+QInputDialog.getText = staticmethod(lambda *a, text="", **k: (QLineEdit(text).text(), True))
+os.rename = lambda *a, **k: _renamed.append(a)
+_pane = window.left
+_was_active = window.active
+try:
+    window.set_active(_pane)
+    for _name in (_bom, "a\udcffb.txt", "\ufffea"):
+        _entry = rc.Entry(_name, str(_names_dir / _name), False)
+        _pane.selected_entries = lambda _entry=_entry: [_entry]
+        window.rename()
+        window.cloud_rename(None, _entry)   # keby pokračovalo, bez panela by spadlo
+    check(not _renamed, f"premenovanie: OK bez úpravy nič nespraví ({_renamed!a})")
+    rc.SavedJobs.save([{"id": "1", "name": "\ufeffjob", "mode": "copy", "sources": ["/a"], "destination": "/b"}])
+    _jobs = rc.JobsDialog(window)
+    _jobs.list.setCurrentRow(0)
+    _jobs.rename()
+    check(_jobs.jobs[0]["name"] == "\ufeffjob", "úlohy: OK bez úpravy názov nezmení")
+    _jobs.deleteLater()
+finally:
+    QInputDialog.getText, os.rename = _real_get, _real_rename
+    _pane.__dict__.pop("selected_entries", None)
+    window.set_active(_was_active)
+    rc.SavedJobs.save([])
+
+# Export obľúbených: meno mimo UTF-8 by appke na Macu pokazilo celý súbor
+_payload, _left_out = rc.Favorites.exportable({"items": [{"path": "/a/ok"}, {"path": "/a/x\udcff"}, {"path": "u@h:/s", "name": "n\ud800"}]})
+check(_payload["items"] == [{"path": "/a/ok"}] and _left_out == 2 and "\\ud" not in json.dumps(_payload), "export: také položky sa vynechajú a spočítajú")
+
+# Obľúbené zapísané oknom prečíta a znova zapíše rscc (a naopak)
+import rsc_transcribe  # noqa: E402
+import rsc_translate  # noqa: E402
+import rscc  # noqa: E402
+from PySide6.QtCore import QSettings as _QSettings  # noqa: E402
+_ini = del_base / "favorites.conf"
+_ini_settings = lambda: _QSettings(str(_ini), _QSettings.Format.IniFormat)
+_kept = (rc.Favorites.settings, rscc.ON_MAC, rscc.ON_WINDOWS, rscc.qt_ini_path)
+rc.Favorites.settings = staticmethod(_ini_settings)
+rscc.ON_MAC, rscc.ON_WINDOWS, rscc.qt_ini_path = False, False, lambda *a, **k: _ini
+try:
+    rc.Favorites.save([{"path": str(_names_dir / "data\udcff"), "name": "odd"}])
+    rscc.Settings._cache = None
+    check([i["path"] for i in rscc.Favorites.load()] == [str(_names_dir / "data\udcff")], "rscc prečíta obľúbenú z okna")
+    check(rscc.Favorites.add(str(_names_dir / "data"), "plain"), "rscc pridá ďalšiu obľúbenú")
+    check([i["path"] for i in rc.Favorites.load()] == [str(_names_dir / "data\udcff"), str(_names_dir / "data")], "okno prečíta, čo zapísalo rscc")
+finally:
+    rc.Favorites.settings = staticmethod(_kept[0])
+    rscc.ON_MAC, rscc.ON_WINDOWS, rscc.qt_ini_path = _kept[1:]
+    rscc.Settings._cache = None
+for _module in (rsc_transcribe, rsc_translate):
+    _state = str(del_base / f"{_module.__name__}.state")
+    _module.save_state({"input": "/a/x\udcff"}, _state)
+    check(json.loads(Path(_state).read_text(encoding="utf-8"))["input"] == "/a/x\udcff", f"{_module.__name__}: stav s takou cestou sa uloží")
+
 # Obľúbené
 rc.Favorites.save([])
 check(rc.Favorites.add(str(src), "Zdroj") and not rc.Favorites.add(str(src)), "obľúbené: pridanie bez duplikátu")

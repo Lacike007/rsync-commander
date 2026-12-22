@@ -2943,7 +2943,8 @@
 "„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "« %@ » : le nom contient des caractères qui ne peuvent pas être traités ici. Renommez-le.",
 "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Le nom contient des caractères qui empêchent la mise à la corbeille : l’outil gio est absent.",
 "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Le nom contient des caractères qui empêchent la mise à la corbeille.",
-"Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Un autre programme (par exemple un antivirus) utilise le programme d’installation – réessayez dans un instant."
+"Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Un autre programme (par exemple un antivirus) utilise le programme d’installation – réessayez dans un instant.",
+"Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Éléments non exportés : %@. Leur nom contient des caractères hors UTF-8 qui empêcheraient l’app Mac de lire le fichier."
 },
 "es": {
 "Zvuk a video": "Audio y vídeo",
@@ -5889,7 +5890,8 @@
 "„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "«%@»: el nombre contiene caracteres que aquí no se pueden tratar. Cámbiele el nombre.",
 "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "El nombre contiene caracteres que impiden moverlo a la papelera: falta la herramienta gio.",
 "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "El nombre contiene caracteres que impiden moverlo a la papelera.",
-"Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Otro programa (por ejemplo, un antivirus) está usando el instalador: vuelva a intentarlo en un momento."
+"Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Otro programa (por ejemplo, un antivirus) está usando el instalador: vuelva a intentarlo en un momento.",
+"Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Elementos omitidos: %@. Su nombre contiene caracteres fuera de UTF-8 que impedirían a la app de Mac leer el archivo."
 },
 "cs": {
 "Zvuk a video": "Zvuk a video",
@@ -8835,7 +8837,8 @@
 "„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "„%@“: název obsahuje znaky, se kterými se tu nedá pracovat. Přejmenujte ho.",
 "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Název obsahuje znaky, se kterými se do Koše přesunout nedá – chybí nástroj gio.",
 "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Název obsahuje znaky, se kterými se do Koše přesunout nedá.",
-"Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Instalátor právě drží jiný program (například antivirus) – zkuste to za chvíli znovu."
+"Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Instalátor právě drží jiný program (například antivirus) – zkuste to za chvíli znovu.",
+"Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Vynechané položky: %@. Jejich název má znaky mimo UTF-8, kvůli kterým by aplikace na Macu soubor nepřečetla."
 },
 "pl": {
 "Zvuk a video": "Dźwięk i wideo",
@@ -11781,6 +11784,7 @@
 "„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "„%@”: nazwa zawiera znaki, których nie można tu obsłużyć. Zmień ją.",
 "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Nazwa zawiera znaki, z którymi nie można przenieść do kosza – brakuje narzędzia gio.",
 "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Nazwa zawiera znaki, z którymi nie można przenieść do kosza.",
-"Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Instalator jest teraz zajęty przez inny program (na przykład antywirus) – spróbuj ponownie za chwilę."
+"Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Instalator jest teraz zajęty przez inny program (na przykład antywirus) – spróbuj ponownie za chwilę.",
+"Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Pominięte pozycje: %@. Ich nazwy zawierają znaki spoza UTF-8, przez które aplikacja na Macu nie odczytałaby pliku."
 }
 }

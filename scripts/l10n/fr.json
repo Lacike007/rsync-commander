@@ -3129,5 +3129,6 @@
  "„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "« %@ » : le nom contient des caractères qui ne peuvent pas être traités ici. Renommez-le.",
  "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Le nom contient des caractères qui empêchent la mise à la corbeille : l’outil gio est absent.",
  "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Le nom contient des caractères qui empêchent la mise à la corbeille.",
- "Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Un autre programme (par exemple un antivirus) utilise le programme d’installation – réessayez dans un instant."
+ "Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Un autre programme (par exemple un antivirus) utilise le programme d’installation – réessayez dans un instant.",
+ "Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Éléments non exportés : %@. Leur nom contient des caractères hors UTF-8 qui empêcheraient l’app Mac de lire le fichier."
 }

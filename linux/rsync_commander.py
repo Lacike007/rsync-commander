@@ -121,6 +121,12 @@ def unsafe_name_text(path: str) -> str:
     return T("„%s“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.") % shown_name(os.path.basename(path.rstrip("/\\")) or path)
 
 
+def unchanged_or(typed: str, value: str) -> str:
+    """Pole predvyplnené existujúcou hodnotou (`shown_name(value)`): kým sa v ňom nič nezmenilo, platí pôvodná hodnota.
+    Qt ju mohlo zmeniť (znaky mimo UTF-8, značka poradia bajtov) a uložením či potvrdením by vzniklo iné meno."""
+    return value if typed == QLineEdit(shown_name(value)).text() else typed
+
+
 def require_qt_path(path: str) -> None:
     """Pred každým zápisom či čítaním cez Qt: radšej chyba než iný súbor."""
     if not qt_safe(path):
@@ -211,7 +217,7 @@ def set_rscc_panes_by_default(enabled: bool, key: str = "default") -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         # Atomicky, aby rscc nikdy neprečítalo napoly zapísaný súbor.
         temporary = path.with_name(path.name + f".{os.getpid()}.tmp")
-        temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        temporary.write_text(json.dumps(data), encoding="utf-8")   # ASCII: cesta mimo UTF-8 sa dá zapísať
         os.replace(temporary, path)
     except OSError:
         pass
@@ -2680,6 +2686,7 @@ EN = {
     "„%s“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "“%s”: the name contains characters that cannot be handled here. Rename it.",
     "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "The name contains characters that cannot be moved to Trash – the gio tool is missing.",
     "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "The name contains characters that cannot be moved to Trash.",
+    "Vynechané položky: %d. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Entries left out: %d. Their names contain characters outside UTF-8, which would keep the Mac app from reading the file.",
 }
 
 
@@ -10670,6 +10677,21 @@ class Favorites:
         return {"items": items}
 
     @staticmethod
+    def exportable(payload: dict) -> tuple[dict, int]:
+        """Bez položiek s menom mimo UTF-8: v JSON by ostal osamelý náhradný znak a appka na Macu by neprečítala nič
+        z celého súboru. Vráti aj počet vynechaných."""
+        def readable(item: dict) -> bool:
+            try:
+                for text in item.values():
+                    if isinstance(text, str):
+                        text.encode("utf-8")
+            except UnicodeEncodeError:
+                return False
+            return True
+        items = [item for item in payload["items"] if readable(item)]
+        return dict(payload, items=items), len(payload["items"]) - len(items)
+
+    @staticmethod
     def export_file(parent: QWidget) -> None:
         dialog = QDialog(parent)
         dialog.setWindowTitle(T("Exportovať obľúbené"))
@@ -10720,7 +10742,8 @@ class Favorites:
             return
         target = target if target.endswith(".rscfav") else target + ".rscfav"
         try:
-            data = Favorites.encrypt(Favorites.collect(secrets.isChecked()), password.text())
+            payload, skipped = Favorites.exportable(Favorites.collect(secrets.isChecked()))
+            data = Favorites.encrypt(payload, password.text())
             descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             if hasattr(os, "fchmod"):
                 os.fchmod(descriptor, 0o600)  # aj keď súbor už bol a mal voľnejšie práva
@@ -10729,7 +10752,8 @@ class Favorites:
         except (OSError, ImportError) as error:
             QMessageBox.warning(parent, T("Export sa nepodaril"), str(error))
             return
-        QMessageBox.information(parent, "Rsync Commander", T("Obľúbené sú uložené v súbore %s") % target)
+        note = "" if not skipped else "\n\n" + T("Vynechané položky: %d. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.") % skipped
+        QMessageBox.information(parent, "Rsync Commander", T("Obľúbené sú uložené v súbore %s") % target + note)
 
     @staticmethod
     def load() -> list[dict]:
@@ -10934,7 +10958,9 @@ class FavoriteEditDialog(QDialog):
                       if self.ssh else T("Mení sa len položka v obľúbených, nie priečinok na disku."))
         note.setWordWrap(True)
         self.name, self.server, self.user, self.port, self.key, self.folder = (QLineEdit() for _ in range(6))
-        self.name.setText(item.get("name") or "")
+        # Čím sa polia predvyplnili; nezmenené pole znamená presne túto hodnotu (unchanged_or).
+        self.originals = {self.name: item.get("name") or ""}
+        self.name.setText(shown_name(self.originals[self.name]))
         self.name.setPlaceholderText(T("Názov v obľúbených (nepovinné)") if self.ssh else Favorites.title({"path": path}))
         self.name.setMinimumWidth(320)
         form = QFormLayout()
@@ -10952,12 +10978,13 @@ class FavoriteEditDialog(QDialog):
         if self.ssh:
             host, folder = split_remote(path)
             login, _, machine = host.rpartition("@")
-            self.server.setText(machine)
-            self.user.setText(login)
+            self.originals.update({self.server: machine, self.user: login, self.key: Servers.key(host) or "", self.folder: folder})
+            self.server.setText(shown_name(machine))
+            self.user.setText(shown_name(login))
             self.port.setText(str(Servers.port(host) or ""))
             self.port.setPlaceholderText("22")
             self.port.setMaximumWidth(90)
-            self.key.setText(Servers.key(host) or "")
+            self.key.setText(shown_name(self.originals[self.key]))
             self.key.setPlaceholderText(T("nepovinné – napr. ~/.ssh/id_ed25519"))
             self.folder.setText(shown_name(folder))
             self.folder.setPlaceholderText(T("/var/www  (prázdne = domovský priečinok)"))
@@ -10968,7 +10995,8 @@ class FavoriteEditDialog(QDialog):
             form.addRow(T("Priečinok:"), self.folder)
         else:
             home = str(Path.home())
-            self.folder.setText("~" + path[len(home):] if path == home or path.startswith(home + "/") else path)
+            self.originals[self.folder] = "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
+            self.folder.setText(shown_name(self.originals[self.folder]))
             form.addRow(T("Priečinok:"), with_chooser(self.folder, self._choose_folder))
 
         # Značka: farba a voliteľne vlastná ikona (emoji).
@@ -11016,10 +11044,13 @@ class FavoriteEditDialog(QDialog):
             self.key.setText("~" + chosen[len(home):] if chosen.startswith(home + "/") else chosen)
 
     def _choose_folder(self) -> None:
-        start = os.path.expanduser(self.folder.text().strip()) or str(Path.home())
+        start = os.path.expanduser(self.value(self.folder).strip()) or str(Path.home())
         chosen = QFileDialog.getExistingDirectory(self, T("Priečinok:").rstrip(":"), start)
         if chosen:
             self.folder.setText(chosen)
+
+    def value(self, field: QLineEdit) -> str:
+        return unchanged_or(field.text(), self.originals.get(field, ""))
 
     def fail(self, title: str, text: str = "") -> None:
         QMessageBox.warning(self, title, text)
@@ -11027,7 +11058,7 @@ class FavoriteEditDialog(QDialog):
     def save(self) -> None:
         old = self.item["path"]
         if self.ssh:
-            host, login = self.server.text().strip(), self.user.text().strip()
+            host, login = self.value(self.server).strip(), self.value(self.user).strip()
             if not login and "@" in host:
                 login, _, host = host.partition("@")
             target = f"{login}@{host}" if login else host
@@ -11039,7 +11070,7 @@ class FavoriteEditDialog(QDialog):
             if number and parse_port(number) is None:
                 self.fail(T("Neplatný port"), T("Port je číslo od 1 do 65535. Prázdne pole znamená 22."))
                 return
-            key = self.key.text().strip()
+            key = self.value(self.key).strip()
             if key:
                 if not os.path.isfile(os.path.expanduser(key)) or not Servers.safe_key(key):
                     self.fail(T("Kľúčový súbor sa nenašiel"), key)
@@ -11048,13 +11079,15 @@ class FavoriteEditDialog(QDialog):
                     self.fail(T("Kľúč je vo formáte PuTTY (.ppk)"),
                               T("ssh tento formát nevie čítať. Preveďte ho na formát OpenSSH:\n\nsudo apt install putty-tools\nputtygen kluc.ppk -O private-openssh -o ~/.ssh/kluc\n\na potom vyberte prevedený súbor."))
                     return
-            location = f"{target}:{self.folder.text().strip()}"
+            entered = self.value(self.folder)
+            location = f"{target}:{entered if entered == self.originals[self.folder] else entered.strip()}"
         else:
-            entered = self.folder.text().strip()
+            entered = self.value(self.folder).strip()
             if not entered:
                 self.fail(T("Chýba priečinok"), T("Zadajte cestu k priečinku alebo ho vyberte tlačidlom Vybrať…"))
                 return
-            location = os.path.normpath(os.path.expanduser(entered))
+            unchanged = self.value(self.folder) == self.originals[self.folder]
+            location = old if unchanged else os.path.normpath(os.path.expanduser(entered))
             if not os.path.isdir(location):
                 self.fail(T("Priečinok sa nenašiel"), location)
                 return
@@ -11063,7 +11096,7 @@ class FavoriteEditDialog(QDialog):
             return
         if self.ssh:
             Servers.remember(target, parse_port(number), key or None)
-        self.result_item = Favorites.clean({"path": location, "name": self.name.text().strip()[:200],
+        self.result_item = Favorites.clean({"path": location, "name": self.value(self.name).strip()[:200],
                                             "color": self.color.currentIndex(), "icon": first_character(self.icon.text())})
         self.accept()
 
@@ -13558,7 +13591,7 @@ class OverwriteCheck:
         """Dočasný zoznam (len pre tohto používateľa); jadro ho po prenose zmaže (meno začína „rsc-“)."""
         try:
             handle, name = tempfile.mkstemp(prefix="rsc-skip-", suffix=".txt")
-            with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as file:
+            with os.fdopen(handle, "w", encoding="utf-8", errors="surrogateescape", newline="\n") as file:
                 file.write("\n".join(OverwriteCheck.exclude_pattern(p) for p in paths) + "\n")
             return name
         except OSError:
@@ -14278,7 +14311,8 @@ class ScheduleDialog(QDialog):
             + ("\n\n" + T("Zrkadlenie zmaže v cieli súbory, ktoré v zdroji nie sú – v naplánovanom čase sa už nebude pýtať.")
                if job.get("mode") == "mirror" else ""))
         info.setWordWrap(True)
-        self.name = QLineEdit(existing.get("name", name) if existing else name)
+        self.name_value = existing.get("name", name) if existing else name   # čím je pole predvyplnené
+        self.name = QLineEdit(shown_name(self.name_value))
         self.mode = QComboBox()
         for key, title in MODE_TITLES.items():
             self.mode.addItem(T(title), key)
@@ -14507,9 +14541,10 @@ class ScheduleDialog(QDialog):
         self.test_status.setText("")
         self._show_test()
         # Názov sa prispôsobí cieľu, kým ho používateľ sám neprepísal.
-        if self.name.text() == self.suggested_name and " → " in self.suggested_name:
+        if unchanged_or(self.name.text(), self.suggested_name) == self.suggested_name and " → " in self.suggested_name:
             self.suggested_name = self.suggested_name.split(" → ")[0] + " → " + Favorites.title({"path": self.chosen_target()})
-            self.name.setText(self.suggested_name)
+            self.name_value = self.suggested_name
+            self.name.setText(shown_name(self.suggested_name))
 
     def test_target(self) -> None:
         """Overí cieľ ešte pred naplánovaním: server odpovedá a priečinok existuje a dá sa doň zapisovať; disk je pripojený."""
@@ -14578,7 +14613,7 @@ class ScheduleDialog(QDialog):
         backup["style"] = self.style.currentData()
         backup["keep"] = self.keep.value()
         item["backup"] = backup
-        item["name"] = self.name.text().strip()[:200] or SavedJobs.summary(job)
+        item["name"] = unchanged_or(self.name.text(), self.name_value).strip()[:200] or SavedJobs.summary(job)
         item["schedule"] = schedule
         item["nextRun"] = first.timestamp()
         item["attempt"] = 0
@@ -14651,8 +14686,9 @@ class JobsDialog(QDialog):
         row = self.selected()
         if row < 0:
             return
-        name, ok = QInputDialog.getText(self, T("Premenovať úlohu"), T("Nový názov:"), text=self.jobs[row].get("name", ""))
-        if ok and name.strip():
+        old = self.jobs[row].get("name", "")
+        name, ok = QInputDialog.getText(self, T("Premenovať úlohu"), T("Nový názov:"), text=shown_name(old))
+        if ok and unchanged_or(name, old) != old and name.strip():
             self.jobs[row]["name"] = name.strip()[:200]
             SavedJobs.save(self.jobs)
             self.refresh(row)
@@ -29810,7 +29846,8 @@ class MainWindow(QMainWindow):
                        else T("Obsah priečinka %s") % source.path)
                       + T("\n→ %s\n\nUloží sa aj aktuálne nastavenie volieb pod panelmi. Úlohu potom spustíte z menu Úlohy.") % target.path)
         info.setWordWrap(True)
-        name = QLineEdit(f"{Pane.tab_title(source.path)} → {Pane.tab_title(target.path)}")
+        default_name = f"{Pane.tab_title(source.path)} → {Pane.tab_title(target.path)}"
+        name = QLineEdit(shown_name(default_name))
         mode = QComboBox()
         for key, title in MODE_TITLES.items():
             mode.addItem(T(title), key)
@@ -29831,7 +29868,7 @@ class MainWindow(QMainWindow):
         name.selectAll()
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        self.save_job(name.text(), mode.currentData(), selection or [source.path], target.path, contents=not selection,
+        self.save_job(unchanged_or(name.text(), default_name), mode.currentData(), selection or [source.path], target.path, contents=not selection,
                       extra_flags=more)
 
     def save_job(self, name: str, mode: str, sources: list[str], destination: str, contents: bool,
@@ -31917,9 +31954,11 @@ class MainWindow(QMainWindow):
         if pane.is_virtual:
             # Vo virtuálnom paneli je názov s cestou (pod/súbor.txt) – premenúva sa len súbor v jeho priečinku.
             old_name = os.path.basename(entry.path)
-            name, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=shown_name(old_name))
-            name = name.strip()
-            if not ok or not name or name in (old_name, shown_name(old_name)) or "/" in name or os.sep in name or name in (".", ".."):
+            typed, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=shown_name(old_name))
+            if not ok or unchanged_or(typed, old_name) == old_name:
+                return
+            name = typed.strip()
+            if not name or name == old_name or "/" in name or os.sep in name or name in (".", ".."):
                 return
             target = os.path.join(os.path.dirname(entry.path), name)
             if os.path.lexists(target) and not (name.lower() == old_name.lower() and same_item(entry.path, target)):
@@ -31932,9 +31971,11 @@ class MainWindow(QMainWindow):
                 return
             pane.virtual_renamed(entry.path, target)
             return
-        name, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=shown_name(entry.name))
-        name = name.strip()
-        if not ok or not name or name in (entry.name, shown_name(entry.name)) or "/" in name or name in (".", ".."):
+        typed, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=shown_name(entry.name))
+        if not ok or unchanged_or(typed, entry.name) == entry.name:
+            return
+        name = typed.strip()
+        if not name or name == entry.name or "/" in name or name in (".", ".."):
             return
         target = child_of(pane.path, name)
         if pane.remote:
@@ -32218,9 +32259,11 @@ class MainWindow(QMainWindow):
         self._cloud_async(lambda cloud: cloud.mkdir(remote, full), done)
 
     def cloud_rename(self, pane: "Pane", entry: "Entry") -> None:
-        name, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=entry.name)
-        name = name.strip()
-        if not ok or not name or name == entry.name or "/" in name or "\\" in name or name in (".", ".."):
+        typed, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=shown_name(entry.name))
+        if not ok or unchanged_or(typed, entry.name) == entry.name:
+            return
+        name = typed.strip()
+        if not name or name == entry.name or "/" in name or "\\" in name or name in (".", ".."):
             return
         try:
             remote, path = rsc_cloud.parse_address(entry.path)
@@ -32443,16 +32486,16 @@ class MainWindow(QMainWindow):
             folder.setPlaceholderText(T("/var/www  (prázdne = domovský priečinok)") if index == 0 else T("názov zdieľaného priečinka"))
         kind.currentIndexChanged.connect(kind_changed)
 
+        originals: dict = {}   # predvyplnené polia: nezmenené znamená pôvodnú hodnotu (unchanged_or)
         if pane.remote:
             current = split_remote(pane.path)[0]
             login, _, machine = current.rpartition("@")
-            server.setText(machine)
-            user.setText(login)
-            folder.setText(split_remote(pane.path)[1])
+            originals.update({server: machine, user: login, folder: split_remote(pane.path)[1], key: Servers.key(current) or "",
+                              name: next((i.get("name", "") for i in Favorites.load() if i["path"] == pane.path), "")})
+            for field, value in originals.items():
+                field.setText(shown_name(value))
             if Servers.port(current):
                 port.setText(str(Servers.port(current)))
-            key.setText(Servers.key(current) or "")
-            name.setText(next((i.get("name", "") for i in Favorites.load() if i["path"] == pane.path), ""))
 
         server_page = QWidget()
         layout = QVBoxLayout(server_page)
@@ -32613,10 +32656,12 @@ class MainWindow(QMainWindow):
         if cloud.chosen:
             self.cloud_open(cloud.chosen)
             return
+        def value(field: QLineEdit) -> str:
+            return unchanged_or(field.text(), originals.get(field, ""))
         if kind.currentIndex() == 0:
-            self.connect_to(server.text(), user.text(), port.text(), key.text(), folder.text(), name.text(), favorite.isChecked())
+            self.connect_to(value(server), value(user), port.text(), value(key), value(folder), value(name), favorite.isChecked())
             return
-        host, login = server.text().strip(), user.text().strip()
+        host, login = value(server).strip(), value(user).strip()
         if not login and "@" in host:
             login, _, host = host.partition("@")
         number = port.text().strip()
@@ -32628,7 +32673,7 @@ class MainWindow(QMainWindow):
             self.warn(T("Neplatný port"), T("Port je číslo od 1 do 65535."))
             return
         self.mount_share(["ssh", "smb", "afp", "nfs"][kind.currentIndex()], host, login, parse_port(number),
-                         folder.text().strip())
+                         value(folder).strip())
 
     def connect_to(self, server: str, user: str, port: str, key: str, folder: str, name: str, favorite: bool) -> bool:
         host, login = server.strip(), user.strip()

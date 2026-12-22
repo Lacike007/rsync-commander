@@ -3129,5 +3129,6 @@
  "„%@“: meno obsahuje znaky, s ktorými sa tu nedá pracovať. Premenujte ho.": "„%@“: název obsahuje znaky, se kterými se tu nedá pracovat. Přejmenujte ho.",
  "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "Název obsahuje znaky, se kterými se do Koše přesunout nedá – chybí nástroj gio.",
  "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "Název obsahuje znaky, se kterými se do Koše přesunout nedá.",
- "Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Instalátor právě drží jiný program (například antivirus) – zkuste to za chvíli znovu."
+ "Inštalátor práve drží iný program (napríklad antivírus) – skúste to o chvíľu znova.": "Instalátor právě drží jiný program (například antivirus) – zkuste to za chvíli znovu.",
+ "Vynechané položky: %@. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Vynechané položky: %@. Jejich název má znaky mimo UTF-8, kvůli kterým by aplikace na Macu soubor nepřečetla."
 }
