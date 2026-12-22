@@ -109,7 +109,7 @@ h3 { font-size: 1.1rem; margin: 0 0 .3rem; }
 .pane dt:first-child { margin-top: 0; }
 .pane dd { margin: .15rem 0 0; color: var(--muted); max-width: 46ch; }
 .pane ul { margin: 0; padding-left: 1.1rem; }
-.pane li { margin: 0 0 .55rem; max-width: 60ch; }
+.pane li { margin: 0; padding-bottom: .55rem; max-width: 60ch; }
 .pane li:last-child { margin-bottom: 0; }
 .more { margin-top: 1.4rem; }
 .panes:has(> .pane > ul) { grid-template-columns: minmax(0, 1fr); }
@@ -125,12 +125,12 @@ section[id^="g"]:has(+ section[id^="g"]) { padding-bottom: 2rem; }
 .news h3 { font-size: 1.3rem; margin-bottom: .8rem; }
 .news p { margin: 0; max-width: var(--measure); }
 .news ul { columns: 2 24rem; column-gap: 2.5rem; margin: 0 0 .8rem; padding-left: 1.1rem; }
-.news li { break-inside: avoid; margin-bottom: .5rem; }
+.news li { break-inside: avoid; margin: 0; padding-bottom: .5rem; }   /* padding: a margin would move to the top of the next column */
 .news > p:last-child { margin-bottom: 0; }
 
 /* screenshots: columns, so pictures of any height pack without holes, also ones added later */
 .shots { columns: 2 26rem; column-gap: 2rem; }
-.shots figure { margin: 0 0 2rem; break-inside: avoid; }
+.shots figure { margin: 0; padding-bottom: 2rem; break-inside: avoid; }
 .shots img { margin-inline: auto; border: 1px solid var(--line); border-radius: 6px; }
 .shots figcaption { margin-top: .6rem; color: var(--muted); font-size: .95rem; text-align: center; }
 .shots figcaption strong { color: var(--ink); }
@@ -198,7 +198,7 @@ figcaption { color: var(--muted); font-size: .95rem; }
 
 /* docs + footer */
 .links { columns: 2; column-gap: 3rem; padding: 0; list-style: none; max-width: 52rem; margin: 0; }
-.links li { break-inside: avoid; margin: 0 0 .9rem; }
+.links li { break-inside: avoid; margin: 0; padding-bottom: .9rem; }
 .links span { display: block; color: var(--muted); font-size: .95rem; }
 footer { border-top: 1px solid var(--line); padding: 2rem 0 3rem; color: var(--muted); font-size: .92rem; }
 footer p { max-width: var(--measure); margin: 0 0 .7rem; }
