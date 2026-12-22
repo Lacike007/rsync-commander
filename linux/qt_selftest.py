@@ -9556,6 +9556,50 @@ check(_frz_result == ([], "") and time.monotonic() - _started < 1.5 and len(_frz
       "otvoriť pomocou: pomalý systém nezdrží ponuku dlhšie než limit")
 rc.subprocess.run, rc.shutil.which, rc.touch_unsafe, rc.ON_WINDOWS, rc.OPEN_WITH_LIMIT = _frz_real
 
+# API kľúč v peňaženke: okno nečaká, pamätá sa len prítomnosť
+_frz_real = (rc.Secrets._run, rc.ON_WINDOWS, rc.Secrets.PRESENCE_WAIT, rc.AIAPI.provider(), rc.AIAPI.enabled())
+_frz_gate = threading.Event()
+_frz_lookups: list = []
+_frz_store: dict = {}
+
+
+def _frz_secret(arguments, text=None):
+    if arguments[0] == "lookup":
+        _frz_lookups.append(arguments[2])
+        _frz_gate.wait(20)
+        value = _frz_store.get((arguments[2], arguments[4]), "")
+        return (0, value) if value else (1, "")
+    if arguments[0] == "store":
+        _frz_store[(rc.Secrets.SERVICE, arguments[-1])] = text
+    else:
+        _frz_store.pop((arguments[2], arguments[4]), None)
+    return 0, ""
+
+
+rc.Secrets._run, rc.ON_WINDOWS, rc.Secrets.PRESENCE_WAIT = staticmethod(_frz_secret), False, 0.2
+rc.Prefs.set("aiApiEnabled", True)
+rc.Prefs.set("aiApiProvider", "anthropic")
+rc.Secrets.forget("ai-api:anthropic")
+_started = time.monotonic()
+_frz_first = rc.AIAPI.ready()
+rc.AIAPI.ready()
+check(_frz_first and time.monotonic() - _started < 1.5 and len(_frz_lookups) == 1,
+      "API kľúč: zamknutá peňaženka okno nezdrží a pýta sa jej len raz")
+_frz_gate.set()
+check(wait(lambda: not rc.Secrets._looking, 5) and not rc.AIAPI.ready(), "API kľúč: po odpovedi bez kľúča AI nie je pripravená")
+_frz_lookups.clear()
+rc.AIAPI.ready()
+check(bool(_frz_lookups), "API kľúč: „nie je“ sa nepamätá")
+rc.Secrets.set("ai-api:anthropic", "sk-test")
+_frz_lookups.clear()
+check(rc.AIAPI.ready() and rc.AIAPI.ready() and len(_frz_lookups) == 1 and "sk-test" not in repr((rc.Secrets._present, rc.Secrets._looking)),
+      "API kľúč: prítomnosť sa zapamätá, kľúč nie")
+rc.Secrets.delete("ai-api:anthropic")
+check(not rc.AIAPI.ready(), "API kľúč: po zmazaní sa zistí znova")
+rc.Secrets._run, rc.ON_WINDOWS, rc.Secrets.PRESENCE_WAIT = staticmethod(_frz_real[0]), _frz_real[1], _frz_real[2]
+rc.Prefs.set("aiApiProvider", _frz_real[3])
+rc.Prefs.set("aiApiEnabled", _frz_real[4])
+
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“
 window.quitting = window.signalled = True

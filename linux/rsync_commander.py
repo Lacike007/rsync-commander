@@ -1067,6 +1067,7 @@ EN = {
     "Aj všetko v označených priečinkoch": "Also everything inside the selected folders",
     "Zastavuje sa… Ak disk neodpovedá, okno môžete zavrieť.": "Stopping… If the disk does not answer, you can close the window.",
     "Disk neodpovedá": "The disk is not answering",
+    "Peňaženka neodpovedá – či je kľúč uložený, sa nedá zistiť.": "The keyring does not answer – it is unknown whether the key is stored.",
     "Disk už nie je pripojený": "The disk is no longer connected",
     "Premenovanie na serveri ešte beží – okno sa zavrie, keď skončí.": "The rename on the server is still running – the window closes when it finishes.",
     "Atribúty sa menia na tomto počítači": "Attributes Are Changed on This Computer",
@@ -6192,14 +6193,57 @@ class Secrets:
     def exists(account: str) -> bool:
         return Secrets.get(account) is not None
 
+    # Prítomnosť záznamu pre vlákno okna: secret-tool môže čakať na odomknutie peňaženky až 30 s. Pamätá sa len
+    # „je tam“ (nikdy samotné tajomstvo); „nie je“, chyba či zamknutá peňaženka sa nepamätajú.
+    PRESENCE_WAIT = 0.5
+    _present: "set[str]" = set()
+    _looking: dict = {}
+    _lock = threading.Lock()
+
+    @staticmethod
+    def forget(account: str) -> None:
+        with Secrets._lock:
+            Secrets._present.discard(account)
+            Secrets._looking.pop(account, None)   # rozbehnuté hľadanie už nič nezapamätá
+
+    @staticmethod
+    def presence(account: str) -> bool | None:
+        """True = je uložený, False = nie je alebo sa peňaženka nedá čítať, None = ešte neodpovedala."""
+        if ON_WINDOWS:   # Správca poverení je miestny a rýchly
+            return WindowsCredentials.get(account) is not None
+        with Secrets._lock:
+            if account in Secrets._present:
+                return True
+            pending = Secrets._looking.get(account)
+            if pending is None:
+                box: list = []
+
+                def work() -> None:
+                    found = any(Secrets._run(["lookup", "service", service, "account", account])[1].strip()
+                                for service in (Secrets.SERVICE, Secrets.OLD_SERVICE))
+                    with Secrets._lock:
+                        box.append(found)
+                        if Secrets._looking.get(account) is not None and Secrets._looking[account][1] is box:
+                            del Secrets._looking[account]
+                            if found:
+                                Secrets._present.add(account)
+
+                pending = Secrets._looking[account] = (threading.Thread(target=work, daemon=True), box)
+                pending[0].start()
+        pending[0].join(Secrets.PRESENCE_WAIT)
+        return pending[1][0] if pending[1] else None
+
     @staticmethod
     def set(account: str, password: str) -> bool:
         if not password or "\n" in password:
             return False
         if ON_WINDOWS:
             return WindowsCredentials.set(account, password)
-        return Secrets._run(["store", f"--label=Rsync Commander: {account}", "service", Secrets.SERVICE, "account", account],
+        Secrets.forget(account)
+        done = Secrets._run(["store", f"--label=Rsync Commander: {account}", "service", Secrets.SERVICE, "account", account],
                             password)[0] == 0
+        Secrets.forget(account)
+        return done
 
     @staticmethod
     def server_accounts() -> list[str]:
@@ -6231,7 +6275,9 @@ class Secrets:
         if ON_WINDOWS:
             return WindowsCredentials.delete(account)
         Secrets._run(["clear", "service", Secrets.OLD_SERVICE, "account", account])
-        return Secrets._run(["clear", "service", Secrets.SERVICE, "account", account])[0] == 0
+        done = Secrets._run(["clear", "service", Secrets.SERVICE, "account", account])[0] == 0
+        Secrets.forget(account)
+        return done
 
 
 class CloudKeys:
@@ -16707,7 +16753,9 @@ class AIAPI:
     @staticmethod
     def ready() -> bool:
         provider = AIAPI.provider()
-        return AIAPI.enabled() and bool(AIAPI.model(provider)) and (not AIAPI.needs_key(provider) or AIAPI.key(provider) is not None)
+        # Kým peňaženka neodpovedala (None), AI sa neskrýva: zapol ju používateľ a chýbajúci kľúč ohlási až odoslanie.
+        return AIAPI.enabled() and bool(AIAPI.model(provider)) and (
+            not AIAPI.needs_key(provider) or Secrets.presence(AIAPI.key_account(provider)) is not False)
 
     @staticmethod
     def base_allowed(text: str) -> bool:
@@ -18334,7 +18382,11 @@ class AIAPISettingsTab(QWidget):
         self.model_box.setCurrentText(AIAPI.model(provider))
         self.model_box.blockSignals(False)
         self.key_field.clear()
-        if AIAPI.key(provider) is not None:
+        stored = Secrets.presence(AIAPI.key_account(provider))
+        if stored is None:
+            self.key_status.setText(T("Peňaženka neodpovedá – či je kľúč uložený, sa nedá zistiť."))
+            self.key_status.setStyleSheet("color: #c77700")
+        elif stored:
             self.key_status.setText(T("✓ Kľúč je uložený (%s).") % self.store())
             self.key_status.setStyleSheet("color: #2e9d4a")
         else:
