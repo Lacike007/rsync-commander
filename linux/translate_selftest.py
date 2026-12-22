@@ -27,6 +27,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rsc_translate as rt  # noqa: E402
 
+# Falošná Ollama platí len v zdrojovom strome (rscc.source_checkout). Mimo neho by podprocesy oslovili skutočnú Ollamu tohto počítača.
+if not ((Path(rt.__file__).resolve().parent.parent / "Package.swift").is_file()
+        and (Path(rt.__file__).resolve().parent.parent / "scripts" / "test.sh").is_file()):
+    sys.exit("FAIL  test treba spustiť z úplného zdrojového stromu (Package.swift, scripts/test.sh), inak by oslovil skutočnú Ollamu")
+
 GROUP_DEFAULT = rt.GROUP_MAX
 rt.GROUP_MAX = 1    # ostatné testy počítajú požiadavky po jednom úseku; zoskupovanie má vlastnú časť nižšie
 
