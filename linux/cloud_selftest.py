@@ -1642,6 +1642,15 @@ found = rc.audit_tree("C:\\dl\\f", ntpath, fake_walk(tree_bad), lambda p: reals.
 check(set(found) == {"jct", "con", "LPT0", "COM\u00b2", "trail"}, f"audit_tree: spojenie mimo cieľa, rezervované a zlé mená sa nahlásia ({found})")
 found = rc.audit_tree("C:\\dl\\f", ntpath, fake_walk(tree_bad), lambda p: reals.get(p, p), False)
 check(found == ["jct"], f"audit_tree bez Windowsu: len presmerovanie mimo cieľa ({found})")
+class _OldNt:   # Windows 10 a Server 2022: abspath urobí z „…\\con“ zariadenie a relpath spadne; audit ho preto nesmie volať
+    def __getattr__(self, name):
+        return getattr(ntpath, name)
+    def relpath(self, path, start=None):
+        raise ValueError("path is on mount '\\\\\\\\.\\\\con', start on mount 'C:'")
+found = rc.audit_tree("C:\\dl\\f", _OldNt(), fake_walk(tree_bad), lambda p: reals.get(p, "\\\\.\\con" if p.endswith("con") else p), True)
+check(set(found) == {"jct", "con", "LPT0", "COM\u00b2", "trail"}, f"audit_tree: rezervované meno nahlási aj na Windows 10 ({found})")
+found = rc.audit_tree("C:\\dl\\f\\", ntpath, fake_walk({"C:\\dl\\f\\": (["sub"], []), "C:\\dl\\f\\\\sub": ([], ["nul"])}), lambda p: p.replace("f\\\\", "f\\"), True)
+check(found == ["sub\\nul"], f"audit_tree: cesta v podpriečinku, koreň s lomkou na konci ({found})")
 reals2 = {"C:\\dl\\f\\sub": "C:\\dl\\other\\sub"}
 check(rc.audit_tree("C:\\dl\\f", ntpath, fake_walk(tree_ok), lambda p: reals2.get(p, p), False) == ["sub"], "audit_tree: priečinok presmerovaný inam (aj v rámci disku) sa nahlási")
 check(rc.win_unsafe_name("COM0") and rc.win_unsafe_name("lpt0.txt") and rc.win_unsafe_name("COM\u00b3") and rc.win_unsafe_name("LPT\u00b9.x") and not rc.win_unsafe_name("COM10"),

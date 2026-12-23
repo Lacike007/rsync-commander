@@ -230,18 +230,21 @@ def audit_tree(root: str, pm=os.path, walker=os.walk, real=os.path.realpath, win
     cesta (realpath) neleží tam, kde sa zdá (odkaz, spojenie priečinkov, presmerovanie mimo cieľa), a pri Windowse aj meno, ktoré
     tam nie je bezpečné (rezervované, so zakázaným znakom, koncová bodka/medzera). Do odkazov sa nevstupuje."""
     found: list[str] = []
+
+    def shown(path: str) -> str:
+        # Nie relpath: Windows 10 a Server 2022 z mena „con“ urobia zariadenie „\\\\.\\con“ a relpath by spadol. Cesty z walk začínajú `root`.
+        return clean_text(path[len(root):].lstrip("\\/" if pm.sep == "\\" else "/") or ".", 120)
     top = pm.normcase(real(root))
     for dirpath, dirnames, filenames in walker(root, followlinks=False):
         here = real(dirpath)
         if pm.normcase(here) != top and not pm.normcase(here).startswith(top.rstrip("\\/") + pm.sep):
-            found.append(clean_text(pm.relpath(dirpath, root) if dirpath != root else ".", 120))
+            found.append(shown(dirpath))
             dirnames[:] = []
             continue
         for name in list(dirnames) + list(filenames):
             full = pm.join(dirpath, name)
-            shown = clean_text(pm.relpath(full, root), 120)
             if pm.normcase(real(full)) != pm.normcase(pm.join(here, name)) or (win and win_unsafe_name(name)):
-                found.append(shown)
+                found.append(shown(full))
                 if name in dirnames:
                     dirnames.remove(name)
         if len(found) >= limit:

@@ -30,7 +30,9 @@ jobs:
     runs-on: ubuntu-24.04
     # Presná verzia obrazu (posledná 6.0.x, tag z docker-library/official-images library/swift); digest sa
     # odtiaľto nedal overiť – pri zmene držať v súlade so scripts/linux/build.sh --docker.
-    container: swift:6.0.3-noble
+    container:
+      image: swift:6.0.3-noble
+      options: --init   # upratuje skončené procesy, inak v kontajneri ostávajú ako zombie a testy ich majú za bežiace
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -44,8 +46,13 @@ jobs:
             echo "apt zlyhal (pokus $attempt), čakám…"; sleep 45
           done
           exit 1
+      # Testy ako bežný používateľ: root smie všetko, takže kontroly cudzieho vlastníka a práv by pod ním nič neoverili.
       - name: Build the engine and test
-        run: ./scripts/test.sh
+        run: |
+          useradd -m builder
+          chown -R builder:builder .
+          runuser -u builder -- env HOME=/home/builder ./scripts/test.sh
+          chown -R root:root .
       - name: Build the self-contained binary
         run: ./scripts/linux/build.sh && ./build/linux/rsynccommander --path-selftest | tail -1 && ldd build/linux/rsynccommander
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
