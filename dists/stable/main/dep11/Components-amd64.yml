@@ -4,7 +4,7 @@ Version: '1.0'
 Origin: rsync-commander-stable-main
 MediaBaseUrl: https://lacike007.github.io/rsync-commander/media
 Priority: 100
-Time: 20261219T142827
+Time: 20261223T082419
 ---
 Type: desktop-application
 ID: io.github.lacike007.rsynccommander
@@ -46,8 +46,8 @@ Provides:
   binaries:
   - rsync-commander
 Releases:
-- version: '3.4.0'
+- version: '3.5.0'
   type: stable
-  unix-timestamp: 1797690507
+  unix-timestamp: 1798014259
 ContentRating:
   oars-1.1: {}

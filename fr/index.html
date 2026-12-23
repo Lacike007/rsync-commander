@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rsync Commander – un gestionnaire de fichiers à deux panneaux construit sur rsync, avec l’IA quand vous le voulez</title>
-<meta name="description" content="Un gestionnaire de fichiers à deux panneaux construit sur rsync, pour macOS, Linux et Windows&nbsp;: transferts avec vérification, IA facultative (désactivée par défaut), serveurs via SSH, sauvegardes planifiées, suppression sécurisée. Gratuit et open source (MIT).">
-<meta property="og:title" content="Rsync Commander">
-<meta property="og:description" content="Un gestionnaire de fichiers à deux panneaux construit sur rsync, pour macOS, Linux et Windows.">
+<title>Rsync Commander – copiez, et sachez que tout est arrivé</title>
+<meta name="description" content="Copiez, et sachez que tout est arrivé. Un gestionnaire de fichiers à deux panneaux construit sur rsync pour macOS, Linux et Windows. Avec l’IA quand vous le voulez : elle est facultative et désactivée par défaut.">
+<meta property="og:title" content="Rsync Commander – copiez, et sachez que tout est arrivé">
+<meta property="og:description" content="Un gestionnaire de fichiers à deux panneaux construit sur rsync pour macOS, Linux et Windows. Les copies sont vérifiées par somme de contrôle.">
 <meta property="og:image" content="https://lacike007.github.io/rsync-commander/assets/social-preview.png">
 <meta property="og:url" content="https://lacike007.github.io/rsync-commander/fr/">
 <meta name="twitter:card" content="summary_large_image">
@@ -44,18 +44,16 @@
 <div class="hero">
   <div class="wrap">
     <div class="hero-text">
-      <h1>Un gestionnaire de fichiers à deux panneaux construit sur rsync, avec l’IA quand vous le voulez</h1>
-      <p class="lede">Copiez, déplacez et sauvegardez des fichiers entre votre ordinateur, vos disques et vos serveurs, avec la certitude
-        que chaque fichier est arrivé en entier. Pour macOS, Linux et Windows, et aussi dans le terminal.</p>
-      <p class="lede">L’IA est facultative et désactivée par défaut. Si vous l’activez, elle propose quoi faire des fichiers sélectionnés et répond
-        à des questions à leur sujet, avec votre propre clé ou avec un modèle local sur votre ordinateur.</p>
+      <h1><span class="name">Rsync Commander</span> <span class="headline">Copiez, et sachez que tout est arrivé</span></h1>
+      <p class="lede">Un gestionnaire de fichiers à deux panneaux construit sur rsync, pour macOS, Linux, Windows et le terminal. Il compare les sommes de contrôle pour vérifier que chaque fichier est arrivé intact.</p>
+      <p class="ai-note">Avec l’IA quand vous le voulez&nbsp;: elle est facultative et désactivée par défaut.</p>
       <p class="cta">
         <a class="button" id="hero-download" href="#download"
-           data-macos="Télécharger pour macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/RsyncCommander.zip"
-           data-windows="Télécharger pour Windows" data-windows-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-windows-x64-setup.exe"
+           data-macos="Télécharger pour macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/RsyncCommander.zip"
+           data-windows="Télécharger pour Windows" data-windows-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/rsync-commander-3.5.0-windows-x64-setup.exe"
            data-linux="Installer sur Linux" data-linux-href="#install">Télécharger</a>
         <a class="other" href="#download">Autres systèmes</a>
-        <span class="version">Version 3.4.0, gratuit et open source (MIT)</span>
+        <span class="version">Version 3.5.0, gratuit et open source (MIT), sans compte</span>
       </p>
     </div>
     <figure class="hero-shot">
@@ -64,6 +62,63 @@
     </figure>
   </div>
 </div>
+
+<section id="why">
+  <div class="wrap">
+    <h2>Ce sur quoi vous pouvez compter</h2>
+    <dl class="strengths">
+      <div>
+        <dt>Des copies vérifiées</dt>
+        <dd>Après un transfert par rsync, l’app compare les sommes de contrôle (activé par défaut) et liste ce qui manque ou diffère. Avec cette vérification, Déplacer ne supprime la source qu’après son succès.</dd>
+      </div>
+      <div>
+        <dt>Interrompu&nbsp;? Reprenez</dt>
+        <dd>Mettez un transfert en pause ou perdez la connexion, puis relancez-le&nbsp;: rsync ignore ce qui est déjà là et continue le fichier à moitié copié.</dd>
+      </div>
+      <div>
+        <dt>Disques et serveurs ensemble</dt>
+        <dd>Votre ordinateur, les disques USB et réseau et les serveurs via SSH dans les deux mêmes panneaux, y compris d’un serveur à l’autre.</dd>
+      </div>
+      <div>
+        <dt>Des sauvegardes planifiées</dt>
+        <dd>À une heure fixe, chaque jour ou certains jours, avec les anciennes versions à part ou des instantanés datés.</dd>
+      </div>
+      <div>
+        <dt>Trois systèmes et le terminal</dt>
+        <dd>Une seule app pour macOS, Linux et Windows. <code>rscc</code> apporte le même moteur et les mêmes favoris aux scripts, à cron et à SSH.</dd>
+      </div>
+      <div>
+        <dt>Vos fichiers restent chez vous</dt>
+        <dd>La traduction et la transcription vocale s’exécutent sur votre ordinateur avec des modules gratuits. Aucun compte, aucun suivi&nbsp;: d’elle-même, l’app vérifie seulement s’il existe une nouvelle version, et cela se désactive.</dd>
+      </div>
+    </dl>
+  </div>
+</section>
+
+<section id="menus">
+  <div class="wrap">
+    <h2>Ce que proposent les menus</h2>
+    <p class="intro">Un clic droit sur un fichier montre les actions qui lui conviennent : compresser, créer un PDF, convertir et faire pivoter des images, transcrire la parole, traduire. Certaines utilisent un programme auxiliaire gratuit.</p>
+    <div class="thumbs">
+      <figure><a href="../assets/screenshots/fr/context-menu.png" data-close="Fermer" title="Agrandir" class="crop menu"><img src="../assets/screenshots/fr/context-menu.png" width="1200" height="820" alt="Menu contextuel d’un document avec les actions rapides : compresser, créer un PDF, traduire" loading="lazy"></a>
+        <figcaption>Clic droit sur un document</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/context-image.png" data-close="Fermer" title="Agrandir" class="crop menu"><img src="../assets/screenshots/fr/context-image.png" width="1200" height="820" alt="Actions rapides pour trois photos : compresser, convertir, PDF, reconnaître le texte, pivoter, traduire" loading="lazy"></a>
+        <figcaption>Clic droit sur des photos</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/context-media.png" data-close="Fermer" title="Agrandir" class="crop menu"><img src="../assets/screenshots/fr/context-media.png" width="1200" height="820" alt="Actions rapides pour l’enregistrement d’un cours : transcription, pistes audio et sous-titres, traduction" loading="lazy"></a>
+        <figcaption>Clic droit sur une vidéo</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/pdf-menu.png" data-close="Fermer" title="Agrandir" class="crop pdf"><img src="../assets/screenshots/fr/pdf-menu.png" width="1200" height="820" alt="Menu contextuel d’un PDF avec les actions rapides et le sous-menu PDF" loading="lazy"></a>
+        <figcaption>Actions PDF</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/context-ai.png" data-close="Fermer" title="Agrandir" class="crop menu"><img src="../assets/screenshots/fr/context-ai.png" width="1200" height="820" alt="Menu contextuel avec le sous-menu IA : interroger sur les fichiers sélectionnés ou ouvrir un agent IA dans le dossier" loading="lazy"></a>
+        <figcaption>L’IA au clic droit</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/tools.png" data-close="Fermer" title="Agrandir" class="crop tools"><img src="../assets/screenshots/fr/tools.png" width="1200" height="820" alt="Le menu Outils sous la barre de menus" loading="lazy"></a>
+        <figcaption>Menu Outils</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/menu-file.png" data-close="Fermer" title="Agrandir" class="crop left"><img src="../assets/screenshots/fr/menu-file.png" width="1200" height="820" alt="Menu Fichier : connexion à un serveur, stockage en ligne, réglages" loading="lazy"></a>
+        <figcaption>Menu Fichier</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/menu-panel.png" data-close="Fermer" title="Agrandir" class="crop panel"><img src="../assets/screenshots/fr/menu-panel.png" width="1200" height="820" alt="Menu Panneau : aperçu, informations, filtre, historique et onglets" loading="lazy"></a>
+        <figcaption>Menu Panneau</figcaption></figure>
+    </div>
+  </div>
+</section>
 
 <section id="ai" class="ai">
   <div class="wrap">
@@ -74,14 +129,14 @@
     <div class="ai-rows">
       <div class="ai-row">
         <div class="ai-text">
-          <h3>Que faire des éléments sélectionnés&nbsp;?</h3>
+          <h3>Que faire de la sélection&nbsp;?</h3>
           <p>Sélectionnez des fichiers et dites ce que vous voulez, par exemple «&nbsp;prépare ça pour l’envoyer à un client&nbsp;». L’IA propose des étapes
             parmi un ensemble fixe de ce que l’app sait faire&nbsp;: nouveau dossier, ZIP, PDF, conversion d’images, reconnaissance de texte,
             sommes de contrôle, copie vers l’autre panneau. Vous décochez ce dont vous ne voulez pas, puis vous lancez le reste.</p>
           <p class="privacy">Seuls les noms, les types et les tailles sont envoyés, jamais le contenu. Rien n’est supprimé ni écrasé.</p>
         </div>
         <figure><img src="../assets/screenshots/fr/ai-plan.png" width="820" height="460" loading="lazy"
-             alt="Que faire des éléments sélectionnés&nbsp;? (IA)&nbsp;: quatre étapes proposées pour cinq photos"></figure>
+             alt="Que faire de la sélection&nbsp;? (IA)&nbsp;: quatre étapes proposées pour cinq photos"></figure>
       </div>
       <div class="ai-row">
         <div class="ai-text">
@@ -112,34 +167,79 @@
         <p>Via MCP (<code>rscc mcp</code>), Claude Desktop et Claude Code peuvent sauvegarder, copier et vérifier, et savoir
           quel transfert a échoué aujourd’hui et pourquoi, uniquement dans les dossiers qu’ils sont autorisés à utiliser.</p>
       </div>
-      <div>
-        <h3>Transcription vocale, en local</h3>
-        <p>Les enregistrements et les vidéos sont transformés en fichiers texte par whisper sur votre ordinateur. Les modèles se téléchargent et se gèrent
-          dans les Réglages&nbsp;; aucun audio n’est envoyé.</p>
-      </div>
+    </div>
+    <div class="ai-shots">
+    <h3>IA et traduction dans l’application</h3>
+    <p>La traduction et la transcription s’exécutent sur votre ordinateur. Le tri d’un dossier par l’IA montre d’abord sa proposition, et rien n’est déplacé sans votre confirmation.</p>
+    <div class="thumbs">
+      <figure><a href="../assets/screenshots/fr/ai-menu.png" data-close="Fermer" title="Agrandir" class="crop tools"><img src="../assets/screenshots/fr/ai-menu.png" width="1200" height="820" alt="Le menu IA sous la barre de menus" loading="lazy"></a>
+        <figcaption>Menu IA</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/ai-tidy.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/ai-tidy.png" width="720" height="540" alt="Proposition de tri de huit fichiers dans quatre dossiers, chaque ligne peut être décochée" loading="lazy"></a>
+        <figcaption>Trier un dossier</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/translate.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/translate.png" width="560" height="475" alt="Fenêtre de traduction de sous-titres : langues, ton et modèle local" loading="lazy"></a>
+        <figcaption>Traduire</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/translate-live.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/translate-live.png" width="640" height="440" alt="Fenêtre de traduction avec la progression, le temps restant et le texte déjà traduit" loading="lazy"></a>
+        <figcaption>Traduction en cours</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/glossary.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/glossary.png" width="520" height="440" alt="Glossaire de traduction en tableau à deux colonnes" loading="lazy"></a>
+        <figcaption>Glossaire</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/transcribe.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/transcribe.png" width="640" height="474" alt="Transcription terminée avec le texte et le fichier enregistré" loading="lazy"></a>
+        <figcaption>Transcription</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/settings-translate.png" data-close="Fermer" title="Agrandir" class="tall"><img src="../assets/screenshots/fr/settings-translate.png" width="883" height="1278" alt="Réglages, Traduction : catalogue de modèles et glossaires" loading="lazy"></a>
+        <figcaption>Modèles de traduction</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/settings-mcp.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/settings-mcp.png" width="883" height="691" alt="Réglages, MCP : commandes pour Claude Code et Claude Desktop" loading="lazy"></a>
+        <figcaption>MCP pour Claude</figcaption></figure>
+    </div>
+    </div>
+  </div>
+</section>
+
+<section id="helpers">
+  <div class="wrap">
+    <h2>Elle vérifie ses outils auxiliaires</h2>
+    <p class="intro">La fenêtre des outils auxiliaires liste les programmes dont les fonctions dépendent : ce qui a été trouvé et en quelle version, ce qui manque et la commande pour l’ajouter. Vous pouvez aussi indiquer votre propre copie.</p>
+    <div class="thumbs">
+      <figure><a href="../assets/screenshots/fr/helper-base.png" data-close="Fermer" title="Agrandir" class="tall"><img src="../assets/screenshots/fr/helper-base.png" width="700" height="1223" alt="Outils auxiliaires, base : programmes trouvés, versions et boutons de mise à jour" loading="lazy"></a>
+        <figcaption>De base</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/helper-docs.png" data-close="Fermer" title="Agrandir" class="tall"><img src="../assets/screenshots/fr/helper-docs.png" width="700" height="948" alt="Outils auxiliaires pour les documents et le PDF" loading="lazy"></a>
+        <figcaption>Documents</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/helper-media.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/helper-media.png" width="700" height="625" alt="Outils audio et vidéo : l’un manque, avec la commande d’installation, un autre utilise votre propre chemin" loading="lazy"></a>
+        <figcaption>Audio et vidéo</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/helper-tools.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/helper-tools.png" width="700" height="659" alt="Outils de traduction et de cloud : rclone, Ollama et le modèle de traduction" loading="lazy"></a>
+        <figcaption>Traduction et cloud</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="settings">
+  <div class="wrap">
+    <h2>Réglages</h2>
+    <p class="intro">Une seule fenêtre réunit les options de fichiers et de transferts, l’apparence (avec un thème Norton / Volkov Commander), le service d’IA et les modèles de transcription.</p>
+    <div class="thumbs">
+      <figure><a href="../assets/screenshots/fr/settings-files.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/settings-files.png" width="883" height="691" alt="Réglages, Fichiers : éditeur, confirmation avant écrasement, dossiers de départ des panneaux" loading="lazy"></a>
+        <figcaption>Fichiers et transferts</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/settings-appearance.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/settings-appearance.png" width="1200" height="820" alt="Réglages, Apparence, devant une fenêtre au thème Norton / Volkov Commander" loading="lazy"></a>
+        <figcaption>Apparence</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/settings-ai-basic.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/settings-ai-basic.png" width="883" height="692" alt="Réglages, IA : service par défaut dans le navigateur et agent IA dans le terminal" loading="lazy"></a>
+        <figcaption>Service d’IA et agent</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/settings-whisper.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/settings-whisper.png" width="883" height="802" alt="Réglages, Transcription : modèle installé et modèles à télécharger" loading="lazy"></a>
+        <figcaption>Modèles de transcription</figcaption></figure>
     </div>
   </div>
 </section>
 
 <section id="features">
   <div class="wrap">
-    <h2>Fonctionnalités</h2>
-    <p class="intro">Tout ce que vous attendez d’un commander, et la copie est assurée par rsync&nbsp;: un transfert reprend là où il s’est arrêté,
-      et la comparaison des sommes de contrôle confirme que la copie est bien identique.</p>
+    <h2>Et encore, pour le quotidien</h2>
     <div class="panes">
       <div class="pane">
         <div class="pane-title">~/fichiers</div>
         <dl>
-          <dt>Des transferts fiables</dt>
-          <dd>Copie, déplacement et miroir avec vérification par somme de contrôle. Pause, annulation et reprise, limite de débit modifiable à la volée.</dd>
-          <dt>Serveurs via SSH</dt>
-          <dd>Parcourir, envoyer et télécharger directement dans un panneau, transfert de serveur à serveur et partages réseau SMB, AFP et NFS. Le pied du panneau affiche l’espace libre du serveur, et la fenêtre Se connecter au serveur indique si son port SSH répond.</dd>
           <dt>Outils</dt>
           <dd>Comparaison de dossiers et de fichiers, recherche de fichiers et de doublons, sommes de contrôle, espace utilisé, renommage par lot, informations sur un fichier ou un dossier (état Git compris).</dd>
-          <dt>Sauvegardes planifiées</dt>
-          <dd>À une heure donnée, chaque jour ou certains jours de la semaine, avec conservation des anciennes versions à part ou instantanés datés.</dd>
-          <dt>PDF et films</dt>
-          <dd>Diviser, extraire des pages, pivoter, réduire, verrouiller et déverrouiller des PDF. Garder les pistes audio et les sous-titres choisis des films MKV, aussi pour plusieurs films à la fois. Les logiciels gratuits Ghostscript et MKVToolNix sont seulement appelés, pas fournis.</dd>
+          <dt>PDF et vidéos</dt>
+          <dd>Diviser, extraire des pages, pivoter, réduire, verrouiller et déverrouiller des PDF. Garder les pistes audio et les sous-titres choisis des vidéos MKV, aussi pour plusieurs vidéos à la fois. Les logiciels gratuits Ghostscript et MKVToolNix sont seulement appelés, pas fournis.</dd>
+          <dt>Comme à la maison</dt>
+          <dd>Onglets, favoris, glisser-déposer, aperçu et édition des fichiers&nbsp;; six langues, apparence claire et sombre, et un thème Norton / Volkov Commander.</dd>
         </dl>
       </div>
       <div class="pane">
@@ -148,21 +248,25 @@
           <dt>Écraser et supprimer</dt>
           <dd>Suppression de fichiers rendant leur récupération difficile (<code>F8</code>), effacement d’une clé USB, d’une carte mémoire ou d’un disque externe entier (formater seulement, ou écraser d’abord), ou son renommage.</dd>
           <dt>TV et projecteur</dt>
-          <dd>Envoyez vidéos, musique, photos et diaporamas vers une TV ou un projecteur sans câble (DLNA, Chromecast), commandés depuis l’ordinateur ; Recopier l’écran pour les appareils Miracast et AirPlay.</dd>
-          <dt>Terminal</dt>
-          <dd><code>rscc</code> pour les scripts et cron, et <code>rscc ui</code> avec deux panneaux comme mc, aussi via ssh.</dd>
+          <dd>Envoyez vidéos, musique, photos et diaporamas vers une TV ou un projecteur sans câble (DLNA, Chromecast), commandés depuis l’ordinateur&nbsp;; Recopier l’écran pour les appareils Miracast et AirPlay.</dd>
           <dt>Équipements réseau</dt>
           <dd>Console série et envoi/téléchargement TFTP pour routeurs et switchs.</dd>
-          <dt>Comme à la maison</dt>
-          <dd>Onglets, favoris, glisser-déposer, aperçu et édition des fichiers&nbsp;; six langues, apparence claire et sombre, et un thème Norton / Volkov Commander.</dd>
         </dl>
       </div>
     </div>
     <p class="more"><a href="features.html">Tout ce qu’il sait faire</a> · <a href="features.html#testing">Comment il est testé</a></p>
 
     <div class="news">
-      <h3>Nouveautés de la 3.4</h3>
-      <p>Informations sur un fichier ou un dossier (avec l’état Git d’une copie de travail), envoi vers une TV ou un projecteur sans câble, outils PDF (diviser, extraire des pages, pivoter, réduire, verrouiller, déverrouiller), pistes audio et sous-titres des films MKV, espace libre pour les serveurs, les clés USB, les volumes réseau et les archives, l’indication que le port SSH d’un serveur répond, versions portables pour Windows et Linux, paquets Windows plus petits et serveur MCP plus rapide. <a href="https://github.com/Lacike007/rsync-commander/releases/latest">Notes de version</a></p>
+      <h3>Nouveautés de la 3.5</h3>
+      <ul>
+        <li>Traduction hors ligne de documents, de sous-titres (aussi ceux des vidéos MKV), de PDF et d’images avec un modèle Ollama local</li>
+        <li>Transcription vocale qui enregistre chaque phrase terminée et peut être reprise plus tard</li>
+        <li>Stockage cloud via rclone&nbsp;: S3, OneDrive, Dropbox, Google Drive et Proton Drive (expérimental). Le résultat indique ce qui a été comparé&nbsp;; Google Drive peut ne pas fonctionner</li>
+        <li>Une fenêtre Fonctions et modules, les mises à jour des outils auxiliaires et une courte visite au premier lancement</li>
+        <li>Time Machine sur Mac, éjection de tous les volumes d’un disque, vidéos 4K converties en 1080p pour Chromecast</li>
+        <li>Une version native Windows ARM64 et un AppImage pour Linux</li>
+      </ul>
+      <p><a href="https://github.com/Lacike007/rsync-commander/releases/latest">Notes de version</a></p>
     </div>
   </div>
 </section>
@@ -172,28 +276,30 @@
     <h2>Captures d’écran</h2>
     <p class="intro">Linux (KDE), apparence sombre. Les fenêtres macOS et Windows ont la même disposition.</p>
     <div class="shots">
-      <figure><img src="../assets/screenshots/fr/ai-menu.png" alt="Menu IA" loading="lazy">
-        <figcaption><strong>Menu IA</strong> à côté d’Outils</figcaption></figure>
-      <figure><img src="../assets/screenshots/fr/settings-mcp.png" alt="Réglages, MCP" loading="lazy">
-        <figcaption><strong>MCP</strong> pour Claude Desktop et Claude Code</figcaption></figure>
-      <figure><img src="../assets/screenshots/fr/tools.png" alt="Menu Outils" loading="lazy">
-        <figcaption><strong>Menu Outils</strong></figcaption></figure>
-      <figure><img src="../assets/screenshots/fr/info.png" alt="Informations sur une vidéo : durée, résolution, pistes audio, sous-titres" loading="lazy">
-        <figcaption><strong>Informations</strong> sur un fichier (Alt+Entrée), ici une vidéo</figcaption></figure>
-      <figure><img src="../assets/screenshots/fr/info-folder.png" alt="Informations sur un dossier avec son état Git" loading="lazy">
-        <figcaption><strong>Informations sur un dossier</strong> avec la branche et les modifications Git</figcaption></figure>
-      <figure><img src="../assets/screenshots/fr/send-tv.png" alt="Envoyer vers une TV ou un projecteur : liste des appareils" loading="lazy">
-        <figcaption><strong>Envoyer vers une TV ou un projecteur</strong> sans câble</figcaption></figure>
-      <figure><img src="../assets/screenshots/fr/pdf-menu.png" alt="Menu du clic droit : Actions rapides, PDF" loading="lazy">
-        <figcaption><strong>Outils PDF</strong> dans les Actions rapides</figcaption></figure>
-      <figure><img src="../assets/screenshots/fr/mkv-tracks.png" alt="Pistes audio et sous-titres d’un film MKV" loading="lazy">
-        <figcaption><strong>Pistes audio et sous-titres</strong> des films MKV</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/cloud-pane.png" alt="Un dossier du cloud dans le panneau de gauche, à côté d’une sauvegarde locale" loading="lazy">
+        <figcaption><strong>Un dossier du cloud dans un panneau,</strong> copie dans les deux sens</figcaption></figure>
       <figure><img src="../assets/screenshots/fr/compare.png" alt="Comparaison de dossiers" loading="lazy">
         <figcaption><strong>Comparaison de dossiers</strong>, le sens à choisir pour chaque fichier</figcaption></figure>
-      <figure><img src="../assets/screenshots/fr/space.png" alt="Ce qui occupe de l’espace" loading="lazy">
-        <figcaption><strong>Ce qui occupe de l’espace</strong></figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/eject-menu.png" alt="Menu des dossiers et des disques avec le bouton d’éjection d’un disque amovible" loading="lazy">
+        <figcaption><strong>Éjecter</strong> un disque depuis le menu</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/send-tv.png" alt="Envoyer vers une TV ou un projecteur : liste des appareils" loading="lazy">
+        <figcaption><strong>Envoyer vers une TV ou un projecteur</strong> sans câble</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/info.png" alt="Informations sur une vidéo : durée, résolution, pistes audio, sous-titres" loading="lazy">
+        <figcaption><strong>Informations</strong> sur un fichier (Alt+Entrée), ici une vidéo</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/mkv-tracks.png" alt="Pistes audio et sous-titres d’une vidéo MKV" loading="lazy">
+        <figcaption><strong>Pistes audio et sous-titres</strong> des vidéos MKV</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/features.png" alt="Fenêtre Fonctions et modules avec l’état de chaque groupe de fonctions" loading="lazy">
+        <figcaption><strong>Fonctions et modules :</strong> ce qui est prêt et ce qui manque</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/cloud.png" alt="Se connecter au serveur, onglet Cloud : deux stockages connectés" loading="lazy">
+        <figcaption><strong>Stockage en ligne</strong> avec rclone</figcaption></figure>
       <figure><img src="../assets/screenshots/fr/duplicates.png" alt="Recherche de doublons" loading="lazy">
         <figcaption><strong>Recherche de doublons</strong> par contenu</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/space.png" alt="Ce qui occupe de l’espace" loading="lazy">
+        <figcaption><strong>Ce qui occupe de l’espace</strong></figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/delete-progress.png" alt="Mise à la corbeille de milliers de photos : progression avec Arrêter et Masquer" loading="lazy">
+        <figcaption><strong>Suppression en arrière-plan</strong>, que l’on peut arrêter</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/info-folder.png" alt="Informations sur un dossier avec son état Git" loading="lazy">
+        <figcaption><strong>Informations sur un dossier</strong> avec la branche et les modifications Git</figcaption></figure>
       <figure><img src="../assets/screenshots/fr/terminal-panes.png" alt="rscc ui, deux panneaux dans le terminal" loading="lazy">
         <figcaption><strong><code>rscc ui</code></strong>, deux panneaux dans le terminal, aussi via ssh</figcaption></figure>
       <figure><img src="../assets/screenshots/fr/terminal-commands.png" alt="commandes rscc dans le terminal" loading="lazy">
@@ -207,14 +313,14 @@
 <section id="download">
   <div class="wrap">
     <h2>Télécharger</h2>
-    <p class="intro">Version 3.4.0. Les mises à jour arrivent comme il est d’usage sur chaque système&nbsp;: sous Windows
+    <p class="intro">Version 3.5.0. Les mises à jour arrivent comme il est d’usage sur chaque système&nbsp;: sous Windows
       en un clic, sous Linux avec les mises à jour du système, sur Mac par un nouveau zip.</p>
     <div class="systems">
       <div class="system" id="dl-macos">
         <h3 data-mine="votre système">macOS</h3>
         <p>macOS 13 ou plus récent, Apple silicon et Intel.</p>
         <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/RsyncCommander.zip">Télécharger l’app (zip)</a>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/RsyncCommander.zip">Télécharger l’app (zip)</a>
             <span class="file">RsyncCommander.zip</span></li>
         </ul>
         <p>Ou avec une seule commande, voir <a href="#install">Installation</a>.</p>
@@ -224,13 +330,25 @@
         <h3 data-mine="votre système">Windows</h3>
         <p>Windows 10 ou 11, 64 bits. Aucun droit administrateur requis.</p>
         <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-windows-x64-setup.exe">Télécharger l’installateur</a>
-            <span class="file">rsync-commander-3.4.0-windows-x64-setup.exe</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-windows-x64-portable.zip">Portable, sans installation (zip)</a>
-            <span class="file">rsync-commander-3.4.0-windows-x64-portable.zip</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-windows-x64-cli-portable.zip">Terminal seul, portable (zip)</a>
-            <span class="file">rsync-commander-3.4.0-windows-x64-cli-portable.zip</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/rsync-commander-3.5.0-windows-x64-setup.exe">Télécharger l’installateur</a>
+            <span class="file">rsync-commander-3.5.0-windows-x64-setup.exe</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/rsync-commander-3.5.0-windows-x64-portable.zip">Portable, sans installation (zip)</a>
+            <span class="file">rsync-commander-3.5.0-windows-x64-portable.zip</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/rsync-commander-3.5.0-windows-x64-cli-portable.zip">Terminal seul, portable (zip)</a>
+            <span class="file">rsync-commander-3.5.0-windows-x64-cli-portable.zip</span></li>
         </ul>
+        <details class="arm">
+          <summary>Windows sur ARM (ARM64)</summary>
+          <p>Version native. Les rsync et ssh fournis sont des programmes x64 que Windows exécute en émulation.</p>
+          <ul>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/rsync-commander-3.5.0-windows-arm64-setup.exe">Télécharger l’installateur</a>
+            <span class="file">rsync-commander-3.5.0-windows-arm64-setup.exe</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/rsync-commander-3.5.0-windows-arm64-portable.zip">Portable, sans installation (zip)</a>
+            <span class="file">rsync-commander-3.5.0-windows-arm64-portable.zip</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/rsync-commander-3.5.0-windows-arm64-cli-portable.zip">Terminal seul, portable (zip)</a>
+            <span class="file">rsync-commander-3.5.0-windows-arm64-cli-portable.zip</span></li>
+        </ul>
+        </details>
         <p>Mises à jour suivantes&nbsp;: Aide → Rechercher les mises à jour… → Mettre à jour maintenant.</p>
         <p class="first-run"><b>Premier lancement&nbsp;:</b> l’installateur n’est pas encore signé numériquement, Windows affiche donc la fenêtre «&nbsp;Windows a protégé votre ordinateur&nbsp;». Cliquez sur <b>Informations complémentaires → Exécuter quand même</b>. <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.md#windows">Pas à pas (en anglais)</a></p>
       </div>
@@ -238,19 +356,21 @@
         <h3 data-mine="votre système">Linux</h3>
         <p>Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22 (même base qu’Ubuntu 24.04), x86_64. La commande en une ligne de la section <a href="#install">Installation</a> fonctionne sur tous.</p>
         <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-linux-x86_64.tar.gz">Autres distributions (tar.gz)</a>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/rsync-commander-3.5.0-linux-x86_64.tar.gz">Autres distributions (tar.gz)</a>
             <span class="file">./install.sh à l’intérieur</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.4.0">Paquets .deb</a></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-linux-x86_64-portable.tar.gz">Portable, s’exécute sur place (tar.gz)</a>
-            <span class="file">rsync-commander-3.4.0-linux-x86_64-portable.tar.gz</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-linux-x86_64-cli-portable.tar.gz">Terminal seul, portable (tar.gz)</a>
-            <span class="file">rsync-commander-3.4.0-linux-x86_64-cli-portable.tar.gz</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.5.0">Paquets .deb</a></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/rsync-commander-3.5.0-linux-x86_64-portable.tar.gz">Portable, s’exécute sur place (tar.gz)</a>
+            <span class="file">rsync-commander-3.5.0-linux-x86_64-portable.tar.gz</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/rsync-commander-3.5.0-linux-x86_64-cli-portable.tar.gz">Terminal seul, portable (tar.gz)</a>
+            <span class="file">rsync-commander-3.5.0-linux-x86_64-cli-portable.tar.gz</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.0/rsync-commander-3.5.0-linux-x86_64.AppImage">AppImage, un seul fichier (glibc 2.38+, rsync et ssh requis)</a>
+            <span class="file">rsync-commander-3.5.0-linux-x86_64.AppImage</span></li>
         </ul>
       </div>
     </div>
-    <p class="checks">Les sommes de contrôle SHA-256 de tous les fichiers figurent dans les <a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.4.0">notes de version</a>.
+    <p class="checks">Les sommes de contrôle SHA-256 de tous les fichiers figurent dans les <a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.5.0">notes de version</a>.
       L’installateur Windows inclut rsync, OpenSSH et d’autres programmes GPL issus de MSYS2&nbsp;; leur code source se trouve dans
-      <a href="https://github.com/Lacike007/rsync-commander-sources/releases/tag/v3.4.0">rsync-commander-sources</a>.</p>
+      <a href="https://github.com/Lacike007/rsync-commander-sources/releases/tag/v3.5.0">rsync-commander-sources</a>.</p>
   </div>
 </section>
 
@@ -261,12 +381,12 @@
       <div>
         <h3>macOS et Linux en une seule commande</h3>
         <p>Télécharge la dernière version, vérifie sa somme de contrôle et l’installe pour votre utilisateur. Sur Ubuntu 24.04 et Mint 22 (où il n’y a pas de paquets PySide6), elle est installée depuis le tar.gz avec son propre environnement Python&nbsp;; l’app signale ensuite les nouvelles versions et ouvre la page de la version, ou relancez la commande (il n’y a pas de mises à jour via apt sur ces systèmes).</p>
-        <div class="cmd"><button type="button" data-copied="Copié">Copier</button><pre>curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh</pre></div>
+        <div class="cmd"><button type="button" data-copied="Copié">Copier</button><pre tabindex="0">curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh</pre></div>
       </div>
       <div>
         <h3>Debian 13+, Ubuntu 25.04+, KDE neon&nbsp;: dépôt apt</h3>
         <p>Étapes manuelles, seulement pour les systèmes qui fournissent PySide6 (pas Ubuntu 24.04 ni Mint 22&nbsp;: utilisez la commande en une ligne ci-dessus). Les mises à jour arrivent ensuite avec les mises à jour habituelles du système (Discover, <code>apt upgrade</code>).</p>
-        <div class="cmd"><button type="button" data-copied="Copié">Copier</button><pre>sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
+        <div class="cmd"><button type="button" data-copied="Copié">Copier</button><pre tabindex="0">sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
 gpg --show-keys /usr/share/keyrings/rsync-commander.gpg
 sudo curl -fsSLo /etc/apt/sources.list.d/rsync-commander.sources https://lacike007.github.io/rsync-commander/rsync-commander.sources
 sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
@@ -310,14 +430,15 @@ sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
 </footer>
 
 <nav class="keybar" aria-label="Sections de la page">
-  <a href="#ai"><b>1</b><span>IA</span></a>
-  <a href="#features"><b>2</b><span>Fonctions</span></a>
-  <a href="#screens"><b>3</b><span>Captures</span></a>
-  <a href="#download"><b>4</b><span>Télécharger</span></a>
-  <a href="#install"><b>5</b><span>Installer</span></a>
-  <a href="#docs"><b>6</b><span>Aide</span></a>
-  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>7</b><span>Versions</span></a>
-  <a href="#lang"><b>8</b><span>Langue</span></a>
+  <a href="#why"><b>1</b><span>Atouts</span></a>
+  <a href="#ai"><b>2</b><span>IA</span></a>
+  <a href="#features"><b>3</b><span>Fonctions</span></a>
+  <a href="#screens"><b>4</b><span>Captures</span></a>
+  <a href="#download"><b>5</b><span>Télécharger</span></a>
+  <a href="#install"><b>6</b><span>Installer</span></a>
+  <a href="#docs"><b>7</b><span>Aide</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>8</b><span>Versions</span></a>
+  <a href="#lang"><b>9</b><span>Langue</span></a>
   <a href="https://github.com/Lacike007/rsync-commander"><b>10</b><span>GitHub</span></a>
 </nav>
 
