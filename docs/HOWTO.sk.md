@@ -20,7 +20,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Obľúbené priečinky](#obľúbené-priečinky)
 - [Otvoriť súbor alebo si pozrieť náhľad](#otvoriť-súbor-alebo-si-pozrieť-náhľad)
 - [Pozrieť si údaje o videu alebo veľkosť priečinka](#pozrieť-si-údaje-o-videu-alebo-veľkosť-priečinka)
-- [Odstrániť z filmu zvukové stopy či titulky, alebo uložiť titulky zvlášť](#odstrániť-z-filmu-zvukové-stopy-či-titulky-alebo-uložiť-titulky-zvlášť)
+- [Odstrániť z videa zvukové stopy či titulky, alebo uložiť titulky zvlášť](#odstrániť-z-videa-zvukové-stopy-či-titulky-alebo-uložiť-titulky-zvlášť)
 - [Upraviť súbor v editore](#upraviť-súbor-v-editore)
 - [Nový priečinok, premenovanie, mazanie](#nový-priečinok-premenovanie-mazanie)
 - [Porovnať dva priečinky a preniesť len rozdiely](#porovnať-dva-priečinky-a-preniesť-len-rozdiely)
@@ -499,20 +499,20 @@ Na Macu okno počas otvorenia sleduje výber: pohybujte sa šípkami a ukáže �
 namiesto Quick Look pri položkách, ktoré Quick Look nezobrazí (priečinky, súbory MKV, súbory neznámeho typu). Na
 Linuxe a Windowse ukáže náhľad takých položiek tie isté riadky.
 
-## Odstrániť z filmu zvukové stopy či titulky, alebo uložiť titulky zvlášť
+## Odstrániť z videa zvukové stopy či titulky, alebo uložiť titulky zvlášť
 
-Film stiahnutý ako MKV často nesie päť dabingov a dvadsať jazykov titulkov. Označte film (jeden súbor; MKV, MKA,
+Video stiahnuté ako MKV často nesie päť dabingov a dvadsať jazykov titulkov. Označte video (jeden súbor; MKV, MKA,
 MKS alebo WebM) → pravé tlačidlo → **Rýchle akcie → Zvukové stopy a titulky…**.
 
 1. Okno vypíše všetky stopy: typ, jazyk, kodek, názov a príznaky *predvolená* a *vynútená*. Video ostáva vždy.
 2. Odškrtnite dabingy a titulky, ktoré nechcete. V stĺpci *Predvolená* vyberte zvuk a titulky, s ktorými má
    prehrávač začať (titulky môžu byť aj bez predvolených).
-3. **Uložiť upravený súbor** vytvorí vedľa filmu nový súbor „názov (upravené).mkv“. Originál sa nikdy nezmení ani
+3. **Uložiť upravený súbor** vytvorí vedľa videa nový súbor „názov (upravené).mkv“. Originál sa nikdy nezmení ani
    neprepíše; ak je meno obsadené, nový súbor je „(upravené 2)“ a tak ďalej. Stopy sa kopírujú, neprekódujú, takže je to
    rýchle a nič sa nestratí. Práca beží v okne **Prenosy** (na všetkých systémoch): riadok s pruhom priebehu, **Stop**
    ju zruší a nedokončený súbor zmaže, hlavné okno ostáva použiteľné. Ak medzitým appku ukončíte alebo skúsite
    vysunúť disk, appka na ňu počká (pri ukončení sa najprv opýta).
-4. **Uložiť titulky zvlášť** namiesto toho vytiahne zaškrtnuté titulky do súborov vedľa filmu – „názov.cs.srt“,
+4. **Uložiť titulky zvlášť** namiesto toho vytiahne zaškrtnuté titulky do súborov vedľa videa – „názov.cs.srt“,
    „názov.en.srt“, „názov.cs.forced.srt“; obrázkové titulky sú „.sup“, štýlované „.ass“. Existujúci súbor sa nikdy
    neprepíše („názov.cs.2.srt“).
 
@@ -521,18 +521,18 @@ ponúkne inštaláciu: macOS `brew install mkvtoolnix` (tlačidlo otvorí Termin
 Windows `winget install -e --id MoritzBunkus.MKVToolNix` (appka hľadá aj v `%ProgramFiles%\MKVToolNix`). **Pomocník →
 Pomocné nástroje…** ukáže, či je nainštalovaný.
 
-**Viac filmov naraz.** Označte viac súborov MKV, MKA, MKS alebo WebM (nič iné v označení) → pravé tlačidlo →
+**Viac videí naraz.** Označte viac súborov MKV, MKA, MKS alebo WebM (nič iné v označení) → pravé tlačidlo →
 **Rýchle akcie → Zvukové stopy a titulky (n)…**.
 
-1. Okno prečíta stopy všetkých filmov a vypíše **nájdené jazyky** zvuku a titulkov, každý s počtom filmov, ktoré ho
-   majú („en (4 z 5 filmov)“). Zaškrtnite jazyky, ktoré sa majú ponechať.
+1. Okno prečíta stopy všetkých videí a vypíše **nájdené jazyky** zvuku a titulkov, každý s počtom videí, ktoré ho
+   majú („en (4 z 5 videí)“). Zaškrtnite jazyky, ktoré sa majú ponechať.
 2. Vyberte **predvolený jazyk zvuku** (alebo „podľa súboru“) a rozhodnite, či **ponechať video** a či **uložiť titulky
    aj zvlášť**.
-3. Náhľad pod voľbami povie, koľko filmov sa spracuje. Film, z ktorého by neostala **žiadna zvuková stopa**, sa
-   preskočí (rovnako film, na ktorom by sa nič nezmenilo); riadok v Prenosoch vypíše, ktoré a prečo.
-4. **Spustiť** spracuje filmy jeden po druhom v jednom riadku **Prenosov** („Film 2/5: názov – 40 %“). Každý film
-   dostane vlastný „názov (upravené).mkv“, presne ako pri jednom filme. **Stop** ukončí aktuálny film (jeho nedokončený
-   súbor sa zmaže) aj zvyšné; už hotové filmy ostanú. Film, ktorý zlyhá, ostatné nezastaví.
+3. Náhľad pod voľbami povie, koľko videí sa spracuje. Video, z ktorého by neostala **žiadna zvuková stopa**, sa
+   preskočí (rovnako video, na ktorom by sa nič nezmenilo); riadok v Prenosoch vypíše, ktoré a prečo.
+4. **Spustiť** spracuje videá jedno po druhom v jednom riadku **Prenosov** („Video 2/5: názov – 40 %“). Každé video
+   dostane vlastný „názov (upravené).mkv“, presne ako pri jednom videu. **Stop** ukončí aktuálne video (jeho nedokončený
+   súbor sa zmaže) aj zvyšné; už hotové videá ostanú. Video, ktoré zlyhá, ostatné nezastaví.
 
 V termináli to isté robí `rscc mkv info|keep|subs` (pozri [Terminál a skripty](#terminal-a-skripty-rscc)), v `rscc ui` F9 → *Zvukové stopy a titulky…*.
 
@@ -1059,7 +1059,7 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
 Na počítači, ktorý zdieľate s inými ľuďmi, by program iného používateľa mohol obsadiť port Ollamy (`127.0.0.1:11434`) a dostať text, ktorý prekladáte. Na takom počítači najprv spustite vlastnú Ollamu a nechajte ju bežať.
 
 - **Formáty:** srt, vtt (čísla a časy ostanú), txt, md, docx, odt, epub (formátovanie ostane) a tri nižšie.
-- **Titulky z filmu (mkv, webm):** **Preložiť…** na filme ukáže jeho stopy s titulkami a vy vyberiete jednu (predvolene prvá textová stopa v zdrojovom jazyku, inak prvá textová). Preložiť sa dajú textové stopy (SRT, ASS/SSA, WebVTT); obrazové titulky (PGS, VobSub) sú v zozname sivé s dôvodom „obrazové titulky sa nedajú preložiť“. Film sa len číta: stopa sa vyberie do súkromného priečinka prekladu. Výsledok vznikne vedľa filmu ako `Film.sk.srt` (`.vtt` pri WebVTT), pod týmto menom ho prehrávače ako VLC, mpv, Plex či Jellyfin načítajú samy; čiastočný výsledok je `Film (sk, čiastočný).srt`, ten sa schválne nenačíta. ASS/SSA sa prevedie na SRT: text a časy ostanú, štýly, polohy a efekty sa zahodia (upozorní na to poznámka). Treba MKVToolNix (`mkvmerge`, `mkvextract`); keď chýba, appka ponúkne doplnenie ako pri ostatných nástrojoch na filmy. Stop a pokračovanie fungujú pre každú stopu zvlášť (`rscc translate Film.mkv --tracks` ich vypíše, `--track N` vyberie jednu). Titulky z mp4/m4v sa nepodporujú.
+- **Titulky z videa (mkv, webm):** **Preložiť…** na videu ukáže jeho stopy s titulkami a vy vyberiete jednu (predvolene prvá textová stopa v zdrojovom jazyku, inak prvá textová). Preložiť sa dajú textové stopy (SRT, ASS/SSA, WebVTT); obrazové titulky (PGS, VobSub) sú v zozname sivé s dôvodom „obrazové titulky sa nedajú preložiť“. Video sa len číta: stopa sa vyberie do súkromného priečinka prekladu. Výsledok vznikne vedľa videa ako `Video.sk.srt` (`.vtt` pri WebVTT), pod týmto menom ho prehrávače ako VLC, mpv, Plex či Jellyfin načítajú samy; čiastočný výsledok je `Video (sk, čiastočný).srt`, ten sa schválne nenačíta. ASS/SSA sa prevedie na SRT: text a časy ostanú, štýly, polohy a efekty sa zahodia (upozorní na to poznámka). Treba MKVToolNix (`mkvmerge`, `mkvextract`); keď chýba, appka ponúkne doplnenie ako pri ostatných nástrojoch na videá. Stop a pokračovanie fungujú pre každú stopu zvlášť (`rscc translate Video.mkv --tracks` ich vypíše, `--track N` vyberie jednu). Titulky z mp4/m4v sa nepodporujú.
 - **PDF a obrázky (png, jpg, tif, heic):** preloží sa text dokumentu a výsledok je textový súbor vedľa originálu, `meno (sk).txt` (nikdy nie preložené PDF); strany oddeľujú riadky `--- 2 ---`. Ak je v PDF textová vrstva, použije sa; skeny a obrázky prejdú rozpoznávaním textu systému (Vision v macOS, tesseract alebo Windows OCR inde). Limity: 500 strán, 200 MB na PDF, 100 MB na obrázok, 8 MB textu, 30 minút rozpoznávania; PDF zamknuté heslom treba najprv odomknúť. Samotné `rscc` číta textovú vrstvu cez pypdf alebo pdftotext a skeny cez tesseract.
 - **Výsledok:** nový súbor vedľa originálu, `meno (sk).prípona`; originál sa nikdy neprepíše a obsadené meno dostane číslo.
 - **Inštalácia Ollamy:** keď chýba, **Nastavenia → AI → Preklad**, **Pomocné nástroje** aj **Funkcie a doplnky** ponúknu **Nainštalovať Ollamu…**. Kým nepotvrdíte ukázaný príkaz, nič sa nedeje: na macOS `brew install ollama` v Termináli (bez Homebrew sa otvorí stránka na stiahnutie), vo Windowse `winget install -e --id Ollama.Ollama` (bez wingetu sa otvorí stránka), na Linuxe balík distribúcie cez apt, ak existuje. Inak okno ukáže oficiálny príkaz `curl -fsSL https://ollama.com/install.sh | sh` na skopírovanie: vypýta si heslo správcu a nainštaluje systémovú službu, preto ho appka sama nikdy nespúšťa. Po inštalácii sa vráťte do okna alebo kliknite **Skontrolovať znova**.
@@ -1144,7 +1144,7 @@ klávesmi; riadok `..` navrchu z archívu vyjde.
 
 ## Funkcie a doplnky
 
-Appka toho vie veľa a nemusíte používať všetko. **Pomocník → Funkcie a doplnky…** (na Macu aj v menu appky, v menu ikony v lište, ako tlačidlo v **Pomocných nástrojoch** a na poslednej karte tipov na začiatok) otvorí jedno okno s funkciami **zoradenými podľa toho, čo chcete robiť**: prepis reči na text, preklad súborov, nástroje PDF, filmy a titulky, dokumenty do PDF, archívy, posielanie do TV, rozpoznanie textu, fotky HEIC, USB kľúče a disky (Linux), sieťové disky a heslá (Linux) a asistent AI. Skupiny, ktoré na vašom systéme neexistujú (napr. fotky HEIC na Macu), sa nezobrazia.
+Appka toho vie veľa a nemusíte používať všetko. **Pomocník → Funkcie a doplnky…** (na Macu aj v menu appky, v menu ikony v lište, ako tlačidlo v **Pomocných nástrojoch** a na poslednej karte tipov na začiatok) otvorí jedno okno s funkciami **zoradenými podľa toho, čo chcete robiť**: prepis reči na text, preklad súborov, nástroje PDF, videá a titulky, dokumenty do PDF, archívy, posielanie do TV, rozpoznanie textu, fotky HEIC, USB kľúče a disky (Linux), sieťové disky a heslá (Linux) a asistent AI. Skupiny, ktoré na vašom systéme neexistujú (napr. fotky HEIC na Macu), sa nezobrazia.
 
 Každá skupina ukáže jednou vetou, čo vám dá, či je **pripravená**, alebo čo **chýba**, približnú veľkosť sťahovania tam, kde ju poznáme, a programy mimo appky, ktoré používa, s licenciou tam, kde ju projekt uvádza (žiadny nie je súčasťou appky). Potom:
 
@@ -1277,7 +1277,7 @@ Systém sa môže opýtať na povolenie prichádzajúcich spojení (Mac: pre Pyt
 
 ### Čo robí „Previesť pre TV“ pri Chromecaste
 
-Chromecast prehrá oveľa menej než DLNA televízor, preto aplikácia prevedie to, čo neprehrá. Prevedený obraz je vždy **H.264 High, 8-bit, najviac 1920×1080** (menšie videá sa nezväčšujú, 4K filmy sa zmenšia; nad 60 snímok za sekundu sa frekvencia obmedzí, pri 4K zdroji na 30) so zvukom **AAC stereo**; vyžaduje ffmpeg. 4K HDR film (HDR10, Dolby Vision, HLG) sa zmení na bežný SDR obraz (BT.709). Modely Chromecastu, o ktorých vieme, že zvládnu 4K (Ultra, Google TV), môžu dostať súbor H.264/HEVC v MP4 bez zmeny, ale prevedené súbory sú vždy bezpečné 1080p a neznámy model sa berie ako obyčajný Chromecast. Aplikácia najprv zmeria rýchlosť; ak by prevod bol pomalší než prehrávanie, zvolí rýchlejšie nastavenie (na Macu aj hardvérový kodér) a povie to v stavovom riadku. Ak ffmpegu chýba filter `zscale`, môžu byť farby HDR filmov o niečo menej presné (stavový riadok to povie). Posiela sa prvá zvuková stopa; titulky sa do obrazu nevypaľujú.
+Chromecast prehrá oveľa menej než DLNA televízor, preto aplikácia prevedie to, čo neprehrá. Prevedený obraz je vždy **H.264 High, 8-bit, najviac 1920×1080** (menšie videá sa nezväčšujú, 4K videá sa zmenšia; nad 60 snímok za sekundu sa frekvencia obmedzí, pri 4K zdroji na 30) so zvukom **AAC stereo**; vyžaduje ffmpeg. 4K HDR video (HDR10, Dolby Vision, HLG) sa zmení na bežný SDR obraz (BT.709). Modely Chromecastu, o ktorých vieme, že zvládnu 4K (Ultra, Google TV), môžu dostať súbor H.264/HEVC v MP4 bez zmeny, ale prevedené súbory sú vždy bezpečné 1080p a neznámy model sa berie ako obyčajný Chromecast. Aplikácia najprv zmeria rýchlosť; ak by prevod bol pomalší než prehrávanie, zvolí rýchlejšie nastavenie (na Macu aj hardvérový kodér) a povie to v stavovom riadku. Ak ffmpegu chýba filter `zscale`, môžu byť farby HDR videí o niečo menej presné (stavový riadok to povie). Posiela sa prvá zvuková stopa; titulky sa do obrazu nevypaľujú.
 
 Ak zariadenie súbor odmietne, okno ukáže „Zariadenie súbor odmietlo“, čo sa skúšalo a čo robiť. Textový log každého posielania (zariadenie, názov súboru, rozhodnutie s argumentmi ffmpegu, zmeny stavu, chyby; nikdy adresy s tokenom) sa ukladá, jeden súbor na posielanie, ostáva posledných 20:
 
@@ -1480,7 +1480,7 @@ rscc copy srvA:/data srvB:/zaloha            # zo servera na iný server (priamo
   Linux: treba UDisks2; Windows: potvrdenie správcu (UAC), zrušiť sa dá aj po ňom (bežiace vymazanie sa zastaví, zariadenie je potom čiastočne vymazané); macOS: v okne appky.
 - `rscc label-device [ZVÄZOK MENO]` (alebo `ZVÄZOK --name MENO`) premenuje zväzok USB kľúča, pamäťovej karty alebo externého USB disku (v appke menu **Nástroje → Premenovať USB kľúč, kartu alebo externý disk…**). Mení sa len meno: žiadne formátovanie, žiadne zmeny oddielov, súbory ostanú nedotknuté. Bez argumentu vypíše zväzky, ktoré sa dajú premenovať (rovnaké zariadenia ako pri vymazaní: USB, SD, externé disky; nikdy interné ani systémové); zväzky len na čítanie, zamknuté, so súborovým systémom, ktorý sa tu premenovať nedá (napríklad NTFS na macOS), alebo nepripojené na macOS vypíše s dôvodom. `ZVÄZOK` je id (`sdb1`, `E:`, `disk4s1`), cesta (`/dev/sdb1`), písmeno jednotky alebo meno zväzku, ak je jednoznačné. Pravidlá mena: FAT ho zmení na veľké písmená a dovolí najviac 11 znakov bez diakritiky; exFAT 11 znakov (na macOS 11 bajtov); NTFS 32; ext2/3/4 16 bajtov; btrfs 255 bajtov; XFS 12 bajtov bez medzier; APFS a macOS Extended do 255 bajtov bez `/`, `:` a bodky na začiatku; meno nikdy nezačína znakom `-`. Pred premenovaním znova overí, že zariadenie a zväzok sú tie isté ako v zozname. Linux: cez UDisks2 (bez sudo); zväzky FAT, exFAT, NTFS a XFS sa pripojené premenovať nedajú, preto sa zväzok na chvíľu odpojí a znova pripojí (prípojný bod sa zmení podľa nového mena, napr. `/media/vy/STARE` na `/media/vy/NOVE`, a panely v ňom ho nasledujú); ak zväzok niečo používa, premenovanie sa odmietne a nič sa nezmení; ext2/3/4 a btrfs sa premenúvajú pripojené. Ak chýba nástroj, vypíše balík (`dosfstools`, `exfatprogs`, `ntfs-3g`). Windows: písmeno jednotky ostáva; ak Windows žiada práva správcu, spustite program ako správca. Ak macOS pre zväzok žiada práva správcu, premenujte ho v Diskovej utilite.
 - `rscc pdf info|split|pages|rotate|compress|lock|unlock SÚBOR...` robí [nástroje PDF](#nastroje-pdf) z terminálu (aj F9 → *PDF…* v `rscc ui`). Výsledok je vždy nový súbor vedľa originálu, jedna cesta na riadok; viac súborov sa spracuje postupne a kód je 1, ak niektorý zlyhal. `info` ukáže strany, či je súbor zamknutý a veľkosť; `split` vytvorí priečinok `názov – strany` (nad 200 strán alebo pri tesnom mieste na disku sa pýta, v skripte pridajte `--yes`); `pages --pages 1-3,7`; `rotate --angle 90|180|270 [--pages 2,4-6]`; `compress [--quality small|medium|print]` (treba Ghostscript; keď by výsledok nebol menší, nevznikne nič a kód je 1); `lock` a `unlock`. **Heslo sa ako argument nikdy neprijme** (`--password`, `-p` sa odmietnu s kódom 3, lebo by ho v `ps` videl každý používateľ): `lock` sa pýta dvakrát na výzvu bez ozveny, `unlock` raz, alebo ho dajte na prvý riadok štandardného vstupu s `--password-stdin` (`rscc pdf lock --password-stdin sprava.pdf < heslo.txt`). `--json` vypíše jeden objekt JSON s výsledkom každého súboru.
-- `rscc mkv info|keep|subs SÚBOR...` upravuje zvukové stopy a titulky súborov MKV, MKA, MKS a WebM (treba MKVToolNix; aj F9 → *Zvukové stopy a titulky…* v `rscc ui`). `info` vypíše stopy (číslo, typ, jazyk, kodek, názov, predvolená, vynútená; `--json` celý zoznam). `keep --audio sk,en --subs cs,en` vytvorí **nový** súbor `film (upravené).mkv` vedľa filmu len so zvukom a titulkami v týchto jazykoch (funguje aj `all` a `none`; video ostáva vždy; berú sa 2- aj 3-písmenové kódy); `keep --tracks 0,1,4` vyberie presné čísla stôp a `--default 1,4` predvolené stopy. Jazyk, ktorý v súbore nie je, je chyba, takže sa nikdy ticho nezahodia všetky stopy. `subs [--lang cs,en | --tracks 3,4]` uloží titulky vedľa filmu (`film.cs.srt`). Originál sa nikdy neprepíše, Ctrl+C zastaví mkvmerge a nedokončený súbor zmaže.
+- `rscc mkv info|keep|subs SÚBOR...` upravuje zvukové stopy a titulky súborov MKV, MKA, MKS a WebM (treba MKVToolNix; aj F9 → *Zvukové stopy a titulky…* v `rscc ui`). `info` vypíše stopy (číslo, typ, jazyk, kodek, názov, predvolená, vynútená; `--json` celý zoznam). `keep --audio sk,en --subs cs,en` vytvorí **nový** súbor `video (upravené).mkv` vedľa videa len so zvukom a titulkami v týchto jazykoch (funguje aj `all` a `none`; video ostáva vždy; berú sa 2- aj 3-písmenové kódy); `keep --tracks 0,1,4` vyberie presné čísla stôp a `--default 1,4` predvolené stopy. Jazyk, ktorý v súbore nie je, je chyba, takže sa nikdy ticho nezahodia všetky stopy. `subs [--lang cs,en | --tracks 3,4]` uloží titulky vedľa videa (`video.cs.srt`). Originál sa nikdy neprepíše, Ctrl+C zastaví mkvmerge a nedokončený súbor zmaže.
 - Cesty: miestna, `server:/cesta` alebo `user@server:/cesta` a **`+meno`** pre obľúbenú položku z appky
   (`rscc fav` ich vypíše; funguje aj `+meno/podpriečinok`). Pridať a odobrať:
   `rscc fav add server:/srv/zalohy --name zalohy`, `rscc fav remove zalohy`, v paneloch F9 → Pridať do obľúbených

@@ -278,7 +278,7 @@ saves a new file \fIname (upravené).mkv\fR with only the chosen tracks: \fB\-\-
 (2- or 3-letter codes, \fBall\fR or \fBnone\fR; the default is all; video always stays) or exactly \fB\-\-tracks\fR \fIID,...\fR; \fB\-\-default\fR \fIID,...\fR
 sets the default tracks. A language or track that is not in the file is an error, and so is a choice that keeps everything.
 .B subs
-saves the subtitles next to the film: \fB\-\-lang\fR \fILANG,...\fR or \fB\-\-tracks\fR \fIID,...\fR (default all).
+saves the subtitles next to the video: \fB\-\-lang\fR \fILANG,...\fR or \fB\-\-tracks\fR \fIID,...\fR (default all).
 .TP
 .B transcribe
 .RI [ OPTIONS ] " FILE" ...
@@ -297,7 +297,7 @@ The text of the audio is treated as untrusted: control characters are removed, l
 Used by the macOS app: reads JSON lines from standard input (\fBmodels\fR, \fBsaved\fR, \fBstart\fR, \fBpartial\fR, \fBstop\fR, \fBquit\fR) and writes JSON-line events (\fBsegment\fR, \fBprogress\fR, \fBfinished\fR, \fBfailed\fR, ...). Not meant for manual use.
 .TP
 .BI "translate \-\-to " "LANGUAGE FILE..."
-Translates srt, vtt, txt, md, docx, odt and epub files, text subtitle tracks of MKV films (\fB\-\-tracks\fR lists them, \fB\-\-track\fR \fIN\fR picks one) and the text of PDFs and images offline through Ollama on this computer (always 127.0.0.1; models running in
+Translates srt, vtt, txt, md, docx, odt and epub files, text subtitle tracks of MKV videos (\fB\-\-tracks\fR lists them, \fB\-\-track\fR \fIN\fR picks one) and the text of PDFs and images offline through Ollama on this computer (always 127.0.0.1; models running in
 the cloud are refused, so the text never leaves the computer). Options: \fB\-\-from\fR \fILANGUAGE\fR (default: detected),
 \fB\-\-tone\fR \fBformal\fR|\fBinformal\fR, \fB\-\-model\fR \fINAME\fR, \fB\-\-glossary\fR \fIFILE\fR
 (UTF\-8, one entry per line \(lqsource = target\(rq or two tab\-separated columns, or a .csv file; # starts a comment, at most 200 entries of at most 100 characters per side; only the terms
@@ -766,14 +766,14 @@ rscc rm \-\-overwrite /media/karta/DCIM/zmluva.pdf
 .RE
 .PP
 Take pages 1\-3 and 7 out of a PDF, lock the result (the password is typed twice, nothing on the command line), and save only the Slovak and
-English audio and the Czech subtitles of a film as a new file:
+English audio and the Czech subtitles of a video as a new file:
 .PP
 .RS
 .nf
 rscc pdf pages \-\-pages 1\-3,7 contract.pdf
 rscc pdf lock "contract (pages 1\-3,7).pdf"
-rscc mkv info film.mkv
-rscc mkv keep \-\-audio sk,en \-\-subs cs film.mkv
+rscc mkv info video.mkv
+rscc mkv keep \-\-audio sk,en \-\-subs cs video.mkv
 .fi
 .RE
 .SH SECURITY

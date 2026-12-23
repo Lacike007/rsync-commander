@@ -7754,7 +7754,7 @@ if os.name == "posix":
     _bd = rc.MkvBatchDialog(window, _films, _quick)
     _bd.show()
     check(wait(lambda: _bd.films and len(_bd.films) == 3 and _bd.audio_boxes), "MKV dávka: stopy všetkých filmov sa načítali")
-    check(set(_bd.audio_boxes) == {"sk", "en", "de"} and _bd.audio_boxes["sk"].text() == rc.T("%s (%d z %d filmov)") % ("sk", 2, 3),
+    check(set(_bd.audio_boxes) == {"sk", "en", "de"} and _bd.audio_boxes["sk"].text() == rc.T("%s (%d z %d videí)") % ("sk", 2, 3),
           f"MKV dávka: jazyky zvuku zo zjednotenia s počtami ({[b.text() for b in _bd.audio_boxes.values()]})")
     check(_bd.go_button.isEnabled() and len(_bd.files) == 3, "MKV dávka: všetko ponechané → nič sa nepreskakuje (zmena sa nerobí len pre filmy bez odstránenia)")
     _bd.audio_boxes["de"].setChecked(False)
@@ -7769,7 +7769,7 @@ if os.name == "posix":
     _batch_done: list = []
 
     def _batch_work(report, cancel):
-        return rc.batch_result(rc.rsc_mkv.run_batch(_quick, _quick, _films, _opts, lambda p, label: report(p, rc.T("Film %s – %d %%") % (label, p)), cancel))
+        return rc.batch_result(rc.rsc_mkv.run_batch(_quick, _quick, _films, _opts, lambda p, label: report(p, rc.T("Video %s – %d %%") % (label, p)), cancel))
     _t4 = rc.start_media_task(window, "dávka", _batch_work, lambda t, r: _batch_done.append(r), str(_fdir))
     check(wait(lambda: not _t4.active), "MKV dávka: dobehla")
     check(_t4.state == "succeeded" and _batch_done[0]["done"] == 2 and _batch_done[0]["skipped"] == 1 and "c silent.mkv" in _t4.status_text()
@@ -7779,7 +7779,7 @@ if os.name == "posix":
     _batch_slow: list = []
 
     def _slow_work(report, cancel):
-        return rc.batch_result(rc.rsc_mkv.run_batch(_slow, _slow, _films, {**_opts, "audio": {"sk"}}, lambda p, label: report(p, rc.T("Film %s – %d %%") % (label, p)), cancel))
+        return rc.batch_result(rc.rsc_mkv.run_batch(_slow, _slow, _films, {**_opts, "audio": {"sk"}}, lambda p, label: report(p, rc.T("Video %s – %d %%") % (label, p)), cancel))
     _t5 = rc.start_media_task(window, "dávka 2", _slow_work, lambda t, r: _batch_slow.append(r), str(_fdir))
     check(wait(lambda: "1/3" in _t5.status_text()), f"MKV dávka: riadok ukazuje „Film n/m“ ({_t5.status_text()!r})")
     window.transfers_window._stop_shred(_t5)

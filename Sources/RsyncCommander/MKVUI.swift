@@ -189,7 +189,7 @@ final class MKVController: NSObject {
         let name = (path as NSString).lastPathComponent
         let title = label(L("Zvukové stopy a titulky"), bold: true)
         let file = label(name, secondary: true)
-        let hint = NSTextField(wrappingLabelWithString: L("Zaškrtnuté stopy ostanú v novom súbore „(upravené)“ vedľa originálu; originál sa nemení. „Uložiť titulky zvlášť“ vytiahne zaškrtnuté titulky do súborov vedľa filmu (film.cs.srt)."))
+        let hint = NSTextField(wrappingLabelWithString: L("Zaškrtnuté stopy ostanú v novom súbore „(upravené)“ vedľa originálu; originál sa nemení. „Uložiť titulky zvlášť“ vytiahne zaškrtnuté titulky do súborov vedľa videa (video.cs.srt)."))
         hint.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         hint.textColor = .secondaryLabelColor
         hint.preferredMaxLayoutWidth = 640
@@ -465,7 +465,7 @@ final class MKVBatchController: NSObject {
             heading.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
             views.append(heading)
             for item in items {
-                let box = NSButton(checkboxWithTitle: L("\(languageTitle(item.language)) (\(item.films) z \(ordered.count) filmov)"), target: self, action: #selector(optionChanged))
+                let box = NSButton(checkboxWithTitle: L("\(languageTitle(item.language)) (\(item.films) z \(ordered.count) videí)"), target: self, action: #selector(optionChanged))
                 box.state = .on
                 views.append(box)
                 boxes.append((item.language, box))
@@ -493,9 +493,9 @@ final class MKVBatchController: NSObject {
         extractBox.target = self
         extractBox.action = #selector(optionChanged)
 
-        let title = NSTextField(labelWithString: L("Zvukové stopy a titulky – viac filmov"))
+        let title = NSTextField(labelWithString: L("Zvukové stopy a titulky – viac videí"))
         title.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
-        let hint = NSTextField(wrappingLabelWithString: L("Výber platí pre všetky filmy. Originály sa nezmenia, nové súbory „(upravené)“ vzniknú vedľa nich. Film, z ktorého by neostala žiadna zvuková stopa, sa preskočí. Filmy sa spracúvajú jeden po druhom, priebeh je v okne Prenosy."))
+        let hint = NSTextField(wrappingLabelWithString: L("Výber platí pre všetky videá. Originály sa nezmenia, nové súbory „(upravené)“ vzniknú vedľa nich. Video, z ktorého by neostala žiadna zvuková stopa, sa preskočí. Videá sa spracúvajú jedno po druhom, priebeh je v okne Prenosy."))
         hint.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         hint.textColor = .secondaryLabelColor
         hint.preferredMaxLayoutWidth = 460
@@ -567,7 +567,7 @@ final class MKVBatchController: NSObject {
     private func refresh() {
         let all = plans()
         let skipped = all.filter { $0.plan.skip != nil }
-        var text = L("Spracuje sa \(all.count - skipped.count) filmov, preskočí sa \(skipped.count).")
+        var text = L("Spracuje sa \(all.count - skipped.count) videí, preskočí sa \(skipped.count).")
         if !skipped.isEmpty {
             text += "\n" + skipped.prefix(6).map { "\(($0.path as NSString).lastPathComponent): \($0.plan.skip ?? "")" }.joined(separator: "\n")
             if skipped.count > 6 { text += "\n…" }
@@ -593,7 +593,7 @@ final class MKVBatchController: NSObject {
         let options = options()
         let files = paths.filter { films[$0] != nil }
         closeSheet()
-        let task = ShredTask(title: L("Ukladám upravené filmy (\(files.count))"), total: 100)
+        let task = ShredTask(title: L("Ukladám upravené videá (\(files.count))"), total: 100)
         task.isMedia = true
         task.paths = files
         task.note = L("Pripravujem…")
@@ -609,7 +609,7 @@ final class MKVBatchController: NSObject {
                 DispatchQueue.main.async {
                     guard task.isActive, !task.isCancelled else { return }
                     task.done = Int64(percent)
-                    task.note = L("Film \(label) – \(percent) %")
+                    task.note = L("Video \(label) – \(percent) %")
                     NotificationCenter.default.post(name: ShredTasks.changed, object: task)
                 }
             })
@@ -617,7 +617,7 @@ final class MKVBatchController: NSObject {
                 let doneCount = result.count(.done), skipped = result.count(.skipped), failed = result.count(.failed)
                 if result.cancelled {
                     task.state = .cancelled
-                    task.resultText = L("Zrušené – hotových filmov: \(doneCount)")
+                    task.resultText = L("Zrušené – hotových videí: \(doneCount)")
                 } else {
                     task.done = 100
                     task.resultText = L("Hotovo: \(doneCount) · preskočené: \(skipped) · zlyhalo: \(failed)")

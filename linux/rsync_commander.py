@@ -2386,8 +2386,8 @@ EN = {
     "Úprava MKV ešte beží": "An MKV edit is still running",
     "Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže.": "If you quit the app now, the edit is cancelled and the partial file is deleted.",
     "Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "The ticked tracks are kept in a new file next to the original; the original stays.",
-    "%s (%d z %d filmov)": "%s (%d of %d films)",
-    "Film %s – %d %%": "Film %s – %d %",
+    "%s (%d z %d videí)": "%s (%d of %d videos)",
+    "Video %s – %d %%": "Video %s – %d %%",
     "Hotovo: %d · preskočené: %d · zlyhalo: %d": "Done: %d · skipped: %d · failed: %d",
     "Načítavam stopy… %d/%d": "Loading tracks… %d/%d",
     "Nečitateľné súbory (%d): %s": "Unreadable files (%d): %s",
@@ -2399,15 +2399,15 @@ EN = {
         "If you quit now, the work in progress is interrupted: some files stay unprocessed and an incomplete result may be left behind.",
     "Rýchla akcia: %s": "Quick action: %s",
     "Predvolený jazyk zvuku:": "Default audio language:",
-    "Spracuje sa %d filmov, preskočí sa %d.": "%d films will be processed, %d skipped.",
+    "Spracuje sa %d videí, preskočí sa %d.": "%d videos will be processed, %d skipped.",
     "Titulky – ponechať jazyky": "Subtitles – languages to keep",
-    "Ukladám upravené filmy (%d)": "Saving edited films (%d)",
+    "Ukladám upravené videá (%d)": "Saving edited videos (%d)",
     "Uložiť titulky aj zvlášť": "Also save subtitles separately",
-    "Výber platí pre všetky filmy. Originály sa nezmenia, nové súbory „(upravené)“ vzniknú vedľa nich. Film, z ktorého by neostala žiadna zvuková stopa, sa preskočí. Filmy sa spracúvajú jeden po druhom, priebeh je v okne Prenosy.": "The choice applies to all films. The originals are not changed; the new “(upravené)” files are created next to them. A film that would be left with no audio track is skipped. Films are processed one after another; progress is in the Transfers window.",
-    "Zrušené – hotových filmov: %d": "Cancelled – films finished: %d",
+    "Výber platí pre všetky videá. Originály sa nezmenia, nové súbory „(upravené)“ vzniknú vedľa nich. Video, z ktorého by neostala žiadna zvuková stopa, sa preskočí. Videá sa spracúvajú jedno po druhom, priebeh je v okne Prenosy.": "The choice applies to all videos. The originals are not changed; the new “(upravené)” files are created next to them. A video that would be left with no audio track is skipped. Videos are processed one after another; progress is in the Transfers window.",
+    "Zrušené – hotových videí: %d": "Cancelled – videos finished: %d",
     "Zvuk – ponechať jazyky": "Audio – languages to keep",
     "Zvukové stopy a titulky (%d)…": "Audio Tracks and Subtitles (%d)…",
-    "Zvukové stopy a titulky – viac filmov": "Audio tracks and subtitles – several films",
+    "Zvukové stopy a titulky – viac videí": "Audio tracks and subtitles – several videos",
     "by neostala žiadna zvuková stopa": "no audio track would be left",
     "nič by neostalo": "nothing would be left",
     "nič sa neodstráni": "nothing would be removed",
@@ -2578,10 +2578,10 @@ EN = {
     "Pri inštalácii ste vybrali: %s. Pri každej z týchto skupín kliknite na Nainštalovať.": "You chose during installation: %s. For each of these groups click Install.",
     "Pri inštalácii ste nevybrali žiadnu skupinu: ponuky ostali skryté. Zapnete ich tu.": "You chose no group during installation: the menus stay hidden. Turn them on here.",
     "vybrané pri inštalácii": "chosen during installation",
-    "Naraz sa dá preložiť najviac %d filmov.": "At most %d films can be translated at once.",
-    "Každý film má vlastný výber titulkov. Označte menej filmov.": "Each film has its own subtitle choice. Select fewer films.",
+    "Naraz sa dá preložiť najviac %d videí.": "At most %d videos can be translated at once.",
+    "Každé video má vlastný výber titulkov. Označte menej videí.": "Each video has its own subtitle choice. Select fewer videos.",
     "„%s“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).": "“%s” has no text subtitles that can be translated (picture subtitles cannot be).",
-    "Čítam titulky filmu…": "Reading the film's subtitles…",
+    "Čítam titulky videa…": "Reading the video's subtitles…",
     "vynútené": "forced",
     "tento formát titulkov sa nedá preložiť": "this subtitle format cannot be translated",
     "PDF je príliš veľké.": "The PDF is too large.",
@@ -2590,11 +2590,11 @@ EN = {
     "Čítam text dokumentu…": "Reading the text of the document…",
     "Rozpoznávam text, strana %d z %d…": "Recognizing text, page %d of %d…",
     "Text dokumentu je príliš dlhý.": "The text of the document is too long.",
-    "Titulky filmu": "Film subtitles",
-    "Titulky vzniknú vedľa filmu (Film.sk.srt), prehrávač ich načíta sám. Film sa nezmení.": "The subtitles are created next to the film (Film.sk.srt); the player loads them by itself. The film is not changed.",
+    "Titulky videa": "Video subtitles",
+    "Titulky vzniknú vedľa videa (Video.sk.srt), prehrávač ich načíta sám. Video sa nezmení.": "The subtitles are created next to the video (Video.sk.srt); the player loads them by itself. The video is not changed.",
     "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "ASS/SSA is converted to SRT: the text and timings stay, the styles are dropped.",
     "Preloží sa text dokumentu; výsledok bude textový súbor.": "The text of the document is translated; the result is a text file.",
-    "Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Select subtitles (srt, vtt), text (txt, md), a document (docx, odt, pdf), a book (epub), an image, or a film (mkv) with subtitles.",
+    "Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo video (mkv) s titulkami.": "Select subtitles (srt, vtt), text (txt, md), a document (docx, odt, pdf), a book (epub), an image, or a video (mkv) with subtitles.",
     "Spúšťať a zastavovať Ollamu automaticky": "Start and stop Ollama automatically",
     "Počas prekladu beží program Ollama s modelom v pamäti; po preklade ho appka zastaví, aby nezaberal pamäť. Ollamu, ktorú ste spustili sami, appka nezastavuje.": "While a translation runs, the Ollama program keeps the model in memory; the app stops it after the translation so that it does not hold the memory. An Ollama that you started yourself is never stopped by the app.",
     "beží (spustila ju appka, po preklade sa zastaví)": "running (started by the app, it stops after the translation)",
@@ -8725,9 +8725,9 @@ class Pane(QWidget):
 
         def work(report, cancel):
             def progress(percent: int, label: str) -> None:
-                report(percent, T("Film %s – %d %%") % (label, percent))
+                report(percent, T("Video %s – %d %%") % (label, percent))
             return batch_result(rsc_mkv.run_batch(merge, extract, files, options, progress, cancel))
-        self.run_media_job(T("Ukladám upravené filmy (%d)") % len(files), work, os.path.dirname(os.path.abspath(paths[0])))
+        self.run_media_job(T("Ukladám upravené videá (%d)") % len(files), work, os.path.dirname(os.path.abspath(paths[0])))
 
     def add_translate_actions(self, quick: QMenu, translate_files: list[str]) -> None:
         """„Preložiť…“ v ponuke Rýchle akcie. Keď Ollama nebeží alebo chýba model, je vypnutá a pod ňou je „Ako nainštalovať
@@ -8751,7 +8751,7 @@ class Pane(QWidget):
             return
         films = [p for p in paths if translate_media_kind(p) == "mkv"]
         if len(films) > 6:
-            plain_warning(self.window_ref, T("Preklad súborov"), T("Naraz sa dá preložiť najviac %d filmov.") % 6 + " " + T("Každý film má vlastný výber titulkov. Označte menej filmov."))
+            plain_warning(self.window_ref, T("Preklad súborov"), T("Naraz sa dá preložiť najviac %d videí.") % 6 + " " + T("Každé video má vlastný výber titulkov. Označte menej videí."))
             return
         if translate_status_cached() is None:
             self.flash(T("Kontrolujem, či beží Ollama…"))
@@ -8815,7 +8815,7 @@ class Pane(QWidget):
                     plain_warning(self.window_ref, T("Preklad súborov"), reason)
                     return
             self._translate_dialog(paths, status, listings, leased)
-        self.flash(T("Čítam titulky filmu…"))
+        self.flash(T("Čítam titulky videa…"))
         run_in_thread(self, work, done)
 
     def _translate_dialog(self, paths: list[str], status: dict, listings: dict, leased: bool = False) -> None:
@@ -24754,12 +24754,12 @@ class MkvBatchDialog(QDialog):
         self.cancel_event = threading.Event()
         self.audio_boxes: dict[str, QCheckBox] = {}
         self.subtitle_boxes: dict[str, QCheckBox] = {}
-        self.setWindowTitle(T("Zvukové stopy a titulky – viac filmov"))
+        self.setWindowTitle(T("Zvukové stopy a titulky – viac videí"))
         self.resize(560, 460)
         self.status = QLabel(T("Načítavam stopy… %d/%d") % (0, len(paths)))
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
-        self.hint = QLabel(T("Výber platí pre všetky filmy. Originály sa nezmenia, nové súbory „(upravené)“ vzniknú vedľa nich. Film, z ktorého by neostala žiadna zvuková stopa, sa preskočí. Filmy sa spracúvajú jeden po druhom, priebeh je v okne Prenosy."))
+        self.hint = QLabel(T("Výber platí pre všetky videá. Originály sa nezmenia, nové súbory „(upravené)“ vzniknú vedľa nich. Video, z ktorého by neostala žiadna zvuková stopa, sa preskočí. Videá sa spracúvajú jedno po druhom, priebeh je v okne Prenosy."))
         self.hint.setTextFormat(Qt.TextFormat.PlainText)
         self.hint.setWordWrap(True)
         self.audio_group = QGroupBox(T("Zvuk – ponechať jazyky"))
@@ -24847,7 +24847,7 @@ class MkvBatchDialog(QDialog):
             if not languages[kind]:
                 group.setVisible(False)
             for lang, count in languages[kind]:
-                box = QCheckBox(T("%s (%d z %d filmov)") % (self.language_title(lang), count, total))
+                box = QCheckBox(T("%s (%d z %d videí)") % (self.language_title(lang), count, total))
                 box.setChecked(True)
                 box.toggled.connect(self._refresh)
                 group.layout().addWidget(box)
@@ -24879,7 +24879,7 @@ class MkvBatchDialog(QDialog):
             return
         plans = self.plans()
         skipped = [(p, plan["skip"]) for p, plan in plans if plan["skip"]]
-        text = T("Spracuje sa %d filmov, preskočí sa %d.") % (len(plans) - len(skipped), len(skipped))
+        text = T("Spracuje sa %d videí, preskočí sa %d.") % (len(plans) - len(skipped), len(skipped))
         if skipped:
             text += "\n" + "\n".join(f"{os.path.basename(p)}: {reason}" for p, reason in skipped[:6]) + ("\n…" if len(skipped) > 6 else "")
         self.preview.setText(text)
@@ -24909,7 +24909,7 @@ def batch_result(result: dict) -> dict:
     """Výsledok `rsc_mkv.run_batch` doplnený o text pre riadok v Prenosoch (počty, preskočené a zlyhané filmy)."""
     items = result.get("items", [])
     if result["cancelled"]:
-        text = T("Zrušené – hotových filmov: %d") % result["done"]
+        text = T("Zrušené – hotových videí: %d") % result["done"]
     else:
         text = T("Hotovo: %d · preskočené: %d · zlyhalo: %d") % (result["done"], result["skipped"], result["failed"])
     notes = [f"{os.path.basename(i['file'])}: {i['reason']}" for i in items if i["status"] in ("skipped", "failed") and i["reason"]]
@@ -26660,7 +26660,7 @@ class TranslateDialog(QDialog):
                     box.model().item(box.count() - 1).setEnabled(False)
             box.activated.connect(lambda _i=0, film=film: (self.picked_by_user.add(film), self.show_source_note(), self.find_saved()))
             self.track_boxes[film] = box
-            form.addRow(T("Titulky filmu") if len(films) == 1 else os.path.basename(film)[:24], box)
+            form.addRow(T("Titulky videa") if len(films) == 1 else os.path.basename(film)[:24], box)
         self.source_note = QLabel()
         self.source_note.setTextFormat(Qt.TextFormat.PlainText)
         self.source_note.setWordWrap(True)
@@ -26785,7 +26785,7 @@ class TranslateDialog(QDialog):
         """Čo sa stane s filmom, PDF a obrázkom (a poznámka k ASS/SSA)."""
         lines = []
         if self.track_boxes:
-            lines.append(T("Titulky vzniknú vedľa filmu (Film.sk.srt), prehrávač ich načíta sám. Film sa nezmení."))
+            lines.append(T("Titulky vzniknú vedľa videa (Video.sk.srt), prehrávač ich načíta sám. Video sa nezmení."))
             if any((self.chosen_track(p) or {}).get("codec_id") in ("S_TEXT/ASS", "S_TEXT/SSA") for p in self.track_boxes):
                 lines.append(T("ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia."))
         if any(translate_media_kind(p) in ("pdf", "image") for p in self.paths):
@@ -30388,7 +30388,7 @@ class MainWindow(QMainWindow):
             rows = [entry] if entry and not entry.is_parent else []
         files = [e.path for e in rows if not e.is_dir and is_translatable(e.path)]
         if not files:
-            self.warn(T("Nie sú označené súbory na preklad"), T("Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami."))
+            self.warn(T("Nie sú označené súbory na preklad"), T("Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo video (mkv) s titulkami."))
             return
         pane.quick_translate(files)
 

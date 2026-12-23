@@ -2339,7 +2339,7 @@ def subtitle_tracks(path: str, tools: dict | None, cancel: threading.Event | Non
     ToolMissing, keď chýba mkvmerge; TranslateError, keď súbor nejde prečítať."""
     merge = (tools or {}).get("mkvmerge")
     if not merge:
-        raise ToolMissing(T("Na preklad titulkov z filmu treba MKVToolNix (mkvmerge a mkvextract)."))
+        raise ToolMissing(T("Na preklad titulkov z videa treba MKVToolNix (mkvmerge a mkvextract)."))
     try:
         return media.list_subtitles(merge, os.path.abspath(path), cancel)
     except media.Cancelled:
@@ -3124,8 +3124,8 @@ class Job:
         """Rozbalí titulky stopy do súkromného priečinka (nie vedľa filmu): (bajty, srt|vtt, „ass“/„ssa“ ak sa prevádzalo)."""
         merge, extract = (tools or {}).get("mkvmerge"), (tools or {}).get("mkvextract")
         if not merge or not extract:
-            raise ToolMissing(T("Na preklad titulkov z filmu treba MKVToolNix (mkvmerge a mkvextract)."))
-        say(T("Rozbaľujem titulky z filmu…"))
+            raise ToolMissing(T("Na preklad titulkov z videa treba MKVToolNix (mkvmerge a mkvextract)."))
+        say(T("Rozbaľujem titulky z videa…"))
         choices = media.list_subtitles(merge, self.path, cancel)
         choice = next((c for c in choices if c["id"] == track), None)
         if choice is None:

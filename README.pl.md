@@ -30,7 +30,7 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
   Gemini CLI, Codex w folderze. Wyłączone, dopóki tego nie włączysz; pliki wychodzą tylko po kliknięciu Wyślij.
 - **Claude może korzystać z aplikacji** przez MCP (`rscc mcp`): tworzyć kopie, kopiować, weryfikować, „który transfer dziś się nie udał i dlaczego?”
 - **Zamiana mowy na tekst** przez lokalny whisper – żadne nagranie nie jest wysyłane.
-- **Tłumaczenie offline** dokumentów, napisów (także z filmów MKV), PDF-ów i obrazów przez lokalny model Ollama – nic nie opuszcza komputera.
+- **Tłumaczenie offline** dokumentów, napisów (także z plików wideo MKV), PDF-ów i obrazów przez lokalny model Ollama – nic nie opuszcza komputera.
 
 | | |
 |---|---|
@@ -47,19 +47,19 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
 - **Nadpisz i usuń** (`F8`) oraz **wymazanie lub zmiana nazwy całego pendrive'a, karty pamięci lub dysku zewnętrznego**
 - **AI:** własne menu, własny klucz API lub model lokalny, MCP dla Claude Desktop i Claude Code, zamiana mowy na tekst (patrz wyżej)
 - **Terminal:** `rscc` do skryptów i crona oraz `rscc ui` – dwa panele jak w mc
-- **Wysyłanie na telewizor lub projektor:** filmy, muzyka, zdjęcia i prezentacje bez kabla (DLNA i Chromecast), sterowane z komputera
-- **Narzędzia do PDF i filmów:** podział, wyodrębnianie stron, obracanie, zmniejszanie, blokowanie hasłem i odblokowywanie PDF; zachowanie wybranych ścieżek dźwiękowych i napisów w filmach MKV, także w kilku filmach naraz (darmowe Ghostscript i MKVToolNix aplikacja tylko wywołuje, nie dołącza ich)
+- **Wysyłanie na telewizor lub projektor:** pliki wideo, muzyka, zdjęcia i prezentacje bez kabla (DLNA i Chromecast), sterowane z komputera
+- **Narzędzia do PDF i plików wideo:** podział, wyodrębnianie stron, obracanie, zmniejszanie, blokowanie hasłem i odblokowywanie PDF; zachowanie wybranych ścieżek dźwiękowych i napisów w plikach wideo MKV, także w kilku plikach naraz (darmowe Ghostscript i MKVToolNix aplikacja tylko wywołuje, nie dołącza ich)
 - **Urządzenia sieciowe:** konsola szeregowa oraz wysyłanie/pobieranie przez TFTP
 - Karty, ulubione, schowek jak w Finderze, przeciąganie myszą, podgląd, informacje o pliku i edycja plików
 - Sześć języków interfejsu (angielski, słowacki, czeski, francuski, hiszpański, polski), jasny i ciemny motyw, motyw Norton / Volkov Commander
 
 Wszystko szczegółowo: **[Wszystkie funkcje](docs/FEATURES.md)**. Na stronie: [wszystko, co potrafi](https://lacike007.github.io/rsync-commander/pl/features.html) i [jak jest testowany](https://lacike007.github.io/rsync-commander/pl/features.html#testing).
 
-**Nowości w 3.5:** **tłumaczenie offline** dokumentów, napisów (także z filmów MKV), PDF-ów i obrazów przez lokalny
+**Nowości w 3.5:** **tłumaczenie offline** dokumentów, napisów (także z plików wideo MKV), PDF-ów i obrazów przez lokalny
 model Ollama, **zamiana mowy na tekst** zapisywana po każdym zdaniu, z możliwością kontynuacji, **chmura** przez rclone
 (S3, OneDrive, Dropbox, Google Drive, Proton Drive – eksperymentalnie) z uczciwą weryfikacją, okno **Funkcje i dodatki**,
 wersje i aktualizacje narzędzi pomocniczych, krótkie wprowadzenie przy pierwszym uruchomieniu, **Time Machine** na
-Macu, wysuwanie wszystkich woluminów dysku, filmy 4K na Chromecaście zamieniane na 1080p, natywna wersja na
+Macu, wysuwanie wszystkich woluminów dysku, pliki wideo 4K na Chromecaście zamieniane na 1080p, natywna wersja na
 **Windows ARM64** i **AppImage** dla Linuksa.
 [Informacje o wydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
 
@@ -68,7 +68,7 @@ Macu, wysuwanie wszystkich woluminów dysku, filmy 4K na Chromecaście zamienian
 | ![Menu kontekstowe dokumentu z szybkimi działaniami: spakuj, utwórz PDF, przetłumacz](docs/screenshots/pl/context-menu.png) | ![Szybkie działania dla trzech zdjęć: spakuj, konwertuj, PDF, rozpoznaj tekst, obróć, przetłumacz](docs/screenshots/pl/context-image.png) |
 | **Prawy klik na dokumencie** | **Prawy klik na zdjęciach** |
 | ![Szybkie działania dla nagrania wykładu: spisanie mowy, ścieżki dźwiękowe i napisy, tłumaczenie](docs/screenshots/pl/context-media.png) | ![Menu kontekstowe z podmenu AI: zapytaj o zaznaczone pliki lub otwórz agenta AI w folderze](docs/screenshots/pl/context-ai.png) |
-| **Prawy klik na filmie** | **AI pod prawym przyciskiem** |
+| **Prawy klik na pliku wideo** | **AI pod prawym przyciskiem** |
 | ![Narzędzia do dźwięku i wideo: jednego brakuje, jest przy nim polecenie instalacji, inne ma własną ścieżkę](docs/screenshots/pl/helper-media.png) | ![Propozycja rozłożenia ośmiu plików do czterech folderów, każdy wiersz można odznaczyć](docs/screenshots/pl/ai-tidy.png) |
 | **Sprawdza narzędzia pomocnicze** | **Porządkowanie folderu** |
 | ![Menu AI](docs/screenshots/pl/ai-menu.png) | ![Ustawienia – AI z kluczem](docs/screenshots/pl/settings-ai.png) |
@@ -77,8 +77,8 @@ Macu, wysuwanie wszystkich woluminów dysku, filmy 4K na Chromecaście zamienian
 | **Menu Narzędzia** | **Porównanie folderów** – kierunek przy każdym pliku |
 | ![Co zajmuje miejsce](docs/screenshots/pl/space.png) | ![Wyszukiwanie duplikatów](docs/screenshots/pl/duplicates.png) |
 | **Co zajmuje miejsce** | **Wyszukiwanie duplikatów** według zawartości |
-| ![Informacje o filmie: długość, rozdzielczość, ścieżki dźwiękowe, napisy](docs/screenshots/pl/info.png) | ![Wyślij na telewizor lub projektor: lista urządzeń](docs/screenshots/pl/send-tv.png) |
-| **Informacje** o pliku (Alt+Enter), tu film | **Wyślij na telewizor lub projektor** bez kabla |
+| ![Informacje o pliku wideo: długość, rozdzielczość, ścieżki dźwiękowe, napisy](docs/screenshots/pl/info.png) | ![Wyślij na telewizor lub projektor: lista urządzeń](docs/screenshots/pl/send-tv.png) |
+| **Informacje** o pliku (Alt+Enter), tu plik wideo | **Wyślij na telewizor lub projektor** bez kabla |
 | ![Tłumaczenie napisów: język docelowy, ton i model lokalny](docs/screenshots/pl/translate.png) | ![Zakończona transkrypcja z tekstem, zapisanym plikiem i przyciskiem Pokaż w panelu](docs/screenshots/pl/transcribe.png) |
 | **Tłumaczenie offline** napisów i dokumentów | **Mowa na tekst** na własnym komputerze |
 | ![Folder z chmury w lewym panelu obok lokalnej kopii zapasowej](docs/screenshots/pl/cloud-pane.png) | ![Okno Funkcje i dodatki ze stanem każdej grupy funkcji](docs/screenshots/pl/features.png) |

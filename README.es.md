@@ -30,7 +30,7 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
   Codex en la carpeta. Desactivada hasta que la actives; los archivos solo salen al pulsar Enviar.
 - **Claude puede usar la app** mediante MCP (`rscc mcp`): hacer copias, copiar, verificar, «¿qué transferencia falló hoy y por qué?»
 - **Voz a texto** con un whisper local – no se sube ningún audio.
-- **Traducción sin conexión** de documentos, subtítulos (también de películas MKV), PDF e imágenes con un modelo Ollama local: nada sale del ordenador.
+- **Traducción sin conexión** de documentos, subtítulos (también de vídeos MKV), PDF e imágenes con un modelo Ollama local: nada sale del ordenador.
 
 | | |
 |---|---|
@@ -48,19 +48,19 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 - **IA:** menú propio, tu propia clave de API o un modelo local, MCP para Claude Desktop y Claude Code, voz a texto (ver arriba)
 - **Terminal:** `rscc` para scripts y cron, y `rscc ui` – dos paneles como en mc
 - **Enviar a una tele o un proyector:** vídeos, música, fotos y presentaciones sin cable (DLNA y Chromecast), controlados desde el ordenador
-- **Herramientas para PDF y películas:** dividir, extraer páginas, girar, reducir, proteger con contraseña y desbloquear PDF; conservar las pistas de audio y los subtítulos elegidos de películas MKV, también de varias a la vez (los programas gratuitos Ghostscript y MKVToolNix solo se llaman, no se incluyen)
+- **Herramientas para PDF y vídeos:** dividir, extraer páginas, girar, reducir, proteger con contraseña y desbloquear PDF; conservar las pistas de audio y los subtítulos elegidos de vídeos MKV, también de varios a la vez (los programas gratuitos Ghostscript y MKVToolNix solo se llaman, no se incluyen)
 - **Dispositivos de red:** consola serie y subida/descarga por TFTP
 - Pestañas, favoritos, portapapeles al estilo del Finder, arrastrar y soltar, vista previa, información de un archivo y edición
 - Seis idiomas de interfaz (inglés, eslovaco, checo, francés, español, polaco), apariencia clara y oscura, un tema Norton / Volkov Commander
 
 Todas las funciones en detalle: **[Todas las funciones](docs/FEATURES.md)**. En el sitio web: [todo lo que sabe hacer](https://lacike007.github.io/rsync-commander/es/features.html) y [cómo se prueba](https://lacike007.github.io/rsync-commander/es/features.html#testing).
 
-**Novedades de la 3.5:** **traducción sin conexión** de documentos, subtítulos (también de películas MKV), PDF e
+**Novedades de la 3.5:** **traducción sin conexión** de documentos, subtítulos (también de vídeos MKV), PDF e
 imágenes con un modelo Ollama local, **voz a texto** que se guarda tras cada frase y se puede continuar, **almacenamiento
 en la nube** con rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive – experimental) con una verificación honesta,
 una ventana de **Funciones y complementos**, versiones y actualizaciones de las herramientas auxiliares, una breve visita
-en el primer arranque, **Time Machine** en el Mac, expulsión de todos los volúmenes de un disco, películas 4K
-convertidas a 1080p para Chromecast, una versión nativa para **Windows ARM64** y un **AppImage** para Linux.
+en el primer arranque, **Time Machine** en el Mac, expulsión de todos los volúmenes de un disco, vídeos 4K
+convertidos a 1080p para Chromecast, una versión nativa para **Windows ARM64** y un **AppImage** para Linux.
 [Notas de la versión](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

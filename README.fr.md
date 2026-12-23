@@ -30,7 +30,7 @@ elle vous aide dans ce que vous faites déjà avec vos fichiers – et elle n’
   Gemini CLI, Codex dans le dossier. Désactivée tant que vous ne l’activez pas ; les fichiers ne partent qu’au clic sur Envoyer.
 - **Claude peut utiliser l’app** via MCP (`rscc mcp`) : sauvegarder, copier, vérifier, « quel transfert a échoué aujourd’hui et pourquoi ? »
 - **Transcription vocale** avec un whisper local – aucun audio n’est envoyé.
-- **Traduction hors ligne** de documents, de sous-titres (aussi ceux des films MKV), de PDF et d’images avec un modèle Ollama local – rien ne quitte l’ordinateur.
+- **Traduction hors ligne** de documents, de sous-titres (aussi ceux des vidéos MKV), de PDF et d’images avec un modèle Ollama local – rien ne quitte l’ordinateur.
 
 | | |
 |---|---|
@@ -48,18 +48,18 @@ elle vous aide dans ce que vous faites déjà avec vos fichiers – et elle n’
 - **IA :** menu dédié, votre propre clé API ou un modèle local, MCP pour Claude Desktop et Claude Code, transcription vocale (voir ci-dessus)
 - **Terminal :** `rscc` pour les scripts et cron, et `rscc ui` – deux panneaux comme mc
 - **Envoyer vers une TV ou un projecteur :** vidéos, musique, photos et diaporamas sans câble (DLNA et Chromecast), commandés depuis l’ordinateur
-- **Outils PDF et films :** diviser, extraire des pages, pivoter, réduire, verrouiller et déverrouiller des PDF ; garder les pistes audio et les sous-titres choisis des films MKV, aussi pour plusieurs films à la fois (les logiciels gratuits Ghostscript et MKVToolNix sont seulement appelés, pas fournis)
+- **Outils PDF et vidéos :** diviser, extraire des pages, pivoter, réduire, verrouiller et déverrouiller des PDF ; garder les pistes audio et les sous-titres choisis des vidéos MKV, aussi pour plusieurs vidéos à la fois (les logiciels gratuits Ghostscript et MKVToolNix sont seulement appelés, pas fournis)
 - **Équipements réseau :** console série et envoi/téléchargement TFTP
 - Onglets, favoris, presse-papiers à la façon du Finder, glisser-déposer, aperçu, informations sur un fichier et édition
 - Six langues d’interface (anglais, slovaque, tchèque, français, espagnol, polonais), thèmes clair et sombre, un thème Norton / Volkov Commander
 
 Chaque fonctionnalité en détail : **[Toutes les fonctionnalités](docs/FEATURES.md)**. Sur le site : [tout ce qu’il sait faire](https://lacike007.github.io/rsync-commander/fr/features.html) et [comment il est testé](https://lacike007.github.io/rsync-commander/fr/features.html#testing).
 
-**Nouveautés de la 3.5 :** **traduction hors ligne** de documents, de sous-titres (aussi ceux des films MKV), de PDF
+**Nouveautés de la 3.5 :** **traduction hors ligne** de documents, de sous-titres (aussi ceux des vidéos MKV), de PDF
 et d’images avec un modèle Ollama local, **transcription vocale** enregistrée à chaque phrase et reprenable, **stockage
 cloud** via rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive – expérimental) avec une vérification honnête, une
 fenêtre **Fonctions et modules**, versions et mises à jour des outils auxiliaires, une courte visite au premier
-lancement, **Time Machine** sur Mac, éjection de tous les volumes d’un disque, films 4K convertis en 1080p pour
+lancement, **Time Machine** sur Mac, éjection de tous les volumes d’un disque, vidéos 4K converties en 1080p pour
 Chromecast, une version native **Windows ARM64** et un **AppImage** pour Linux.
 [Notes de version](https://github.com/Lacike007/rsync-commander/releases/latest)
 

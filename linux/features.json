@@ -379,20 +379,20 @@
   {
    "id": "video",
    "title": {
-    "sk": "Filmy a titulky",
-    "en": "Films and subtitles",
-    "fr": "Films et sous-titres",
-    "es": "Películas y subtítulos",
-    "cs": "Filmy a titulky",
-    "pl": "Filmy i napisy"
+    "sk": "Videá a titulky",
+    "en": "Videos and subtitles",
+    "fr": "Vidéos et sous-titres",
+    "es": "Vídeos y subtítulos",
+    "cs": "Videa a titulky",
+    "pl": "Pliki wideo i napisy"
    },
    "summary": {
-    "sk": "Odstráni zbytočné zvukové stopy a titulky z filmov MKV alebo titulky uloží zvlášť.",
-    "en": "Removes unneeded audio tracks and subtitles from MKV films, or saves the subtitles separately.",
-    "fr": "Supprime les pistes audio et sous-titres inutiles des films MKV ou enregistre les sous-titres à part.",
-    "es": "Elimina pistas de audio y subtítulos innecesarios de películas MKV o guarda los subtítulos aparte.",
-    "cs": "Odstraní zbytečné zvukové stopy a titulky z filmů MKV nebo titulky uloží zvlášť.",
-    "pl": "Usuwa zbędne ścieżki dźwiękowe i napisy z filmów MKV lub zapisuje napisy osobno."
+    "sk": "Odstráni zbytočné zvukové stopy a titulky z videí MKV alebo titulky uloží zvlášť.",
+    "en": "Removes unneeded audio tracks and subtitles from MKV videos, or saves the subtitles separately.",
+    "fr": "Supprime les pistes audio et sous-titres inutiles des vidéos MKV ou enregistre les sous-titres à part.",
+    "es": "Elimina pistas de audio y subtítulos innecesarios de vídeos MKV o guarda los subtítulos aparte.",
+    "cs": "Odstraní zbytečné zvukové stopy a titulky z videí MKV nebo titulky uloží zvlášť.",
+    "pl": "Usuwa zbędne ścieżki dźwiękowe i napisy z plików wideo MKV lub zapisuje napisy osobno."
    },
    "tools": [
     {

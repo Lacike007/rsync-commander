@@ -21,7 +21,7 @@ enum TranslateUI {
         guard !files.isEmpty else { return }
         let films = files.filter { Translate.source($0) == .film }
         if films.count > Translate.maxFilms {
-            notice(L("Naraz sa dá preložiť najviac \(Translate.maxFilms) filmov."), L("Každý film má vlastný výber titulkov. Označte menej filmov."))
+            notice(L("Naraz sa dá preložiť najviac \(Translate.maxFilms) videí."), L("Každé video má vlastný výber titulkov. Označte menej videí."))
             return
         }
         TranslateController.shared.refresh(force: false) { status in
@@ -205,7 +205,7 @@ final class TranslateDialog: NSObject {
     private func showSourceNote() {
         var lines: [String] = []
         if !films.isEmpty {
-            lines.append(L("Titulky vzniknú vedľa filmu (Film.sk.srt), prehrávač ich načíta sám. Film sa nezmení."))
+            lines.append(L("Titulky vzniknú vedľa videa (Video.sk.srt), prehrávač ich načíta sám. Video sa nezmení."))
             if films.contains(where: { chosenTrack($0)?.isStyled == true }) {
                 lines.append(L("ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia."))
             }
@@ -308,7 +308,7 @@ final class TranslateDialog: NSObject {
             popup.action = #selector(trackChanged(_:))
             trackPopups[path] = popup
             let name = (path as NSString).lastPathComponent
-            trackRows.append(row(films.count == 1 ? L("Titulky filmu") : String(name.prefix(24)), popup))
+            trackRows.append(row(films.count == 1 ? L("Titulky videa") : String(name.prefix(24)), popup))
         }
         let grid = NSGridView(views: [row(L("Preložiť do"), target), row(L("Z jazyka"), source)] + trackRows + [[NSGridCell.emptyContentView, sourceNote], row(L("Tón"), tone),
                                       row(L("Model"), model), [NSGridCell.emptyContentView, modelNote], [NSGridCell.emptyContentView, ollamaNote],

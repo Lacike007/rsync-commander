@@ -59,22 +59,22 @@ class Cancelled(MediaError):
 EN_TEXTS = {
     "obrazové titulky sa nedajú preložiť": "picture subtitles cannot be translated",
     "tento formát titulkov sa nedá preložiť": "this subtitle format cannot be translated",
-    "Na preklad titulkov z filmu treba MKVToolNix (mkvmerge a mkvextract).": "Translating subtitles from a film needs MKVToolNix (mkvmerge and mkvextract).",
+    "Na preklad titulkov z videa treba MKVToolNix (mkvmerge a mkvextract).": "Translating subtitles from a video needs MKVToolNix (mkvmerge and mkvextract).",
     "Vyberte stopu s titulkami.": "Choose a subtitle track.",
     "Stopa %d v súbore nie je.": "Track %d is not in the file.",
     "Stopa %d nie je textová, preto sa nedá preložiť.": "Track %d is not a text track, so it cannot be translated.",
-    "Titulky sa z filmu nepodarilo vybrať: %s": "The subtitles could not be taken from the film: %s",
-    "Titulky z filmu sú príliš veľké.": "The subtitles from the film are too large.",
+    "Titulky sa z videa nepodarilo vybrať: %s": "The subtitles could not be taken from the video: %s",
+    "Titulky z videa sú príliš veľké.": "The subtitles from the video are too large.",
     "Titulky neobsahujú žiadny text.": "The subtitles contain no text.",
     "Z ASS/SSA sa prevzal len text a časy; štýly, polohy a efekty sa zahodili (výsledok je SRT).": "Only the text and timings were taken from ASS/SSA; styles, positions and effects were dropped (the result is SRT).",
-    "Rozbaľujem titulky z filmu…": "Extracting the subtitles from the film…",
+    "Rozbaľujem titulky z videa…": "Extracting the subtitles from the video…",
     "Čítam text dokumentu…": "Reading the text of the document…",
     "Rozpoznávam text, strana %d z %d…": "Recognising text, page %d of %d…",
     "PDF je príliš veľké.": "The PDF is too large.",
     "PDF má priveľa strán (najviac %d).": "The PDF has too many pages (at most %d).",
     "Obrázok je príliš veľký.": "The image is too large.",
     "Obrázok má priveľa bodov (najviac %d miliónov).": "The image has too many pixels (at most %d million).",
-    "Titulky z filmu sa rozbaľovali príliš dlho.": "Extracting the subtitles from the film took too long.",
+    "Titulky z videa sa rozbaľovali príliš dlho.": "Extracting the subtitles from the video took too long.",
     "Formát „%s“ tu rozpoznávanie textu nečíta.": "Text recognition cannot read the format “%s” here.",
     "V dokumente sa nenašiel žiadny text.": "No text was found in the document.",
     "Dokument nemá textovú vrstvu a rozpoznanie textu tu nie je k dispozícii (treba tesseract, a pri PDF aj poppler-utils).": "The document has no text layer and text recognition is not available here (it needs tesseract, and for PDFs also poppler-utils).",
@@ -267,19 +267,19 @@ def extract_subtitle(mkvextract: str, film: str, track: dict, state_folder: str 
                 rsc_mkv.extract_args(mkvextract, film, [(int(track["id"]), target)]), progress, cancel,
                 limits=(target, MAX_SUBTITLE_BYTES, MAX_EXTRACT_SECONDS))
         except rsc_mkv.OutputLimit as error:
-            raise MediaError(T("Titulky z filmu sú príliš veľké.") if error.reason == "size" else T("Titulky z filmu sa rozbaľovali príliš dlho.")) from None
+            raise MediaError(T("Titulky z videa sú príliš veľké.") if error.reason == "size" else T("Titulky z videa sa rozbaľovali príliš dlho.")) from None
         except OSError as error:
-            raise MediaError(T("Titulky sa z filmu nepodarilo vybrať: %s") % error) from None
+            raise MediaError(T("Titulky sa z videa nepodarilo vybrať: %s") % error) from None
         if cancelled:
             raise Cancelled(T("Zrušené."))
         if code not in (0, 1) or not os.path.isfile(target) or os.path.islink(target):
-            raise MediaError(T("Titulky sa z filmu nepodarilo vybrať: %s") % (rsc_mkv.clean(" ".join(errors), 300) or T("mkvextract skončil s chybou %d") % code))
+            raise MediaError(T("Titulky sa z videa nepodarilo vybrať: %s") % (rsc_mkv.clean(" ".join(errors), 300) or T("mkvextract skončil s chybou %d") % code))
         if os.path.getsize(target) > MAX_SUBTITLE_BYTES:
-            raise MediaError(T("Titulky z filmu sú príliš veľké."))
+            raise MediaError(T("Titulky z videa sú príliš veľké."))
         with open(target, "rb") as handle:
             data = handle.read(MAX_SUBTITLE_BYTES + 1)
         if len(data) > MAX_SUBTITLE_BYTES:
-            raise MediaError(T("Titulky z filmu sú príliš veľké."))
+            raise MediaError(T("Titulky z videa sú príliš veľké."))
         return data, ext
     finally:
         remove_workdir(work)

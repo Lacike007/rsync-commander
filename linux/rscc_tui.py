@@ -692,7 +692,7 @@ HELP_SK = """Rsync Commander v termináli – dva panely
   Alt+Enter      informácie o súbore alebo priečinku (aj F9 → Informácie)
   F9 → Poslať do TV…  video, fotky alebo prezentácia na TV či projektor (DLNA, Chromecast); medzerník pauza, ←→ ∓10 s, ↑↓ ∓1 min
   F9 → PDF…       označené PDF: rozdeliť na strany, vybrať strany, otočiť, zmenšiť, zamknúť či odomknúť heslom (nové súbory vedľa originálu)
-  F9 → Zvukové stopy a titulky…  film MKV: ponechať vybrané stopy alebo uložiť titulky zvlášť
+  F9 → Zvukové stopy a titulky…  video MKV: ponechať vybrané stopy alebo uložiť titulky zvlášť
   Esc a číslica  namiesto F1–F10 (Esc 5 = F5), keď terminál F-klávesy neposiela
 
 Kopíruje a presúva sa do priečinka v druhom paneli; obsah sa po prenose overí kontrolnými súčtami.
@@ -725,7 +725,7 @@ HELP_EN = """Rsync Commander in the terminal – two panes
   Alt+Enter      information about a file or folder (also F9 → Information)
   F9 → Send to TV…  a video, photos or a presentation to a TV or projector (DLNA, Chromecast); space pauses, ←→ ∓10 s, ↑↓ ∓1 min
   F9 → PDF…       selected PDFs: split into pages, extract pages, rotate, shrink, lock or unlock with a password (new files next to the original)
-  F9 → Audio tracks and subtitles…  an MKV film: keep the chosen tracks or save the subtitles separately
+  F9 → Audio tracks and subtitles…  an MKV video: keep the chosen tracks or save the subtitles separately
   Esc and a digit  instead of F1–F10 (Esc 5 = F5) when the terminal does not send F keys
 
 Copy and move go to the folder in the other pane; the contents are verified with checksums afterwards.
@@ -759,7 +759,7 @@ HELP_FR = """Rsync Commander dans le terminal – deux panneaux
   Alt+Enter          informations sur un fichier ou un dossier (aussi F9 → Informations)
   F9 → Envoyer vers une TV…  une vidéo, des photos ou une présentation vers une TV ou un projecteur (DLNA, Chromecast) ; espace pause, ←→ ∓10 s, ↑↓ ∓1 min
   F9 → PDF…       PDF sélectionnés : diviser, extraire des pages, pivoter, réduire, verrouiller ou déverrouiller (nouveaux fichiers à côté de l’original)
-  F9 → Pistes audio et sous-titres…  un film MKV : garder les pistes choisies ou enregistrer les sous-titres à part
+  F9 → Pistes audio et sous-titres…  une vidéo MKV : garder les pistes choisies ou enregistrer les sous-titres à part
   Esc et un chiffre  au lieu de F1–F10 (Esc 5 = F5) si le terminal n’envoie pas les touches F
 
 La copie et le déplacement vont vers le dossier de l’autre panneau ; le contenu est ensuite vérifié par sommes de contrôle.
@@ -792,7 +792,7 @@ HELP_ES = """Rsync Commander en el terminal – dos paneles
   Alt+Enter          información sobre un archivo o una carpeta (también F9 → Información)
   F9 → Enviar a TV…  un vídeo, fotos o una presentación a una TV o un proyector (DLNA, Chromecast); espacio pausa, ←→ ∓10 s, ↑↓ ∓1 min
   F9 → PDF…       PDF seleccionados: dividir, extraer páginas, girar, reducir, proteger o desbloquear (archivos nuevos junto al original)
-  F9 → Pistas de audio y subtítulos…  una película MKV: conservar las pistas elegidas o guardar los subtítulos aparte
+  F9 → Pistas de audio y subtítulos…  un vídeo MKV: conservar las pistas elegidas o guardar los subtítulos aparte
   Esc y un dígito    en lugar de F1–F10 (Esc 5 = F5) si el terminal no envía las teclas F
 
 Copiar y mover van a la carpeta del otro panel; después se verifica el contenido con sumas de comprobación.
@@ -825,7 +825,7 @@ HELP_CS = """Rsync Commander v terminálu – dva panely
   Alt+Enter          informace o souboru nebo složce (také F9 → Informace)
   F9 → Poslat do TV…  video, fotky nebo prezentace na TV či projektor (DLNA, Chromecast); mezerník pauza, ←→ ∓10 s, ↑↓ ∓1 min
   F9 → PDF…       vybraná PDF: rozdělit, vybrat strany, otočit, zmenšit, zamknout či odemknout heslem (nové soubory vedle originálu)
-  F9 → Zvukové stopy a titulky…  film MKV: ponechat vybrané stopy nebo uložit titulky zvlášť
+  F9 → Zvukové stopy a titulky…  video MKV: ponechat vybrané stopy nebo uložit titulky zvlášť
   Esc a číslice      místo F1–F10 (Esc 5 = F5), když terminál F-klávesy neposílá
 
 Kopíruje a přesouvá se do složky v druhém panelu; obsah se po přenosu ověří kontrolními součty.
@@ -858,7 +858,7 @@ HELP_PL = """Rsync Commander w terminalu – dwa panele
   Alt+Enter          informacje o pliku lub folderze (także F9 → Informacje)
   F9 → Wyślij na telewizor…  wideo, zdjęcia lub prezentacja na telewizor lub projektor (DLNA, Chromecast); spacja pauza, ←→ ∓10 s, ↑↓ ∓1 min
   F9 → PDF…       zaznaczone PDF-y: podział, wybór stron, obrót, zmniejszanie, blokada lub odblokowanie hasłem (nowe pliki obok oryginału)
-  F9 → Ścieżki dźwiękowe i napisy…  film MKV: zachować wybrane ścieżki lub zapisać napisy osobno
+  F9 → Ścieżki dźwiękowe i napisy…  plik wideo MKV: zachować wybrane ścieżki lub zapisać napisy osobno
   Esc i cyfra        zamiast F1–F10 (Esc 5 = F5), gdy terminal nie wysyła klawiszy F
 
 Kopiowanie i przenoszenie idzie do folderu w drugim panelu; zawartość jest potem weryfikowana sumami kontrolnymi.

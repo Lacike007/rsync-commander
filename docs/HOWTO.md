@@ -20,7 +20,7 @@ Step-by-step recipes for common tasks.
 - [Favorite folders](#favorite-folders)
 - [Open a file or preview it](#open-a-file-or-preview-it)
 - [See details of a video or the size of a folder](#see-details-of-a-video-or-the-size-of-a-folder)
-- [Remove audio tracks or subtitles from a film, or save the subtitles separately](#remove-audio-tracks-or-subtitles-from-a-film-or-save-the-subtitles-separately)
+- [Remove audio tracks or subtitles from a video, or save the subtitles separately](#remove-audio-tracks-or-subtitles-from-a-video-or-save-the-subtitles-separately)
 - [Edit a file in an editor](#edit-a-file-in-an-editor)
 - [New folder, rename, delete](#new-folder-rename-delete)
 - [Compare two folders and transfer only the differences](#compare-two-folders-and-transfer-only-the-differences)
@@ -517,20 +517,20 @@ On the Mac the window follows the selection while it is open: move with the arro
 item. `Space` shows it too, instead of Quick Look, for items Quick Look cannot show (folders, MKV files, files of an
 unknown type). On Linux and Windows the preview of such items shows the same rows.
 
-## Remove audio tracks or subtitles from a film, or save the subtitles separately
+## Remove audio tracks or subtitles from a video, or save the subtitles separately
 
-A film downloaded as MKV often carries five dubs and twenty subtitle languages. Select the film (one file; MKV, MKA,
+A video downloaded as MKV often carries five dubs and twenty subtitle languages. Select the video (one file; MKV, MKA,
 MKS or WebM) → right-click → **Quick Actions → Audio Tracks and Subtitles…**.
 
 1. The window lists every track: type, language, codec, name and the flags *default* and *forced*. Video always stays.
 2. Untick the dubs and subtitles you do not want. In the *Default* column pick the audio and the subtitle track a
    player should start with (for subtitles you can also pick none).
-3. **Save Edited File** writes a new file "name (upravené).mkv" next to the film. The original is never changed or
+3. **Save Edited File** writes a new file "name (upravené).mkv" next to the video. The original is never changed or
    overwritten; if the name is taken, the new file is "(upravené 2)" and so on. The tracks are copied, not
    re-encoded, so it is fast and loses nothing. The work runs in the **Transfers** window (all systems): a row with
    a progress bar, **Stop** cancels it and deletes the unfinished file, and the main window stays usable. If you quit
    the app or try to eject the disk meanwhile, the app waits for it (quitting asks first).
-4. **Save Subtitles Separately** instead extracts the ticked subtitle tracks into files next to the film –
+4. **Save Subtitles Separately** instead extracts the ticked subtitle tracks into files next to the video –
    "name.cs.srt", "name.en.srt", "name.cs.forced.srt"; image subtitles become ".sup", styled ones ".ass". An existing
    file is never overwritten ("name.cs.2.srt").
 
@@ -539,18 +539,18 @@ menu entry says so and offers the install: macOS `brew install mkvtoolnix` (the 
 `sudo apt install mkvtoolnix`, Windows `winget install -e --id MoritzBunkus.MKVToolNix` (the app also looks in
 `%ProgramFiles%\MKVToolNix`). **Help → Helper Tools…** shows whether it is installed.
 
-**Several films at once.** Select several MKV, MKA, MKS or WebM files (nothing else in the selection) → right-click →
+**Several videos at once.** Select several MKV, MKA, MKS or WebM files (nothing else in the selection) → right-click →
 **Quick Actions → Audio Tracks and Subtitles (n)…**.
 
-1. The window reads the tracks of all the films and lists the **languages found** for audio and for subtitles, each
-   with the number of films that have it ("en (4 of 5 films)"). Tick the languages to keep.
+1. The window reads the tracks of all the videos and lists the **languages found** for audio and for subtitles, each
+   with the number of videos that have it ("en (4 of 5 videos)"). Tick the languages to keep.
 2. Pick the **default audio language** (or "as in the file"), and decide whether to **keep the video** and whether to
    **also save the subtitles separately**.
-3. The preview under the options says how many films will be processed. A film that would be left **with no audio
-   track** is skipped (and so is a film where nothing would change); the Transfers row lists which ones and why.
-4. **Start** processes the films one after another in a single row of **Transfers** ("Film 2/5: name – 40 %"). Each film
-   gets its own "name (upravené).mkv", exactly as with one film. **Stop** ends the current film (its unfinished
-   file is deleted) and the remaining ones; the films already finished stay. A film that fails does not stop the others.
+3. The preview under the options says how many videos will be processed. A video that would be left **with no audio
+   track** is skipped (and so is a video where nothing would change); the Transfers row lists which ones and why.
+4. **Start** processes the videos one after another in a single row of **Transfers** ("Video 2/5: name – 40 %"). Each video
+   gets its own "name (upravené).mkv", exactly as with one video. **Stop** ends the current video (its unfinished
+   file is deleted) and the remaining ones; the videos already finished stay. A video that fails does not stop the others.
 
 In the terminal the same is `rscc mkv info|keep|subs` (see [Terminal and scripts](#terminal-and-scripts-rscc)), in `rscc ui` F9 → *Audio tracks and subtitles…*.
 
@@ -1082,7 +1082,7 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
 On a computer you share with other people, another user's program could occupy the Ollama port (`127.0.0.1:11434`) and receive the text you translate. On such a computer, start your own Ollama first and keep it running.
 
 - **Formats:** srt, vtt (numbers and times stay), txt, md, docx, odt, epub (formatting stays), plus the three below.
-- **Subtitles of a film (mkv, webm):** **Translate…** on a film lists its subtitle tracks; you pick one (by default the first text track in the source language, otherwise the first text track). Text tracks (SRT, ASS/SSA, WebVTT) can be translated; picture subtitles (PGS, VobSub) are listed but greyed out with the reason “picture subtitles cannot be translated”. The film is only read: the track is extracted into the private folder of the translation. The result is placed next to the film as `Film.sk.srt` (`.vtt` for WebVTT), the name players such as VLC, mpv, Plex or Jellyfin load by themselves; a partial result is `Film (sk, čiastočný).srt`, which is deliberately not loaded. ASS/SSA becomes SRT: text and timings stay, styles, positions and effects are dropped (a note says so). It needs MKVToolNix (`mkvmerge`, `mkvextract`); when it is missing you get the same offer as for the other film tools. Stop and resume work per track (`rscc translate Film.mkv --tracks` lists them, `--track N` picks one). mp4/m4v subtitles are not supported.
+- **Subtitles of a video (mkv, webm):** **Translate…** on a video lists its subtitle tracks; you pick one (by default the first text track in the source language, otherwise the first text track). Text tracks (SRT, ASS/SSA, WebVTT) can be translated; picture subtitles (PGS, VobSub) are listed but greyed out with the reason “picture subtitles cannot be translated”. The video is only read: the track is extracted into the private folder of the translation. The result is placed next to the video as `Video.sk.srt` (`.vtt` for WebVTT), the name players such as VLC, mpv, Plex or Jellyfin load by themselves; a partial result is `Video (sk, čiastočný).srt`, which is deliberately not loaded. ASS/SSA becomes SRT: text and timings stay, styles, positions and effects are dropped (a note says so). It needs MKVToolNix (`mkvmerge`, `mkvextract`); when it is missing you get the same offer as for the other video tools. Stop and resume work per track (`rscc translate Video.mkv --tracks` lists them, `--track N` picks one). mp4/m4v subtitles are not supported.
 - **PDF and images (png, jpg, tif, heic):** the text of the document is translated and the result is a text file next to the original, `name (sk).txt` (never a translated PDF); pages are separated by lines `--- 2 ---`. The text layer is used when there is one; scans and images go through the text recognition of the system (Vision on macOS, tesseract or Windows OCR elsewhere). Limits: 500 pages, 200 MB per PDF, 100 MB per image, 8 MB of text, 30 minutes of recognition; a password-protected PDF has to be unlocked first. `rscc` alone reads the text layer with pypdf or pdftotext and scans with tesseract.
 - **Result:** a new file next to the original, `name (sk).ext`; the original is never overwritten and a taken name gets a number.
 - **Installing Ollama:** when it is missing, **Settings → AI → Translation**, **Helper Tools** and **Features** offer **Install Ollama…**. Nothing happens before you confirm the shown command: on macOS `brew install ollama` in Terminal (without Homebrew the download page opens), on Windows `winget install -e --id Ollama.Ollama` (without winget the page opens), on Linux the distribution package through apt when there is one. Otherwise the window shows the official command `curl -fsSL https://ollama.com/install.sh | sh` to copy: it asks for the administrator password and installs a system service, so the app never runs it. After the installation return to the window or click **Check Again**.
@@ -1167,7 +1167,7 @@ the usual keys; the `..` row at the top leaves the archive.
 
 ## Features and add-ons
 
-The app can do a lot, and you do not have to use everything. **Help → Features and Add-ons…** (also in the app menu on the Mac, in the menu bar icon's menu, as a button in **Helper Tools**, and on the last card of the getting-started tips) opens one window with the features **grouped by what you want to do**: speech to text, file translation, PDF tools, films and subtitles, documents to PDF, archives, sending to a TV, text recognition, HEIC photos, USB sticks and disks (Linux), network disks and passwords (Linux) and the AI assistant. Groups that do not exist on your system (for example HEIC photos on the Mac) are not listed.
+The app can do a lot, and you do not have to use everything. **Help → Features and Add-ons…** (also in the app menu on the Mac, in the menu bar icon's menu, as a button in **Helper Tools**, and on the last card of the getting-started tips) opens one window with the features **grouped by what you want to do**: speech to text, file translation, PDF tools, videos and subtitles, documents to PDF, archives, sending to a TV, text recognition, HEIC photos, USB sticks and disks (Linux), network disks and passwords (Linux) and the AI assistant. Groups that do not exist on your system (for example HEIC photos on the Mac) are not listed.
 
 Each group shows what it gives you in one sentence, whether it is **ready** or what is **missing**, the approximate download size where it is known, and the programs outside the app it uses with their licence where the project states it (none of them is part of the app). Then:
 
@@ -1304,7 +1304,7 @@ The operating system may ask to allow incoming connections (Mac: for Python; Win
 
 ### What "Convert for TV" does for a Chromecast
 
-A Chromecast plays far less than a DLNA TV, so the app converts what it cannot play. The converted picture is always **H.264 High, 8-bit, at most 1920×1080** (smaller videos are not enlarged, 4K films are scaled down; above 60 frames per second the rate is capped, for 4K sources at 30) with **stereo AAC** sound; it needs ffmpeg. A 4K HDR film (HDR10, Dolby Vision, HLG) is turned into an ordinary SDR picture (BT.709). Chromecast models known to play 4K (Ultra, Google TV) may get an H.264/HEVC file in MP4 untouched, but converted files are always the safe 1080p, and an unknown model is treated as a plain Chromecast. The app measures the speed first; if the conversion would be slower than playing, it picks a faster setting (or the hardware encoder on a Mac) and says so in the status line. If ffmpeg lacks the `zscale` filter, the colours of HDR films may be a little less accurate (the status line tells you). The first audio track is sent; subtitles are not burned in.
+A Chromecast plays far less than a DLNA TV, so the app converts what it cannot play. The converted picture is always **H.264 High, 8-bit, at most 1920×1080** (smaller videos are not enlarged, 4K videos are scaled down; above 60 frames per second the rate is capped, for 4K sources at 30) with **stereo AAC** sound; it needs ffmpeg. A 4K HDR video (HDR10, Dolby Vision, HLG) is turned into an ordinary SDR picture (BT.709). Chromecast models known to play 4K (Ultra, Google TV) may get an H.264/HEVC file in MP4 untouched, but converted files are always the safe 1080p, and an unknown model is treated as a plain Chromecast. The app measures the speed first; if the conversion would be slower than playing, it picks a faster setting (or the hardware encoder on a Mac) and says so in the status line. If ffmpeg lacks the `zscale` filter, the colours of HDR videos may be a little less accurate (the status line tells you). The first audio track is sent; subtitles are not burned in.
 
 If the device refuses a file, the window shows "The device rejected the file", what was tried and what to do. A text log of every send (device, file name, the decision with the ffmpeg arguments, status changes, errors; never addresses with tokens) is saved, one file per send, the last 20 are kept:
 
@@ -1507,7 +1507,7 @@ rscc copy srvA:/data srvB:/backup            # from one server to another (direc
   prompt (UAC), cancelling also works afterwards (the running erase is stopped, the device is then partly erased); macOS: use the app window.
 - `rscc label-device [VOLUME NAME]` (or `VOLUME --name NAME`) renames the volume of a USB stick, memory card or external USB disk (menu **Tools → Rename USB Stick, Card or External Disk…** in the app). Only the name changes: no formatting, no partition changes, the files stay untouched. Without an argument it lists the volumes that can be renamed (the same devices as for erasing: USB, SD, external disks; never internal or system disks); volumes that are read-only, locked, of a file system that cannot be renamed here (NTFS on macOS, for example) or not mounted on macOS are listed with the reason. `VOLUME` is the id (`sdb1`, `E:`, `disk4s1`), the path (`/dev/sdb1`), the drive letter or the volume name if it is unambiguous. Name rules: FAT upper-cases it and allows at most 11 characters without accents; exFAT 11 characters (11 bytes on macOS); NTFS 32; ext2/3/4 16 bytes; btrfs 255 bytes; XFS 12 bytes without spaces; APFS and macOS Extended up to 255 bytes without `/`, `:` and a leading dot; a name never starts with `-`. Before renaming it checks again that the device and volume are the same as in the list. Linux: through UDisks2 (no sudo); FAT, exFAT, NTFS and XFS volumes cannot be renamed while mounted, so the volume is unmounted for a moment and mounted again (the mount point follows the new name, e.g. `/media/you/OLD` becomes `/media/you/NEW`, and the panes inside it follow); if something is using the volume, the rename is refused and nothing changes; ext2/3/4 and btrfs are renamed while mounted. If a tool is missing it names the package (`dosfstools`, `exfatprogs`, `ntfs-3g`). Windows: the drive letter stays; if Windows asks for administrator rights, run the program as administrator. If macOS asks for administrator rights for the volume, rename it in Disk Utility.
 - `rscc pdf info|split|pages|rotate|compress|lock|unlock FILE...` does the [PDF tools](#pdf-tools) from the terminal (also F9 → *PDF…* in `rscc ui`). The result is always a new file next to the original, one path per line; several files are processed one after another and the exit code is 1 if any failed. `info` shows pages, whether it is locked and the size; `split` makes the folder `name – pages` (above 200 pages or when disk space is tight it asks, in a script add `--yes`); `pages --pages 1-3,7`; `rotate --angle 90|180|270 [--pages 2,4-6]`; `compress [--quality small|medium|print]` (needs Ghostscript; when the result would not be smaller nothing is created and the exit code is 1); `lock` and `unlock`. **Passwords are never accepted as an argument** (`--password`, `-p` are refused with exit code 3, because every user could see them in `ps`): `lock` asks twice at the prompt without echo, `unlock` once, or give it on the first line of standard input with `--password-stdin` (`rscc pdf lock --password-stdin report.pdf < pass.txt`). `--json` prints one JSON object with the result of every file.
-- `rscc mkv info|keep|subs FILE...` edits audio tracks and subtitles of MKV, MKA, MKS and WebM files (needs MKVToolNix; also F9 → *Audio tracks and subtitles…* in `rscc ui`). `info` lists the tracks (number, type, language, codec, name, default, forced; `--json` gives the whole list). `keep --audio sk,en --subs cs,en` writes a **new** file `film (upravené).mkv` next to the film with only the audio and subtitle tracks in those languages (`all` and `none` also work; video always stays; 2-letter and 3-letter codes are accepted); `keep --tracks 0,1,4` picks exact track numbers and `--default 1,4` the default tracks. A language that is not in the file is an error, so all tracks are never dropped silently. `subs [--lang cs,en | --tracks 3,4]` saves the subtitles next to the film (`film.cs.srt`). The original is never overwritten, Ctrl+C stops mkvmerge and deletes the unfinished file.
+- `rscc mkv info|keep|subs FILE...` edits audio tracks and subtitles of MKV, MKA, MKS and WebM files (needs MKVToolNix; also F9 → *Audio tracks and subtitles…* in `rscc ui`). `info` lists the tracks (number, type, language, codec, name, default, forced; `--json` gives the whole list). `keep --audio sk,en --subs cs,en` writes a **new** file `video (upravené).mkv` next to the video with only the audio and subtitle tracks in those languages (`all` and `none` also work; video always stays; 2-letter and 3-letter codes are accepted); `keep --tracks 0,1,4` picks exact track numbers and `--default 1,4` the default tracks. A language that is not in the file is an error, so all tracks are never dropped silently. `subs [--lang cs,en | --tracks 3,4]` saves the subtitles next to the video (`video.cs.srt`). The original is never overwritten, Ctrl+C stops mkvmerge and deletes the unfinished file.
 - Paths: a local one, `server:/path` or `user@server:/path`, and **`+name`** for a favorite from the app
   (`rscc fav` lists them; `+name/subfolder` works too). Add and remove:
   `rscc fav add server:/srv/backups --name backups`, `rscc fav remove backups`, in the panes F9 → Add to favorites

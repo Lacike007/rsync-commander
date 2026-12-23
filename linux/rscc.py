@@ -3576,7 +3576,7 @@ ak ho niečo používa, premenovanie sa odmietne a nič sa nezmení. Chýbajúci
 Vo Windowse sa písmeno jednotky nemení; ak Windows žiada práva správcu, spustite program ako správca.
 Tesne pred zápisom sa overí, že je to stále ten istý zväzok. Bez potvrdzovania. Kód 0 = hotovo, 1 = zlyhalo, 3 = zlé použitie, 130 = prerušené (Ctrl+C: premenovanie sa nechá dokončiť, aby zväzok nezostal odpojený).""",
         "translate": """rscc translate SÚBOR… --to JAZYK [voľby]
-rscc translate --tracks FILM… [--json]
+rscc translate --tracks VIDEO… [--json]
 rscc translate --status [--json]
 rscc translate --models [--json]
 rscc translate --pull MODEL [--yes]
@@ -3586,8 +3586,8 @@ Ollamu ani modely appka sama neinštaluje ani nesťahuje: --status povie, či Ol
 model z katalógu stiahne --pull a zmaže --remove, oboje až po potvrdení. Formáty:
 srt, vtt (čísla a časy sa nemenia), txt, md, docx, odt, epub (formátovanie ostáva). Výsledok je nový súbor vedľa originálu
 („zmluva (en).docx“, obsadené meno dostane číslo), originál sa nikdy neprepíše.
-Film MKV (mkv, mks, webm): preloží sa jedna TEXTOVÁ stopa titulkov (SRT, ASS/SSA, WebVTT; obrazové PGS a VobSub nie) a výsledok je
-„Film.sk.srt“ vedľa filmu, ktorý prehrávače načítajú samy (ASS/SSA sa prevedie na SRT: časy a text ostanú, štýly sa zahodia). Film sa len
+Video MKV (mkv, mks, webm): preloží sa jedna TEXTOVÁ stopa titulkov (SRT, ASS/SSA, WebVTT; obrazové PGS a VobSub nie) a výsledok je
+„Video.sk.srt“ vedľa videa, ktorý prehrávače načítajú samy (ASS/SSA sa prevedie na SRT: časy a text ostanú, štýly sa zahodia). Video sa len
 číta; treba MKVToolNix (mkvmerge, mkvextract). Bez --track sa vezme prvá textová stopa v jazyku --from (inak prvá textová).
 PDF a obrázky (png, jpg, tif): preloží sa text dokumentu (textová vrstva cez pypdf alebo pdftotext, sken a obrázok cez tesseract) a výsledok
 je TEXTOVÝ súbor „zmluva (en).txt“ so stranami oddelenými riadkom „--- N ---“, nikdy preložené PDF.
@@ -3596,8 +3596,8 @@ je TEXTOVÝ súbor „zmluva (en).txt“ so stranami oddelenými riadkom „--- 
   --tone formal|informal   oslovenie
   --glossary SÚBOR  slovník výrazov (UTF-8, riadky „zdroj = cieľ“ alebo dva stĺpce s tabulátorom, aj .csv; # komentár, najviac 200 položiek po 100 znakov); posielajú sa len výrazy, ktoré sa v úseku nachádzajú
   --model NÁZOV     model Ollamy (inak najlepší nainštalovaný z odporúčaných: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
-  --track ČÍSLO     film: číslo stopy s titulkami (zoznam: --tracks); inak predvolená
-  --tracks          vypíše titulkové stopy filmov (textové sa dajú preložiť, obrazové s dôvodom) a skončí
+  --track ČÍSLO     video: číslo stopy s titulkami (zoznam: --tracks); inak predvolená
+  --tracks          vypíše titulkové stopy videí (textové sa dajú preložiť, obrazové s dôvodom) a skončí
   --status          stav Ollamy a modelov, odporúčanie podľa pamäte RAM a grafickej karty a poznámka ku každému modelu
   --models          modely katalógu: stav (nainštalovaný alebo nie), veľkosť a voľné miesto na disku
   --pull MODEL      stiahne model z katalógu cez lokálnu Ollamu (napr. translategemma:12b); najprv ukáže veľkosť, voľné miesto a podmienky
@@ -3605,7 +3605,7 @@ je TEXTOVÝ súbor „zmluva (en).txt“ so stranami oddelenými riadkom „--- 
   --remove MODEL    zmaže nainštalovaný model (opýta sa; prídu oň aj iné programy, ktoré používajú Ollamu); kým Ollamu niekto používa, odmietne
   --yes             neopýtať sa (--pull, --remove)
   --no-start-ollama Ollamu nespúšťať ani nezastavovať (predvolene ju appka spustí na čas prekladu a potom zastaví, ak ju nespustil niekto iný)
-  --resume          pokračovať v rozpracovanom preklade toho istého súboru do toho istého jazyka (film: tej istej stopy)
+  --resume          pokračovať v rozpracovanom preklade toho istého súboru do toho istého jazyka (video: tej istej stopy)
   --save-partial    nepreloží nič nové: doterajší preklad uloží ako súbor „zmluva (en, čiastočný).docx“ (slovo „čiastočný“ je v jazyku rozhrania; nepreložené úseky ostanú
                     v pôvodnom jazyku); uložený stav ostáva, takže --resume ďalej funguje
   --json            jeden objekt JSON (pre skripty)
@@ -3647,7 +3647,7 @@ Zmenšenie treba Ghostscript 10.03.1 alebo novší (Linux: z balíka distribúci
 Kód 0 = všetko hotovo, 1 = niektorý súbor zlyhal, 3 = zlé použitie, 130 = prerušené (Ctrl+C).""",
         "mkv": """rscc mkv info|keep|subs SÚBOR… [voľby]
 Zvukové stopy a titulky v súboroch MKV (aj MKA, MKS, WebM) na tomto počítači; treba MKVToolNix (mkvmerge, mkvextract).
-Originál sa nikdy neprepíše: nový súbor vznikne vedľa neho („film (upravené).mkv“); po chybe alebo Ctrl+C sa čiastočné súbory zmažú.
+Originál sa nikdy neprepíše: nový súbor vznikne vedľa neho („video (upravené).mkv“); po chybe alebo Ctrl+C sa čiastočné súbory zmažú.
   info   zoznam stôp: číslo, druh, jazyk, kodek, názov, predvolená, vynútená (--json: celý zoznam)
   keep   uložiť NOVÝ súbor len s vybranými stopami; video ostáva vždy (okrem výberu cez --tracks)
            --audio sk,en|all|none   ponechať zvuk s týmito jazykmi (bez voľby všetok)
@@ -3840,7 +3840,7 @@ if something is using it the rename is refused and nothing changes. A missing to
 On Windows the drive letter stays; if Windows asks for administrator rights, run the program as administrator.
 Right before writing it checks that it is still the same volume. No confirmation. Code 0 = done, 1 = failed, 3 = bad usage, 130 = interrupted (Ctrl+C: the rename is allowed to finish so the volume is not left unmounted).""",
         "translate": """rscc translate FILE… --to LANGUAGE [options]
-rscc translate --tracks FILM… [--json]
+rscc translate --tracks VIDEO… [--json]
 rscc translate --status [--json]
 rscc translate --models [--json]
 rscc translate --pull MODEL [--yes]
@@ -3849,9 +3849,9 @@ Translates files fully offline through Ollama on this computer (127.0.0.1; the t
 The app never installs Ollama or downloads a model by itself: --status tells whether Ollama runs, whether a model is there and what to
 install; --pull downloads a model of the catalog and --remove deletes one, both only after you confirm. Formats: srt, vtt (numbers and timings are not changed), txt, md, docx, odt, epub (formatting is kept). The result is a new
 file next to the original ("contract (en).docx", a taken name gets a number); the original is never overwritten.
-MKV films (mkv, mks, webm): one TEXT subtitle track is translated (SRT, ASS/SSA, WebVTT; picture subtitles PGS and VobSub are not) and the
-result is "Film.sk.srt" next to the film, which players load by themselves (ASS/SSA is converted to SRT: timings and text stay, styles are
-dropped). The film is only read; MKVToolNix (mkvmerge, mkvextract) is needed. Without --track the first text track in the --from language
+MKV videos (mkv, mks, webm): one TEXT subtitle track is translated (SRT, ASS/SSA, WebVTT; picture subtitles PGS and VobSub are not) and the
+result is "Video.sk.srt" next to the video, which players load by themselves (ASS/SSA is converted to SRT: timings and text stay, styles are
+dropped). The video is only read; MKVToolNix (mkvmerge, mkvextract) is needed. Without --track the first text track in the --from language
 (otherwise the first text track) is taken.
 PDFs and images (png, jpg, tif): the text of the document is translated (text layer through pypdf or pdftotext, scans and images through
 tesseract) and the result is a TEXT file "contract (en).txt" with the pages separated by a line "--- N ---", never a translated PDF.
@@ -3860,8 +3860,8 @@ tesseract) and the result is a TEXT file "contract (en).txt" with the pages sepa
   --tone formal|informal   register
   --glossary FILE   glossary of terms (UTF-8, lines “source = target” or two tab-separated columns, or a .csv file; # comments, at most 200 entries of 100 characters); only terms found in a segment are sent
   --model NAME      Ollama model (otherwise the best installed of the recommended: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
-  --track NUMBER    film: the number of the subtitle track (list: --tracks); otherwise the default one
-  --tracks          lists the subtitle tracks of films (text ones can be translated, picture ones with the reason) and exits
+  --track NUMBER    video: the number of the subtitle track (list: --tracks); otherwise the default one
+  --tracks          lists the subtitle tracks of videos (text ones can be translated, picture ones with the reason) and exits
   --status          state of Ollama and the models, recommendation by memory (RAM) and graphics card, and a note on each model
   --models          the models of the catalog: state (installed or not), size and free disk space
   --pull MODEL      downloads a catalog model through the local Ollama (e.g. translategemma:12b); first shows the size, the free space and
@@ -3869,7 +3869,7 @@ tesseract) and the result is a TEXT file "contract (en).txt" with the pages sepa
   --remove MODEL    deletes an installed model (asks; other programs that use Ollama lose it too); refused while Ollama is in use
   --yes             do not ask (--pull, --remove)
   --no-start-ollama do not start or stop Ollama (by default the app starts it for the time of the translation and stops it afterwards, unless somebody else started it)
-  --resume          continue the partial translation of the same file into the same language (film: of the same track)
+  --resume          continue the partial translation of the same file into the same language (video: of the same track)
   --save-partial    translates nothing new: saves what has been translated so far as a file "contract (en, partial).docx" (the word "partial" is in the interface language)
                     (segments not translated yet stay in the original language);
                     the saved state stays, so --resume still works
@@ -3913,7 +3913,7 @@ Shrinking needs Ghostscript 10.03.1 or newer (Linux: 9.55 from the distribution 
 Exit code 0 = all done, 1 = some file failed, 3 = bad usage, 130 = interrupted (Ctrl+C).""",
         "mkv": """rscc mkv info|keep|subs FILE… [options]
 Audio tracks and subtitles in MKV files (also MKA, MKS, WebM) on this computer; needs MKVToolNix (mkvmerge, mkvextract).
-The original is never overwritten: a new file is created next to it (“film (edited).mkv”); after an error or Ctrl+C partial files are deleted.
+The original is never overwritten: a new file is created next to it (“video (edited).mkv”); after an error or Ctrl+C partial files are deleted.
   info   list of tracks: number, kind, language, codec, name, default, forced (--json: the whole list)
   keep   save a NEW file with only the chosen tracks; video always stays (except with a --tracks choice)
            --audio sk,en|all|none   keep audio in these languages (without the option all)
@@ -4085,7 +4085,7 @@ La réduction exige Ghostscript 10.03.1 ou plus récent (Linux : 9.55 du paquet 
 Code 0 = tout est fait, 1 = un fichier a échoué, 3 = mauvaise utilisation, 130 = interrompu (Ctrl+C).""",
         "mkv": """rscc mkv info|keep|subs FICHIER… [options]
 Pistes audio et sous-titres des fichiers MKV (aussi MKA, MKS, WebM) sur cet ordinateur ; nécessite MKVToolNix (mkvmerge, mkvextract).
-L’original n’est jamais écrasé : un nouveau fichier est créé à côté (« film (modifié).mkv ») ; après une erreur ou Ctrl+C les fichiers partiels sont supprimés.
+L’original n’est jamais écrasé : un nouveau fichier est créé à côté (« vidéo (modifié).mkv ») ; après une erreur ou Ctrl+C les fichiers partiels sont supprimés.
   info   liste des pistes : numéro, type, langue, codec, nom, par défaut, forcée (--json : toute la liste)
   keep   enregistrer un NOUVEAU fichier avec seulement les pistes choisies ; la vidéo reste toujours (sauf avec --tracks)
            --audio sk,en|all|none   garder l’audio dans ces langues (sans l’option tout)
@@ -4284,7 +4284,7 @@ Reducir requiere Ghostscript 10.03.1 o posterior (Linux: basta el 9.55 del paque
 Código 0 = todo hecho, 1 = algún archivo falló, 3 = uso incorrecto, 130 = interrumpido (Ctrl+C).""",
         "mkv": """rscc mkv info|keep|subs ARCHIVO… [opciones]
 Pistas de audio y subtítulos de archivos MKV (también MKA, MKS, WebM) en este equipo; requiere MKVToolNix (mkvmerge, mkvextract).
-El original nunca se sobrescribe: se crea un archivo nuevo a su lado («película (editado).mkv»); tras un error o Ctrl+C se borran los archivos parciales.
+El original nunca se sobrescribe: se crea un archivo nuevo a su lado («vídeo (editado).mkv»); tras un error o Ctrl+C se borran los archivos parciales.
   info   lista de pistas: número, tipo, idioma, códec, nombre, predeterminada, forzada (--json: la lista completa)
   keep   guardar un archivo NUEVO solo con las pistas elegidas; el vídeo siempre se queda (salvo con --tracks)
            --audio sk,en|all|none   conservar el audio en estos idiomas (sin la opción todo)
@@ -4480,7 +4480,7 @@ Zmenšení potřebuje Ghostscript 10.03.1 nebo novější (Linux: z balíčku di
 Kód 0 = vše hotovo, 1 = některý soubor selhal, 3 = špatné použití, 130 = přerušeno (Ctrl+C).""",
         "mkv": """rscc mkv info|keep|subs SOUBOR… [volby]
 Zvukové stopy a titulky v souborech MKV (i MKA, MKS, WebM) na tomto počítači; potřebuje MKVToolNix (mkvmerge, mkvextract).
-Originál se nikdy nepřepíše: nový soubor vznikne vedle něj („film (upraveno).mkv“); po chybě nebo Ctrl+C se částečné soubory smažou.
+Originál se nikdy nepřepíše: nový soubor vznikne vedle něj („video (upraveno).mkv“); po chybě nebo Ctrl+C se částečné soubory smažou.
   info   seznam stop: číslo, druh, jazyk, kodek, název, výchozí, vynucená (--json: celý seznam)
   keep   uložit NOVÝ soubor jen s vybranými stopami; video zůstává vždy (kromě výběru přes --tracks)
            --audio sk,en|all|none   ponechat zvuk v těchto jazycích (bez volby všechen)
@@ -4604,7 +4604,7 @@ Użycie:
   rscc wipe-device …         wymazać pendrive, kartę pamięci lub dysk zewnętrzny (nadpisać zerami i sformatować, albo tylko sformatować)
   rscc label-device …        zmienić nazwę pendrive'a, karty pamięci lub dysku zewnętrznego (tylko nazwa, pliki zostają)
   rscc pdf …                 edycja PDF: podział, wybór stron, obrót, zmniejszanie, blokada, odblokowanie: rscc pdf --help
-  rscc mkv …                 ścieżki dźwiękowe i napisy w filmach MKV: rscc mkv --help
+  rscc mkv …                 ścieżki dźwiękowe i napisy w plikach wideo MKV: rscc mkv --help
   rscc cloud …               magazyny w chmurze przez rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
   rscc tools …               własna ścieżka programu pomocniczego (ffmpeg, qpdf…): rscc tools --help
   rscc cast [--to X] PLIK…    wysłać wideo, zdjęcia lub prezentację na telewizor lub projektor (DLNA, Chromecast): rscc cast --help
@@ -4674,7 +4674,7 @@ Zmniejszanie wymaga Ghostscript 10.03.1 lub nowszego (Linux: wystarczy 9.55 z pa
 Kod 0 = wszystko gotowe, 1 = któryś plik się nie udał, 3 = złe użycie, 130 = przerwano (Ctrl+C).""",
         "mkv": """rscc mkv info|keep|subs PLIK… [opcje]
 Ścieżki dźwiękowe i napisy w plikach MKV (także MKA, MKS, WebM) na tym komputerze; wymaga MKVToolNix (mkvmerge, mkvextract).
-Oryginał nigdy nie jest nadpisywany: nowy plik powstaje obok („film (zmieniony).mkv”); po błędzie lub Ctrl+C pliki częściowe są usuwane.
+Oryginał nigdy nie jest nadpisywany: nowy plik powstaje obok („wideo (zmieniony).mkv”); po błędzie lub Ctrl+C pliki częściowe są usuwane.
   info   lista ścieżek: numer, rodzaj, język, kodek, nazwa, domyślna, wymuszona (--json: cała lista)
   keep   zapisać NOWY plik tylko z wybranymi ścieżkami; wideo zawsze zostaje (poza wyborem przez --tracks)
            --audio sk,en|all|none   zachować dźwięk w tych językach (bez opcji cały)
@@ -5446,8 +5446,8 @@ TRANSLATE_EN = {
     "minimum": "minimum", "najnižší": "lowest", "odporúčaný": "recommended", "najlepší": "best",
     "nainštalované ako %s": "installed as %s", "nenainštalované": "not installed",
     "neznáme": "unknown",
-    "translate: --track patrí len k jednému filmu.": "translate: --track belongs to a single film only.",
-    "translate: --track musí byť číslo stopy (rscc translate --tracks FILM).": "translate: --track must be a track number (rscc translate --tracks FILM).",
+    "translate: --track patrí len k jednému videu.": "translate: --track belongs to a single video only.",
+    "translate: --track musí byť číslo stopy (rscc translate --tracks VIDEO).": "translate: --track must be a track number (rscc translate --tracks VIDEO).",
     "translate: --tracks sa nedá spojiť s inými voľbami.": "translate: --tracks cannot be combined with other options.",
     "„%s“: nie je v ňom textová stopa titulkov, ktorú sa dá preložiť.": "“%s”: it has no text subtitle track that can be translated.",
     "Sťahovanie zrušené.": "Download cancelled.",
@@ -5500,7 +5500,7 @@ def translate_engine():
 def translate_tools_missing() -> str:
     """Text pre chýbajúci MKVToolNix pri preklade titulkov (s licenciou a príkazom na inštaláciu)."""
     rest = mkv_missing().split("\n", 1)[1]
-    return (T("Na preklad titulkov z filmu treba MKVToolNix (mkvmerge a mkvextract).") + " "
+    return (T("Na preklad titulkov z videa treba MKVToolNix (mkvmerge a mkvextract).") + " "
             + T("MKVToolNix (licencia GPL) appka nepribaľuje, len ho spúšťa.") + "\n" + rest)
 
 
@@ -5524,7 +5524,7 @@ def translate_track(engine, path: str, wanted, source, target, tools: dict) -> i
 
 
 def cmd_translate_tracks(engine, paths: list[str], as_json: bool) -> int:
-    """`rscc translate --tracks FILM…`: titulkové stopy (textové sa dajú preložiť, obrazové s dôvodom)."""
+    """`rscc translate --tracks VIDEO…`: titulkové stopy (textové sa dajú preložiť, obrazové s dôvodom)."""
     results = []
     tools = translate_tools()
     for path in paths:
@@ -5803,10 +5803,10 @@ def cmd_translate_main(args: list[str]) -> int:
     wanted_track = None
     if last("--track") is not None:
         if len(positional) != 1:
-            raise UsageError(T("translate: --track patrí len k jednému filmu."))
+            raise UsageError(T("translate: --track patrí len k jednému videu."))
         text = last("--track")
         if not text.isascii() or not text.isdigit() or int(text) >= 500:
-            raise UsageError(T("translate: --track musí byť číslo stopy (rscc translate --tracks FILM)."))
+            raise UsageError(T("translate: --track musí byť číslo stopy (rscc translate --tracks VIDEO)."))
         wanted_track = int(text)
     if not last("--to"):
         raise UsageError(T("translate: chýba --to (cieľový jazyk, napríklad --to en)."))

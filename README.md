@@ -29,7 +29,7 @@ it helps with what you already do with files – and it never acts on its own.
   Codex in the folder. Off until you turn it on; files go out only when you click Send.
 - **Claude can use the app** over MCP (`rscc mcp`): back up, copy, verify, "which transfer failed today and why?"
 - **Speech to text** with a local whisper – no audio is uploaded.
-- **Offline translation** of documents, subtitles (also from MKV films), PDFs and images through a local Ollama model – nothing leaves the computer.
+- **Offline translation** of documents, subtitles (also from MKV videos), PDFs and images through a local Ollama model – nothing leaves the computer.
 
 | | |
 |---|---|
@@ -47,18 +47,18 @@ it helps with what you already do with files – and it never acts on its own.
 - **AI:** own menu, your own API key or a local model, MCP for Claude Desktop and Claude Code, speech to text (see above)
 - **Terminal:** `rscc` for scripts and cron, and `rscc ui` – two panes like mc
 - **Send to a TV or projector:** videos, music, photos and slides without a cable (DLNA and Chromecast), controlled from the computer
-- **PDF and film tools:** split, extract pages, rotate, reduce, lock and unlock PDFs; keep chosen audio tracks and subtitles of MKV films, also of several films at once (the free Ghostscript and MKVToolNix are only called, not bundled)
+- **PDF and video tools:** split, extract pages, rotate, reduce, lock and unlock PDFs; keep chosen audio tracks and subtitles of MKV videos, also of several videos at once (the free Ghostscript and MKVToolNix are only called, not bundled)
 - **Network devices:** serial console and TFTP upload/download
 - Tabs, favorites, Finder-style clipboard, drag and drop, preview, file information (Get Info) and editing
 - Six interface languages (English, Slovak, Czech, French, Spanish, Polish), light and dark themes, a Norton / Volkov Commander theme
 
 Every feature in detail: **[All features](docs/FEATURES.md)**. On the website: [everything it can do](https://lacike007.github.io/rsync-commander/features.html) and [how it is tested](https://lacike007.github.io/rsync-commander/features.html#testing).
 
-**New in 3.5:** **offline translation** of documents, subtitles (also from MKV films), PDFs and images through a local
+**New in 3.5:** **offline translation** of documents, subtitles (also from MKV videos), PDFs and images through a local
 Ollama model, **speech to text** that saves every sentence and can continue, **cloud storage** through rclone (S3,
 OneDrive, Dropbox, Google Drive, Proton Drive – experimental) with honest verification, a **Features and add-ons**
 window, versions and updates of helper tools, a short tour at the first start, **Time Machine** on the Mac, ejecting
-all volumes of a disk, 4K films on Chromecast converted to 1080p, a native **Windows ARM64** build and an **AppImage**
+all volumes of a disk, 4K videos on Chromecast converted to 1080p, a native **Windows ARM64** build and an **AppImage**
 for Linux.
 [Release notes](https://github.com/Lacike007/rsync-commander/releases/latest)
 

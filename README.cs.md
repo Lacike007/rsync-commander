@@ -29,7 +29,7 @@ pomáhá s tím, co se soubory už děláte – a nikdy nejedná sama.
   Codex ve složce. Vypnuto, dokud to nezapnete; soubory se odešlou jen po kliknutí na Odeslat.
 - **Claude může používat aplikaci** přes MCP (`rscc mcp`): zálohovat, kopírovat, ověřovat, „který přenos dnes selhal a proč?“
 - **Převod řeči na text** přes místní whisper – žádné audio se nenahrává.
-- **Překlad offline** dokumentů, titulků (i z filmů MKV), PDF a obrázků přes místní model Ollama – nic neopustí počítač.
+- **Překlad offline** dokumentů, titulků (i z videí MKV), PDF a obrázků přes místní model Ollama – nic neopustí počítač.
 
 | | |
 |---|---|
@@ -47,18 +47,18 @@ pomáhá s tím, co se soubory už děláte – a nikdy nejedná sama.
 - **AI:** vlastní nabídka, vlastní API klíč nebo místní model, MCP pro Claude Desktop a Claude Code, převod řeči na text (viz výše)
 - **Terminál:** `rscc` do skriptů a cronu a `rscc ui` – dva panely jako v mc
 - **Poslat do TV nebo projektoru:** videa, hudba, fotky a prezentace bez kabelu (DLNA a Chromecast), ovládání z počítače
-- **Nástroje pro PDF a filmy:** rozdělit, vybrat strany, otočit, zmenšit, zamknout a odemknout PDF; ponechat vybrané zvukové stopy a titulky filmů MKV, i u více filmů najednou (bezplatné Ghostscript a MKVToolNix aplikace jen volá, nepřibaluje)
+- **Nástroje pro PDF a videa:** rozdělit, vybrat strany, otočit, zmenšit, zamknout a odemknout PDF; ponechat vybrané zvukové stopy a titulky videí MKV, i u více videí najednou (bezplatné Ghostscript a MKVToolNix aplikace jen volá, nepřibaluje)
 - **Síťová zařízení:** sériová konzole a TFTP nahrávání/stahování
 - Karty, oblíbené, schránka jako ve Finderu, přetahování myší, náhled, informace o souboru a úprava souborů
 - Šest jazyků rozhraní (angličtina, slovenština, čeština, francouzština, španělština, polština), světlý a tmavý vzhled, motiv Norton / Volkov Commander
 
 Vše podrobně: **[Všechny funkce](docs/FEATURES.md)**. Na webu: [všechno, co umí](https://lacike007.github.io/rsync-commander/cs/features.html) a [jak se testuje](https://lacike007.github.io/rsync-commander/cs/features.html#testing).
 
-**Novinky ve verzi 3.5:** **překlad offline** dokumentů, titulků (i z filmů MKV), PDF a obrázků přes místní model
+**Novinky ve verzi 3.5:** **překlad offline** dokumentů, titulků (i z videí MKV), PDF a obrázků přes místní model
 Ollama, **převod řeči na text**, který se ukládá po každé větě a lze v něm pokračovat, **cloudová úložiště** přes rclone
 (S3, OneDrive, Dropbox, Google Drive, Proton Drive – experimentální) s poctivou kontrolou, okno **Funkce a doplňky**,
 verze a aktualizace pomocných nástrojů, krátká prohlídka při prvním spuštění, **Time Machine** na Macu, vysunutí všech
-svazků disku, filmy 4K na Chromecastu převedené na 1080p, nativní verze pro **Windows ARM64** a **AppImage** pro Linux.
+svazků disku, videa 4K na Chromecastu převedená na 1080p, nativní verze pro **Windows ARM64** a **AppImage** pro Linux.
 [Poznámky k vydání](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

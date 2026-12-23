@@ -1564,7 +1564,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         }
         let files = translatableSelection
         guard !files.isEmpty else {
-            warn(L("Nie sú označené súbory na preklad"), L("Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami."))
+            warn(L("Nie sú označené súbory na preklad"), L("Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo video (mkv) s titulkami."))
             return
         }
         pane.startTranslate(files)
