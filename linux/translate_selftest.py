@@ -805,7 +805,9 @@ server.answer = default_answer
 (d / "e.txt").write_text("".join(f"Veta číslo {n} je tu\n" for n in range(8)))
 job = rt.Job(str(d / "e.txt"), "en", model="translategemma:4b", client=server.client())
 etas = []
+server.answer = lambda text, call: (time.sleep(0.03), default_answer(text, call))[1]   # hodiny Windowsu idú po 15 ms: okamžitá odpoveď by trvala 0 s
 job.run(progress=lambda a, b, c: etas.append((a, job.eta())))
+server.answer = default_answer
 check(all(e is None for a, e in etas if a < 5) and etas[4][1] is not None and etas[4][1] >= 0 and job.eta() == 0.0, "odhad času: až po 5 hotových úsekoch")
 
 # zoskupovanie krátkych úsekov do jednej požiadavky
