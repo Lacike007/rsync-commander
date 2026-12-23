@@ -296,7 +296,17 @@ section.ai .thumbs figcaption { color: #c9d6f5; }
 section.ai .thumbs a { border-color: rgba(255,255,255,.22); }
 dialog.zoom { padding: 0; border: 0; background: transparent; max-width: 96vw; max-height: 94vh; overflow: visible; }
 dialog.zoom::backdrop { background: rgba(0, 0, 0, .82); }
-dialog.zoom img { max-width: 96vw; max-height: calc(94vh - 3rem); width: auto; height: auto; border-radius: 6px; }
-dialog.zoom button { display: block; margin: 0 0 .5rem auto; font: 600 .9rem var(--sans); background: var(--nc-yellow); color: #13203a; border: 0; border-radius: 4px; padding: .35rem .8rem; cursor: pointer; }
+dialog.zoom img { display: block; margin: 0 auto; max-width: min(96vw, 100vw - 9rem); max-height: calc(94vh - 5.5rem); width: auto; height: auto; border-radius: 6px; cursor: pointer; }
+dialog.zoom button { font: 600 .9rem var(--sans); background: var(--nc-yellow); color: #13203a; border: 0; border-radius: 4px; cursor: pointer; }
+dialog.zoom .close { display: block; margin: 0 0 .5rem auto; padding: .35rem .8rem; }
+dialog.zoom .step { position: fixed; top: 50%; width: 3rem; height: 3.5rem; margin-top: -1.75rem; padding: 0 0 .3rem; font-size: 2rem; line-height: 1; }
+dialog.zoom .back { left: .75rem; }
+dialog.zoom .next { right: .75rem; }
+dialog.zoom button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+dialog.zoom .caption { margin: .6rem 0 0; text-align: center; color: #fff; font-size: .95rem; }
+@media (max-width: 700px) {
+  dialog.zoom img { max-width: 96vw; }
+  dialog.zoom .step { top: auto; bottom: 1rem; }
+}
 @media (max-width: 900px) { .thumbs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 420px) { .thumbs { gap: 1.2rem .75rem; } }
