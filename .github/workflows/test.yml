@@ -53,6 +53,7 @@ jobs:
           chown -R builder:builder .
           runuser -u builder -- env HOME=/home/builder ./scripts/test.sh
           chown -R root:root .
+          rm -f /tmp/*.lock   # zámky prekladača patria používateľovi builder; root ich v /tmp nesmie otvoriť
       - name: Build the self-contained binary
         run: ./scripts/linux/build.sh && ./build/linux/rsynccommander --path-selftest | tail -1 && ldd build/linux/rsynccommander
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
