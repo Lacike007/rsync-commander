@@ -317,6 +317,8 @@ os.environ.update({"RCLONE_CONFIG": "/evil/rclone.conf", "RCLONE_NO_CHECK_CERTIF
 env = rc.child_env({"MINE": "1"})
 check(not any(k.upper().startswith(("RCLONE_", "LD_", "DYLD_")) for k in env) and "GODEBUG" not in env and env.get("HARMLESS_VAR") == "1" and env["MINE"] == "1",
       "child_env: RCLONE_*, LD_*, DYLD_* a GODEBUG sa zahodia, ostatné ostane")
+for _name in ("LD_PRELOAD", "DYLD_INSERT_LIBRARIES"):
+    del os.environ[_name]   # bez ochrany SIP (stroje GitHubu) by neexistujúca knižnica zhodila aj lsof a sleep v ďalších skúškach
 
 # --- nájdenie rclone -----------------------------------------------------------------------------------------------------
 # Skutočný rclone nainštalovaný na tomto počítači (napr. /opt/homebrew/bin) nesmie ovplyvniť hľadanie: do konca testov s napodobeninou
