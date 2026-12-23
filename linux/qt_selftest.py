@@ -9037,7 +9037,7 @@ try:
     _box = _fd.track_boxes[str(_film)]
     check(_box.count() == 3 and _box.currentData() == 0 and _box.model().item(0).isEnabled() and _box.model().item(1).isEnabled() and not _box.model().item(2).isEnabled()
           and _tracks[2]["reason"] in _box.itemText(2) and _fd.options()["tracks"] == {str(_film): 0}, "preklad film: výber stopy, obrazové titulky sú vypnuté s dôvodom, predvolená je prvá textová")
-    check("Film.sk.srt" in _fd.source_note.text() and "ASS" not in _fd.source_note.text() and _fd.source_note.textFormat() == _plain, "preklad film: poznámka o mene výsledku, bez ASS pri SRT")
+    check("Video.sk.srt" in _fd.source_note.text() and "ASS" not in _fd.source_note.text() and _fd.source_note.textFormat() == _plain, "preklad film: poznámka o mene výsledku, bez ASS pri SRT")
     _fd.source.setCurrentIndex(_fd.source.findData("cs"))
     check(_box.currentData() == 1 and _fd.options()["tracks"] == {str(_film): 1} and "ASS" in _fd.source_note.text(), "preklad film: zdrojový jazyk zmení predvolenú stopu, ASS má poznámku")
     _box.setCurrentIndex(0)
