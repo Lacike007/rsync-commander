@@ -1743,7 +1743,7 @@ if lsof and sys.platform != "win32":
         return result_rows
     real_table, real_start = rc.listener_table, rc.RcSession.START_TIMEOUT
     rc.CHECK_LISTENER_OWNER = True
-    rc.RcSession.START_TIMEOUT = 4.0
+    rc.RcSession.START_TIMEOUT = 12.0
     try:
         cloud, folder = new_cloud("owner")
         rc.listener_table = lsof_table

@@ -23,6 +23,14 @@ jobs:
           command -v rsync
       - name: Install 7-Zip (optional archive reader)
         run: command -v 7zz || command -v 7z || brew install sevenzip
+      # Podpisy Ed25519 (pkeyutl -rawin) potrebujú OpenSSL 3; obraz má v /opt/homebrew/bin verziu 1.1.
+      - name: OpenSSL 3
+        run: |
+          /opt/homebrew/bin/openssl version || true
+          brew list openssl@3 > /dev/null 2>&1 || brew install openssl@3
+          brew unlink openssl@1.1 || true
+          brew link --overwrite --force openssl@3
+          /opt/homebrew/bin/openssl version | grep '^OpenSSL 3'
       - name: Build and test
         run: ./scripts/test.sh
 

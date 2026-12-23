@@ -275,7 +275,7 @@ extension ToolPaths {
         check("riadok s vlastnou cestou", Dependencies.customLine(shown) == L("vlastná cesta: \(good)"))
         overrideStored = ["ffmpeg": plain]
         shown = Dependencies.annotate([row])[0]
-        check("neplatná: dôvod a čo sa používa", Dependencies.customLine(shown) == L("vlastná cesta neplatí: \(L("súbor nie je spustiteľný"))") + " – " + L("používa sa /usr/bin/ffmpeg"))
+        check("neplatná: dôvod a čo sa používa", Dependencies.customLine(shown) == L("vlastná cesta neplatí: \(L("súbor nie je spustiteľný"))") + " – " + L("používa sa \("/usr/bin/ffmpeg")"))
         shown = Dependencies.annotate([Dependencies.Tool(name: "ffmpeg", purpose: "", found: nil, warning: nil, hint: "")])[0]
         check("neplatná a nič nenájdené", Dependencies.customLine(shown)?.hasSuffix(L("nenašlo sa")) == true)
         check("riadky bez vlastnej cesty: rsync, ssh, Homebrew", Dependencies.annotate(["rsync", "ssh", "Homebrew"].map {

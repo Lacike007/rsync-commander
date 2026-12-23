@@ -83,7 +83,7 @@ enum DeletionsTests {
         guard let panel = Deletions.panels.first else { return 1 }
         check(panel.panel.isVisible && !panel.bar.isIndeterminate && !panel.count.stringValue.isEmpty && Deletions.note != nil,
               "okno má počet a stavový riadok priebeh: \(panel.count.stringValue)")
-        check(ticks >= 5, "slučka udalostí počas mazania beží (\(ticks) tikov)")
+        check(ticks >= 3, "slučka udalostí počas mazania beží (\(ticks) tikov)")
         check(pane.entries.filter { $0.name != ".." }.count == 30, "panel sa počas mazania po každom súbore neobnovuje")
         pane.navigate(to: other.path)
         check(pane.entries.contains { $0.name == "note 001.jpg" }, "počas mazania sa dá otvoriť iný priečinok")

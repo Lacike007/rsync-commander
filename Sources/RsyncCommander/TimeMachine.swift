@@ -296,7 +296,7 @@ enum TimeMachine {
         expect(statusLine(busy, latest: nil).contains("42"), "stav ukáže percentá")
         expect(statusLine(busy, latest: nil, destinationMatches: false) == L("Zálohuje sa na iný disk"), "záloha na iný cieľ sa pomenuje")
         expect(statusLine(idle, latest: nil) == L("Posledná záloha: žiadna nie je dostupná"), "bez zálohy sa to povie")
-        expect(statusLine(idle, latest: Date()).hasPrefix(L("Posledná záloha: ")), "čas poslednej zálohy sa ukáže")
+        expect(statusLine(idle, latest: Date()).hasPrefix(L("Posledná záloha: \("")")), "čas poslednej zálohy sa ukáže")
 
         expect(safeTitle("Disk\u{1B}[31m\n\u{7}x ") == "Disk [31m  x", "názov zväzku bez riadiacich znakov")
         // Medzipamäť: hlavné vlákno nikdy nečaká, prvé otvorenie dá zástupnú hodnotu, ďalšie už uložené.

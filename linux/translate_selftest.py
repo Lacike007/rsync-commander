@@ -695,7 +695,9 @@ check(code == 1 and "cloud" in err and not server.chats[1:], "rscc translate: cl
 code, _, err = cli(str(d / "nic.txt"), "--to", "en")
 check(code == 1, "rscc translate: chýbajúci súbor = kód 1")
 server.models = []
+real_ram, rt.ram_bytes = rt.ram_bytes, lambda: 16 << 30   # na malý počítač (GitHub: 7 GB) sa žiadny model neodporučí
 code, _, err = cli(str(d / "invoice.txt"), "--to", "en")
+rt.ram_bytes = real_ram
 check(code == 1 and "rscc translate --pull" in err, "rscc translate: chýba model = kód 1 a návod")
 code, out, _ = cli("--help")
 check(code == 0 and "--to" in out and "--status" in out, "rscc translate --help")
@@ -2806,6 +2808,7 @@ else:
             def log_message(self, *a): pass
 
             def do_GET(self):
+                time.sleep(0.5)   # náš proces medzitým skončí aj na pomalom stroji (skutočná Ollama skončí hneď)
                 data = b'{"version":"0.0.other"}'
                 self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
         server_p = http.server.ThreadingHTTPServer(("127.0.0.1", port), Version)

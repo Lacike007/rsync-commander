@@ -2925,10 +2925,10 @@ if (modeFlag("--translate-selftest") != nil) {
     controller.enqueue(paths: [base + "/quick.txt", base + "/slow.txt", base + "/third.txt"],
                        options: TranslateOptions(target: "sk", source: nil, tone: nil, model: "translategemma:4b")) { made.append($0) }
     let tasks = Array(ShredTasks.all.dropFirst(before))
-    check(tasks.count == 3 && tasks.allSatisfy { $0.isMedia && $0.isQuick } && tasks[0].title == L("Prekladám: „quick.txt“"), "fronta: jeden riadok v Prenosoch na súbor")
+    check(tasks.count == 3 && tasks.allSatisfy { $0.isMedia && $0.isQuick } && tasks[0].title == L("Prekladám: „\("quick.txt")“"), "fronta: jeden riadok v Prenosoch na súbor")
     spin(15) { if case .succeeded = tasks[0].state { return tasks[1].note.hasPrefix("25 %") } else { return false } }
     if case .succeeded = tasks[0].state {
-        check(tasks[0].done == 100 && (tasks[0].resultText ?? "").hasPrefix(L("Preložené: quick.txt.out")) && (tasks[0].resultText ?? "").contains("pozor") && made == [[base + "/quick.txt.out"]],
+        check(tasks[0].done == 100 && (tasks[0].resultText ?? "").hasPrefix(L("Preložené: \("quick.txt.out")")) && (tasks[0].resultText ?? "").contains("pozor") && made == [[base + "/quick.txt.out"]],
               "prvý súbor: výsledok, varovanie a zoznam vzniknutých súborov")
     } else { check(false, "prvý súbor sa nedokončil: \(tasks[0].statusText)") }
     check(tasks[1].isActive && tasks[1].note.hasPrefix("25 %") && tasks[1].done == 25 && tasks[2].isActive && tasks[2].note == L("Čaká na rad…"),
@@ -2939,7 +2939,7 @@ if (modeFlag("--translate-selftest") != nil) {
     tasks[1].cancel()
     spin(10) { !tasks[1].isActive }
     check({ if case .cancelled = tasks[1].state { return true } else { return false } }()
-          && tasks[1].statusText == L("Zrušené – rozpracovaný preklad sa uložil (1 z 4). Môžete v ňom pokračovať."), "Stop bežiaceho súboru: motor uloží stav a riadok to povie")
+          && tasks[1].statusText == L("Zrušené – rozpracovaný preklad sa uložil (\(1) z \(4)). Môžete v ňom pokračovať."), "Stop bežiaceho súboru: motor uloží stav a riadok to povie")
     spin(3) { false }
     let requests = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
     let starts = requests.filter { ($0["cmd"] as? String) == "start" }
@@ -3013,7 +3013,7 @@ if (modeFlag("--translate-selftest") != nil) {
               && view.testStatus.contains(L("zostáva ~\("2 min")")) && view.testHeading.name == "live1.txt" && view.testHeading.target.contains("translategemma:4b")
               && view.testButtons.stop && !view.testButtons.resume && !view.testButtons.partial && view.testProgress == 50,
               "okno prekladu: súbor, poradie, počet úsekov, percentá, odhad a model (\(view.testStatus))")
-        check(view.testHeading.target.hasPrefix(L("Preložiť do") + ": Slovenčina · "),
+        check(view.testHeading.target.hasPrefix(L("Preložiť do") + ": " + Translate.languageLabel("sk") + " · "),
               "okno prekladu: cieľový jazyk je v jazyku rozhrania, nie po anglicky (\(view.testHeading.target))")
         view.testClose()
         check(!view.window.isVisible && first[0].isActive, "okno prekladu: Zavrieť zavrie len okno, preklad ide ďalej")
@@ -3826,7 +3826,7 @@ if (modeFlag("--cloud-selftest") != nil) {
     check(controller.startTransfer(direction: "up", items: [src1], destination: "cloud://fake1/dest", overwrite: false, done: { _ in }) == nil && ShredTasks.all.count == before + 1, "druhý prenos naraz sa odmietne")
     check(controller.startTransfer(direction: "up", items: [src1], destination: "cloud://../x", overwrite: false, done: { _ in }) == nil, "prenos so zlou adresou sa nespustí")
     spin(15) { outcome != nil }
-    check(outcome?.ok == true && outcome?.verify == "verified" && (outcome?.text ?? "").hasPrefix(L("Skopírované: 2")) && (outcome?.text ?? "").contains(L("overené kontrolným súčtom")) && !controller.hasTransfer,
+    check(outcome?.ok == true && outcome?.verify == "verified" && (outcome?.text ?? "").hasPrefix(L("Skopírované: \(2) (\(Cloud.size(20)))")) && (outcome?.text ?? "").contains(L("overené kontrolným súčtom")) && !controller.hasTransfer,
           "prenos: výsledok s textom o overení (\(outcome?.text ?? "-"))")
     // Stop bežiaceho prenosu: rozpracovaná položka sa zruší, ďalšie sa nespustia.
     outcome = nil
@@ -4245,7 +4245,7 @@ if (modeFlag("--transcribe-selftest") != nil) {
     let sessions = controller.enqueue(paths: [base + "/quick.wav", base + "/slow.wav", base + "/third.wav"],
                                      options: TranscribeOptions(model: "/m/ggml-tiny.bin", language: "sk", formats: ["txt", "srt"])) { made.append($0) }
     let tasks = Array(ShredTasks.all.dropFirst(before))
-    check(tasks.count == 3 && sessions.count == 3 && tasks.allSatisfy { $0.isMedia && $0.isQuick && $0.extraWhileActive && $0.extraAction != nil } && tasks[0].title == L("Prepisujem: „quick.wav“"),
+    check(tasks.count == 3 && sessions.count == 3 && tasks.allSatisfy { $0.isMedia && $0.isQuick && $0.extraWhileActive && $0.extraAction != nil } && tasks[0].title == L("Prepisujem: „\("quick.wav")“"),
           "fronta: jeden riadok v Prenosoch na súbor s tlačidlom Zobraziť prepis")
     check(shown.count == 1 && shown[0] === sessions[0], "okno stavu sa ukáže pri prvom súbore dávky")
     spin(15) { if case .succeeded = tasks[0].state { return tasks[1].note.hasPrefix("25 %") } else { return false } }
@@ -4262,7 +4262,7 @@ if (modeFlag("--transcribe-selftest") != nil) {
     tasks[1].cancel()
     spin(10) { !tasks[1].isActive }
     check({ if case .cancelled = tasks[1].state { return true } else { return false } }() && sessions[1].state == .stopped
-          && tasks[1].statusText == L("Zastavené – prepis sa uložil (1 segmentov). Môžete v ňom pokračovať."), "Stop bežiaceho súboru: motor uloží stav a riadok to povie")
+          && tasks[1].statusText == L("Zastavené – prepis sa uložil (\(1) segmentov). Môžete v ňom pokračovať."), "Stop bežiaceho súboru: motor uloží stav a riadok to povie")
     spin(3) { false }
     let requests = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
     let starts = requests.filter { ($0["cmd"] as? String) == "start" }
