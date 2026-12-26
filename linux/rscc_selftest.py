@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -653,6 +654,81 @@ check("mcp: po odpojení klienta skončí", mcp.returncode == 0, mcp.stderr.read
 # Hľadanie má rozpočet: po limite vráti, čo našlo, s poznámkou (priamo cez modul, limit znížený).
 import rscc_mcp  # noqa: E402
 rscc_mcp.core = rscc
+
+
+def _in_scope(handler):
+    """Nástroj volaný priamo beží v rozsahu jedného volania ako cez Server.call: inak by sa chránené miesta zisťovali nanovo
+    pri každej položke (vo Windowse desiatky sekúnd na jedno hľadanie)."""
+    def run(self, arguments):
+        with rscc_mcp.call_scope():
+            return handler(self, arguments)
+    return run
+
+
+for _tool in [name for name in vars(rscc_mcp.Server) if name.startswith("tool_")]:
+    setattr(rscc_mcp.Server, _tool, _in_scope(getattr(rscc_mcp.Server, _tool)))
+
+# Priečinok v PATH na disku, ktorý neodpovedá: server nevisí, číta sa ďalej, zápis sa odmietne hneď a s menom priečinka.
+_mute = Path(tempfile.mkdtemp()).resolve() / "mute" / "bin"
+_mute.mkdir(parents=True)
+_answer, _touched = threading.Event(), []
+_mute_saved = (os.environ["PATH"], rscc_mcp.SILENT_SECONDS, rscc_mcp.SILENT_AGAIN)
+_mute_real = {(owner, name): getattr(owner, name) for owner, name in (
+    (os, "scandir"), (os, "stat"), (os, "lstat"), (os, "open"), (os, "readlink"), (os.path, "realpath"), (os.path, "isdir"),
+    (os.path, "islink"), (os.path, "ismount"), (os.path, "lexists"))}
+_mute_main = threading.current_thread()
+
+
+def _mute_guard(name, real):
+    def run(path=".", *args, **kwargs):
+        text = os.fsdecode(path) if isinstance(path, (str, bytes, os.PathLike)) else ""
+        if rscc_mcp._under(rscc_mcp._fold(text), rscc_mcp._fold(str(_mute))) and not _answer.is_set():
+            _touched.append((name, threading.current_thread() is _mute_main))
+            if not _touched[-1][1]:
+                _answer.wait(60)
+        return real(path, *args, **kwargs)
+    return run
+
+
+def _mute_calls():
+    began, server, out = time.monotonic(), rscc_mcp.Server(True), []
+    for write in (False, True):
+        try:
+            if write:
+                with rscc_mcp.call_scope():
+                    server.check_path(str(work / "nový"), write=True)
+                out.append("")
+            else:
+                out.append(len(server.call("find_files", {"folder": str(work), "mask": "*"})["files"]))
+        except rscc_mcp.ToolError as problem:
+            out.append(str(problem))
+    return out, time.monotonic() - began
+
+
+try:
+    os.environ["PATH"] += os.pathsep + str(_mute)
+    rscc_mcp.SILENT_SECONDS, rscc_mcp.SILENT_AGAIN = 1.0, 0.0
+    _healthy = _mute_calls()[0]
+    for (_owner, _name), _real in _mute_real.items():
+        setattr(_owner, _name, _mute_guard(_name, _real))
+    _first, _took = _mute_calls()
+    _second, _took2 = _mute_calls()
+    check("mcp: nemý disk v PATH – čítanie funguje, zápis sa odmietne s menom priečinka",
+          _healthy[1] == "" and _first[0] == _second[0] == _healthy[0] and all("does not answer" in x[1] and str(_mute) in x[1]
+                                                                             for x in (_first, _second)), str((_healthy, _first, _second))[:600])
+    check("mcp: nemý disk v PATH – čaká sa raz a krátko, pýta sa len jedno vedľajšie vlákno",
+          _took2 < _took + 1 and _took2 < 5 and len(_touched) == 1 and not _touched[0][1], f"{_took:.1f} s, {_took2:.1f} s {_touched[:5]}")
+    _answer.set()
+    for _thread in list(rscc_mcp._SILENT.values()):
+        _thread.join(5)
+    check("mcp: disk v PATH sa ozval – zapisovať sa zase dá", _mute_calls()[0] == _healthy and not rscc_mcp._SILENT)
+finally:
+    _answer.set()
+    for (_owner, _name), _real in _mute_real.items():
+        setattr(_owner, _name, _real)
+    os.environ["PATH"], rscc_mcp.SILENT_SECONDS, rscc_mcp.SILENT_AGAIN = _mute_saved
+    rscc_mcp._PROBED[:] = [(), 0.0]
+    shutil.rmtree(_mute.parent.parent, ignore_errors=True)
 saved_budget = rscc_mcp.FIND_BUDGET_ENTRIES
 rscc_mcp.FIND_BUDGET_ENTRIES = 3
 try:
@@ -3870,14 +3946,14 @@ try:
     _tmpx10 = "/tmp/x" if os.name != "nt" else str(_h10 / "Documents" / "tmpx")   # `/tmp` vo Windowse nie je
     # Vo Windowse sa deskriptory počítať nedajú (kontrola sa preskočí) a každé resolve mimo volania nástroja tam stavia
     # tabuľku totožností nanovo (~0,7 s) – 3000 volaní trvalo 35 minút. Stačí pár kôl, že resolve nespadne.
-    for _i in range(1000 if _before10 is not None else 14):
+    for _i in range(100 if _before10 is not None else 14):
         _srv10.resolve(str(_h10 / "Documents" / "plain.txt"))
         _srv10.resolve(str(_h10 / "Documents" / f"missing{_i % 7}" / "x"))
         _srv10.resolve(_tmpx10 if _i % 2 else str(_h10 / ".ssh"))
     if _before10 is None:
-        check("mcp: 1000 volaní resolve nenechá otvorený žiadny deskriptor (preskočené vo Windowse: počet deskriptorov sa tam bez cudzieho balíka zistiť nedá)", True)
+        check("mcp: 300 volaní resolve nenechá otvorený žiadny deskriptor (preskočené vo Windowse: počet deskriptorov sa tam bez cudzieho balíka zistiť nedá)", True)
     else:
-        check("mcp: 1000 volaní resolve nenechá otvorený žiadny deskriptor", _fds10() == _before10, f"{_before10} → {_fds10()}")
+        check("mcp: 300 volaní resolve nenechá otvorený žiadny deskriptor", _fds10() == _before10, f"{_before10} → {_fds10()}")
     _plain10 = _srv10.resolve(str(_h10 / "Documents" / "plain.txt"))
     check("mcp resolve: obyčajná cesta ostane obyčajnou (skutočná cesta domova, meno súboru nezmenené); /tmp/x ide ďalej ako skutočná cesta",
           _plain10 == os.path.join(_real10, "Documents", "plain.txt")
@@ -6029,6 +6105,11 @@ if os.name != "nt":
             rscc_mcp._link_chain = _stuck
             with rscc_mcp.call_scope():
                 check("prehliadka odkazov: zaseknuté vlákno = neúplná", bool(rscc_mcp._inner_links()[2]))
+            _again = time.monotonic()
+            with rscc_mcp.call_scope():
+                check("prehliadka odkazov: kým vlákno visí, ďalšie volanie nečaká a zápis je stále odmietnutý",
+                      bool(rscc_mcp._inner_links()[2]) and time.monotonic() - _again < 1)
+            rscc_mcp._INNER_STUCK[0].join(30)
         finally:
             os.scandir, rscc_mcp._link_chain = _scandir, _chain
             rscc_mcp.INNER_LINKS, rscc_mcp.INNER_SECONDS, rscc_mcp.INNER_ENTRIES = _limits

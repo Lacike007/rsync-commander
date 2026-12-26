@@ -1439,10 +1439,14 @@ def find_engine() -> str | None:
     else:
         candidates += [str(HERE / "rsynccommander"), str(HERE.parent / "build" / "linux" / "rsynccommander"),
                        str(Path.home() / ".local" / "lib" / "rsync-commander" / "rsynccommander"),
-                       "/usr/lib/rsync-commander/rsynccommander", shutil.which("rsynccommander") or ""]
+                       "/usr/lib/rsync-commander/rsynccommander"]
     for candidate in candidates:
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
+    # PATH až nakoniec: priečinok na disku, ktorý neodpovedá, by hľadanie zavesil, aj keď jadro leží vedľa.
+    found = shutil.which("rsynccommander") if not ON_WINDOWS and not ON_MAC else None
+    if found:
+        return found
     # Prenosná verzia na kľúči, z ktorého sa programy nespúšťajú (FAT32, noexec): kópia jadra v súkromnom priečinku behu.
     return rsc_paths.engine_copy(HERE / "rsynccommander") or None
 

@@ -1620,6 +1620,8 @@ def _rp(path) -> str:
 def _rp_place(path) -> str:
     """_rp pre položky ZOZNAMOV chránených miest (nie pre cesty od AI): miesto, ktoré sa nedá rozvinúť (slučka odkazov,
     mŕtve pripojenie), ostane chránené tak, ako je zapísané, a kvôli nemu nezlyhá ani jedno iné volanie."""
+    if _silent(path):
+        return os.path.abspath(path)
     try:
         return _rp(path)
     except (ToolError, OSError, ValueError):
@@ -1634,6 +1636,8 @@ def _nofollow(path: str) -> str:
 def _place_forms(path) -> list[str]:
     """Položka ZOZNAMU miest v oboch podobách: skutočná cesta a odkaz sám (kanonický rodič + meno). Vymeniť odkaz znamená
     to isté ako vymeniť jeho cieľ, preto sa chráni oboje."""
+    if _silent(path):
+        return [os.path.abspath(path)]
     try:
         own = _nofollow(str(path))
     except (ToolError, OSError, ValueError):
@@ -1670,15 +1674,79 @@ def _path_dirs(raw: bool = False) -> list[str]:
     dirs = []
     for entry in _path_entries():
         forms = _place_forms(entry)
-        if ".." in entry:   # „odkaz/../bin“: fyzický význam (.. po rozvinutí odkazu)
+        if ".." in entry and not _silent(entry):   # „odkaz/../bin“: fyzický význam (.. po rozvinutí odkazu)
             forms += _place_forms(os.path.realpath(entry))
         for form in forms:
             dirs.append((form.replace("\\", "/") if core.ON_WINDOWS else form) if raw else _fold(form))
     return list(dict.fromkeys(dirs))
 
 
+# Priečinky z PATH a nastavených nástrojov na disku, ktorý neodpovedá (mŕtvy server, chybný USB disk): každý prístup naň visí
+# a s ním celý server. Preto sa ich na začiatku volania opýta vedľajšie vlákno. Kým priečinok mlčí, nesiaha sa naň, chráni sa
+# tak, ako je zapísaný, a prehliadka odkazov je neúplná – zápis sa odmietne hneď, čítanie funguje.
+SILENT_SECONDS = 2.0      # ako dlho sa čaká na jeden priečinok
+SILENT_AGAIN = 2.0        # odpovede platia toľko sekúnd (rad volaní po sebe)
+_SILENT: dict[str, threading.Thread] = {}          # nemý priečinok -> vlákno, ktoré naň čaká
+_PROBED: list = [(), 0.0]                          # naposledy opýtané priečinky a kedy
+
+
+def _silent(path) -> bool:
+    """Leží cesta (podľa textu) v priečinku, o ktorom sa vie, že práve neodpovedá? Na disk sa nesiaha."""
+    if not _SILENT:
+        return False
+    text = _fold(str(path))
+    for folder, thread in list(_SILENT.items()):
+        if not thread.is_alive():
+            _SILENT.pop(folder, None)
+        elif _under(text, _fold(folder)):
+            return True
+    return False
+
+
+def _silent_folders() -> list[str]:
+    """Priečinky z PATH a nastavených nástrojov, ktoré neodpovedajú; zisťuje sa raz za volanie nástroja."""
+    return _scoped("silent", _probe_folders)
+
+
+def _probe_folders() -> list[str]:
+    tools = [os.path.dirname(stored) for stored in rsc_paths.tool_paths().values() if "\0" not in stored and os.path.isabs(stored)]
+    folders = tuple(dict.fromkeys(_written_path() + tools))
+    if _PROBED[0] != folders or time.monotonic() - _PROBED[1] > SILENT_AGAIN:
+        pending = [folder for folder in folders if not _silent(folder)]
+        while pending:
+            at = [0]
+
+            def ask(todo=pending, at=at) -> None:
+                for index, folder in enumerate(todo):
+                    at[0] = index
+                    try:
+                        os.path.realpath(folder)
+                        with os.scandir(folder) as entries:
+                            next(entries, None)
+                    except Exception:  # noqa: BLE001 – odpovedal, hoci chybou; tú vyhodnotí až prehliadka odkazov
+                        pass
+            thread = threading.Thread(target=ask, daemon=True)
+            thread.start()
+            asked, since = 0, time.monotonic()
+            while thread.is_alive() and (at[0] != asked or time.monotonic() - since < SILENT_SECONDS):
+                if at[0] != asked:
+                    asked, since = at[0], time.monotonic()
+                thread.join(0.02)
+            if not thread.is_alive():
+                break
+            _SILENT[pending[asked]] = thread
+            pending = pending[asked + 1:]
+        _PROBED[:] = [folders, time.monotonic()]
+    return [folder for folder in folders if _silent(folder)]
+
+
 def _path_entries() -> list[str]:
-    """Absolútne položky PATH tak, ako sú zapísané."""
+    """Absolútne položky PATH tak, ako sú zapísané; nemé sú po tomto volaní známe (_silent)."""
+    _silent_folders()
+    return _written_path()
+
+
+def _written_path() -> list[str]:
     # Aj bežné priečinky s programami, ktoré v PATH appky spustenej z grafického prostredia chýbajú.
     known = [str(Path.home() / sub / "bin") for sub in ("go", "miniconda3", "anaconda3", "miniforge3", "mambaforge")]
     entries = [os.path.expanduser(entry.strip().strip('"')) for entry in os.environ.get("PATH", "").split(os.pathsep) + known]
@@ -1887,6 +1955,7 @@ def _floor_base() -> list[tuple[str, str]]:
     """Miesta, kam sa ani s --allow-changes nezapisuje: (cesta, popis) – kľúče a prihlasovacie údaje, súbory a priečinky
     spúšťané pri prihlásení alebo štarte (shell, autostart, LaunchAgents, systemd, Startup, profily PowerShellu),
     priečinky s programami (~/bin, PATH) a vlastné nastavenia a peňaženka appky."""
+    _silent_folders()   # skôr než sa niečo z PATH alebo z ciest nástrojov začne rozvíjať
     home = Path.home()
     config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
     config = config if config.is_absolute() else home / ".config"
@@ -2090,6 +2159,9 @@ def _link_places() -> list[str]:
     written += [stored for stored in rsc_paths.tool_paths().values() if "\0" not in stored and os.path.isabs(stored)]
     places: dict[str, None] = {}
     for location in dict.fromkeys(written):
+        if _silent(location):
+            places[os.path.abspath(location)] = None
+            continue
         try:
             links = _way_links(location)   # bez abspath: „odkaz/..“ sa musí prejsť fyzicky
             places.update(dict.fromkeys(links))
@@ -2098,6 +2170,8 @@ def _link_places() -> list[str]:
         except (ToolError, OSError, ValueError):
             continue
     for location in dict.fromkeys([d for d, _label in floor_locations()] + key_locations()):
+        if _silent(location):
+            continue   # chráni sa ako miesto dna, tak ako je zapísané
         try:
             paths = [location]
             if _has_glob(location.replace("\\", "/")):
@@ -2111,6 +2185,8 @@ def _link_places() -> list[str]:
             continue
     if IDENT_FLOOR and not core.ON_WINDOWS:   # bind mount a druhé pripojenie: podľa totožnosti známych priečinkov
         for place in list(places):
+            if _silent(place):
+                continue
             try:
                 places[_ident_canon(place)[0]] = None
             except (ToolError, OSError, ValueError):
@@ -2138,6 +2214,9 @@ def _inner_links() -> tuple[list[str], list[tuple[str, str]], str | None]:
     return _scoped("inner", _collect_inner_links)
 
 
+_INNER_STUCK: list = []   # (vlákno prehliadky, ktoré visí na disku; jej neúplný výsledok)
+
+
 def _link_loop(problem: Exception) -> bool:
     """Slučka odkazov: POSIX ELOOP, Windows chyba 1921 (Python jej dá všeobecný errno)."""
     return getattr(problem, "errno", None) == errno.ELOOP or getattr(problem, "winerror", None) == 1921
@@ -2159,7 +2238,14 @@ def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]], str | None
                              + _fixed_program_folders() + program_places)
     single = [place for place, label in base if label == TOOL_LABEL and not _has_glob(place.replace("\\", "/"))]
     settings = [place for place, label in base if not label.startswith(("a folder with programs", TOOL_LABEL, TOOL_FOLDER_LABEL))]
-    problems: list[str] = []
+    problems: list[str] = [f"{folder} does not answer" for folder in _silent_folders()]
+    if _INNER_STUCK:
+        _INNER_STUCK[0].join(0.3)   # disk sa práve ozval: po limite prehliadka hneď končí a zápis netreba odmietnuť
+    if _INNER_STUCK and _INNER_STUCK[0].is_alive():
+        # Predošlá prehliadka ešte visí na disku: nová by čakala rovnako dlho a pridala by ďalšie vlákno.
+        names, found, problem = _INNER_STUCK[1]
+        return list(names), list(found), problems[0] if problems else problem
+    _INNER_STUCK.clear()
     done = threading.Event()
     links: dict[str, None] = {}
     targets: dict[str, None] = {}
@@ -2172,7 +2258,7 @@ def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]], str | None
         return True
 
     def listing(folder: str, depth: int, is_programs: bool, found: list, visited: set) -> None:
-        if late():
+        if _silent(folder) or late():
             return
         try:
             with os.scandir(folder) as entries:
@@ -2239,10 +2325,10 @@ def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]], str | None
                     found.append((place, False))
                 listing(place, INNER_DEPTH, False, found, set())
         for folder in programs:
-            if not _has_glob(folder.replace("\\", "/")) and not _broad_folder(folder, anchors):
+            if not _has_glob(folder.replace("\\", "/")) and not _silent(folder) and not _broad_folder(folder, anchors):
                 listing(folder, 1, True, found, set())
         for program in single:   # program alebo jeho spoločník v širokom priečinku (Downloads), ktorý je sám odkazom
-            if program not in seen_raw and os.path.islink(program):
+            if program not in seen_raw and not _silent(program) and os.path.islink(program):
                 seen_raw[program] = os.path.normpath(os.path.join(os.path.dirname(program), os.readlink(program)))
                 found.append((program, True))
         if len(found) > INNER_LINKS:
@@ -2271,7 +2357,10 @@ def _collect_inner_links() -> tuple[list[str], list[tuple[str, str]], str | None
     found = [(place, INNER_LABEL) for place in _grouped(found, home)]
     if core.ON_WINDOWS:
         found = [(place.replace("\\", "/"), label) for place, label in found]
-    return names, found, problems[0] if problems else None
+    result = names, found, problems[0] if problems else None
+    if worker.is_alive():
+        _INNER_STUCK[:] = [worker, result]
+    return result
 
 
 INNER_GROUP = 20   # toľko cieľov líšiacich sa jedinou zložkou (venvs/*/bin) sa zapíše jedným vzorom
@@ -2347,6 +2436,9 @@ def _tool_path_locations(anchors: list[str]) -> list[tuple[Path | str, str]]:
                 continue
             stored = os.path.abspath(stored)
             items.append((_literal_place(stored), TOOL_LABEL))
+            if _silent(stored):
+                items.append((_literal_place(os.path.dirname(stored)), TOOL_FOLDER_LABEL))
+                continue
             for program in dict.fromkeys([stored, *_link_chain(stored)]):
                 folder = os.path.dirname(program)
                 broad = _broad_folder(folder, anchors)
@@ -2618,6 +2710,8 @@ def _existing(path: str) -> list[str]:
                 path = glob.escape(home) + path[len(home):]
                 break
         return sorted(glob.glob(path))
+    if _silent(path):
+        return [path]   # nedá sa zistiť: berie sa, že existuje
     return [path] if os.path.lexists(path) else []
 
 
@@ -2686,6 +2780,8 @@ def _build_ident_table() -> _IdentTable:
                 break
             parent = up
     for location, is_credential in places:
+        if _silent(location):
+            continue   # totožnosť sa zistiť nedá; zápis je dovtedy odmietnutý (_collect_inner_links)
         # Neexistujúce miesto: najhlbší existujúci predok (zložky so zástupnými znakmi sa vynechajú).
         base = location
         if _has_glob(base):
