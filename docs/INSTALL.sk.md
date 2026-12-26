@@ -231,7 +231,8 @@ pridá nástroj ako AppImageLauncher alebo „Integrovať“ v správcovi súbor
 súbor a nahraďte ním starý (appka sa sama nenahrádza). Od verzie po 3.5.0 súbor nesie aj informáciu o aktualizácii a
 každé vydanie má vedľa neho súbor `.zsync`, takže nástroje ako
 [AppImageUpdate](https://github.com/AppImage/AppImageUpdate) alebo [AppManager](https://github.com/kem-a/AppManager)
-nájdu novú verziu a stiahnu len zmenené časti. **Odstránenie:** zmažte súbor (nastavenia môžu ostať alebo sa
+nájdu novú verziu a stiahnu len zmenené časti. Tieto nástroje sa spoliehajú na vydanie na GitHube: podpis vlastného
+manifestu aktualizácií Rsync Commandera nekontrolujú. **Odstránenie:** zmažte súbor (nastavenia môžu ostať alebo sa
 dajú zmazať v oboch priečinkoch vyššie).
 
 Existuje len zostavenie pre x86_64. Obraz nie je podpísaný; skontrolujte SHA-256 v poznámkach vydania. Čo je vnútri,

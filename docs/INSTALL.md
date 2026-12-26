@@ -240,7 +240,8 @@ there is no menu entry until a tool such as AppImageLauncher or your file manage
 and replace the old one (the app does not replace itself). From the version after 3.5.0 the file also carries update
 information and every release has a `.zsync` file next to it, so tools such as
 [AppImageUpdate](https://github.com/AppImage/AppImageUpdate) or [AppManager](https://github.com/kem-a/AppManager) can
-find the new version and download only the parts that changed. **Removing:** delete the file (settings can stay or be
+find the new version and download only the parts that changed. These tools trust the GitHub release: they do not check
+the signature of Rsync Commander's own update manifest. **Removing:** delete the file (settings can stay or be
 removed from the two folders above).
 
 Only the x86_64 build exists. The image is not signed; check the SHA-256 in the release notes. What is inside is listed
