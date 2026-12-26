@@ -51,7 +51,7 @@ final class MKVController: NSObject {
             let alert = NSAlert()
             alert.messageText = L("Zvukové stopy a titulky")
             alert.informativeText = error.localizedDescription
-            if let parent { alert.beginKeyedSheet(for: parent) } else { _ = alert.runKeyed() }
+            if let parent { alert.beginKeyedSheet(for: parent) } else { ModalQueue.run { _ = alert.runKeyed() } }
             finish()
         case .success(let info):
             self.info = info
@@ -445,7 +445,7 @@ final class MKVBatchController: NSObject {
             let alert = NSAlert()
             alert.messageText = L("Zvukové stopy a titulky")
             alert.informativeText = bad.first?.reason ?? ""
-            if let parent { alert.beginKeyedSheet(for: parent) } else { _ = alert.runKeyed() }
+            if let parent { alert.beginKeyedSheet(for: parent) } else { ModalQueue.run { _ = alert.runKeyed() } }
             finish()
             return
         }
@@ -632,7 +632,7 @@ final class MKVBatchController: NSObject {
                     let alert = NSAlert()
                     alert.messageText = L("Zvukové stopy a titulky")
                     alert.informativeText = (task.resultText ?? "") + "\n\n" + notes.prefix(12).joined(separator: "\n") + (notes.count > 12 ? "\n…" : "")
-                    if let parent { alert.beginKeyedSheet(for: parent) } else { _ = alert.runKeyed() }
+                    if let parent { alert.beginKeyedSheet(for: parent) } else { ModalQueue.run { _ = alert.runKeyed() } }
                 }
             }
         }

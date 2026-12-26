@@ -74,15 +74,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // Až keď okno stojí, aby prípadná ponuka novej verzie neprišla skôr než appka sama.
         // Prehľad nástrojov (len pri prvom spustení) je obyčajné okno: ponuka novej verzie sa môže ukázať nad ním, obe sa dajú ovládať.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            // Tipy na začiatok / „Čo je nové“ idú ako prvé (nie pri otvorení so súbormi); ostatné okná až po nich.
-            if let self { if self.openedWithFiles { Tips.noteSkippedStart() } else { Tips.showAtStartup() } }
-            self?.askAboutBackgroundOnce()
             Cloud.refreshStoragesIfOutdated()   // úložiská zo staršej verzie v ponuke priečinkov (na pozadí, bez okna)
-            Dependencies.checkAtFirstLaunch()
-            UpdateCheck.checkAtLaunch()
             // Potichu na pozadí: raz za deň podpísaný zoznam najnižších verzií nástrojov, raz za 7 dní (len ak to používateľ zapol) novšie verzie.
             DispatchQueue.main.asyncAfter(deadline: .now() + 18) { ToolLatest.runAtLaunch() }
-            Tips.openDeferredFeatures()   // „Vybrať funkcie…“ z poslednej karty tipov: až po ostatných úvodných oknách
+            // Úvodné okná cez ModalQueue: naplánovaný prenos, ktorý medzitým beží, ukazuje priebeh ďalej.
+            ModalQueue.run {
+                // Tipy na začiatok / „Čo je nové“ idú ako prvé (nie pri otvorení so súbormi); ostatné okná až po nich.
+                if let self { if self.openedWithFiles { Tips.noteSkippedStart() } else { Tips.showAtStartup() } }
+                self?.askAboutBackgroundOnce()
+                Dependencies.checkAtFirstLaunch()
+                UpdateCheck.checkAtLaunch()
+                Tips.openDeferredFeatures()   // „Vybrať funkcie…“ z poslednej karty tipov: až po ostatných úvodných oknách
+            }
         }
         // Naplánované prenosy: appka ich spúšťa sama, kým beží.
         let scheduler = TransferScheduler.shared
@@ -447,7 +450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             controller.onClose = { [weak self] in
                 self?.refreshPolicy()
                 // Ukončenie až po zatvorení okna; pri bežiacom alebo naplánovanom prenose sa appka ešte opýta.
-                if Preferences.quitOnWindowClose { DispatchQueue.main.async { NSApp.terminate(nil) } }
+                if Preferences.quitOnWindowClose { ModalLater.run { NSApp.terminate(nil) } }   // ukončenie sa môže pýtať na bežiace prenosy
             }
             controller.onShowTransfers = { [weak self] in self?.showTransfers(activate: true) }
             controller.jobs = { [weak self] in self?.jobs ?? [] }

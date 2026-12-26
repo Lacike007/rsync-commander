@@ -279,7 +279,7 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         let a = NSAlert()
         a.messageText = L("Poslať do TV alebo projektora")
         a.informativeText = text
-        a.runModal()
+        ModalQueue.run { a.runModal() }
     }
 
     // MARK: Okno zariadení

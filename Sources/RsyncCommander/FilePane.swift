@@ -3014,7 +3014,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 let alert = NSAlert()
                 alert.messageText = L("Rýchla akcia sa nepodarila")
                 alert.informativeText = error.localizedDescription
-                if let window = self.window { alert.beginKeyedSheet(for: window) } else { _ = alert.runKeyed() }
+                if let window = self.window { alert.beginKeyedSheet(for: window) } else { ModalQueue.run { _ = alert.runKeyed() } }
             }
         }
     }

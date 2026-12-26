@@ -230,6 +230,8 @@ final class TransferScheduler {
     private var activity: NSObjectProtocol?
     /// Bežiaca úloha → naplánovaný prenos, ktorý ju spustil.
     private var running: [UUID: UUID] = [:]
+    /// Zmeškané prenosy, na ktoré sa appka ešte pýta: pravidelná kontrola ich medzitým nespustí.
+    private var asking: Set<UUID> = []
     /// Už oznámené „o 2 minúty sa spustí“.
     private var announced: Set<String> = []
 
@@ -254,27 +256,39 @@ final class TransferScheduler {
         let now = Date()
         for item in items {
             guard let when = item.nextRun, when < now.addingTimeInterval(-60) else { continue }
-            NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
-            alert.messageText = L("Zmeškaný prenos „\(item.name)“")
-            alert.informativeText = L("Mal sa spustiť \(TransferSchedule.describe(when)), keď appka nebežala.")
-                + "\n\n" + SavedJobs.summary(item.options)
-            alert.addButton(withTitle: L("Spustiť teraz"))
-            alert.addButton(withTitle: L("Preskočiť"))
-            if alert.runModal() == .alertFirstButtonReturn {
-                run(item.id)
-            } else {
-                update(item.id) { $0.nextRun = $0.schedule.next(after: Date()) }
+            asking.insert(item.id)
+            // Po jednom cez ModalQueue: prenos spustený z prvej otázky ukazuje priebeh, aj keď je otvorená ďalšia.
+            ModalQueue.run { [self] in
+                defer { asking.remove(item.id) }
+                // Kým otázka čakala, mohol ho používateľ spustiť, zmeniť alebo zmazať v okne Prenosy.
+                guard let current = items.first(where: { $0.id == item.id }), current.nextRun == when, !isRunning(item.id) else { return }
+                if askMissed(current, when) {
+                    run(item.id)
+                } else {
+                    update(item.id) { $0.nextRun = $0.schedule.next(after: Date()) }
+                }
             }
         }
         begun = true
         updateActivity()
     }
 
-    private func tick() {
+    /// Otázka na zmeškaný prenos (true = spustiť teraz); test ju nahradí.
+    var askMissed: (ScheduledTransfer, Date) -> Bool = { item, when in
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = L("Zmeškaný prenos „\(item.name)“")
+        alert.informativeText = L("Mal sa spustiť \(TransferSchedule.describe(when)), keď appka nebežala.")
+            + "\n\n" + SavedJobs.summary(item.options)
+        alert.addButton(withTitle: L("Spustiť teraz"))
+        alert.addButton(withTitle: L("Preskočiť"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func tick() {
         let now = Date()
         for item in items {
-            guard let when = item.nextRun, !isRunning(item.id) else { continue }
+            guard let when = item.nextRun, !isRunning(item.id), !asking.contains(item.id) else { continue }
             let key = "\(item.id)-\(when.timeIntervalSince1970)"
             if when <= now {
                 run(item.id)

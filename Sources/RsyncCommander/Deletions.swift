@@ -467,9 +467,12 @@ enum Deletions {
             alert.beginSheetModal(for: window, completionHandler: done)
             arm()
         } else {
-            NSApp.activate(ignoringOtherApps: true)
-            arm()
-            done(alert.runModal())
+            ModalLater.run {
+                guard !quitting else { return done(.alertSecondButtonReturn) }
+                NSApp.activate(ignoringOtherApps: true)
+                arm()
+                done(alert.runModal())
+            }
         }
     }
 
@@ -487,7 +490,7 @@ enum Deletions {
         } else if let main = NSApp.mainWindow, main.isVisible {
             alert.beginKeyedSheet(for: main, completionHandler: done)
         } else {
-            done(alert.runKeyed())
+            ModalQueue.run { done(alert.runKeyed()) }
         }
     }
 

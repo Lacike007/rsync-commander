@@ -449,7 +449,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         active.focus()
-        DispatchQueue.main.async { RsyncInstaller.promptIfNeeded() }
+        ModalQueue.run { RsyncInstaller.promptIfNeeded() }
     }
 
     /// Priečinok prvého súboru sa otvorí v aktívnom paneli a súbory z neho sa označia.
@@ -1706,7 +1706,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private func manageJobs() {
         let editor = SavedJobsEditor()
         editor.onRun = { [weak self] job in
-            DispatchQueue.main.async { self?.runSaved(job) }
+            ModalLater.run { self?.runSaved(job) }   // zrkadlenie a presun sa pýtajú modálnym oknom
         }
         editor.onSchedule = { [weak self] job in
             DispatchQueue.main.async { self?.schedule(job.options, name: job.name) }
@@ -1737,7 +1737,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: L("Zrušiť"))
         alert.beginKeyedSheet(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
-            DispatchQueue.main.async { self?.startChecked(options) }
+            ModalLater.run { self?.startChecked(options) }
         }
     }
 

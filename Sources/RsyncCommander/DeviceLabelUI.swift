@@ -172,8 +172,10 @@ final class DeviceLabelFlow: NSObject, NSTextFieldDelegate {
         if window.isVisible && !window.isMiniaturized {
             alert.beginKeyedSheet(for: window)
         } else {
-            NSApp.activate(ignoringOtherApps: true)
-            _ = alert.runKeyed()
+            ModalQueue.run {
+                NSApp.activate(ignoringOtherApps: true)
+                _ = alert.runKeyed()
+            }
         }
         done("")
     }

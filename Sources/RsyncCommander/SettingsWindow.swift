@@ -674,7 +674,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
                 alert.messageText = L("Nastavenie sa nepodarilo zmeniť")
                 alert.informativeText = L("macOS zmenu neprijal.")
                 alert.addButton(withTitle: "OK")
-                _ = alert.runKeyed()
+                ModalQueue.run { _ = alert.runKeyed() }
             }
         }
     }

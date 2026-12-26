@@ -53,8 +53,10 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
         if window.isVisible && !window.isMiniaturized {
             alert.beginKeyedSheet(for: window)
         } else {
-            NSApp.activate(ignoringOtherApps: true)
-            _ = alert.runKeyed()
+            ModalQueue.run {
+                NSApp.activate(ignoringOtherApps: true)
+                _ = alert.runKeyed()
+            }
         }
     }
 
@@ -337,9 +339,11 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
         if window.isVisible && !window.isMiniaturized {
             alert.beginKeyedSheet(for: window, completionHandler: completion)
         } else {
-            NSApp.activate(ignoringOtherApps: true)
-            let response = alert.runKeyed()
-            completion?(response)
+            ModalQueue.run {
+                NSApp.activate(ignoringOtherApps: true)
+                let response = alert.runKeyed()
+                completion?(response)
+            }
         }
     }
 

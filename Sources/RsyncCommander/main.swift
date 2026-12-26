@@ -1345,6 +1345,46 @@ if (modeFlag("--pane-selftest") != nil) {
         check(ranInside, "hlásenia: hlavná fronta počas otvoreného okna beží ďalej")
         check(log == ["1 začiatok", "1 koniec", "2", "3"], "hlásenia: po jednom, v poradí, žiadne sa nestratí \(log)")
     }
+    // Zmeškané naplánované prenosy: otázky po jednom, hlavná fronta pri nich beží, kontrola po 15 s nespustí nič bez odpovede.
+    do {
+        let saved = ScheduledTransfers.all
+        defer { ScheduledTransfers.all = saved }
+        let source = FileManager.default.temporaryDirectory.path
+        let past = Date().addingTimeInterval(-3600)
+        func item(_ name: String) -> ScheduledTransfer {
+            var made = ScheduledTransfer(name: name, options: JobOptions(sources: [source], destination: source + "/rsc-missed"), schedule: TransferSchedule(kind: .daily, date: past))
+            made.nextRun = past
+            return made
+        }
+        let list = [item("prvý"), item("druhý"), item("tretí"), item("štvrtý")]
+        ScheduledTransfers.all = list
+        let scheduler = TransferScheduler()
+        var asked: [String] = [], started = 0, drained = true, startedEarly = false
+        scheduler.start = { _ in started += 1; return nil }
+        scheduler.askMissed = { item, when in
+            asked.append(item.name)
+            let before = started
+            scheduler.tick()
+            startedEarly = startedEarly || started != before || when != past
+            var ran = false
+            DispatchQueue.main.async { ran = true }
+            let end = Date().addingTimeInterval(3)
+            while !ran && Date() < end { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+            drained = drained && ran
+            // Kým je otvorená prvá otázka, používateľ štvrtý prenos v okne Prenosy zmaže.
+            if item.name == "prvý" { ScheduledTransfers.all.removeAll { $0.name == "štvrtý" } }
+            return item.name == "prvý"
+        }
+        DispatchQueue.main.async { scheduler.begin(); scheduler.tick() }
+        let end = Date().addingTimeInterval(10)
+        while asked.count < 3 && Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+        RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.2))
+        let skipped = ScheduledTransfers.all.filter { $0.name == "druhý" || $0.name == "tretí" }.compactMap(\.nextRun)
+        check(asked == ["prvý", "druhý", "tretí"], "zmeškané prenosy: otázky po jednom, na zmazaný sa už nepýta \(asked)")
+        check(drained, "zmeškané prenosy: hlavná fronta počas otázky beží ďalej")
+        check(!startedEarly && started == 1, "zmeškané prenosy: spustí sa len ten, na ktorý používateľ povedal áno (\(started))")
+        check(skipped.count == 2 && skipped.allSatisfy { $0 > Date() }, "zmeškané prenosy: preskočené dostanú ďalší termín")
+    }
     // Cudzie modálne okno (napr. „Preložiť“) a otázka prenosu nad ním: nič ju nesmie „zodpovedať“ za používateľa.
     do {
         let saved = (ModalState.modalWindow, ModalState.sheetOpen, ModalState.visible, ModalState.stopModal)
