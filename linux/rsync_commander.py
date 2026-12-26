@@ -2886,7 +2886,7 @@ def archive_root(path: str) -> str | None:
         prefix = "\\\\" if path.startswith(("\\\\", "//")) else ""
         for index, part in enumerate(parts):
             prefix += part if index == 0 else "\\" + part
-            if looks_like_archive(part) and os.path.isfile(prefix):
+            if looks_like_archive(part) and (DISK_ANSWERS.silent(prefix) or os.path.isfile(prefix)):
                 return prefix
         return None
     if not path.startswith("/"):
@@ -2894,7 +2894,8 @@ def archive_root(path: str) -> str | None:
     prefix = ""
     for part in [p for p in path.split("/") if p]:
         prefix += "/" + part
-        if looks_like_archive(part) and os.path.isfile(prefix):
+        # Disk práve neodpovedá: nepýta sa ho, berie sa ako archív (len na čítanie – bezpečnejšia možnosť).
+        if looks_like_archive(part) and (DISK_ANSWERS.silent(prefix) or os.path.isfile(prefix)):
             return prefix
     return None
 
@@ -7818,6 +7819,7 @@ class Pane(QWidget):
         self.watcher = QFileSystemWatcher(self)
         self.watcher.directoryChanged.connect(self._folder_changed)
         self.watched = ""
+        self.watch_late = False   # disk neodpovedal, keď sa mal začať sledovať: keď odpovie, panel sa načíta znova
         self.watch_timer = QTimer(self)
         self.watch_timer.setSingleShot(True)
         self.watch_timer.timeout.connect(self._auto_refresh)
@@ -8016,9 +8018,16 @@ class Pane(QWidget):
         # Na sieťový disk sa z okna nesiaha (nedostupný server by ho zavesil): sleduje sa až po úspešnom výpise (ten bežal
         # mimo okna, takže cesta žije) a bez kontroly isdir; po chybnom výpise a pred ním sa nesleduje.
         target = ""
+        self.watch_late = False
         if self.plain and self.path:
             if touch_unsafe(self.path, None if ON_WINDOWS else system_mounts()):
-                target = self.path if listed and not self.error else ""
+                if DISK_ANSWERS.silent(self.path):
+                    # USB disk práve neodpovedá: addPath by okno zavesil. Čo sa už sleduje, sleduje sa ďalej.
+                    if self.watched == self.path:
+                        return
+                    self.watch_late = True
+                else:
+                    target = self.path if listed and not self.error else ""
             elif os.path.isdir(self.path):
                 target = self.path
         if not qt_safe(target):
@@ -8069,14 +8078,18 @@ class Pane(QWidget):
         Vracia True, keď sa panel presunul."""
         if self.jumping or self.virtual is not None or self.remote or is_cloud(self.path) or not self.path or self.loaded_path != self.path:
             return False
-        subject = self.archive or self.path
         mounts = None if ON_WINDOWS else system_mounts()
         force = False
         # Sieťový disk a autofs / x-systemd.automount sa z časovača nikdy nepýtajú na disk (stat by ho pripojil a zobudil server).
         # Odkazy sa rozbaľujú po jednom a bez dotyku siete (link_resolved): realpath by na odkaze `nas -> /mnt/mrtvy-nfs`
         # nechal okno visieť (lstat každej časti) každé dve sekundy.
-        if touch_unsafe(subject, mounts):
+        # To isté disk, ktorý neodpovedá: panel ostane, kde je, kým sa disk neozve alebo nezmizne z tabuľky.
+        if touch_unsafe(self.path, mounts):
             return False
+        subject = self.archive or self.path
+        if self.watch_late:
+            self.watch_late = False
+            QTimer.singleShot(0, self._reload_if_idle)
         if not ON_WINDOWS and NETWORK_MOUNTS is not None:
             for item in NETWORK_MOUNTS.items:
                 root = item.get("root")
@@ -11576,7 +11589,49 @@ def _on_network_or_auto(path: str, mounts: list) -> bool:
     return best is not None and best[1].startswith(TOUCH_UNSAFE_FUSE)
 
 
-def link_resolved(path: str, mounts: list, hops: int = 0) -> str:
+class DiskAnswers:
+    """Otázky z vlákna okna na lokálne disky, ktoré môžu prestať odpovedať (chybný či zle vytiahnutý USB disk): pýta sa
+    vedľajšie vlákno a okno čaká najviac WAIT. Kým odpoveď nepríde, disk platí za nemý a ďalšie otázky naň sa nekladú,
+    takže na jednom disku nevisia ďalšie a ďalšie vlákna. Na systémový disk sa čaká ako vždy. Ako PathProbe na macOS."""
+    WAIT = 0.4
+
+    def __init__(self) -> None:
+        self.waiting: dict[str, tuple[threading.Thread, str]] = {}   # cesta -> (čakajúce vlákno, koreň nemého disku)
+
+    def silent(self, path: str) -> bool:
+        """Leží cesta na disku, o ktorom sa už vie, že práve neodpovedá? Na disk sa nesiaha a nečaká sa."""
+        for asked, (thread, root) in list(self.waiting.items()):
+            if not thread.is_alive():
+                self.waiting.pop(asked, None)
+            elif path == asked or path_under(path, root):
+                return True
+        return False
+
+    def ask(self, path: str, mounts: list | None, work):
+        """Výsledok work(at), alebo None, keď disk neodpovedá. `at` je zoznam s cestou, na ktorú sa work práve pýta."""
+        if self.silent(path):
+            return None
+        at, box = [path], []
+
+        def run() -> None:
+            with contextlib.suppress(OSError, ValueError):
+                box.append(work(at))
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        thread.join(self.WAIT)
+        while thread.is_alive():
+            root = pane_mount_of(at[0], mounts)
+            if root and not (ON_WINDOWS and root[:2].lower() == os.environ.get("SystemDrive", "C:").lower()):
+                self.waiting[path] = (thread, root)
+                return None
+            thread.join(0.05)
+        return box[0] if box else False
+
+
+DISK_ANSWERS = DiskAnswers()
+
+
+def link_resolved(path: str, mounts: list, hops: int = 0, at: list | None = None) -> str:
     """Cesta s rozbalenými odkazmi po jednom (lstat a readlink len na lokálnych častiach): zastaví sa, len čo časť cesty
     leží na sieťovom disku alebo autofs – na nedostupný server sa tak nikdy nesiahne (realpath by mohol visieť)."""
     # „..“ sa rieši až počas prechodu, keď je časť pred ním už bez odkazov (ako realpath); normpath by ho zložil skôr.
@@ -11594,6 +11649,8 @@ def link_resolved(path: str, mounts: list, hops: int = 0) -> str:
         if _on_network_or_auto(nxt, mounts):
             # Ďalej sa na disk nesiaha; zvyšok sa len textovo vyčistí („..“), nech „/mnt/nas/../x“ nie je pod /mnt/nas.
             return posixpath.normpath(nxt + ("/" + rest if rest else ""))
+        if at is not None:
+            at[0] = nxt   # keby disk neodpovedal, vie sa, ktorý to je
         try:
             is_link = hops < 40 and stat.S_ISLNK(os.lstat(nxt).st_mode)
             target = os.readlink(nxt) if is_link else ""
@@ -11601,21 +11658,30 @@ def link_resolved(path: str, mounts: list, hops: int = 0) -> str:
             is_link = False
         if is_link:
             base = target if target.startswith("/") else (current or "/") + "/" + target
-            return link_resolved(base + ("/" + rest if rest else ""), mounts, hops + 1)
+            return link_resolved(base + ("/" + rest if rest else ""), mounts, hops + 1, at)
         current = nxt
     return current or "/"
 
 
 def touch_unsafe(path: str, mounts: list | None = None) -> bool:
     """Visí stat tejto lokálnej cesty, ak je server či zariadenie preč (sieťový disk, autofs, MTP…)? Rozhoduje len reťazec,
-    tabuľka diskov a odkazy po jednom (link_resolved) – na samotnú cestu sa nesiaha, preto sa smie volať z vlákna okna.
+    tabuľka diskov a odkazy po jednom (link_resolved) – na sieťovú cestu sa nesiaha. Lokálnych diskov sa pýta vedľajšie
+    vlákno (DiskAnswers); True aj pre disk, ktorý neodpovedá. Preto sa smie volať z vlákna okna.
     Windows (mounts None): UNC cesta alebo sieťové písmeno disku (GetDriveTypeW)."""
     if not isinstance(path, str) or not path or is_remote(path):
         return False
     if mounts is None:
-        return _path_is_remote_mount(path, None) or network_root(path, None) is not None
+        if _path_is_remote_mount(path, None) or network_root(path, None) is not None:
+            return True
+        absolute = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
+        if pane_mount_of(absolute, None)[:2].lower() in ("", os.environ.get("SystemDrive", "C:").lower()):
+            return False
+        return DISK_ANSWERS.ask(absolute, None, lambda _at: bool(os.stat(absolute)) and False) is None
     absolute = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
-    return _on_network_or_auto(absolute, mounts) or _on_network_or_auto(link_resolved(absolute, mounts), mounts)
+    if _on_network_or_auto(absolute, mounts):
+        return True
+    # Prechod cez odkazy sa pýta (lstat) na každú časť cesty: disk, ktorý odpovie, znesie potom aj isdir a sledovanie.
+    return DISK_ANSWERS.ask(absolute, mounts, lambda at: _on_network_or_auto(link_resolved(absolute, mounts, 0, at), mounts)) is not False
 
 
 def lies_under(path: str, root: str, mounts: list | None = None) -> bool:
@@ -11630,7 +11696,7 @@ def lies_under(path: str, root: str, mounts: list | None = None) -> bool:
     if path_under(plain, root):
         return True
     mounts = system_mounts() if mounts is None else mounts
-    if _on_network_or_auto(plain, mounts):
+    if _on_network_or_auto(plain, mounts) or DISK_ANSWERS.silent(plain):
         return False
     real = link_resolved(plain, mounts)
     if path_under(real, root):

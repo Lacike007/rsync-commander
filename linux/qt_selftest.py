@@ -7145,6 +7145,62 @@ with tempfile.TemporaryDirectory() as _t:
     window.left.navigate(str(_base))
     wait(lambda: idle(window))
 
+    # USB disk, ktorý prestal odpovedať: každý prístup naň visí, okno musí bežať ďalej a po návrate disku sa panel dorovná
+    _mute = _base / "mute"
+    (_mute / "a" / "b").mkdir(parents=True)
+    _answer = threading.Event()
+    _asked = []
+    _real_mounts, _real_drive, _name = rc.system_mounts, os.environ.get("SystemDrive"), "stat" if WIN else "lstat"
+    _real_ask = getattr(os, _name)
+
+    def _hanging(path, *args, **kwargs):
+        text = os.fsdecode(path) if isinstance(path, (str, bytes, os.PathLike)) else ""
+        if (text == str(_mute) or text.startswith(str(_mute) + os.sep)) and not _answer.is_set():
+            _asked.append((text, threading.current_thread() is threading.main_thread()))
+            if not _asked[-1][1]:
+                _answer.wait(60)
+        return _real_ask(path, *args, **kwargs)
+    try:
+        if WIN:
+            os.environ["SystemDrive"] = "?:"      # disk s testom platí za USB disk
+        else:
+            rc.system_mounts = lambda: [("/", "ext4", "/dev/sda1"), (str(_mute), "vfat", "/dev/sdb1")]
+        _pane = window.left
+        _pane.navigate(str(_mute / "a"))
+        wait(lambda: idle(window) and _pane.loaded_path == str(_mute / "a"))
+        check(_pane.watched == str(_mute / "a") and not _pane.watch_late, f"USB disk, ktorý odpovedá, sa sleduje ako doteraz {_pane.watched!r}")
+        setattr(os, _name, _hanging)
+        _began = time.monotonic()
+        _pane._check_gone()
+        _first = time.monotonic() - _began
+        for _ in range(20):
+            _pane._check_gone()
+            _pane.update_watch(listed=True)
+        check(_first < 2 and time.monotonic() - _began - _first < 1 and len(_asked) == 1 and not _asked[0][1]
+              and _pane.watched == str(_mute / "a") and _pane.path == str(_mute / "a"),
+              f"nemý USB disk: okno čaká najviac raz a krátko, pýta sa len jedno vlákno, panel ostane {_first:.2f} s {_asked[:3]} {_pane.watched!r}")
+        _began = time.monotonic()
+        _pane.navigate(str(_mute / "a" / "b"))
+        check(time.monotonic() - _began < 2 and _pane.watched == "" and _pane.watch_late and not any(main for _, main in _asked),
+              f"nemý USB disk: otvorenie priečinka okno nezavesí, sledovanie počká {time.monotonic() - _began:.2f} s {_asked[:3]}")
+        check(rc.archive_root(str(_mute / "x.zip" / "in")) == str(_mute / "x.zip") and not any(main for _, main in _asked),
+              "nemý USB disk: na archív sa nepýta, platí za archív (len na čítanie)")
+        check(WIN or not rc.touch_unsafe(str(_base), rc.system_mounts()), "nemý USB disk: ostatné disky odpovedajú ďalej")
+        wait(lambda: idle(window))
+        _answer.set()
+        wait(lambda: not rc.DISK_ANSWERS.silent(str(_mute)), 5)
+        _pane._check_gone()
+        check(wait(lambda: idle(window) and _pane.watched == str(_mute / "a" / "b"), 10) and not rc.DISK_ANSWERS.waiting,
+              f"USB disk sa ozval: panel sa načíta znova a sleduje {_pane.watched!r}")
+    finally:
+        _answer.set()
+        setattr(os, _name, _real_ask)
+        rc.system_mounts = _real_mounts
+        if WIN:
+            os.environ["SystemDrive"] = _real_drive or "C:"
+    window.left.navigate(str(_base))
+    wait(lambda: idle(window))
+
     # Disk preč (vytiahnutý USB kľúč): simulované tabuľkou diskov
     if not WIN:
         _real_mounts = rc.system_mounts
