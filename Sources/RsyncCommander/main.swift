@@ -6495,6 +6495,41 @@ if modeFlag("--guard-selftest") != nil {
             try? fm.removeItem(at: j.doneURL)
         }
     }
+    // Windows: prostredie MSYS2 zlyhá pri štarte sh (kód 256) – fáza sa zopakuje; po výstupe rsyncu, pri inej chybe a po zrušení nie.
+    do {
+        RsyncJob.launchFailureStatus = 99
+        defer { RsyncJob.launchFailureStatus = 256 }
+        let fatal = "echo '  0 [main] sh (1) C:/x/sh.exe: *** fatal error - add_item (\"x\", \"/\", ...) failed, errno 1' >&2"
+        // (zlyhaní, výpis pred zlyhaním, chyba, zrušiť po prvom, očakávaných spustení, úspech)
+        for (label, failures, before, error, cancel, runs, succeeds) in [
+            ("dvakrát zlyhá a potom prejde", 2, ":", fatal, false, 3, true), ("zlyhá stále", 99, ":", fatal, false, 4, false),
+            ("zlyhá až po výstupe", 99, "echo f", fatal, false, 1, false), ("iná chyba", 99, ":", "echo 'rsync: x' >&2", false, 1, false),
+            ("zrušenie počas čakania", 99, ":", fatal, true, 1, false)] {
+            let fake = root + "/rsync-start", count = root + "/rsync-start.pocet", target = root + "/start"
+            put(count, "")
+            put(fake, "#!/bin/sh\necho x >> '\(count)'\nif [ $(wc -l < '\(count)') -le \(failures) ]; then \(before); \(error); exit 99; fi\nexit 0\n")
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake)
+            try? fm.createDirectory(atPath: target, withIntermediateDirectories: true)
+            var options = job(.copy, [root + "/a/f"], target, contents: false)
+            options.verifyAfter = false
+            let j = RsyncJob(options: options, tool: RsyncTool(path: fake, version: "3.2.0", isModern: true))
+            func started() -> Int { ((try? String(contentsOfFile: count, encoding: .utf8)) ?? "").filter { $0 == "x" }.count }
+            j.start()
+            let limit = Date().addingTimeInterval(20)
+            while j.state.isActive, Date() < limit {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+                if cancel, started() == 1 { RunLoop.main.run(until: Date().addingTimeInterval(0.15)); j.cancel() }
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(cancel ? 0.6 : 0))
+            var ok = false, reason = ""
+            if case .succeeded = j.state { ok = true }
+            if case .failed(let message) = j.state { reason = message }
+            check(ok == succeeds && started() == runs && (runs < 4 || reason.contains("add_item")),
+                  "štart rsyncu na Windowse: \(label) – spustení \(started()), \(j.statusText)")
+            try? fm.removeItem(at: j.logURL)
+            try? fm.removeItem(at: j.doneURL)
+        }
+    }
     #endif
 
     // Presun cez ssh+tar maže len to, čo sa archivovalo a nezmenilo.

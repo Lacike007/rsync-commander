@@ -112,6 +112,14 @@ final class RsyncJob {
     private var errorBuffer = Data()
     private var cancelled = false
     private var pendingRestart = false
+    /// Windows: prostredie MSYS2 občas zlyhá hneď pri štarte sh („sh.exe: *** fatal error - add_item … failed“, kód 256), skôr
+    /// než sa spustí náš príkaz – najmä keď sa práve ukončil iný jeho proces (vyradenie súboru, zmena limitu). Nič sa ešte
+    /// nestalo, preto sa fáza spustí znova.
+    static var launchFailureStatus: Int32 = 256   // skúška mimo Windowsu nastaví iný (kód procesu je tam najviac 255)
+    static let launchAttempts = 3
+    private var launchFailure: String?
+    private var launchRetries = 0
+    private var phaseOutput = false
     private var legacyDone = 0
     private var legacyTotal = 0
     /// Odhad zostávajúceho času z bajtov a percent (čas z riadku rsyncu nie je spoľahlivý, pozri TransferEstimate).
@@ -403,6 +411,8 @@ final class RsyncJob {
         legacyDone = 0
         legacyTotal = 0
         buffer.removeAll()
+        launchFailure = nil
+        phaseOutput = false
         onUpdate?(self)
 
         // Medzi fázami (overenie, mazanie zdroja) mohol sieťový disk zmiznúť, napr. pri uspaní.
@@ -746,9 +756,24 @@ final class RsyncJob {
         }
         if pendingRestart {
             pendingRestart = false
+            launchRetries = 0
             runCurrentPhase()
             return
         }
+        if status == Self.launchFailureStatus, let failure = launchFailure, !phaseOutput {
+            if launchRetries < Self.launchAttempts {
+                launchRetries += 1
+                let attempt = launchRetries
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 * Double(attempt)) { [weak self] in
+                    // Medzitým sa mohol prenos zrušiť (cancel() bez procesu ho hneď uzavrie).
+                    guard let self, self.state.isActive, !self.cancelled, self.process == nil else { return }
+                    self.runCurrentPhase()
+                }
+                return
+            }
+            errorLines.append(failure)
+        }
+        launchRetries = 0
         // 24 = niektoré zdrojové súbory počas prenosu zmizli; berieme ako varovanie.
         if status != 0 && status != 24 {
             failedStatus = status
@@ -1060,6 +1085,7 @@ final class RsyncJob {
     }
 
     private func consume(_ data: Data) {
+        if !data.isEmpty { phaseOutput = true }
         logHandle?.write(data)
         onOutput?(self, String(decoding: data, as: UTF8.self))
         buffer.append(data)
@@ -1094,6 +1120,7 @@ final class RsyncJob {
     private func handleErrorLine(_ raw: String) {
         let line = raw.trimmingCharacters(in: .whitespaces)
         guard !line.isEmpty else { return }
+        if line.contains("sh.exe: *** fatal error") { launchFailure = line }
         if RemoteLister.isMissingRsync(line) {
             errorLines.append(RemoteLister.missingRsyncMessage)
             return
