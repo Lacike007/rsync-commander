@@ -394,7 +394,7 @@ enum PDFTools {
             do {
                 jobs.append((path, document, try parsePages(text, count: document.pageCount)))
             } catch {
-                throw Failure(message: "„\((path as NSString).lastPathComponent)“: " + error.localizedDescription)
+                throw Failure(message: quoted((path as NSString).lastPathComponent) + ": " + error.localizedDescription)
             }
         }
         let label = pagesLabel(text)
@@ -420,7 +420,7 @@ enum PDFTools {
                 do {
                     jobs.append((path, document, try parsePages(text, count: document.pageCount)))
                 } catch {
-                    throw Failure(message: "„\((path as NSString).lastPathComponent)“: " + error.localizedDescription)
+                    throw Failure(message: quoted((path as NSString).lastPathComponent) + ": " + error.localizedDescription)
                 }
             }
         }
@@ -573,7 +573,7 @@ enum PDFTools {
         defer { try? handle.close() }
         let head = (try? handle.read(upToCount: 1024)) ?? Data()
         if head.starts(with: Array("%!".utf8)) || !head.starts(with: Array("%PDF-".utf8)) {
-            throw Failure(message: "„\(name)“: " + L("Súbor nie je PDF."))
+            throw Failure(message: quoted(name) + ": " + L("Súbor nie je PDF."))
         }
     }
 

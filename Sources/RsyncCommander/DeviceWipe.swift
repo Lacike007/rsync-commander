@@ -605,7 +605,7 @@ enum DeviceWipe {
         report(1, final: true)   // formát naozaj dobehol
         if method == .format {
             return Result(ok: true, cancelled: false, overwritten: false,
-                          message: L("Zariadenie je naformátované.") + " (\(fs.title) „\(label)“)", needsAdmin: false)
+                          message: L("Zariadenie je naformátované.") + " (\(fs.title) \(quoted(label)))", needsAdmin: false)
         }
         return Result(ok: !wasCancelled, cancelled: wasCancelled, overwritten: overwritten,
                       message: wasCancelled
@@ -735,7 +735,7 @@ enum DeviceWipe {
         }
         if method == .format {
             return Result(ok: true, cancelled: false, overwritten: false,
-                          message: L("Zariadenie je naformátované.") + " (\(fs.title) „\(label)“)", needsAdmin: false)
+                          message: L("Zariadenie je naformátované.") + " (\(fs.title) \(quoted(label)))", needsAdmin: false)
         }
         return Result(ok: true, cancelled: false, overwritten: true,
                       message: L("Hotovo. Zariadenie je celé prepísané nulami a naformátované ako \(fs.title) „\(label)“."), needsAdmin: false)

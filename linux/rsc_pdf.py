@@ -10,7 +10,7 @@ Zásady (bezpečnosť), nemeniť bez testov (linux/pdf_selftest.py, qt_selftest.
   v súkromnom pracovnom priečinku, s krátkymi menami a bez premenných GS_*; staré verzie sa odmietnu;
 - výsledné súbory dostanú práva originálu; rozdelenie a zmenšenie kontrolujú voľné miesto.
 
-Texty pre používateľa idú cez T(); volajúci si nastaví vlastný preklad (rsc_pdf.T = …), rovnako human_size.
+Texty pre používateľa idú cez T(); volajúci si nastaví vlastný preklad (rsc_pdf.T = …), rovnako quoted a human_size.
 """
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ import rsc_paths
 import rsc_toolupdates
 
 T: Callable[[str], str] = lambda text: text  # noqa: E731
+quoted: Callable[[str], str] = lambda text: f"„{text}“"  # noqa: E731
 
 # Angličtina pre rscc (okno Qt má vlastný slovník EN v rsync_commander.py, ten istý obsah); pdf_selftest hlási text bez prekladu.
 EN_TEXTS = {
@@ -753,7 +754,7 @@ def pdf_extract(paths: list[str], pages: str) -> list[str]:
         try:
             jobs.append((path, pdf_parse_pages(pages, pdf_page_count(path))))
         except RuntimeError as error:
-            raise RuntimeError(f"„{os.path.basename(path)}“: {error}") from error
+            raise RuntimeError(f"{quoted(os.path.basename(path))}: {error}") from error
     label = pdf_pages_label(pages)
     return [_pdf_single(path, T("strany") + " " + label, lambda built, p=path, i=indexes: _pdf_pages_into(p, built, i)) for path, indexes in jobs]
 
@@ -771,7 +772,7 @@ def pdf_rotate(paths: list[str], degrees: int, pages: str = "") -> list[str]:
             try:
                 chosen = pdf_parse_pages(pages, count)
             except RuntimeError as error:
-                raise RuntimeError(f"„{os.path.basename(path)}“: {error}") from error
+                raise RuntimeError(f"{quoted(os.path.basename(path))}: {error}") from error
         jobs.append((path, count, chosen))
     return [_pdf_single(path, T("otočené"), lambda built, p=path, c=count, ch=chosen: _pdf_pages_into(p, built, list(range(c)), {i: degrees for i in ch}))
             for path, count, chosen in jobs]
@@ -958,7 +959,7 @@ def pdf_check_header(path: str) -> None:
     except OSError as error:
         raise RuntimeError(T("„%s“ sa nedá otvoriť ako PDF.") % os.path.basename(path)) from error
     if head.startswith(b"%!") or not head.startswith(b"%PDF-"):
-        raise RuntimeError(f"„{os.path.basename(path)}“: " + T("Súbor nie je PDF."))
+        raise RuntimeError(quoted(os.path.basename(path)) + ": " + T("Súbor nie je PDF."))
 
 
 def _windows_tool(name: str) -> str:

@@ -862,6 +862,12 @@ check(not (_all - set(_rscc.EN)), f"angličtina: každý text rsc_mkv/rsc_pdf je
 _tui = (_here / "rscc_tui.py").read_text(encoding="utf-8")
 check("core.pdf_engine()" in _tui and "core.mkv_engine()" in _tui and "rsc_pdf.T = T" in (_here / "rscc.py").read_text(encoding="utf-8"),
       "angličtina: rscc ui berie texty PDF a MKV cez rscc (pdf_engine a mkv_engine)")
+check("rsc_pdf.quoted = quoted" in _source and "rsc_pdf.quoted = quoted" in (_here / "rscc.py").read_text(encoding="utf-8"),
+      "úvodzovky: okno Qt aj rscc ich nastavujú pre rsc_pdf")
+import ast as _ast  # noqa: E402
+_marks = {_ast.unparse(_n.value) for _f in ("rsync_commander.py", "rscc.py") for _n in _ast.parse((_here / _f).read_text(encoding="utf-8")).body
+          if isinstance(_n, _ast.Assign) and getattr(_n.targets[0], "id", "") == "QUOTE_MARKS"}
+check(len(_marks) == 1, "úvodzovky: okno Qt a rscc majú rovnakú tabuľku")
 check("rsc_mkv.human_size" in _source and "rsc_pdf.human_size" in _source, "okno Qt nastavuje human_size pre rsc_mkv aj rsc_pdf")
 
 

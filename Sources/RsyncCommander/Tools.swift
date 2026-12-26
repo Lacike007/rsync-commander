@@ -634,7 +634,7 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
             self.field.stringValue = found.masks == ["*"] ? "" : found.masks.joined(separator: " ")
             self.contentField.stringValue = found.text
             self.search()
-            return [self.field.stringValue, found.text.isEmpty ? "" : "„\(found.text)“", found.summary]
+            return [self.field.stringValue, found.text.isEmpty ? "" : quoted(found.text), found.summary]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
         }
         row.field.delegate = self
@@ -792,7 +792,7 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
         table.reloadData()
         goButton.isEnabled = false
         panelButton.isEnabled = false
-        lastQuery = [query == "*" ? "" : query, content.isEmpty ? "" : "„\(content)“"].filter { !$0.isEmpty }.joined(separator: " ")
+        lastQuery = [query == "*" ? "" : query, content.isEmpty ? "" : quoted(content)].filter { !$0.isEmpty }.joined(separator: " ")
         spinner.startAnimation(nil)
         status.stringValue = content.isEmpty ? L("Hľadám…") : L("Hľadám v obsahu súborov…")
         let criteria = self.criteria

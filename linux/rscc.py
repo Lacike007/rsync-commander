@@ -588,6 +588,16 @@ def _positional_template(template: str, specifiers: list):
     return result
 
 
+QUOTE_MARKS = {"en": "“”", "fr": "«»", "es": "«»", "pl": "„”"}
+
+
+def quoted(text: str) -> str:
+    """Text v úvodzovkách podľa jazyka (ako quoted() v okne; francúzske s pevnou medzerou)."""
+    left, right = QUOTE_MARKS.get(LANG_CODE, "„“")
+    space = "\u00a0" if LANG_CODE == "fr" else ""
+    return f"{left}{space}{text}{space}{right}"
+
+
 def T(text: str) -> str:
     if LANG_CODE == "sk":
         return text
@@ -3067,6 +3077,7 @@ PASSWORD_OPTIONS = {"--password", "--passwd", "--pass", "--pw", "--heslo", "-p"}
 def pdf_engine():
     import rsc_pdf
     rsc_pdf.T = T
+    rsc_pdf.quoted = quoted
     rsc_pdf.human_size = human_size
     EN.update(rsc_pdf.EN_TEXTS)
     return rsc_pdf
@@ -3457,7 +3468,7 @@ def cmd_mkv_main(args: list[str]) -> int:
                 out.line(safe(os.path.basename(item["file"])) + ":", "bold")
             for t in item["tracks"]:
                 kind = {"video": T("Video"), "audio": T("Zvuk"), "subtitles": T("Titulky")}.get(t["type"], t["type"])
-                extras = " ".join(x for x in (t["detail"], ("„" + t["name"] + "“") if t["name"] else "",
+                extras = " ".join(x for x in (t["detail"], quoted(t["name"]) if t["name"] else "",
                                               T("Predvolená") if t["default"] else "", T("vynútená") if t["forced"] else "") if x)
                 print(safe(f"{t['id']:>3}  {kind:<9} {t['lang']:<4} {t['codec']}" + (f"  {extras}" if extras else "")))
         return result_lines("mkv info", [r for r in results if not r["ok"]], False)

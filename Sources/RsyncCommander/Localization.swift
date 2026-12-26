@@ -68,6 +68,18 @@ struct LocalizableText: ExpressibleByStringInterpolation {
     }
 }
 
+/// Text v úvodzovkách podľa jazyka okna (francúzske s pevnou medzerou); pre mená mimo prekladaných viet.
+/// Rovnaké úvodzovky má quoted() v linux/rsync_commander.py a linux/rscc.py.
+func quoted(_ text: String, language: String = Lang.current) -> String {
+    switch language {
+    case "en": return "\u{201C}" + text + "\u{201D}"
+    case "fr": return "«\u{A0}" + text + "\u{A0}»"
+    case "es": return "«" + text + "»"
+    case "pl": return "\u{201E}" + text + "\u{201D}"
+    default: return "\u{201E}" + text + "\u{201C}"
+    }
+}
+
 /// Preloží text do aktuálneho jazyka. Chýbajúci preklad vráti pôvodný slovenský text.
 func L(_ text: LocalizableText) -> String {
     let language = Lang.current

@@ -473,7 +473,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let what = options.contentsOnly
             ? L("obsah priečinka „\(options.sources.first ?? "")“")
             : (options.sources.count == 1
-                ? "„\((options.sources[0] as NSString).lastPathComponent)“"
+                ? quoted((options.sources[0] as NSString).lastPathComponent)
                 : L("položiek: \(options.sources.count)"))
 
         if options.mode == .mirror && !options.dryRun {

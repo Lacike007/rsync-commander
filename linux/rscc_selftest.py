@@ -176,6 +176,13 @@ check("INI: diakritika ako UTF-8", rscc.qt_ini_unescape('"ľščť, \\"x\\""') =
 check("INI: hodnota bez úvodzoviek", rscc.qt_ini_unescape(r'{\"a\": 1}') == '{"a": 1}')
 check("INI: @@ na začiatku", rscc.qt_ini_unescape("@@divné") == "@divné")
 
+_quoted = {}
+for _code in ("sk", "cs", "pl", "en", "es", "fr"):
+    rscc.LANG_CODE = _code
+    _quoted[_code] = rscc.quoted("a")
+check("úvodzovky okolo mien podľa jazyka", _quoted == {"sk": "„a“", "cs": "„a“", "pl": "„a”", "en": "“a”", "es": "«a»", "fr": "«\u00a0a\u00a0»"}, str(_quoted))
+rscc.LANG_CODE = "en"
+check("úvodzovky: modul PDF ich berie z rscc", rscc.pdf_engine().quoted("a.pdf") == "“a.pdf”")
 rscc.LANG_CODE = "sk"
 rscc.Settings._cache = {"favorites": json.dumps([
     {"path": str(src), "name": "Zálohy"}, {"path": "user@server:/data/fotky", "name": ""},

@@ -2776,6 +2776,7 @@ rsc_label.T = T
 rsc_info.T = T
 rsc_mkv.T = T
 rsc_pdf.T = T
+rsc_pdf.quoted = quoted
 rsc_pdf.human_size = lambda size: human_size(size)
 rsc_mkv.human_size = lambda size: human_size(size)
 rsc_translate.T = T

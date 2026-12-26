@@ -4484,7 +4484,7 @@ class Commander(App):
                                 severity="error", markup=False, timeout=10)
                     return
                 seen.add(key)
-        what = f"„{core.safe(items[0]['name'])}“" if len(items) == 1 else T("%d položiek") % len(items)
+        what = core.quoted(core.safe(items[0]['name'])) if len(items) == 1 else T("%d položiek") % len(items)
         title = T("Kopírovať") if mode == "copy" else T("Presunúť")
         label = (T("Kopírovať %s do:") if mode == "copy" else T("Presunúť %s do:")) % what
 
@@ -4760,7 +4760,7 @@ class Commander(App):
                 entries, cut = search_local(base, masks, text, deep, self.show_hidden)
             except OSError as problem:
                 entries, error = [], str(problem)
-        self.call_from_thread(self._searched, pane, base, " ".join(masks) + (f" · „{text}“" if text else ""),
+        self.call_from_thread(self._searched, pane, base, " ".join(masks) + (f" · {core.quoted(text)}" if text else ""),
                               entries, cut, error)
 
     def _searched(self, pane: Pane, base: str, title: str, entries: list[dict], cut: bool, error: str) -> None:

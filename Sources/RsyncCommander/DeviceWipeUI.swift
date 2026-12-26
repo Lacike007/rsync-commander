@@ -250,7 +250,7 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
             lines.append(L("Zmizne:"))
             for part in device.partitions {
                 let size = ByteCountFormatter.string(fromByteCount: part.size, countStyle: .file)
-                lines.append("• " + (part.name.isEmpty ? part.id : "„\(part.name)“") + " (\(size))" + (part.mountPoint.isEmpty ? "" : " – \(part.mountPoint)"))
+                lines.append("• " + (part.name.isEmpty ? part.id : quoted(part.name)) + " (\(size))" + (part.mountPoint.isEmpty ? "" : " – \(part.mountPoint)"))
             }
         }
         if device.serial.isEmpty {

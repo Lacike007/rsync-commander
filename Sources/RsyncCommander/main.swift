@@ -6572,7 +6572,10 @@ if let flag = modeFlag("--transcribe") {
     exit(object["error"] == nil ? 0 : 1)
 }
 if modeFlag("--aiplan-selftest") != nil {
-    let failures = AIPlan.selfTest() + FileList.selfTest() + WhisperSettingsPane.selfTest()
+    var failures = AIPlan.selfTest() + FileList.selfTest() + WhisperSettingsPane.selfTest()
+    // Mená mimo prekladaných viet majú úvodzovky jazyka okna (rovnaké ako v linux/rscc.py a v okne Qt).
+    let quotes = ["sk": "\u{201E}a\u{201C}", "cs": "\u{201E}a\u{201C}", "pl": "\u{201E}a\u{201D}", "en": "\u{201C}a\u{201D}", "es": "«a»", "fr": "«\u{A0}a\u{A0}»"]
+    for code in Lang.codes where quoted("a", language: code) != quotes[code] { failures.append("úvodzovky v jazyku \(code)") }
     for failure in failures { print("FAIL \(failure)") }
     print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
     exit(failures.isEmpty ? 0 : 1)

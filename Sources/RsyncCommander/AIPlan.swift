@@ -143,7 +143,7 @@ enum AIPlan {
 
     /// Text kroku pre používateľa.
     static func describe(_ step: Step, items: [Item]) -> String {
-        let names = step.items.prefix(3).map { "„\(AIAPI.visibleOnly(items[$0].name).replacingOccurrences(of: "\n", with: " "))“" }.joined(separator: ", ")
+        let names = step.items.prefix(3).map { quoted(AIAPI.visibleOnly(items[$0].name).replacingOccurrences(of: "\n", with: " ")) }.joined(separator: ", ")
             + (step.items.count > 3 ? " " + L("a ďalšie (\(step.items.count - 3))") : "")
         switch step.action {
         case .zip: return L("Zbaliť do ZIP: \(names)")
