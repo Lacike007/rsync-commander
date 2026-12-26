@@ -74,7 +74,7 @@ packaged_modules() {
     return $bad
 }
 check "moduly vo všetkých balíkoch" packaged_modules
-check "AppImage: appimage.sh má platnú syntax (sh -n) a spúšťač AppRun v ňom tiež" sh -c 'sh -n scripts/linux/appimage.sh && sed -n "/^cat > \"\$APPDIR\/AppRun\" <<.APPRUN.\$/,/^APPRUN\$/p" scripts/linux/appimage.sh | sed "1d;\$d" | sh -n'
+check "AppImage: appimage.sh má platnú syntax (sh -n) a spúšťač AppRun v ňom tiež" sh -c 'sh -n scripts/linux/appimage.sh && sh -n scripts/linux/appimage-sign.sh && sed -n "/^cat > \"\$APPDIR\/AppRun\" <<.APPRUN.\$/,/^APPRUN\$/p" scripts/linux/appimage.sh | sed "1d;\$d" | sh -n'
 check "AppImage: informácia o aktualizácii a .zsync (appimage_update.py --selftest)" python3 -I scripts/linux/appimage_update.py --selftest
 check "žiadne blikajúce konzolové okno vo Windowse (check_no_window.py)" python3 scripts/testing/check_no_window.py
 check "cesty a servery (--path-selftest)" "$BIN" --path-selftest

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Zostaví AppImage Rsync Commandera (okno aj rscc) pre Linux x86_64:  dist/rsync-commander-<verzia>-linux-x86_64.AppImage
 # a vedľa neho .AppImage.zsync (súčty blokov: AppImageUpdate, AppManager a pod. podľa nich stiahnu len zmenené časti).
+# Súbor na zverejnenie sa potom podpíše cez scripts/linux/appimage-sign.sh (ten vyrobí nový .zsync).
 #
 #   ./scripts/linux/appimage.sh [voľby]
 #     --runtime SÚBOR       runtime AppImage typu 2 (runtime-x86_64); inak RSC_APPIMAGE_RUNTIME, inak build/appimage-tools/

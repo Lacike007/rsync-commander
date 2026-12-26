@@ -88,17 +88,43 @@ if sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" "$WORK/neexist
 warn="$(sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" --no-minimums 2>&1 > /dev/null)"
 case "$warn" in *AppImage*) ok "chýbajúci AppImage: upozornenie" ;; *) bad "bez upozornenia na AppImage" ;; esac
 case "$warn" in *ARM64*) bad "upozornenie na ARM64, hoci je v manifeste" ;; *) ok "s ARM64 bez upozornenia naň" ;; esac
-echo x > "$WORK/rel/rsync-commander-$V-linux-x86_64.AppImage"
+# Skúšobný AppImage: podpis je len tvarovo správny (naozajstný overuje gpgv v appimage-sign.sh), kľúč je ten zverejnený.
+python3 - "$ROOT" "$WORK/rel/rsync-commander-$V-linux-x86_64.AppImage" <<'PY'
+import base64, hashlib, os, sys
+root, path = sys.argv[1:]
+sys.dont_write_bytecode = True
+sys.path.insert(0, root + "/scripts/linux")
+import appimage_update as u
+block = "-----BEGIN PGP {0}-----\n\n{1}\n-----END PGP {0}-----\n"
+key = base64.b64encode(open(root + "/linux/apt/rsync-commander.gpg", "rb").read()).decode()
+image = u.embed(u.sample(), "gh-releases-zsync|o|r|latest|rsync-commander-*-linux-x86_64.AppImage.zsync")
+name = os.path.basename(path)
+def write(target, data):
+    open(target, "wb").write(data)
+    header = f"zsync: 0.6.2\nFilename: {name}\nLength: {len(data)}\nURL: {name}\nSHA-1: {hashlib.sha1(data).hexdigest()}\n\n"
+    open(target + ".zsync", "wb").write(header.encode())
+write(path + ".unsigned", image)
+write(path, u.sign(image, block.format("SIGNATURE", "c2ln"), block.format("PUBLIC KEY BLOCK", key)))
+PY
 warn="$(RSC_NO_ARM64=1 sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" --no-minimums 2>&1 > /dev/null)"
-case "$warn" in *ARM64*) ok "vydanie bez ARM64: upozornenie" ;; *) bad "bez upozornenia na ARM64" ;; esac
-case "$warn" in *"CHÝBA AppImage"*) bad "upozornenie na AppImage, hoci je v manifeste" ;; *) ok "s AppImage bez upozornenia naň" ;; esac
-case "$warn" in *"CHÝBA .zsync"*) ok "AppImage bez .zsync: upozornenie" ;; *) bad "bez upozornenia na .zsync" ;; esac
+case "$warn" in *ARM64*) ok "vydanie bez ARM64: upozornenie" ;; *) bad "bez upozornenia na ARM64: $warn" ;; esac
+case "$warn" in *AppImage*) bad "upozornenie na AppImage, hoci je v manifeste" ;; *) ok "s podpísaným AppImage bez upozornenia naň" ;; esac
 
-# 6. .zsync, ktorý nepatrí k AppImage, vydanie zastaví a nič sa nepodpíše
-printf 'zsync: 0.6.2\nFilename: x\n\n' > "$WORK/rel/rsync-commander-$V-linux-x86_64.AppImage.zsync"
-rm -f "$WORK/rel/rsync-commander-update.json" "$WORK/rel/rsync-commander-update.json.sig"
-if sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" --no-minimums > /dev/null 2>&1 || [ -e "$WORK/rel/rsync-commander-update.json" ]; then
-    bad "cudzí .zsync prešiel"; else ok "cudzí .zsync zastaví vydanie"; fi
+# 6. AppImage bez podpisu, s cudzím .zsync alebo bez neho vydanie zastaví a nič sa nepodpíše
+stops() {
+    rm -f "$WORK/rel/rsync-commander-update.json" "$WORK/rel/rsync-commander-update.json.sig"
+    if sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" --no-minimums > /dev/null 2>&1 || [ -e "$WORK/rel/rsync-commander-update.json" ]; then
+        bad "$1: prešiel"; else ok "$1: vydanie sa zastaví"; fi
+}
+A="$WORK/rel/rsync-commander-$V-linux-x86_64.AppImage"
+cp "$A" "$WORK/signed"
+mv "$A.unsigned" "$A"
+stops "AppImage s cudzím .zsync"
+mv "$A.unsigned.zsync" "$A.zsync"
+stops "nepodpísaný AppImage"
+cp "$WORK/signed" "$A"
+rm "$A.zsync"
+stops "AppImage bez .zsync"
 
 [ "$failed" = 0 ] && echo "všetko prešlo" || echo "zlyhalo: $failed"
 [ "$failed" = 0 ]
