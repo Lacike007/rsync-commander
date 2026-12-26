@@ -58,9 +58,13 @@ argv = sys.argv[1:]
 def canned(name):
     p = os.path.join(D, name + ".json")
     return json.load(open(p)) if os.path.exists(p) else {}
-with open(os.path.join(D, "log.jsonl"), "a") as log:
+# každé spustenie má vlastný súbor: vo Windowse si súbežné zápisy na koniec spoločného súboru prepisujú riadky
+os.makedirs(os.path.join(D, "log"), exist_ok=True)
+log_path = os.path.join(D, "log", "%020d-%d" % (time.time_ns(), os.getpid()))
+with open(log_path + ".tmp", "w") as log:
     env = {k: v for k, v in os.environ.items() if k.upper().startswith(("RCLONE_", "RSC_", "LD_", "DYLD_", "GODEBUG"))}
     log.write(json.dumps({"argv": argv, "env": env, "cwd": os.getcwd(), "path": os.environ.get("PATH")}) + "\n")
+os.replace(log_path + ".tmp", log_path + ".json")
 VALUED = {"--config", "--contimeout", "--timeout", "--retries", "--low-level-retries", "--password-command", "--rc-addr", "--rc-user",
           "--stats", "--stats-log-level", "--files-from-raw", "--combined"}
 cmds, i = [], 0
@@ -234,8 +238,7 @@ def make_fake(name: str) -> tuple[str, Path]:
 
 
 def log_of(folder: Path) -> list[dict]:
-    path = folder / "fake" / "log.jsonl"
-    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    return [json.loads(path.read_text()) for path in sorted((folder / "fake" / "log").glob("*.json"))]
 
 
 def canned(folder: Path, name: str, data: dict) -> None:
@@ -1356,7 +1359,7 @@ sys.exit(rscc.cmd_cloud(["add", "drive", "gdctrl"]))
     check("Ak Google napíše, že aplikácia dosiahla limit prihlásení, zrušte to a použite vlastný kľúč." + " (Ctrl+C)" in said_text, "CLI: pred čakaním sa povie, čo robiť pri limite prihlásení")
     # druhé Ctrl+C (aj SIGTERM) počas mazania polovičného úložiska ho nepreruší
     (ctrl_folder / "fake" / "answers.jsonl").unlink()
-    (ctrl_folder / "fake" / "log.jsonl").write_text("")
+    shutil.rmtree(ctrl_folder / "fake" / "log", ignore_errors=True)
     canned(ctrl_folder, "delete", {"sleep": 3})
     child = subprocess.Popen([sys.executable, str(runner_script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
                              env={**{k: v for k, v in os.environ.items() if not k.startswith(("DYLD_", "LD_", "RCLONE_"))},
@@ -1532,8 +1535,8 @@ if sys.platform != "win32":
     planted = loose_dir / "rclone"
     shutil.copy(script, planted)
     os.chmod(planted, 0o777)   # zapisovateľný pre všetkých
-    fake_log = Path(os.environ["FAKE_DIR"]) / "log.jsonl"
-    runs_before = len(fake_log.read_text().splitlines()) if fake_log.exists() else 0
+    fake_folder = Path(os.environ["FAKE_DIR"]).parent
+    runs_before = len(log_of(fake_folder))
     explicit = rc.Cloud(base / "explicit-cfg", Keys(), str(planted))
     check(explicit.resolve_rclone() is None and explicit.info()["found"] is False and explicit.info()["untrusted"] is True,
           "explicitná cesta k rclone zapisovateľnému pre všetkých sa odmietne (info: untrusted)")
@@ -1543,7 +1546,7 @@ if sys.platform != "win32":
             check(False, "explicitná nedôveryhodná cesta nič nespustí")
         except rc.CloudError as problem:
             check("dôveryhodný" in str(problem) or "trustworthy" in str(problem), "explicitná nedôveryhodná cesta nič nespustí")
-    check((len(fake_log.read_text().splitlines()) if fake_log.exists() else 0) == runs_before, "nedôveryhodný rclone sa nespustil ani raz")
+    check(len(log_of(fake_folder)) == runs_before, "nedôveryhodný rclone sa nespustil ani raz")
     os.chmod(planted, 0o755)
     check(rc.Cloud(base / "explicit-cfg2", Keys(), str(planted)).resolve_rclone() == str(planted), "explicitná cesta k dobrému rclone sa prijme")
     os.chmod(loose_dir, 0o777)
