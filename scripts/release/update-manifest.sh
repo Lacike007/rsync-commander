@@ -39,11 +39,13 @@ SETUP="rsync-commander-$VERSION-windows-x64-setup.exe"
 # sú oba druhy. Vydanie bez ARM64 (RSC_NO_ARM64=1) vyrobí manifest bez týchto kľúčov – appka pre ARM64 vtedy
 # oznámi, že inštalátor pre jej architektúru nie je.
 # AppImage hľadá novú verziu cez .zsync v poslednom vydaní a AppImageUpdate overuje podpis: vydanie s AppImage musí mať .zsync,
-# ktorý patrí práve k tomuto súboru, a súbor musí byť podpísaný (scripts/linux/appimage-sign.sh, na Linuxe pred týmto skriptom).
+# ktorý patrí práve k tomuto súboru, a platný podpis zverejneným kľúčom (scripts/linux/appimage-sign.sh, na Linuxe pred týmto
+# skriptom). RSC_APPIMAGE_PUBLIC_KEY = iný verejný kľúč, len pre testy.
 APPIMAGE="$DIR/rsync-commander-$VERSION-linux-x86_64.AppImage"
 SOURCE="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ -f "$APPIMAGE" ]; then
-    python3 -I "$SOURCE/scripts/linux/appimage_update.py" check "$APPIMAGE" "$APPIMAGE.zsync" "$SOURCE/linux/apt/rsync-commander.gpg" > /dev/null || exit 1
+    python3 -I "$SOURCE/scripts/linux/appimage_update.py" check "$APPIMAGE" "$APPIMAGE.zsync" \
+        "${RSC_APPIMAGE_PUBLIC_KEY:-$SOURCE/linux/apt/rsync-commander.gpg}" > /dev/null || exit 1
 fi
 ARM64="${RSC_NO_ARM64:+0}"
 ARM64="${ARM64:-1}"

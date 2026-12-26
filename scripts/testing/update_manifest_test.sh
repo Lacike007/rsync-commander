@@ -88,23 +88,26 @@ if sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" "$WORK/neexist
 warn="$(sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" --no-minimums 2>&1 > /dev/null)"
 case "$warn" in *AppImage*) ok "chýbajúci AppImage: upozornenie" ;; *) bad "bez upozornenia na AppImage" ;; esac
 case "$warn" in *ARM64*) bad "upozornenie na ARM64, hoci je v manifeste" ;; *) ok "s ARM64 bez upozornenia naň" ;; esac
-# Skúšobný AppImage: podpis je len tvarovo správny (naozajstný overuje gpgv v appimage-sign.sh), kľúč je ten zverejnený.
-python3 - "$ROOT" "$WORK/rel/rsync-commander-$V-linux-x86_64.AppImage" <<'PY'
+# Skúšobný AppImage s platným podpisom skúšobným kľúčom.
+RSC_APPIMAGE_PUBLIC_KEY="$WORK/appimage-key.gpg"
+export RSC_APPIMAGE_PUBLIC_KEY
+python3 - "$ROOT" "$WORK/rel/rsync-commander-$V-linux-x86_64.AppImage" "$RSC_APPIMAGE_PUBLIC_KEY" <<'PY'
 import base64, hashlib, os, sys
-root, path = sys.argv[1:]
+root, path, key = sys.argv[1:]
 sys.dont_write_bytecode = True
 sys.path.insert(0, root + "/scripts/linux")
 import appimage_update as u
-block = "-----BEGIN PGP {0}-----\n\n{1}\n-----END PGP {0}-----\n"
-key = base64.b64encode(open(root + "/linux/apt/rsync-commander.gpg", "rb").read()).decode()
-image = u.embed(u.sample(), "gh-releases-zsync|o|r|latest|rsync-commander-*-linux-x86_64.AppImage.zsync")
+open(key, "wb").write(base64.b64decode(u.SAMPLE_KEY))
 name = os.path.basename(path)
 def write(target, data):
     open(target, "wb").write(data)
     header = f"zsync: 0.6.2\nFilename: {name}\nLength: {len(data)}\nURL: {name}\nSHA-1: {hashlib.sha1(data).hexdigest()}\n\n"
     open(target + ".zsync", "wb").write(header.encode())
-write(path + ".unsigned", image)
-write(path, u.sign(image, block.format("SIGNATURE", "c2ln"), block.format("PUBLIC KEY BLOCK", key)))
+signed = u.signed_sample()
+write(path, signed)
+# Tie isté sekcie podpisu, ale iný obsah; .zsync k nemu sedí
+write(path + ".changed", signed + b"x")
+write(path + ".unsigned", u.embed(u.sample(), u.SAMPLE_UPDATE))
 PY
 warn="$(RSC_NO_ARM64=1 sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" --no-minimums 2>&1 > /dev/null)"
 case "$warn" in *ARM64*) ok "vydanie bez ARM64: upozornenie" ;; *) bad "bez upozornenia na ARM64: $warn" ;; esac
@@ -122,6 +125,9 @@ mv "$A.unsigned" "$A"
 stops "AppImage s cudzím .zsync"
 mv "$A.unsigned.zsync" "$A.zsync"
 stops "nepodpísaný AppImage"
+mv "$A.changed" "$A"
+mv "$A.changed.zsync" "$A.zsync"
+stops "AppImage zmenený po podpise"
 cp "$WORK/signed" "$A"
 rm "$A.zsync"
 stops "AppImage bez .zsync"

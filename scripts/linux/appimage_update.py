@@ -5,8 +5,8 @@
     appimage_update.py digest SÚBOR                text na podpis: SHA-256 súboru s vynulovanými sekciami podpisu
     appimage_update.py sign SÚBOR CIEĽ PODPIS KĽÚČ kópia s podpisom a verejným kľúčom (oba ASCII armor)
     appimage_update.py check APPIMAGE ZSYNC [KĽÚČ] .zsync patrí k tomuto súboru a súbor naň odkazuje (inak kód 1); s KĽÚČOM
-                                                   (binárny verejný kľúč) musí súbor niesť aj podpis a práve tento kľúč.
-                                                   Samotný podpis overuje gpgv v appimage-sign.sh.
+                                                   (binárny verejný kľúč) musí súbor niesť práve tento kľúč a platný podpis ním
+                                                   (Ed25519; overuje OpenSSL 3, takže stačí aj Mac bez gpg).
     appimage_update.py --selftest
 
 Runtime má pre ne pripravené miesto (sekcie plné núl), takže sa dĺžka súboru ani posunutie obrazu nemení.
@@ -15,12 +15,23 @@ import base64
 import fnmatch
 import hashlib
 import os
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 
 UPDATE = b".upd_info"
 SIGNATURE = b".sha256_sig"
 KEY = b".sig_key"
+ED25519 = bytes([22, 9]) + bytes.fromhex("2b06010401da470f01")   # algoritmus EdDSA a krivka v pakete kľúča OpenPGP
+# Skúšobný kľúč a podpis z gpg 2.4 (jednorazový, súkromná časť neexistuje) pre sample() s textom SAMPLE_UPDATE; len pre testy.
+SAMPLE_UPDATE = "gh-releases-zsync|owner|repo|latest|*-x86_64.AppImage.zsync"
+SAMPLE_KEY = ("mDMEay/9ABYJKwYBBAHaRw8BAQdAQkkWJYxhVsZcKd78pKojdONJig1a2EzIOn18oeZkguK0CnJzYyBzYW1wbGWIkwQTFgoAOxYh"
+              "BBUk4ZZrepH6OE2TGhQDpC7vopYfBQJrL/0AAhsDBQsJCAcCAiICBhUKCQgLAgQWAgMBAh4HAheAAAoJEBQDpC7vopYfS+QA/18F"
+              "By4UJD3sqWmoRf38W4yF/AtVNzmmTWxounoHlFj4AP4gRTwxz3rT54aeoTv9qsmWPJ8YkFRRuVVa8Y61AmtHDA==")
+SAMPLE_SIGNATURE = ("iHUEABYKAB0WIQQVJOGWa3qR+jhNkxoUA6Qu76KWHwUCay/9AAAKCRAUA6Qu76KWHxRhAQCOoslff5AqMcXwHMFZ8WqqjgtxTrYY"
+                    "qWlUVKORByfq9AEA2X/s6rQkL/urkQ1LAGoKMv1GANvA0EFOrLUj/hFWBg0=")
 
 
 class Problem(Exception):
@@ -87,6 +98,69 @@ def sign(data: bytes, signature: str, key: str) -> bytes:
     return embed(embed(data, signature, SIGNATURE), key, KEY)
 
 
+def packet(data: bytes, kind: int) -> bytes:
+    """Telo prvého paketu OpenPGP; musí byť daného druhu (2 podpis, 6 verejný kľúč). Čiastočné dĺžky sa nepodporujú."""
+    first = data[0]
+    if first & 0x40:
+        tag, size, start = first & 0x3F, data[1], 2
+        if size >= 192:
+            if size >= 224:
+                raise Problem("nepodporovaná dĺžka paketu OpenPGP")
+            size, start = ((size - 192) << 8) + data[2] + 192, 3
+    else:
+        width = {0: 1, 1: 2, 2: 4}.get(first & 3, 0)
+        tag, size, start = (first >> 2) & 0x0F, int.from_bytes(data[1:1 + width], "big"), 1 + width
+    if not first & 0x80 or tag != kind or not size or start + size > len(data):
+        raise Problem("neočakávaný paket OpenPGP")
+    return data[start:start + size]
+
+
+def number(data: bytes, start: int) -> tuple[bytes, int]:
+    """Číslo MPI od `start`: (bajty, koniec)."""
+    end = start + 2 + (int.from_bytes(data[start:start + 2], "big") + 7) // 8
+    if start + 2 > len(data) or end > len(data):
+        raise Problem("poškodené číslo v podpise alebo kľúči")
+    return data[start + 2:end], end
+
+
+def verify(message: bytes, signature: bytes, key: bytes) -> None:
+    """Overí oddelený podpis OpenPGP v4 (EdDSA, SHA-256/512) hlavným kľúčom z `key`; všetko ostatné sa odmietne."""
+    try:
+        public = packet(key, 6)
+        head = public[:5 + len(ED25519)]
+        if head[0] != 4 or head[5:] != ED25519:
+            raise Problem("verejný kľúč nie je Ed25519")
+        point, _end = number(public, len(head))
+        body = packet(signature, 2)
+        version, form, algorithm, hash_id = body[:4]
+        name = {8: "sha256", 10: "sha512"}.get(hash_id)
+        if (version, form, algorithm) != (4, 0, 22) or name is None or len(point) != 33 or point[0] != 0x40:
+            raise Problem("nepodporovaný druh podpisu")
+        end = 6 + int.from_bytes(body[4:6], "big")
+        hashed = hashlib.new(name, message + body[:end] + b"\x04\xff" + struct.pack(">I", end)).digest()
+        end += 2 + int.from_bytes(body[end:end + 2], "big")
+        if body[end:end + 2] != hashed[:2]:
+            raise Problem("podpis nesedí")
+        r, position = number(body, end + 2)
+        s, _end = number(body, position)
+    except (IndexError, ValueError, struct.error):
+        raise Problem("poškodený podpis alebo kľúč") from None
+    if len(r) > 32 or len(s) > 32:
+        raise Problem("poškodený podpis")
+    openssl = shutil.which("/opt/homebrew/bin/openssl") or shutil.which("openssl")
+    if not openssl:
+        raise Problem("chýba openssl, podpis sa nedá overiť")
+    with tempfile.TemporaryDirectory(prefix="rsc-appimage-verify-") as folder:
+        paths = [os.path.join(folder, name) for name in ("key", "message", "signature")]
+        for path, content in zip(paths, (bytes.fromhex("302a300506032b6570032100") + point[1:], hashed, r.rjust(32, b"\0") + s.rjust(32, b"\0"))):
+            with open(path, "wb") as file:
+                file.write(content)
+        result = subprocess.run([openssl, "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER", "-inkey", paths[0],
+                                 "-in", paths[1], "-sigfile", paths[2]], capture_output=True, timeout=60)
+    if result.returncode != 0:
+        raise Problem("podpis nesedí")
+
+
 def zsync_header(data: bytes) -> dict[str, str]:
     """Hlavička .zsync: riadky „Kľúč: hodnota“ po prázdny riadok (za ním sú binárne súčty blokov)."""
     head, separator, _rest = data.partition(b"\n\n")
@@ -112,9 +186,10 @@ def check(image_path: str, zsync_path: str, key_path: str | None = None) -> str:
     if key_path is not None:
         if not show(image, SIGNATURE):
             raise Problem(f"{name} nie je podpísaný (scripts/linux/appimage-sign.sh)")
-        armored(show(image, SIGNATURE), "SIGNATURE")
-        if armored(show(image, KEY), "PUBLIC KEY BLOCK") != open(key_path, "rb").read():
+        key = open(key_path, "rb").read()
+        if armored(show(image, KEY), "PUBLIC KEY BLOCK") != key:
             raise Problem(f"{name} nesie iný verejný kľúč ako {key_path}")
+        verify(digest(image).encode(), armored(show(image, SIGNATURE), "SIGNATURE"), key)
     return text
 
 
@@ -132,9 +207,16 @@ def sample(update: int = 1024, signature: int = 1024, key: int = 8192) -> bytes:
     return header.ljust(64, b"\0") + bytes(offset - 64) + names + b"".join(struct.pack("<IIQQQQ", *row).ljust(64, b"\0") for row in rows)
 
 
-def selftest() -> int:
-    import tempfile
+def block(kind: str, content: str) -> str:
+    return f"-----BEGIN PGP {kind}-----\n\n{content}\n-----END PGP {kind}-----\n"
 
+
+def signed_sample() -> bytes:
+    """Skúšobný AppImage s platným podpisom kľúčom SAMPLE_KEY."""
+    return sign(embed(sample(), SAMPLE_UPDATE), block("SIGNATURE", SAMPLE_SIGNATURE), block("PUBLIC KEY BLOCK", SAMPLE_KEY))
+
+
+def selftest() -> int:
     def fails(call, *arguments) -> bool:
         try:
             call(*arguments)
@@ -145,10 +227,12 @@ def selftest() -> int:
     good = "gh-releases-zsync|owner|repo|latest|app-*-x86_64.AppImage.zsync"
     elf = sample
     ready = embed(elf(), good)
-    public = b"\x98public key"
-    block = "-----BEGIN PGP {0}-----\n\n{1}\n=abcd\n-----END PGP {0}-----\n"
-    signature = block.format("SIGNATURE", base64.b64encode(b"signature").decode())
-    signed = sign(ready + b"image", signature, block.format("PUBLIC KEY BLOCK", base64.b64encode(public).decode()))
+    public, proof = base64.b64decode(SAMPLE_KEY), base64.b64decode(SAMPLE_SIGNATURE)
+    signature = block("SIGNATURE", SAMPLE_SIGNATURE)
+    signed = sign(ready + b"image", signature, block("PUBLIC KEY BLOCK", SAMPLE_KEY))   # podpis patrí inému obsahu
+    genuine = signed_sample()
+    text = digest(genuine).encode()
+    broken = [proof[:i] + bytes([proof[i] ^ 1]) + proof[i + 1:] for i in (3, 4, 12, len(proof) - 1, len(proof) - 40)]
     results = [("text sa vloží a prečíta, dĺžka ostane", show(ready) == good and len(ready) == len(elf())),
                ("prázdna sekcia = prázdny text", show(elf()) == ""),
                ("pridlhý text, prázdny text a druhé vloženie sa odmietnu",
@@ -159,7 +243,12 @@ def selftest() -> int:
                 and show(signed, SIGNATURE) == signature and fails(sign, signed, signature, signature)),
                ("podpisovaný súčet závisí od obsahu aj od informácie o aktualizácii",
                 len({digest(ready + b"image"), digest(ready + b"imagE"), digest(elf() + b"image")}) == 3),
-               ("podpis v zlom tvare sa odmietne", fails(sign, ready, "text", signature))]
+               ("podpis v zlom tvare sa odmietne", fails(sign, ready, "text", signature)),
+               ("podpis z gpg sa overí", not fails(verify, text, proof, public)),
+               ("iný text, pozmenený, odrezaný a prázdny podpis a iný kľúč neprejdú",
+                fails(verify, text + b"0", proof, public) and all(fails(verify, text, item, public) for item in broken)
+                and all(fails(verify, text, proof[:n], public) for n in (0, 1, 10, 60)) and fails(verify, text, proof, public[:20])
+                and fails(verify, text, proof, public.replace(public[25:30], bytes(5), 1)))]
     with tempfile.TemporaryDirectory(prefix="rsc-appimage-update-") as folder:
         path = os.path.join(folder, "app-1.0-x86_64.AppImage")
 
@@ -176,8 +265,9 @@ def selftest() -> int:
                     ("iná adresa neprejde", not case(ready + b"image", URL="https://example.org/other.AppImage")),
                     ("AppImage bez informácie neprejde", not case(elf() + b"image")),
                     ("meno mimo vzoru neprejde", not case(ready + b"image", "other.zsync")),
-                    ("podpísaný súbor so správnym kľúčom prejde", case(signed, key=public)),
-                    ("nepodpísaný súbor a cudzí kľúč neprejdú", not case(ready + b"image", key=public) and not case(signed, key=b"other"))]
+                    ("podpísaný súbor so správnym kľúčom prejde", case(genuine, key=public)),
+                    ("nepodpísaný súbor, cudzí kľúč a podpis iného obsahu neprejdú",
+                     not case(ready + b"image", key=public) and not case(genuine, key=b"other") and not case(signed, key=public))]
     for title, passed in results:
         print(("ok    " if passed else "FAIL  ") + title)
     return 0 if all(passed for _title, passed in results) else 1
