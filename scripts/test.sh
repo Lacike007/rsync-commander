@@ -18,6 +18,7 @@ swift build -c release 2>&1 | tail -1
 BIN="$ROOT/.build/release/RsyncCommander"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+trap 'exit 130' INT TERM HUP   # aj prerušený beh po sebe uprace (EXIT)
 
 failed=0
 MAC=0; [[ "$OSTYPE" == darwin* ]] && MAC=1

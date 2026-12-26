@@ -3,6 +3,7 @@ mená výstupov bez prepísania, priebeh z --gui-mode, zrušenie a zmazanie čia
 nainštalovaný mkvmerge a ffmpeg, aj skutočný beh na malom súbore MKV. Len dočasné súbory. Spúšťa scripts/test.sh."""
 from __future__ import annotations
 
+import selftest_tmp  # noqa: F401 – prvý: vlastný dočasný priečinok, na konci sa zmaže
 import json
 import os
 import shutil

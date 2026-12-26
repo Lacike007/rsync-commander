@@ -13,6 +13,7 @@ Nič sa nesťahuje ani neinštaluje; bez rclone sa táto časť preskočí a vyp
 """
 from __future__ import annotations
 
+import selftest_tmp  # noqa: F401 – prvý: vlastný dočasný priečinok, na konci sa zmaže
 import contextlib
 import signal
 import io

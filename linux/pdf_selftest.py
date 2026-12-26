@@ -8,6 +8,7 @@ GS_* v prostredí, odkazy, miesto na disku), práva výsledkov, place_free bez p
 """
 from __future__ import annotations
 
+import selftest_tmp  # noqa: F401 – prvý: vlastný dočasný priečinok, na konci sa zmaže
 import errno
 import os
 import shutil

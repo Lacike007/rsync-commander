@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Test príkazu rscc bez siete: prenosy cez jadro (RSYNCCOMMANDER_ENGINE), návratové kódy, obľúbené (+meno),
 čítanie nastavení okna Qt a kontrolné súčty. Spúšťa ho scripts/test.sh; každý riadok „ok …“ alebo „FAIL …“."""
+import selftest_tmp  # noqa: F401 – prvý: vlastný dočasný priečinok, na konci sa zmaže
 import atexit
 import contextlib
 import json

@@ -6,6 +6,7 @@
 Kopírovanie, kopírovanie z archívu, nový priečinok, premenovanie, mazanie do koša, preskočenie
 existujúcich súborov. Dialógy sa odklikávajú samy (ako by ich odklikol používateľ).
 """
+import selftest_tmp  # noqa: F401 – prvý: vlastný dočasný priečinok, na konci sa zmaže
 import contextlib
 import errno
 import io

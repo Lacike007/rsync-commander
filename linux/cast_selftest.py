@@ -4,6 +4,7 @@ a správy Cast, protokol cast-serve vrátane konca vstupu. Všetko beží na 127
 zariadenie sa nekontaktuje. Spúšťa scripts/test.sh."""
 from __future__ import annotations
 
+import selftest_tmp  # noqa: F401 – prvý: vlastný dočasný priečinok, na konci sa zmaže
 import http.client
 import json
 import os
@@ -30,6 +31,18 @@ import atexit  # noqa: E402
 LOG_ROOT = tempfile.mkdtemp(prefix="cast-selftest-logs-")   # logy relácií z testov nejdú do skutočného priečinka logov
 os.environ["RSC_CAST_LOG_DIR"] = LOG_ROOT
 atexit.register(shutil.rmtree, LOG_ROOT, True)
+
+_logs = []   # Windows otvorený log nezmaže: na konci sa zatvoria aj logy relácií, ktoré test nechal otvorené
+_real_log_init = rsc_cast.CastLog.__init__
+
+
+def _tracked_log_init(self, *args, **kwargs):
+    _real_log_init(self, *args, **kwargs)
+    _logs.append(self)
+
+
+rsc_cast.CastLog.__init__ = _tracked_log_init
+atexit.register(lambda: [log.close() for log in _logs])
 
 failed = 0
 POSIX = os.name == "posix"

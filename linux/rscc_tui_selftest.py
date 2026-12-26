@@ -6,6 +6,7 @@ Spúšťa scripts/test.sh s RSYNCCOMMANDER_ENGINE na práve zostavené jadro a T
 Shift+F6 premenovanie, F5 kopírovanie cez jadro (s overením), F6 presun, F8 zmazanie, Esc+číslica namiesto F-klávesu,
 názov s markupom „[bold]…“ sa zobrazí doslova, prepnutie témy, askpass cez 127.0.0.1 s tokenom.
 """
+import selftest_tmp  # noqa: F401 – prvý: vlastný dočasný priečinok, na konci sa zmaže
 import asyncio
 import json
 import os
