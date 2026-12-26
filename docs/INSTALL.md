@@ -196,7 +196,7 @@ in Settings. Settings are in `~/.config/rsync-commander`, logs in `~/.local/stat
 
 **For the maintainer:** `./scripts/linux/package.sh` builds the `.deb` and `.tar.gz` into `dist/`
 (GitHub Actions also uploads them as the `rsync-commander-linux-packages` artifact), and
-`./scripts/linux/appimage.sh` builds the AppImage (needs the pinned type-2 runtime and a relocatable Python, see the header of the script; GitHub Actions builds it too), and
+`./scripts/linux/appimage.sh` builds the AppImage (needs squashfs-tools, zsync, the pinned type-2 runtime and a relocatable Python, see the header of the script; GitHub Actions builds it too), and
 `./scripts/linux/apt-repo.sh --publish` builds and publishes the apt repository (the signing key is in
 `~/.config/rsync-commander-release/gnupg`).
 
@@ -237,7 +237,10 @@ switch between the AppImage, the `.deb` and the tar.gz without losing anything. 
 there is no menu entry until a tool such as AppImageLauncher or your file manager's "Integrate" adds one.
 
 **Updating:** Help → Check for Updates… tells you about a new version and opens the release page; download the new file
-and replace the old one (the app does not replace itself). **Removing:** delete the file (settings can stay or be
+and replace the old one (the app does not replace itself). From the version after 3.5.0 the file also carries update
+information and every release has a `.zsync` file next to it, so tools such as
+[AppImageUpdate](https://github.com/AppImage/AppImageUpdate) or [AppManager](https://github.com/kem-a/AppManager) can
+find the new version and download only the parts that changed. **Removing:** delete the file (settings can stay or be
 removed from the two folders above).
 
 Only the x86_64 build exists. The image is not signed; check the SHA-256 in the release notes. What is inside is listed

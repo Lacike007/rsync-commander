@@ -91,7 +91,14 @@ case "$warn" in *ARM64*) bad "upozornenie na ARM64, hoci je v manifeste" ;; *) o
 echo x > "$WORK/rel/rsync-commander-$V-linux-x86_64.AppImage"
 warn="$(RSC_NO_ARM64=1 sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" --no-minimums 2>&1 > /dev/null)"
 case "$warn" in *ARM64*) ok "vydanie bez ARM64: upozornenie" ;; *) bad "bez upozornenia na ARM64" ;; esac
-case "$warn" in *AppImage*) bad "upozornenie na AppImage, hoci je v manifeste" ;; *) ok "s AppImage bez upozornenia naň" ;; esac
+case "$warn" in *"CHÝBA AppImage"*) bad "upozornenie na AppImage, hoci je v manifeste" ;; *) ok "s AppImage bez upozornenia naň" ;; esac
+case "$warn" in *"CHÝBA .zsync"*) ok "AppImage bez .zsync: upozornenie" ;; *) bad "bez upozornenia na .zsync" ;; esac
+
+# 6. .zsync, ktorý nepatrí k AppImage, vydanie zastaví a nič sa nepodpíše
+printf 'zsync: 0.6.2\nFilename: x\n\n' > "$WORK/rel/rsync-commander-$V-linux-x86_64.AppImage.zsync"
+rm -f "$WORK/rel/rsync-commander-update.json" "$WORK/rel/rsync-commander-update.json.sig"
+if sh "$ROOT/scripts/release/update-manifest.sh" "$WORK/rel" "$V" --no-minimums > /dev/null 2>&1 || [ -e "$WORK/rel/rsync-commander-update.json" ]; then
+    bad "cudzí .zsync prešiel"; else ok "cudzí .zsync zastaví vydanie"; fi
 
 [ "$failed" = 0 ] && echo "všetko prešlo" || echo "zlyhalo: $failed"
 [ "$failed" = 0 ]

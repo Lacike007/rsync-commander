@@ -228,7 +228,10 @@ medzi AppImage, `.deb` a tar.gz sa dá prepínať bez straty. Súbor sa sám nei
 pridá nástroj ako AppImageLauncher alebo „Integrovať“ v správcovi súborov.
 
 **Aktualizácia:** Pomocník → Skontrolovať aktualizácie… oznámi novú verziu a otvorí stránku vydania; stiahnite nový
-súbor a nahraďte ním starý (appka sa sama nenahrádza). **Odstránenie:** zmažte súbor (nastavenia môžu ostať alebo sa
+súbor a nahraďte ním starý (appka sa sama nenahrádza). Od verzie po 3.5.0 súbor nesie aj informáciu o aktualizácii a
+každé vydanie má vedľa neho súbor `.zsync`, takže nástroje ako
+[AppImageUpdate](https://github.com/AppImage/AppImageUpdate) alebo [AppManager](https://github.com/kem-a/AppManager)
+nájdu novú verziu a stiahnu len zmenené časti. **Odstránenie:** zmažte súbor (nastavenia môžu ostať alebo sa
 dajú zmazať v oboch priečinkoch vyššie).
 
 Existuje len zostavenie pre x86_64. Obraz nie je podpísaný; skontrolujte SHA-256 v poznámkach vydania. Čo je vnútri,

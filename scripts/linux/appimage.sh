@@ -1,5 +1,6 @@
 #!/bin/sh
 # Zostaví AppImage Rsync Commandera (okno aj rscc) pre Linux x86_64:  dist/rsync-commander-<verzia>-linux-x86_64.AppImage
+# a vedľa neho .AppImage.zsync (súčty blokov: AppImageUpdate, AppManager a pod. podľa nich stiahnu len zmenené časti).
 #
 #   ./scripts/linux/appimage.sh [voľby]
 #     --runtime SÚBOR       runtime AppImage typu 2 (runtime-x86_64); inak RSC_APPIMAGE_RUNTIME, inak build/appimage-tools/
@@ -11,6 +12,7 @@
 #     --appdir-only         zložiť len AppDir (dist/AppDir-test), obraz nevyrábať
 #     --fetch-tools         stiahnuť PRIPNUTÝ runtime do build/appimage-tools (sieť; súčet SHA-256 sa overí)
 #     --fetch-python        stiahnuť PRIPNUTÝ Python (pozri TODO nižšie – kým nie je súčet vyplnený, odmietne)
+# Treba aj mksquashfs (squashfs-tools) a zsyncmake (balík zsync); RSC_ZSYNCMAKE = iná cesta k zsyncmake.
 # Predtým: ./scripts/linux/build.sh (jadro). Nič sa nesťahuje samo od seba – stiahnutie je vždy výslovná voľba.
 #
 # Čo AppImage nesie: jadro (statické Swift knižnice), Python, PySide6 (Qt) a cryptography z pripnutých kolies
@@ -33,6 +35,9 @@ RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 # vydanie 20261215, CPython 3.12.16; SHA-256 = digest, ktorý GitHub zverejňuje pre tento súbor vydania (2026-12-21).
 PYTHON_URL="https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-unknown-linux-gnu-install_only.tar.gz"
 PYTHON_SHA256="bcf13b51a5db1de95ae4e72498c0d46f14dd79a7fee55b58cb7f4166687b9093"
+# Kde nástroje na aktualizáciu AppImage hľadajú novú verziu: posledné vydanie na GitHube, súbor podľa vzoru (musí sedieť s NAME nižšie).
+REPOSITORY="Lacike007/rsync-commander"
+UPDATE_INFO="gh-releases-zsync|Lacike007|rsync-commander|latest|rsync-commander-*-linux-x86_64.AppImage.zsync"
 # appimagetool sa nesťahuje (netreba ho). Keby sa použil: github.com/AppImage/appimagetool, vydanie 1.9.x, licencia MIT.
 
 RUNTIME="${RSC_APPIMAGE_RUNTIME:-}"
@@ -110,6 +115,8 @@ if [ "$APPDIR_ONLY" = 0 ]; then
         echo "Runtime $RUNTIME nemá pripnutý SHA-256 ($RUNTIME_SHA256). Iný súbor povolí RSC_APPIMAGE_ANY_RUNTIME=1." >&2
         exit 1
     fi
+    ZSYNCMAKE="${RSC_ZSYNCMAKE:-$(command -v zsyncmake || true)}"
+    [ -n "$ZSYNCMAKE" ] && [ -x "$ZSYNCMAKE" ] || { echo "Chýba zsyncmake (balík zsync)." >&2; exit 1; }
 fi
 if [ -n "$PYTHON_ARCHIVE" ]; then
     [ -n "$PYTHON_SHA256" ] && [ "$(sha256_of "$PYTHON_ARCHIVE")" = "$PYTHON_SHA256" ] \
@@ -285,7 +292,11 @@ Terminal=false
 Categories=Utility;System;FileTools;FileManager;Qt;
 Keywords=rsync;ssh;copy;backup;sync;
 StartupWMClass=rsync-commander
+X-AppImage-Name=Rsync Commander
 X-AppImage-Version=$VERSION
+X-AppImage-Arch=x86_64
+X-AppImage-Homepage=https://github.com/$REPOSITORY
+X-AppImage-UpdateURL=https://github.com/$REPOSITORY
 ENTRY
 cp "$APPDIR/rsync-commander.desktop" "$APPDIR/usr/share/applications/rsync-commander.desktop"
 install -m 644 "$ROOT/docs/icon.png" "$APPDIR/rsync-commander.png"
@@ -350,14 +361,16 @@ if [ "$APPDIR_ONLY" = 1 ]; then echo "AppDir: $APPDIR"; exit 0; fi
 # --- Obraz: squashfs + runtime (alebo appimagetool) ----------------------------------------------------------------------
 NAME="rsync-commander-$VERSION-linux-x86_64.AppImage"
 OUT="$DIST/$NAME"
+# Informácia o aktualizácii ide do kópie overeného runtime (sekcia .upd_info), pri oboch spôsoboch zostavenia rovnako.
+UPDATE_TOOL="$ROOT/scripts/linux/appimage_update.py"
+"$PY" -I "$UPDATE_TOOL" embed "$RUNTIME" "$WORK/runtime" "$UPDATE_INFO"
 # Rovnaké časy súborov pri každom behu (obraz je potom bajt po bajte rovnaký): všetko na SOURCE_DATE_EPOCH. Voľby mksquashfs
 # -mkfs-time/-all-time sa nedávajú: premenná SOURCE_DATE_EPOCH ich nahrádza a spolu s ňou ich mksquashfs odmietne.
 find "$APPDIR" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 COMP="${RSC_APPIMAGE_COMP:-zstd}"
 if [ -n "$APPIMAGETOOL" ]; then
-    # appimagetool vloží runtime sám (vlastný, alebo --runtime-file); AppStream sa kontroluje, keď je appstreamcli.
-    set -- --comp "$COMP"
-    [ -n "$RUNTIME" ] && set -- "$@" --runtime-file "$RUNTIME"
+    # AppStream sa kontroluje, keď je appstreamcli.
+    set -- --comp "$COMP" --runtime-file "$WORK/runtime"
     command -v appstreamcli > /dev/null || set -- "$@" --no-appstream
     ARCH=x86_64 "$APPIMAGETOOL" "$@" "$APPDIR" "$OUT"
 else
@@ -371,13 +384,20 @@ else
     # Časy zo SOURCE_DATE_EPOCH (mksquashfs ich berie z premennej; spolu s voľbami -mkfs-time/-all-time odmietne).
     # shellcheck disable=SC2086
     mksquashfs "$APPDIR" "$SQUASH" -root-owned -noappend -no-xattrs -b 1M $COMP_ARGS -quiet -no-progress > /dev/null
-    cat "$RUNTIME" "$SQUASH" > "$OUT"
+    cat "$WORK/runtime" "$SQUASH" > "$OUT"
     chmod 755 "$OUT"
 fi
 echo "Vytvorené: dist/$NAME ($(du -h "$OUT" | cut -f1))"
 
-# Kontrolné súčty vedľa ostatných súborov Linuxu (package.sh ich vyrába tiež; riadok pre tento súbor sa nahradí)
-if [ -f "$DIST/SHA256SUMS" ]; then grep -v "  $NAME\$" "$DIST/SHA256SUMS" > "$WORK/sums" || true; else : > "$WORK/sums"; fi
-(cd "$DIST" && if command -v sha256sum > /dev/null; then sha256sum "$NAME"; else shasum -a 256 "$NAME"; fi) >> "$WORK/sums"
+# .zsync: adresa je len meno súboru (hľadá sa vedľa .zsync v tom istom vydaní); čas v hlavičke berie zsyncmake zo súboru.
+touch -d "@$SOURCE_DATE_EPOCH" "$OUT"
+rm -f "$OUT.zsync"
+(cd "$DIST" && "$ZSYNCMAKE" -u "$NAME" -o "$NAME.zsync" "$NAME")
+"$PY" -I "$UPDATE_TOOL" check "$OUT" "$OUT.zsync" > /dev/null
+echo "Vytvorené: dist/$NAME.zsync ($(du -h "$OUT.zsync" | cut -f1))"
+
+# Kontrolné súčty vedľa ostatných súborov Linuxu (package.sh ich vyrába tiež; riadky pre tieto súbory sa nahradia)
+if [ -f "$DIST/SHA256SUMS" ]; then grep -v -e "  $NAME\$" -e "  $NAME.zsync\$" "$DIST/SHA256SUMS" > "$WORK/sums" || true; else : > "$WORK/sums"; fi
+(cd "$DIST" && for file in "$NAME" "$NAME.zsync"; do printf '%s  %s\n' "$(sha256_of "$file")" "$file"; done) >> "$WORK/sums"
 cp "$WORK/sums" "$DIST/SHA256SUMS"
 echo "Kontrolné súčty: dist/SHA256SUMS"

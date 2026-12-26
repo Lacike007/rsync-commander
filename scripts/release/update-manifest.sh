@@ -38,6 +38,11 @@ SETUP="rsync-commander-$VERSION-windows-x64-setup.exe"
 # presne tam), ARM64 má vlastné "windows-arm64", "windows-arm64-portable", "windows-arm64-cli-portable". Podpísané
 # sú oba druhy. Vydanie bez ARM64 (RSC_NO_ARM64=1) vyrobí manifest bez týchto kľúčov – appka pre ARM64 vtedy
 # oznámi, že inštalátor pre jej architektúru nie je.
+# AppImage hľadá novú verziu cez .zsync v poslednom vydaní: ak tam je, musí patriť práve k tomuto súboru.
+APPIMAGE="$DIR/rsync-commander-$VERSION-linux-x86_64.AppImage"
+if [ -f "$APPIMAGE.zsync" ]; then
+    python3 -I "$(dirname "$0")/../linux/appimage_update.py" check "$APPIMAGE" "$APPIMAGE.zsync" > /dev/null || exit 1
+fi
 ARM64="${RSC_NO_ARM64:+0}"
 ARM64="${ARM64:-1}"
 [ -f "$KEY" ] || { echo "Chýba podpisový kľúč $KEY" >&2; exit 1; }
@@ -100,7 +105,10 @@ base64 < "$DIR/update.sig.bin" | tr -d '\n' > "$DIR/rsync-commander-update.json.
 rm -f "$DIR/update.sig.bin"
 cat "$DIR/rsync-commander-update.json"
 # Upozornenia až za výpisom manifestu, aby ich nebolo možné prehliadnuť.
-[ -f "$DIR/rsync-commander-$VERSION-linux-x86_64.AppImage" ] || \
-    echo "UPOZORNENIE: v manifeste CHÝBA AppImage (rsync-commander-$VERSION-linux-x86_64.AppImage nie je v $DIR)." >&2
+if [ ! -f "$APPIMAGE" ]; then
+    echo "UPOZORNENIE: v manifeste CHÝBA AppImage (${APPIMAGE##*/} nie je v $DIR)." >&2
+elif [ ! -f "$APPIMAGE.zsync" ]; then
+    echo "UPOZORNENIE: vo vydaní CHÝBA .zsync (${APPIMAGE##*/}.zsync nie je v $DIR) – nástroje na aktualizáciu ho nenájdu." >&2
+fi
 [ "$ARM64" = 1 ] || \
     echo "UPOZORNENIE: v manifeste CHÝBAJÚ súbory pre Windows ARM64 (RSC_NO_ARM64) – ARM64 appka nedostane aktualizáciu." >&2

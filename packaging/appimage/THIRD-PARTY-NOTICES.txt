@@ -12,6 +12,7 @@ The AppImage is a single file: a type-2 AppImage runtime followed by a SquashFS 
    `--appimage-offset`.
 
 2. SquashFS image – created with squashfs-tools (GPL-2.0-or-later, build tool only; not part of the result), compressed with zstd.
+   The .zsync file next to the AppImage is made with zsyncmake (zsync, Artistic License 2.0, build tool only).
 
 3. Rsync Commander engine (usr/lib/rsync-commander/rsynccommander) – Swift standard library, Foundation, Dispatch
    (Apache-2.0 with Runtime Library Exception) and ICU (Unicode License v3): usr/share/doc/rsync-commander/licenses/.
