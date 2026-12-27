@@ -2628,13 +2628,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         let text = "✓ " + L("Úspešne odpojené: \(names.joined(separator: ", "))")
         flashFooter(text, seconds: 10)
         banner?.removeFromSuperview()
-        let shown = PaneBanner(text: text)
+        let shown = PaneBanner(text: text, maxWidth: max(120, scroll.bounds.width - 32))
         banner = shown
         addSubview(shown)
         NSLayoutConstraint.activate([
             shown.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             shown.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -24),
-            shown.widthAnchor.constraint(lessThanOrEqualTo: scroll.widthAnchor, constant: -32),
         ])
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
@@ -3394,7 +3393,7 @@ final class VolumeMenuRow: NSView {
 final class PaneBanner: NSView {
     let text: String
 
-    init(text: String) {
+    init(text: String, maxWidth: CGFloat) {
         self.text = text
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -3407,7 +3406,7 @@ final class PaneBanner: NSView {
         label.textColor = .white
         label.alignment = .center
         label.isSelectable = false
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.preferredMaxLayoutWidth = maxWidth - 36   // dlhý zoznam zväzkov sa zalomí
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         NSLayoutConstraint.activate([

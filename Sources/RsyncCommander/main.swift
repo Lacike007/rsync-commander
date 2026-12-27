@@ -1362,20 +1362,32 @@ if (modeFlag("--pane-selftest") != nil) {
     check(pane.footerText == "správa", "pätička: obnovenie správu neprepíše (\(pane.footerText))")
     RunLoop.main.run(until: Date().addingTimeInterval(0.8))
     check(pane.footerText != "správa" && !pane.footerText.isEmpty, "pätička: po čase sa vráti súhrn (\(pane.footerText))")
+    let stage = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+    stage.isReleasedWhenClosed = false
+    stage.contentView?.addSubview(pane)
+    pane.layoutSubtreeIfNeeded()
     pane.showEjected(["USB", "DATA"])
     pane.reload()
     check(pane.footerText == "✓ " + L("Úspešne odpojené: \("USB, DATA")") && pane.bannerText == pane.footerText,
           "odpojený disk: pás aj pätička menujú všetky zväzky (\(pane.footerText))")
     pane.layoutSubtreeIfNeeded()
     if let strip = pane.subviews.first(where: { $0 is PaneBanner }) {
-        check(strip.frame.width > 200 && strip.frame.height < 60 && pane.bounds.contains(strip.frame), "odpojený disk: pás má rozumný rozmer (\(strip.frame))")
+        let label = strip.subviews.first?.frame ?? .zero
+        check(label.width > 150 && label.height > 12 && strip.frame.width < 350 && strip.frame.height < 60 && pane.bounds.contains(strip.frame), "odpojený disk: pás má rozumný rozmer (\(strip.frame))")
         if let file = ProcessInfo.processInfo.environment["RSC_TEST_PANE_PICTURE"], let image = pane.bitmapImageRepForCachingDisplay(in: pane.bounds) {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             pane.cacheDisplay(in: pane.bounds, to: image)
             try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
         }
     } else {
         check(false, "odpojený disk: pás je v paneli")
     }
+    pane.showEjected((1...6).map { "Zálohovací disk číslo \($0)" })
+    pane.layoutSubtreeIfNeeded()
+    if let strip = pane.subviews.first(where: { $0 is PaneBanner }) {
+        check(strip.frame.height > 60 && pane.bounds.contains(strip.frame), "odpojený disk: veľa zväzkov sa zalomí a zmestí (\(strip.frame))")
+    }
+    pane.removeFromSuperview()
     slowDiskSelftest(base: base, check)
     try? FileManager.default.removeItem(atPath: base)
     // Fronta štartov počas kontroly voľného miesta: poradie, žiadny sa nestratí, rovnaký štart sa ignoruje
