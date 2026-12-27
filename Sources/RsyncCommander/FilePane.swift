@@ -3387,7 +3387,6 @@ final class VolumeMenuRow: NSView {
         onEject?()
     }
 }
-#endif
 
 /// Zelený pás s dobrou správou cez spodok panela. Na klik nereaguje (prepustí ho zoznamu pod sebou) a zmizne sám.
 final class PaneBanner: NSView {
@@ -3421,3 +3420,4 @@ final class PaneBanner: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
+#endif
