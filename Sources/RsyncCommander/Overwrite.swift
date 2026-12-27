@@ -458,10 +458,8 @@ struct DestinationWrites {
     /// Kam prenos zapisuje: každá položka výberu pod svojím názvom, alebo celý cieľ (obsah priečinka, zoznam súborov, `-R` a
     /// zdroj, z ktorého sa názov v cieli nedá povedať).
     private static func places(_ options: JobOptions, in destination: [String]) -> Set<[String]> {
-        let relative = RsyncCommand.splitArguments(options.extraArgs).contains {
-            $0 == "--relative" || $0 == "--files-from" || $0.hasPrefix("--files-from=")
-                || ($0.hasPrefix("-") && !$0.hasPrefix("--") && $0.contains("R"))
-        }
+        let relative = RsyncCommand.usesRelative(options.extraArgs)
+            || RsyncCommand.splitArguments(options.extraArgs).contains { $0 == "--files-from" || $0.hasPrefix("--files-from=") }
         guard !options.contentsOnly, options.filesFromPath == nil, !relative else { return [destination] }
         var out = Set<[String]>()
         for source in options.sources {

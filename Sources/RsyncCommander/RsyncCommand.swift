@@ -325,6 +325,11 @@ enum RsyncCommand {
         return args
     }
 
+    /// Je medzi voľbami navyše `-R` / `--relative`?
+    static func usesRelative(_ extraArgs: String) -> Bool {
+        splitArguments(extraArgs).contains { $0 == "--relative" || ($0.hasPrefix("-") && !$0.hasPrefix("--") && $0.contains("R")) }
+    }
+
     /// Priamo označené súbory, ktoré sa majú preskočiť, sa medzi zdroje vôbec nedajú: rsync v macOS (openrsync) na súbor
     /// uvedený v príkaze vzor „/názov“ nepoužije a prepísal by ho napriek „Preskočiť“. Keď sú preskočené všetky, jeden zdroj
     /// ostane (bez zdroja by rsync cieľ len vypísal) a `nothingLeft` povie, že sa má vylúčiť vzorom `*`, ktorý platí aj naň.
@@ -332,11 +337,13 @@ enum RsyncCommand {
         guard !options.contentsOnly, options.filesFromPath == nil, let list = options.skipListPath,
               let data = FileManager.default.contents(atPath: list) else { return (options, false) }
         let skipped = Set(String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init))
+        // S -R (--relative) sa súbor v cieli volá celou cestou zdroja, inak len svojím názvom. Porovnáva sa práve jedno: cesta
+        // zdroja sa môže zhodovať s preskočeným súborom v inom označenom priečinku a tento by sa potom ticho neskopíroval.
+        let relative = usesRelative(options.extraArgs)
         let kept = options.sources.filter { source in
-            let name = RemoteLocation(source)?.lastComponent ?? (source as NSString).lastPathComponent
-            // Celá cesta: voľba -R (--relative) pomenuje súbor v cieli celou cestou zdroja.
-            let full = (RemoteLocation(source)?.path ?? source).drop { $0 == "/" }
-            return !skipped.contains(OverwriteCheck.excludePattern(name)) && !skipped.contains(OverwriteCheck.excludePattern(String(full)))
+            let remote = RemoteLocation(source)
+            let name = relative ? String((remote?.path ?? source).drop { $0 == "/" }) : remote?.lastComponent ?? (source as NSString).lastPathComponent
+            return !skipped.contains(OverwriteCheck.excludePattern(name))
         }
         guard kept.count < options.sources.count else { return (options, false) }
         var out = options

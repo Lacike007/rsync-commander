@@ -6696,6 +6696,20 @@ if modeFlag("--guard-selftest") != nil {
         }
     }
 
+    do {
+        // Zoznam menuje súbor v inom označenom priečinku; zdroj s rovnakou celou cestou sa preto vynechať nesmie.
+        var o = job(.copy, ["srv:backup/report.txt", "srv:backup/backup"], "/ciel", contents: false)
+        o.skipListPath = OverwriteCheck.writeExcludes(["backup/report.txt"])
+        check(RsyncCommand.withoutSkippedSources(o).options.sources == o.sources, "preskočenie: súbor s cestou ako položka v priečinku sa nevynechá")
+        o.extraArgs = "-R"
+        check(RsyncCommand.withoutSkippedSources(o).options.sources == ["srv:backup/backup"], "preskočenie: s -R sa súbor volá celou cestou")
+        o.extraArgs = ""
+        o.skipListPath = OverwriteCheck.writeExcludes(["report.txt"])
+        check(RsyncCommand.withoutSkippedSources(o).options.sources == ["srv:backup/backup"], "preskočenie: označený súbor zo servera")
+        o.sources.removeLast()
+        check(RsyncCommand.withoutSkippedSources(o).nothingLeft, "preskočenie: všetko označené je preskočené")
+    }
+
     // Presun cez ssh+tar maže len to, čo sa archivovalo a nezmenilo.
     do {
         let top = root + "/top"
