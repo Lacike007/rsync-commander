@@ -6673,8 +6673,9 @@ if modeFlag("--guard-selftest") != nil {
         #if os(macOS)
         if tools[0].path != "/usr/bin/rsync" { tools.append(RsyncTool(path: "/usr/bin/rsync", version: "openrsync", isModern: false)) }
         #endif
+        let names: [String] = Platform.isWindows ? ["b.bin"] : ["b.bin", "b*[1] x.bin", "č\\d.bin"]
         for (index, tool) in tools.enumerated() {
-            for (number, name) in (Platform.isWindows ? ["b.bin"] : ["b.bin", "b*[1] x.bin", "č\\d.bin"]).enumerated() {
+            for (number, name) in names.enumerated() {
                 let from = root + "/preskoc\(index)\(number)", to = from + "-ciel"
                 put(from + "/" + name, "nový"); put(from + "/p/" + name, "nový"); put(from + "/iny", "nový")
                 put(to + "/" + name, "pôvodný obsah"); put(to + "/p/" + name, "pôvodný obsah")
