@@ -187,7 +187,7 @@ if [[ $MAC == 1 ]]; then
         else
             fail "vysunutie skutočného disku cez panel ($names)"; tail -5 "$WORK/eject-pane.txt" | sed 's/^/        /'
         fi
-        [[ "$ejdisk" == /dev/disk* ]] && hdiutil info | grep -q "^$ejdisk[[:space:]]" && hdiutil detach "$ejdisk" -force > /dev/null 2>&1
+        [[ "$ejdisk" == /dev/disk* ]] && hdiutil info | grep -q "^${ejdisk}[[:space:]]" && hdiutil detach "$ejdisk" -force > /dev/null 2>&1
     done
 fi
 [[ $MAC == 1 ]] && check "dostupnosť servera na porte SSH (--ping-selftest)" "$BIN" --ping-selftest
