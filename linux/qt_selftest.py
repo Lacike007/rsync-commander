@@ -10882,6 +10882,12 @@ try:
     window.left.update_footer()
     check(window.left.footer.text() == _text and window.left.banner.text() == _text and not window.left.banner.isHidden(),
           f"odpojený disk: pás aj pätička menujú všetky zväzky ({window.left.footer.text()})")
+    _width = window.left.width()
+    window.left.show_ejected(", ".join(f"Zálohovací disk číslo {i}" for i in range(1, 30)))
+    QApplication.processEvents()
+    check(window.left.width() == _width and window.left.rect().contains(window.left.banner.geometry())
+          and window.left.banner.height() > 2 * window.left.banner.fontMetrics().height(),
+          f"odpojený disk: veľa zväzkov panel neroztiahne a pás sa zalomí ({_width} → {window.left.width()}, {window.left.banner.geometry()})")
     window.left.banner.hide()
     window.left.end_flash()
     check(window.left.footer.text() not in ("", _text), "pätička: potom sa vráti súhrn")

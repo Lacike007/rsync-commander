@@ -7802,6 +7802,8 @@ class Pane(QWidget):
         self.footer = QLabel()
         self.footer.setTextFormat(Qt.TextFormat.PlainText)   # názvy súborov v správach nikdy nie sú HTML
         self.footer.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        # Dlhá správa nesmie roztiahnuť panel na úkor druhého (celá je v bublinke).
+        self.footer.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -8632,6 +8634,7 @@ class Pane(QWidget):
         (inak po celý čas); `seconds` None = platí, kým ju nenahradí iná alebo end_flash() (práca, ktorá trvá)."""
         self.flash_text = text
         self.footer.setText(text)
+        self.footer.setToolTip(plain(text))
         if seconds is None:
             self.flash_until = None
             self.flash_timer.stop()
@@ -8642,6 +8645,7 @@ class Pane(QWidget):
     def end_flash(self) -> None:
         self.flash_text = None
         self.flash_timer.stop()
+        self.footer.setToolTip("")
         self.update_footer()
 
     banner: "QLabel | None" = None
@@ -8662,9 +8666,11 @@ class Pane(QWidget):
             self.banner_timer.setSingleShot(True)
             self.banner_timer.timeout.connect(self.banner.hide)
         self.banner.setText(text)
+        self.banner.ensurePolished()   # písmo a okraje zo štýlu platia až potom
         area = self.table.geometry()
         width = min(max(120, area.width() - 32), self.banner.fontMetrics().horizontalAdvance(text) + 48)
-        height = max(self.banner.heightForWidth(width), self.banner.fontMetrics().height() + 20)
+        lines = self.banner.fontMetrics().boundingRect(0, 0, width - 40, 10_000, Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignCenter, text)
+        height = min(lines.height() + 24, max(40, area.height() - 32))
         self.banner.setGeometry(area.x() + (area.width() - width) // 2, max(area.y(), area.bottom() - height - 24), width, height)
         self.banner.show()
         self.banner.raise_()
@@ -9504,6 +9510,7 @@ class Pane(QWidget):
                 return
             self.flash_text = None
             self.flash_timer.stop()
+            self.footer.setToolTip("")
         if self.loading:
             self.footer.setText(T("Načítavam…"))
             return
