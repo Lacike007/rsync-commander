@@ -359,8 +359,19 @@ enum RealPlace {
     private static let lock = NSLock()
     private static var entries: [String: Entry] = [:]
 
+    /// Cesta len podľa reťazca. URL sa tu použiť nesmie: pri tvorbe aj úprave sa pýta disku a na nemom disku by okno zastavila.
+    static func text(_ path: String) -> String {
+        var full = (path as NSString).expandingTildeInPath
+        if !(full as NSString).isAbsolutePath { full = FileManager.default.currentDirectoryPath + "/" + full }
+        var parts: [Substring] = []
+        for part in full.split(separator: "/") where part != "." {
+            if part == ".." { _ = parts.popLast() } else { parts.append(part) }
+        }
+        return "/" + parts.joined(separator: "/")
+    }
+
     static func of(_ path: String) -> String {
-        let text = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.path
+        let text = text(path)
         lock.lock()
         if entries.count > 2000 { entries = entries.filter { $0.value.asking } }
         let entry = entries[path] ?? Entry()

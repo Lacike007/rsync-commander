@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -741,6 +742,10 @@ async def main() -> int:
             app.cancel_job(app.jobs[-1])
             app.run_transfer("copy", [str(left / "iny" / "q1.bin")], str(right), title="s4")
             check(app.jobs[-2].working and app.jobs[-1].state == "queued", "to isté miesto: zrušený prenos, ktorý dobieha, ešte blokuje")
+            shown, ending = list(app.jobs), app.jobs[-2]
+            rscc_tui.TransfersScreen.action_clear(types.SimpleNamespace(app=app, refresh_rows=lambda: None))
+            check(not ending.working or ending in app.jobs, "to isté miesto: vyčistenie zoznamu nezahodí prenos, ktorý dobieha")
+            app.jobs[:] = shown
             await wait_for(pilot, lambda: not any(j.active for j in app.jobs), 90)
             check(app.jobs[-1].state == "done", "to isté miesto: po dobehnutí zrušeného prebehne")
             await app.run_action("transfers")

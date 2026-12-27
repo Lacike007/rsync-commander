@@ -1327,6 +1327,9 @@ if (modeFlag("--queue-selftest") != nil) {
     try? fm.createSymbolicLink(atPath: r.dir + "/odkaz", withDestinationPath: r.dir + "/dst")
     check(DestinationWrites.collide(o(["/y/novy"], r.dir + "/dst"), o(["/y/d"], r.dir + "/odkaz/novy/hlbsie")),
           "to isté miesto: nový priečinok za odkazom")
+    // /private/tmp by URL podľa disku skrátila na /tmp: záložná cesta sa teda disku nepýta.
+    check(RealPlace.text("/private/tmp/./a/../") == "/private/tmp" && RealPlace.text("~/x") == NSHomeDirectory() + "/x",
+          "to isté miesto: záložná cesta je len z textu (\(RealPlace.text("/private/tmp/./a/../")))")
     let resolve = RealPlace.resolve
     let answer = DispatchSemaphore(value: 0)
     RealPlace.resolve = { if $0.hasPrefix("/nemy") { answer.wait() }; return resolve($0) }

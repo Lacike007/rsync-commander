@@ -2481,7 +2481,7 @@ class TransfersScreen(ModalScreen):
             table.move_cursor(row=table.get_row_index(str(job.id)), animate=False)
 
     def action_clear(self) -> None:
-        self.app.jobs[:] = [j for j in self.app.jobs if j.active]  # type: ignore[attr-defined]
+        self.app.jobs[:] = [j for j in self.app.jobs if j.active or j.working]  # type: ignore[attr-defined]
         self.app.shred_tasks[:] = [t for t in self.app.shred_tasks if t.active]  # type: ignore[attr-defined]
         self.refresh_rows()
 
