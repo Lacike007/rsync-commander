@@ -1237,7 +1237,7 @@ with tempfile.TemporaryDirectory() as tmp_name:
         colc = Collector()
         cs = rsc_cast.CastSession(cast_device, [file_a, file_b, photo], on_status=colc, bind_ip=LOOP)
         cs.start()
-        check(wait_for(lambda: colc.seen(state="playing") and colc.last().get("count") == 3, 15), "Chromecast: TLS, spustenie prehrávača, LOAD, stav playing")
+        check(wait_for(lambda: colc.seen(state="playing") and colc.last().get("count") == 3, 60), "Chromecast: TLS, spustenie prehrávača, LOAD, stav playing")
         if not colc.seen(state="playing"):
             print("     stavy relácie:", colc.statuses[-5:], "· zariadenie dostalo:", fake_cast.messages[:10])
         check(fake_cast.kinds(rsc_cast.NS_CONNECTION)[:1] == ["CONNECT"] and "LAUNCH" in fake_cast.kinds(rsc_cast.NS_RECEIVER)

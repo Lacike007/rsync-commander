@@ -115,6 +115,7 @@ final class RsyncJob {
     /// Windows: prostredie MSYS2 občas zlyhá hneď pri štarte sh („sh.exe: *** fatal error - add_item … failed“, kód 256), skôr
     /// než sa spustí náš príkaz – najmä keď sa práve ukončil iný jeho proces (vyradenie súboru, zmena limitu). Nič sa ešte
     /// nestalo, preto sa fáza spustí znova.
+    static var launchRetryDelay = 0.3
     static var launchFailureStatus: Int32 = 256   // skúška mimo Windowsu nastaví iný (kód procesu je tam najviac 255)
     static let launchAttempts = 3
     private var launchFailure: String?
@@ -764,7 +765,7 @@ final class RsyncJob {
             if launchRetries < Self.launchAttempts {
                 launchRetries += 1
                 let attempt = launchRetries
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 * Double(attempt)) { [weak self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.launchRetryDelay * Double(attempt)) { [weak self] in
                     // Medzitým sa mohol prenos zrušiť (cancel() bez procesu ho hneď uzavrie).
                     guard let self, self.state.isActive, !self.cancelled, self.process == nil else { return }
                     self.runCurrentPhase()

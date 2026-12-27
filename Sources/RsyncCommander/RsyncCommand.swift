@@ -249,6 +249,7 @@ enum RsyncCommand {
 
     /// `pair`: prenos server → server, rsync beží na serveri A (cesty, `-e` a zoznamy riešia `RemotePair`).
     static func arguments(phase: Phase, options: JobOptions, tool: RsyncTool, pair: RemotePair.Plan? = nil) -> [String] {
+        let (options, nothingLeft) = withoutSkippedSources(options)
         // Bez odkazov: -a bez -l (funguje aj starý openrsync, ktorý --no-links nepozná) a bez -D (FIFO zo servera
         // by neskoršie čítanie zaseklo).
         var args: [String] = options.noLinks == true ? [options.archive ? "-rptgo" : "-rt"] : [options.archive ? "-a" : "-rlt"]
@@ -292,6 +293,7 @@ enum RsyncCommand {
         if let list = options.skipListPath {
             args.append("--exclude-from=" + (pair != nil ? RemotePair.skipListToken : Platform.toolPath(list)))
         }
+        if nothingLeft { args.append("--exclude=*") }
         if options.mode == .mirror { args.append("--delete") }
         args += excludeArguments(options)
         if let list = options.filesFromPath {
@@ -321,6 +323,25 @@ enum RsyncCommand {
         args += sourceArguments(options)
         args.append(destinationArgument(options.destination))
         return args
+    }
+
+    /// Priamo označené súbory, ktoré sa majú preskočiť, sa medzi zdroje vôbec nedajú: rsync v macOS (openrsync) na súbor
+    /// uvedený v príkaze vzor „/názov“ nepoužije a prepísal by ho napriek „Preskočiť“. Keď sú preskočené všetky, jeden zdroj
+    /// ostane (bez zdroja by rsync cieľ len vypísal) a `nothingLeft` povie, že sa má vylúčiť vzorom `*`, ktorý platí aj naň.
+    static func withoutSkippedSources(_ options: JobOptions) -> (options: JobOptions, nothingLeft: Bool) {
+        guard !options.contentsOnly, options.filesFromPath == nil, let list = options.skipListPath,
+              let data = FileManager.default.contents(atPath: list) else { return (options, false) }
+        let skipped = Set(String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init))
+        let kept = options.sources.filter { source in
+            let name = RemoteLocation(source)?.lastComponent ?? (source as NSString).lastPathComponent
+            // Celá cesta: voľba -R (--relative) pomenuje súbor v cieli celou cestou zdroja.
+            let full = (RemoteLocation(source)?.path ?? source).drop { $0 == "/" }
+            return !skipped.contains(OverwriteCheck.excludePattern(name)) && !skipped.contains(OverwriteCheck.excludePattern(String(full)))
+        }
+        guard kept.count < options.sources.count else { return (options, false) }
+        var out = options
+        out.sources = kept.isEmpty ? Array(options.sources.prefix(1)) : kept
+        return (out, kept.isEmpty)
     }
 
     /// Vylúčenia úlohy (priečinok verzií a vlastné vzory); rovnaké pre prenos, overenie aj skúšobný výpis poistky.

@@ -6645,6 +6645,8 @@ if modeFlag("--guard-selftest") != nil {
             var options = job(.copy, [root + "/a/f"], target, contents: false)
             options.verifyAfter = false
             let j = RsyncJob(options: options, tool: RsyncTool(path: fake, version: "3.2.0", isModern: true))
+            RsyncJob.launchRetryDelay = cancel ? 2 : 0.3   // zrušenie musí stihnúť prísť skôr aj na pomalom počítači
+            defer { RsyncJob.launchRetryDelay = 0.3 }
             func started() -> Int { ((try? String(contentsOfFile: count, encoding: .utf8)) ?? "").filter { $0 == "x" }.count }
             j.start()
             let limit = Date().addingTimeInterval(20)
@@ -6652,7 +6654,7 @@ if modeFlag("--guard-selftest") != nil {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.02))
                 if cancel, started() == 1 { RunLoop.main.run(until: Date().addingTimeInterval(0.15)); j.cancel() }
             }
-            RunLoop.main.run(until: Date().addingTimeInterval(cancel ? 0.6 : 0))
+            RunLoop.main.run(until: Date().addingTimeInterval(cancel ? 2.5 : 0))
             var ok = false, reason = ""
             if case .succeeded = j.state { ok = true }
             if case .failed(let message) = j.state { reason = message }
@@ -6663,6 +6665,36 @@ if modeFlag("--guard-selftest") != nil {
         }
     }
     #endif
+
+    // „Preskočiť“ pri priamo označenom súbore: platí aj pre rsync v macOS, ktorý vzor „/názov“ na súbor z príkazu nepoužije;
+    // rovnomenný súbor v označenom priečinku sa prenesie. Potom všetko preskočené: nič sa neprepíše ani nezmaže.
+    do {
+        var tools = [RsyncTool.current]
+        #if os(macOS)
+        if tools[0].path != "/usr/bin/rsync" { tools.append(RsyncTool(path: "/usr/bin/rsync", version: "openrsync", isModern: false)) }
+        #endif
+        for (index, tool) in tools.enumerated() {
+            for (number, name) in (Platform.isWindows ? ["b.bin"] : ["b.bin", "b*[1] x.bin", "č\\d.bin"]).enumerated() {
+                let from = root + "/preskoc\(index)\(number)", to = from + "-ciel"
+                put(from + "/" + name, "nový"); put(from + "/p/" + name, "nový"); put(from + "/iny", "nový")
+                put(to + "/" + name, "pôvodný obsah"); put(to + "/p/" + name, "pôvodný obsah")
+                func text(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "-" }
+                for (sources, move) in [([name, "p", "iny"], false), ([name], false), ([name], true)] {
+                    var o = job(move ? .move : .copy, sources.map { from + "/" + $0 }, to, contents: false)
+                    o.skipListPath = OverwriteCheck.writeExcludes([name])
+                    let j = RsyncJob(options: o, tool: tool)
+                    j.start()
+                    let limit = Date().addingTimeInterval(30)
+                    while j.state.isActive, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+                    check(text(to + "/" + name) == "pôvodný obsah" && text(from + "/" + name) == "nový"
+                            && (sources.count == 1 || (text(to + "/p/" + name) == "nový" && text(to + "/iny") == "nový")),
+                          "preskočený označený súbor \(name) ostane (\(tool.isModern ? "rsync 3" : tool.version), \(sources.count) zdrojov\(move ? ", presun" : "")): \(j.statusText)")
+                    try? fm.removeItem(at: j.logURL)
+                    try? fm.removeItem(at: j.doneURL)
+                }
+            }
+        }
+    }
 
     // Presun cez ssh+tar maže len to, čo sa archivovalo a nezmenilo.
     do {
