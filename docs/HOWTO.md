@@ -387,7 +387,7 @@ volume first goes back to the home folder. If the same physical disk holds other
 (for example a USB SSD with several partitions), a short list of them appears with **Eject All** (default),
 **Only "name"** and **Cancel**, as in Finder. Eject All unmounts every volume of the disk without force and
 names any volume that is still in use (the disk then stays connected). Internal and network disks are
-never offered this way. On Linux it uses `udisksctl` (unmount, then power off). On Windows the ⏏ icon is shown for USB sticks, cards and USB disks (not mounted VHD/ISO files); Windows always ejects the whole device, so when one disk has several drive letters you get only **Eject All** or **Cancel**. If a task is running on any volume of the disk, or the list of volumes changed after you confirmed, nothing is ejected and you are told so.
+never offered this way. On Linux it uses `udisksctl` (unmount, then power off). On Windows the ⏏ icon is shown for USB sticks, cards and USB disks (not mounted VHD/ISO files); Windows always ejects the whole device, so when one disk has several drive letters you get only **Eject All** or **Cancel**. If a task is running on any volume of the disk, or the list of volumes changed after you confirmed, nothing is ejected and you are told so. After an eject, a green strip in the panel says which volumes were successfully ejected.
 
 When a disk cannot be ejected because another app is working with it (an open file, a virtual machine, a terminal in a folder on the disk), the app says so and, where it can, names that app (macOS: from `diskutil` and `lsof`, Linux: from `/proc`, Windows: from the system's answer). If a volume is already known to be in use, none of the volumes is unmounted. System processes of other users (such as Spotlight) cannot be named.
 
@@ -1338,6 +1338,8 @@ When nothing is running, a transfer starts right away. When another transfer is 
   transfers ahead of it in the queue, have finished. Queued transfers run one at a time – for example
   several large copies to the same server that would otherwise share the line.
 - **Start Now:** it runs alongside the others.
+- A transfer that would write to the same place as a running one does not run alongside it, even with **Start Now**:
+  it waits in the queue so the two cannot overwrite each other’s files. Different items going into one folder still run together.
 - Tick **Don’t ask next time** and the app remembers the answer. Change it in **Settings → Files & Transfers → Transfers → When
   another transfer is already running** (Ask / Add to the queue / Start now alongside it).
 - In the Transfers window, *More options* (⋯) lets you **start** a waiting transfer **right away** or

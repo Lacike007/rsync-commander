@@ -1257,8 +1257,6 @@ enum Translations {
             "The volume could not be ejected",
         "%@\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.":
             "%@\n\nUsually another application or a running transfer is still using it.",
-        "Vysunuté: %@":
-            "Ejected: %@",
         "Vysunúť":
             "Eject",
         "Upraviť obľúbené…":
@@ -2635,6 +2633,10 @@ enum Translations {
         "Zakázať…":
             "Forbid…",
         "Už beží iný prenos": "Another transfer is already running",
+        "Úspešne odpojené: %@": "Successfully ejected: %@",
+        "Iný prenos práve zapisuje na to isté miesto": "Another transfer is writing to the same place",
+        "„%@“ počká vo fronte, kým ten prenos skončí. Naraz by si mohli navzájom prepísať súbory.": "“%@” will wait in the queue until that transfer finishes. Running together, they could overwrite each other's files.",
+        "„%@“ čaká vo fronte: iný prenos práve zapisuje na to isté miesto.": "“%@” is waiting in the queue: another transfer is writing to the same place.",
         "„%@“ môže začať hneď popri ňom, alebo počkať vo fronte, kým skončí to, čo beží teraz. Prenosy vo fronte idú po jednom.": "“%@” can start right away alongside it, or wait in the queue until what is running now has finished. Queued transfers run one at a time.",
         "Do fronty": "Queue",
         "Nabudúce sa nepýtať (dá sa zmeniť v Nastaveniach)": "Don’t ask next time (can be changed in Settings)",
@@ -4778,7 +4780,6 @@ enum Translations {
         "Vyskúšať": "Tester",
         "Vysoká kvalita, väčší súbor.": "Haute qualité, fichier plus volumineux.",
         "Vystrihnúť": "Couper",
-        "Vysunuté: %@": "Éjecté : %@",
         "Vysunúť": "Éjecter",
         "Vysvetli, čo robí tento kód alebo skript.": "Explique ce que fait ce code ou ce script.",
         "Vysvetliť cez AI": "Expliquer avec l’IA",
@@ -5284,6 +5285,10 @@ enum Translations {
         "Zakázať…":
             "Interdire…",
         "Už beží iný prenos": "Un autre transfert est déjà en cours",
+        "Úspešne odpojené: %@": "Éjecté avec succès : %@",
+        "Iný prenos práve zapisuje na to isté miesto": "Un autre transfert est en train d’écrire au même endroit",
+        "„%@“ počká vo fronte, kým ten prenos skončí. Naraz by si mohli navzájom prepísať súbory.": "« %@ » attendra dans la file d’attente que ce transfert soit terminé. Exécutés en même temps, ils pourraient écraser mutuellement leurs fichiers.",
+        "„%@“ čaká vo fronte: iný prenos práve zapisuje na to isté miesto.": "« %@ » attend dans la file d’attente : un autre transfert est en train d’écrire au même endroit.",
         "„%@“ môže začať hneď popri ňom, alebo počkať vo fronte, kým skončí to, čo beží teraz. Prenosy vo fronte idú po jednom.": "« %@ » peut démarrer tout de suite en parallèle, ou attendre dans la file d’attente que ce qui tourne maintenant soit terminé. Les transferts en file d’attente s’exécutent un par un.",
         "Do fronty": "File d’attente",
         "Nabudúce sa nepýtať (dá sa zmeniť v Nastaveniach)": "Ne plus demander (modifiable dans les Réglages)",
@@ -7250,7 +7255,6 @@ enum Translations {
         "Vyskúšať": "Probar",
         "Vysoká kvalita, väčší súbor.": "Alta calidad, archivo más grande.",
         "Vystrihnúť": "Cortar",
-        "Vysunuté: %@": "Expulsado: %@",
         "Vysunúť": "Expulsar",
         "Vysvetli, čo robí tento kód alebo skript.": "Explica qué hace este código o script.",
         "Vysvetliť cez AI": "Explicar con IA",
@@ -7756,6 +7760,10 @@ enum Translations {
         "Zakázať…":
             "Prohibir…",
         "Už beží iný prenos": "Ya hay otra transferencia en curso",
+        "Úspešne odpojené: %@": "Expulsado correctamente: %@",
+        "Iný prenos práve zapisuje na to isté miesto": "Otra transferencia está escribiendo en el mismo lugar",
+        "„%@“ počká vo fronte, kým ten prenos skončí. Naraz by si mohli navzájom prepísať súbory.": "“%@” esperará en la cola a que termine esa transferencia. Si se ejecutaran a la vez, podrían sobrescribirse los archivos entre sí.",
+        "„%@“ čaká vo fronte: iný prenos práve zapisuje na to isté miesto.": "“%@” está en espera en la cola: otra transferencia está escribiendo en el mismo lugar.",
         "„%@“ môže začať hneď popri ňom, alebo počkať vo fronte, kým skončí to, čo beží teraz. Prenosy vo fronte idú po jednom.": "“%@” puede empezar ahora mismo a la vez, o esperar en la cola a que termine lo que se está ejecutando. Las transferencias en cola se ejecutan de una en una.",
         "Do fronty": "A la cola",
         "Nabudúce sa nepýtať (dá sa zmeniť v Nastaveniach)": "No volver a preguntar (se puede cambiar en Ajustes)",
@@ -9722,7 +9730,6 @@ enum Translations {
         "Vyskúšať": "Vyzkoušet",
         "Vysoká kvalita, väčší súbor.": "Vysoká kvalita, větší soubor.",
         "Vystrihnúť": "Vyjmout",
-        "Vysunuté: %@": "Vysunuto: %@",
         "Vysunúť": "Vysunout",
         "Vysvetli, čo robí tento kód alebo skript.": "Vysvětli, co dělá tento kód nebo skript.",
         "Vysvetliť cez AI": "Vysvětlit přes AI",
@@ -10228,6 +10235,10 @@ enum Translations {
         "Zakázať…":
             "Zakázat…",
         "Už beží iný prenos": "Už běží jiný přenos",
+        "Úspešne odpojené: %@": "Úspěšně vysunuto: %@",
+        "Iný prenos práve zapisuje na to isté miesto": "Jiný přenos právě zapisuje na stejné místo",
+        "„%@“ počká vo fronte, kým ten prenos skončí. Naraz by si mohli navzájom prepísať súbory.": "„%@“ počká ve frontě, dokud ten přenos neskončí. Kdyby běžely současně, mohly by si navzájem přepsat soubory.",
+        "„%@“ čaká vo fronte: iný prenos práve zapisuje na to isté miesto.": "„%@“ čeká ve frontě: jiný přenos právě zapisuje na stejné místo.",
         "„%@“ môže začať hneď popri ňom, alebo počkať vo fronte, kým skončí to, čo beží teraz. Prenosy vo fronte idú po jednom.": "„%@“ může začít hned vedle něj, nebo počkat ve frontě, dokud neskončí to, co běží teď. Přenosy ve frontě běží po jednom.",
         "Do fronty": "Do fronty",
         "Nabudúce sa nepýtať (dá sa zmeniť v Nastaveniach)": "Příště se neptat (lze změnit v Nastavení)",
@@ -12194,7 +12205,6 @@ enum Translations {
         "Vyskúšať": "Wypróbuj",
         "Vysoká kvalita, väčší súbor.": "Wysoka jakość, większy plik.",
         "Vystrihnúť": "Wytnij",
-        "Vysunuté: %@": "Wysunięto: %@",
         "Vysunúť": "Wysuń",
         "Vysvetli, čo robí tento kód alebo skript.": "Wyjaśnij, co robi ten kod lub skrypt.",
         "Vysvetliť cez AI": "Wyjaśnij przez AI",
@@ -12700,6 +12710,10 @@ enum Translations {
         "Zakázať…":
             "Zabroń…",
         "Už beží iný prenos": "Inny transfer już trwa",
+        "Úspešne odpojené: %@": "Pomyślnie wysunięto: %@",
+        "Iný prenos práve zapisuje na to isté miesto": "Inny transfer właśnie zapisuje w to samo miejsce",
+        "„%@“ počká vo fronte, kým ten prenos skončí. Naraz by si mohli navzájom prepísať súbory.": "„%@” poczeka w kolejce, aż tamten transfer się skończy. Działając jednocześnie, mogłyby nawzajem nadpisać swoje pliki.",
+        "„%@“ čaká vo fronte: iný prenos práve zapisuje na to isté miesto.": "„%@” czeka w kolejce: inny transfer właśnie zapisuje w to samo miejsce.",
         "„%@“ môže začať hneď popri ňom, alebo počkať vo fronte, kým skončí to, čo beží teraz. Prenosy vo fronte idú po jednom.": "„%@” może ruszyć od razu obok niego albo poczekać w kolejce, aż skończy się to, co trwa teraz. Transfery w kolejce działają po jednym.",
         "Do fronty": "Do kolejki",
         "Nabudúce sa nepýtať (dá sa zmeniť v Nastaveniach)": "Nie pytaj następnym razem (można zmienić w Ustawieniach)",

@@ -367,21 +367,67 @@ struct DestinationWrites {
 
     /// Ten istý priečinok, alebo jeden leží v druhom. Pri pochybnosti áno (veľkosť písmen, relatívna cesta na
     /// serveri): zbytočná je len ďalšia kontrola.
-    static func overlap(_ a: String, _ b: String) -> Bool {
-        func parts(_ path: String) -> (host: String, absolute: Bool, names: [String]) {
-            if let remote = RemoteLocation(path) {
-                // Bez mena používateľa: „srv:/data“ a „me@srv:/data“ sú to isté miesto (radšej kontrola navyše).
-                let host = remote.host.split(separator: "@").last.map(String.init) ?? remote.host
-                return (host.lowercased(), remote.path.hasPrefix("/"),
-                        remote.path.split(separator: "/").map { $0.lowercased() }.filter { $0 != "." && $0 != "~" })
-            }
-            let real = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath().standardizedFileURL.path
-            return ("", true, real.split(separator: "/").map { $0.lowercased() })
-        }
-        let x = parts(a), y = parts(b)
+    static func overlap(_ a: String, _ b: String) -> Bool { overlap(parts(a), parts(b)) }
+
+    private typealias Parts = (host: String, absolute: Bool, names: [String])
+
+    private static func overlap(_ x: Parts, _ y: Parts) -> Bool {
         guard x.host == y.host else { return false }
         if x.absolute != y.absolute { return true }
         return zip(x.names, y.names).allSatisfy { $0 == $1 }
+    }
+
+    private static func parts(_ path: String) -> Parts {
+        if let remote = RemoteLocation(path) {
+            // Bez mena používateľa: „srv:/data“ a „me@srv:/data“ sú to isté miesto (radšej kontrola navyše).
+            let host = remote.host.split(separator: "@").last.map(String.init) ?? remote.host
+            return (host.lowercased(), remote.path.hasPrefix("/"),
+                    remote.path.split(separator: "/").map { $0.lowercased() }.filter { $0 != "." && $0 != "~" })
+        }
+        let real = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath().standardizedFileURL.path
+        return ("", true, real.split(separator: "/").map { $0.lowercased() })
+    }
+
+    /// Mohli by dva prenosy písať do toho istého súboru, keby bežali naraz? Každý si cieľ kontroluje pred štartom, takže súbor,
+    /// ktorý druhý vytvorí až potom, by prepísal bez opýtania. Rôzne položky v jednom priečinku si neprekážajú.
+    static func collide(_ a: JobOptions, _ b: JobOptions) -> Bool {
+        guard writes(a), writes(b) else { return false }
+        let x = parts(a.destination), y = parts(b.destination)
+        guard overlap(x, y) else { return false }
+        if x.absolute != y.absolute { return true }
+        let first = places(a, in: x.names), second = places(b, in: y.names)
+        return !beginnings(first).isDisjoint(with: second) || !beginnings(second).isDisjoint(with: first)
+    }
+
+    /// Kam prenos zapisuje: každá položka výberu pod svojím názvom, alebo celý cieľ (obsah priečinka, zoznam súborov, `-R` a
+    /// zdroj, z ktorého sa názov v cieli nedá povedať).
+    private static func places(_ options: JobOptions, in destination: [String]) -> Set<[String]> {
+        let relative = RsyncCommand.splitArguments(options.extraArgs).contains {
+            $0 == "--relative" || $0 == "--files-from" || $0.hasPrefix("--files-from=")
+                || ($0.hasPrefix("-") && !$0.hasPrefix("--") && $0.contains("R"))
+        }
+        guard !options.contentsOnly, options.filesFromPath == nil, !relative else { return [destination] }
+        var out = Set<[String]>()
+        for source in options.sources {
+            let remote = RsyncCommand.isRemote(source)
+            let name = RemoteLocation(source)?.lastComponent ?? (source as NSString).lastPathComponent
+            // Démon (celý modul) a zástupné znaky, ktoré by rozvinul server, názov v cieli nepovedia.
+            if ["", "/", ".", "..", "~"].contains(name) || (remote && (RsyncCommand.isDaemon(source) || name.contains { "*?[".contains($0) })) {
+                return [destination]
+            }
+            out.insert(destination + [name.lowercased()])
+        }
+        return out
+    }
+
+    /// Každé miesto aj so všetkými priečinkami nad ním.
+    private static func beginnings(_ places: Set<[String]>) -> Set<[String]> {
+        var out = Set<[String]>()
+        for place in places {
+            var path = place
+            while out.insert(path).inserted, !path.isEmpty { path.removeLast() }
+        }
+        return out
     }
 }
 

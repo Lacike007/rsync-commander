@@ -11,7 +11,7 @@
 - vytváranie, premenovanie a mazanie priečinkov priamo v paneloch, upraviteľné obľúbené priečinky
 - **Prepísať a zmazať** (`F8`): súbory sa pred odstránením prepíšu – spoľahlivé na USB kľúčoch, pamäťových kartách a pevných diskoch; na SSD, súborových systémoch s kopírovaním pri zápise, sieťových diskoch a cloudových priečinkoch appka úprimne povie, že nezaručuje nič. Pozri [Prepísať a zmazať](HOWTO.sk.md#prepísať-a-zmazať)
 - porovnanie priečinkov s náhľadom: pri každom súbore si zvolíte, či a ktorým smerom sa prenesie
-- uložené úlohy (napr. pravidelná záloha na jeden klik), voliteľná fronta prenosov
+- uložené úlohy (napr. pravidelná záloha na jeden klik), voliteľná fronta prenosov. Prenos, ktorý by zapisoval na to isté miesto ako bežiaci, počká vo fronte aj po voľbe *Spustiť hneď*, aby si nemohli navzájom prepísať súbory; rôzne položky do jedného priečinka bežia súbežne ďalej
 - schránka ako vo Finderi (`⌘C`, `⌘V`, `⌥⌘V`), ťahanie myšou medzi panelmi aj z/do Findera
 - karty v paneloch, história späť/vpred, rýchly filter, veľkosť priečinkov, hľadanie súborov, hromadné premenovanie, Terminál alebo SSH v otvorenom priečinku
 - rozhranie v slovenčine, angličtine, češtine, francúzštine, španielčine a poľštine, prepínateľné za behu
@@ -42,7 +42,7 @@
   kroky ako ZIP, PDF, nový priečinok; nič sa nespustí, kým to neskontrolujete); prepis reči na text cez lokálne nainštalovaný whisper (modely sa sťahujú a spravujú v Nastaveniach → AI → Prepis reči); Claude Desktop a Claude Code môžu
   Rsync Commander používať ako nástroj cez MCP (`rscc mcp`: „zálohuj Dokumenty na server a over to“, „ktorý prenos
   dnes zlyhal a prečo?“)
-- **Time Machine (len Mac):** pripojený disk, ktorý je cieľom Time Machine, ponúka v ponuke diskov *Zálohovať teraz*, *Zastaviť zálohovanie* a *Otvoriť zálohy*; zo záloh sa dá kopírovať von, nikdy dovnútra. **Vysunutie** vysunie všetky zväzky jedného disku spolu a keď disk niečo drží, napíše, ktorý program ho používa (aj Windows má menu Vysunúť)
+- **Time Machine (len Mac):** pripojený disk, ktorý je cieľom Time Machine, ponúka v ponuke diskov *Zálohovať teraz*, *Zastaviť zálohovanie* a *Otvoriť zálohy*; zo záloh sa dá kopírovať von, nikdy dovnútra. **Vysunutie** vysunie všetky zväzky jedného disku spolu a keď disk niečo drží, napíše, ktorý program ho používa (aj Windows má menu Vysunúť). Po vysunutí appka zeleným pásom v paneli jasne povie, ktoré zväzky sa úspešne odpojili
 - **Funkcie a doplnky** (menu Pomocník): jedno okno zoraďuje voliteľné funkcie podľa toho, čo chcete robiť, ukáže, či je každá pripravená alebo čo chýba, chýbajúce programy nainštaluje až po zobrazení presného príkazu a vašom potvrdení a vie skryť menu skupín, ktoré nepoužívate; inštalátor pre Windows má na to vlastnú stránku. **Pomocné nástroje** ukazujú verziu každého nástroja, označia nástroje pod najnižšou bezpečnou verziou, ponúknu *Aktualizovať* cez správcu balíkov a *Skontrolovať novšie verzie* (týždenná kontrola je voliteľná a predvolene vypnutá) a dovolia vybrať vlastnú cestu k ľubovoľnému pomocnému programu (*Vybrať cestu…*, `rscc tools path`), ktorá sa overí z hľadiska bezpečnosti. Krátka prehliadka pri prvom spustení a *Čo je nové* po aktualizácii sa dajú znovu otvoriť z menu Pomocník. Pozri [Funkcie a doplnky](HOWTO.sk.md#funkcie-a-doplnky)
 - **V termináli:** `rscc` (na linuxových serveroch balík `rsync-commander-cli`) – kopírovanie, presun, zrkadlenie a
   overenie zo skriptu alebo z cronu, s tým istým jadrom, obľúbenými položkami a heslami ako okno, napr.

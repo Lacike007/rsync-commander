@@ -10769,20 +10769,109 @@ try:
           and _second.state == "succeeded" and (_f / "dst" / "a.txt").read_text() == "zdroj a",
           f"fronta: dva za sebou {_asked} {_second.state}")
 
-    # „Spustiť hneď“ popri zapisujúcom prenose kontrolu neobíde.
+    def _slow(folder, name, target):
+        (folder / "pomaly").mkdir(exist_ok=True)
+        (folder / "pomaly" / name).write_bytes(b"A" * (3 << 20))
+        return rc.Job("copy", str(folder / target), [str(folder / "pomaly" / name)], ["--bw", "0.1", "--no-verify"], f"pomalý {name}")
+
+    # „Spustiť hneď“: popri prenose na to isté miesto nejde; keď ten skončí, kontrolu neobíde (hoci iný ešte beží).
     _f = _round()
     _q = _copy(_f, "src", "dst")
     _c = _context(_q)
-    _T.add(_copy(_f, "other", "dst"), "now")
-    window.query_overwrite = lambda job, done: _held.append((job, done))
+    _other, _first = _slow(_f, "x.bin", "dst2"), _copy(_f, "other", "dst")
+    _T.add(_other, "now")
+    _T.add(_first, "now")
     _T.add(_q, "queue", _c)
     _T.start_now(_q)
-    check(_q.asking and _q not in _launched, "fronta: Spustiť hneď sa najprv skontroluje")
-    window.query_overwrite = _query
-    wait(lambda: not _T.busy, 60)
-    _query(_held[0][0], _held[0][1])
+    check(_q.state == "queued" and not _q.asking and _q not in _launched, "fronta: Spustiť hneď nejde popri prenose na to isté miesto")
+    _menu = rc.QMenu()
+    rc.fill_job_menu(_menu, _T, _q)
+    check(not _menu.actions()[0].isEnabled(), "fronta: Spustiť hneď je vtedy v ponuke vypnuté")
+    wait(lambda: _first.state == "succeeded", 60)
+    _T.start_now(_q)
+    wait(lambda: _q.state == "succeeded", 60)
+    check(_asked == [["b.txt"]] and _launched.count(_q) == 1 and _q.state == "succeeded" and _other.state == "running",
+          f"fronta: Spustiť hneď sa najprv opýta a spustí sa raz {_asked} {_q.state}")
+    _T.cancel(_other)
+    _over(_other)
+
+    # Dva prenosy „hneď“ s tým istým súborom, ktorý v cieli pri kontrole ešte nebol: druhý počká a opýta sa naň.
+    _f = _round()
+    (_f / "src2" / "b.bin").write_text("druhý")
+    _q = rc.Job("copy", str(_f / "dst3"), [str(_f / "src2" / "b.bin")], [], "druhý")
+    _c = _context(_q)
+    _first = _slow(_f, "b.bin", "dst3")
+    _T.add(_first, "now")
+    _answers.append(["b.bin"])
+    _T.add(_q, "now", _c)
+    check(_first.state == "running" and _q.state == "queued" and _q not in _launched, "to isté miesto: druhý prenos nejde naraz ani pri Spustiť hneď")
+    _T.set_limit(_first, 0)
     _over(_q)
-    check(_q.state == "succeeded" and _launched.count(_q) == 1, f"fronta: po odpovedi sa spustí raz {_asked} {_q.state}")
+    check(_first.state == "succeeded" and _asked == [["b.bin"]] and (_f / "dst3" / "b.bin").stat().st_size == 3 << 20,
+          f"to isté miesto: na súbor z prvého prenosu sa opýta a preskočený ostane {_asked} {_first.state} {_q.state}")
+
+    # Iný súbor do toho istého priečinka ide naraz.
+    _f = _round()
+    _first, _q = _slow(_f, "b.bin", "dst3"), rc.Job("copy", str(_f / "dst3"), [str(_f / "src" / "a.txt")], [], "iný")
+    _T.add(_first, "now")
+    _T.add(_q, "now")
+    wait(lambda: _q.state == "succeeded", 60)
+    check(_q.state == "succeeded" and _first.state == "running", f"to isté miesto: iný súbor do toho istého priečinka ide naraz ({_q.state})")
+    _T.cancel(_first)
+    _over(_first)
+
+    # Kým sa čakajúci prenos pýtal, rozbehol sa na to isté miesto iný: ostane vo fronte a odpovede si pamätá.
+    _f = _round()
+    _q, _first = _copy(_f, "src", "dst"), _slow(_f, "b.bin", "dst")
+    _c = _context(_q)
+    _T.add(_copy(_f, "other", "dst"), "now")
+    _answers.append(lambda: _T.add(_first, "now") and ["b.txt"])
+    _T.add(_q, "queue", _c)
+    wait(lambda: _first.state == "running" and not _q.asking, 60)
+    wait(lambda: _q in _launched, 2)
+    check(_q.state == "queued" and _q not in _launched and _first.state == "running",
+          f"to isté miesto: po odpovedi počká na prenos, ktorý sa medzitým rozbehol ({_q.state})")
+    _T.cancel(_first)
+    _over(_q)
+    check(_launched.count(_q) == 1 and _asked == [["b.txt"]] and (_f / "dst" / "b.txt").read_text() == "z bežiaceho prenosu"
+          and (_f / "dst" / "a.txt").read_text() == "zdroj a", f"to isté miesto: potom sa spustí s pôvodnými odpoveďami {_asked} {_q.state}")
+
+    # Pravidlo samo (rovnaké prípady ako --queue-selftest na macOS).
+    _one = ("copy", ["/x/a", "/x/b"], "/t/c", [])
+    for _a, _b, _expected, _what in (
+            (_one, ("copy", ["/y/B/"], "/t/c/", []), True, "rovnaký názov, iná veľkosť písmen, lomka na konci"),
+            (_one, ("copy", ["/y/d"], "/t/c", []), False, "iný názov"),
+            (_one, ("copy", ["/y/d"], "/t/c/a", []), True, "cieľ vnútri prenášaného priečinka"),
+            (_one, ("copy", ["/y/d"], "/t/c/e", []), False, "cieľ v inom podpriečinku"),
+            (_one, ("copy", ["/y/c"], "/t", []), True, "prenášaný priečinok obsahuje cieľ"),
+            (_one, ("copy", ["/y/d"], "/t/c", ["--contents"]), True, "obsah priečinka = celý cieľ"),
+            (_one, ("copy", ["/y/d"], "/t/c", ["--files-from", "/z"]), True, "zoznam súborov = celý cieľ"),
+            (_one, ("copy", ["/y/d"], "/t/c", ["--extra-args", "-vR"]), True, "-R = celý cieľ"),
+            (_one, ("verify", ["/y/b"], "/t/c", []), False, "overenie nezapisuje"),
+            (_one, ("copy", ["/y/b"], "/t/c", ["--dry-run"]), False, "nanečisto nezapisuje"),
+            (("copy", ["/x/\u00e1"], "/t", []), ("copy", ["/y/a\u0301"], "/t", []), True, "diakritika v inom tvare"),
+            (("copy", ["/x/a"], "me@srv:/d", []), ("copy", ["/y/a"], "SRV:/d/", []), True, "ten istý server"),
+            (("copy", ["/x/a"], "srv:/d", []), ("copy", ["/y/a"], "/d", []), False, "server a tento počítač"),
+            (("copy", ["/x/a"], "srv:/d", []), ("copy", ["/y/b"], "srv:d", []), True, "relatívna cesta na serveri: radšej počká"),
+            (("copy", ["srv::mod"], "/t", []), ("copy", ["/y/b"], "/t", []), True, "celý modul démona")):
+        check(rc.rsc_paths.transfers_collide(_a, _b, rc.is_remote) == _expected == rc.rsc_paths.transfers_collide(_b, _a, rc.is_remote),
+              f"to isté miesto: {_what}")
+
+    # Správa v pätičke prežije obnovenie panela; po odpojení disku sú vymenované všetky zväzky.
+    window.left._eject_finished("USB, DATA", "single", ("", []))
+    _text = "✓ " + rc.T("Úspešne odpojené: %s") % "USB, DATA"
+    wait(lambda: not window.left.loading, 30)
+    window.left.update_footer()
+    check(window.left.footer.text() == _text and window.left.banner.text() == _text and not window.left.banner.isHidden(),
+          f"odpojený disk: pás aj pätička menujú všetky zväzky ({window.left.footer.text()})")
+    window.left.banner.hide()
+    window.left.end_flash()
+    check(window.left.footer.text() not in ("", _text), "pätička: potom sa vráti súhrn")
+    window.left.flash(rc.T("Vysúvam…"), None)
+    window.left.reload()
+    check(window.left.footer.text() == rc.T("Vysúvam…"), "pätička: „Vysúvam…“ ostane, kým sa disk neodpojí")
+    window.left.end_flash()
+    wait(lambda: not window.left.loading, 30)
 finally:
     _T.start, _T.recheck = _start, window.recheck_queued
     window.query_overwrite, rc.OverwriteDialog.ask_each = _query, _ask_each

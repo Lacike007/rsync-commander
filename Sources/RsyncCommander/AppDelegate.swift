@@ -539,7 +539,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 return
             }
             guard let result else {
-                self.start(options, choice: choice)
+                // Kontrola zlyhala: prenos to ohlási sám. Ak má najprv čakať vo fronte, cieľ sa pred spustením skontroluje znova.
+                self.start(options, choice: choice, check: QueuedCheck(since: checked, shown: [:], skipped: []))
                 return
             }
             guard !result.conflicts.isEmpty else {
@@ -682,6 +683,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             }
             how = decided
         }
+        // Prenos, ktorý by písal na to isté miesto ako bežiaci, nejde popri ňom ani pri „Spustiť hneď“.
+        let mustWait = how == .now && !colliding(options).isEmpty
+        if mustWait { how = .queue }
         var options = options
         // Preskočené súbory sa z prenosu (aj z overenia) vynechajú. Do fronty ide prenos ešte bez zoznamu: ten sa
         // zostaví až pri spustení, aj s tým, na čo sa dovtedy ešte opýta.
@@ -711,10 +715,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         updateStatus()
         commander?.jobChanged(job)
+        if mustWait, job.state == .queued { commander?.showWaiting(Self.collisionNote(options)) }
         transfers?.reload()
         // Bez ikony v lište je okno prenosov jediné miesto, kde vidno priebeh po zatvorení panelov.
         if !Preferences.showMenuBarIcon { showTransfers(activate: false) }
         return job
+    }
+
+    /// Bežiace prenosy, ktoré zapisujú na to isté miesto ako tento.
+    private func colliding(_ options: JobOptions) -> [RsyncJob] {
+        jobs.filter { ($0.state == .running || $0.state == .paused) && DestinationWrites.collide($0.options, options) }
+    }
+
+    private static func collisionNote(_ options: JobOptions) -> String {
+        L("„\(options.shortTitle)“ čaká vo fronte: iný prenos práve zapisuje na to isté miesto.")
     }
 
     /// Otázka, keď už iný prenos beží: hneď popri ňom, alebo do fronty. Nil = zrušiť.
@@ -726,6 +740,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
+        if !colliding(options).isEmpty {
+            alert.messageText = L("Iný prenos práve zapisuje na to isté miesto")
+            alert.informativeText = L("„\(options.shortTitle)“ počká vo fronte, kým ten prenos skončí. Naraz by si mohli navzájom prepísať súbory.")
+            alert.addButton(withTitle: L("Do fronty"))
+            alert.addButton(withTitle: L("Zrušiť"))
+            return alert.runKeyed() == .alertFirstButtonReturn ? .queue : nil
+        }
         alert.messageText = L("Už beží iný prenos")
         alert.informativeText = L("„\(options.shortTitle)“ môže začať hneď popri ňom, alebo počkať vo fronte, kým skončí to, čo beží teraz. Prenosy vo fronte idú po jednom.")
         alert.addButton(withTitle: L("Do fronty"))
@@ -765,7 +786,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let waits = queueWaits[id] ?? []
         let blocked = jobs.contains { ($0.state == .running || $0.state == .paused)
             && (fromQueue.contains($0.id) || waits.contains($0.id)) }
-        guard !blocked else { return }
+        guard !blocked, colliding(next.options).isEmpty else { return }
         beginQueued(next, inTurn: true)
     }
 
@@ -775,6 +796,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func startQueuedNow(_ job: RsyncJob) {
         guard job.state == .queued, !queueAsking.contains(job.id) else { return }
+        guard colliding(job.options).isEmpty else {
+            commander?.showStatus(Self.collisionNote(job.options))
+            NSSound.beep()
+            return
+        }
         beginQueued(job, inTurn: false)
     }
 
@@ -823,12 +849,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                                                   source: fresh.source, transfer: job.options.shortTitle))
                 }
             },
-            done: { [weak self] skipped, _, _ in
+            done: { [weak self] skipped, checked, seen in
                 guard let self, waiting() else { return }
                 self.queueAsking.remove(job.id)
                 job.setAwaitingAnswer(false)
                 if let skipped {
-                    self.runQueued(job, skipped: skipped, inTurn: inTurn)
+                    if self.colliding(job.options).isEmpty {
+                        self.runQueued(job, skipped: skipped, inTurn: inTurn)
+                    } else {
+                        // Počas kontroly sa na to isté miesto rozbehol iný prenos: ostáva vo fronte, odpovede si pamätá.
+                        self.queueChecks[job.id] = QueuedCheck(since: checked, shown: seen, skipped: skipped)
+                    }
                 } else if failed {
                     job.refuse(L("Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo."))
                 } else {
@@ -1057,7 +1088,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func submenu(for job: RsyncJob) -> NSMenu {
         let sub = NSMenu()
         if job.state == .queued && !job.awaitingAnswer {
-            sub.addItem(item(L("Spustiť hneď"), #selector(startNow(_:)), job))
+            let now = item(L("Spustiť hneď"), #selector(startNow(_:)), job)
+            if !colliding(job.options).isEmpty {
+                now.action = nil   // bez akcie je položka sivá
+                now.toolTip = L("Iný prenos práve zapisuje na to isté miesto")
+            }
+            sub.addItem(now)
             if let index = queueOrder.firstIndex(of: job.id) {
                 if index > 0 {
                     let earlier = item(L("Posunúť vo fronte dopredu"), #selector(moveInQueue(_:)), job)

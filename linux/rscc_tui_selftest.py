@@ -719,6 +719,22 @@ async def main() -> int:
             await wait_for(pilot, lambda: not any(j.active for j in app.jobs), 90)
             check((right / "q1.bin").exists() and (right / "q2.bin").exists() and not (right / "x3.txt").exists()
                   and app.jobs[-2].state == "cancelled", "fronta prebehne po jednom, zrušený sa nespustí")
+            # to isté miesto v cieli: druhý prenos sa popri prvom spustiť nedá, počká
+            (left / "iny").mkdir()
+            (left / "iny" / "q1.bin").write_text("druhý")
+            (right / "q1.bin").unlink()
+            app.run_transfer("copy", [str(left / "q1.bin")], str(right), title="s1", extra=["--bw", "0.05"])
+            app.run_transfer("copy", [str(left / "iny" / "q1.bin")], str(right), title="s2")
+            await pilot.pause()
+            check(isinstance(app.screen, rscc_tui.Choose) and app.screen.query_one(rscc_tui.OptionList).option_count == 1,
+                  "to isté miesto: ponúkne sa len fronta")
+            app.screen.dismiss("now")
+            await pilot.pause()
+            app.start_now(app.jobs[-1])
+            await pilot.pause()
+            check(app.jobs[-1].state == "queued" and app.jobs[-1].process is None, "to isté miesto: ani „hneď“ ho nespustí popri prvom")
+            await wait_for(pilot, lambda: not any(j.active for j in app.jobs), 90)
+            check(app.jobs[-1].state == "done" and (right / "q1.bin").read_text() == "druhý", "to isté miesto: potom prebehne")
             await app.run_action("transfers")
             await pilot.pause(0.6)
             check(isinstance(app.screen, rscc_tui.TransfersScreen) and app.screen.query_one(rscc_tui.DataTable).row_count >= 3,

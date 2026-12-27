@@ -25,6 +25,7 @@ import stat
 import re
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 ON_WINDOWS = sys.platform == "win32"
@@ -1346,3 +1347,62 @@ def close_job(job, leave: bool) -> None:
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.CloseHandle.argtypes = [wintypes.HANDLE]
         kernel.CloseHandle(job)
+
+
+# --- Dva prenosy a jedno miesto v cieli (okno aj rscc ui; na macOS DestinationWrites v Overwrite.swift) ---
+
+def place_of(path: str, remote: bool) -> tuple[str, bool, list[str]]:
+    """(server, absolútna cesta, časti cesty) na porovnávanie cieľov; bez ohľadu na veľkosť písmen a tvar diakritiky."""
+    def names(text: str) -> list[str]:
+        return [n for n in unicodedata.normalize("NFC", text).lower().split("/") if n]
+    if remote:
+        host, _, inner = path.partition(":")
+        # Bez mena používateľa: „srv:/data“ a „me@srv:/data“ sú to isté miesto (radšej kontrola navyše).
+        return host.rsplit("@", 1)[-1].lower(), inner.startswith("/"), [n for n in names(inner) if n not in (".", "~")]
+    return "", True, names(os.path.realpath(os.path.expanduser(path)).replace("\\", "/"))
+
+
+def places_overlap(a: tuple, b: tuple) -> bool:
+    """Ten istý priečinok, alebo jeden leží v druhom; pri pochybnosti (relatívna cesta na serveri) áno."""
+    return a[0] == b[0] and (a[1] != b[1] or all(x == y for x, y in zip(a[2], b[2])))
+
+
+def _written_places(sources: list[str], flags: list[str], destination: list[str], is_remote) -> set[tuple]:
+    """Kam prenos zapisuje: každá položka výberu pod svojím názvom, alebo celý cieľ (obsah priečinka, zoznam súborov,
+    `-R` a zdroj, z ktorého sa názov v cieli nedá povedať)."""
+    whole = {tuple(destination)}
+    if "--contents" in flags or "--files-from" in flags:
+        return whole
+    extra = flags[flags.index("--extra-args") + 1] if "--extra-args" in flags[:-1] else ""
+    for word in re.sub("[\"']", "", extra).split():
+        if word == "--relative" or word.startswith("--files-from") or re.match(r"-[^-]*R", word):
+            return whole
+    out = set()
+    for source in sources:
+        remote = is_remote(source)
+        if remote and (source.lower().startswith("rsync://") or "::" in source.split("/", 1)[0]):
+            return whole   # démon: môže to byť celý modul
+        inner = source.partition(":")[2] if remote else source.replace("\\", "/") if ON_WINDOWS else source
+        name = inner.rstrip("/").rsplit("/", 1)[-1]
+        if name in ("", ".", "..", "~") or (remote and re.search(r"[*?\[]", name)):
+            return whole
+        out.add((*destination, unicodedata.normalize("NFC", name).lower()))
+    return out
+
+
+def transfers_collide(first, second, is_remote) -> bool:
+    """Mohli by dva prenosy písať do toho istého súboru, keby bežali naraz? Každý si cieľ kontroluje pred štartom, takže
+    súbor, ktorý druhý vytvorí až potom, by prepísal bez opýtania. Rôzne položky v jednom priečinku si neprekážajú.
+    Prenos je (režim, zdroje, cieľ, voľby jadra)."""
+    if any(mode == "verify" or "--dry-run" in flags for mode, _s, _d, flags in (first, second)):
+        return False
+    a, b = (place_of(d, is_remote(d)) for _m, _s, d, _f in (first, second))
+    if not places_overlap(a, b):
+        return False
+    if a[1] != b[1]:
+        return True
+    x, y = (_written_places(t[1], t[3], place[2], is_remote) for t, place in ((first, a), (second, b)))
+
+    def beginnings(places: set) -> set:
+        return {place[:n] for place in places for n in range(len(place) + 1)}
+    return bool(beginnings(x) & y or beginnings(y) & x)

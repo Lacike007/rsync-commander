@@ -1226,23 +1226,105 @@ if (modeFlag("--queue-selftest") != nil) {
     check(r.asked == [["b.txt"], ["a.txt"]] && q.launches == 1 && second.launches == 1 && second.state == .succeeded
             && r.text("/dst/a.txt") == "zdroj a", "fronta: dva za sebou \(r.asked) \(second.statusText)")
 
-    // „Spustiť hneď“ popri zapisujúcom prenose kontrolu neobíde.
+    /// Prenos, ktorý beží, kým ho test nezruší alebo nepustí naplno (3 MB rýchlosťou 0,1 MB/s).
+    func slow(_ r: Round, _ name: String, to destination: String) -> JobOptions {
+        try? fm.createDirectory(atPath: r.dir + "/pomaly", withIntermediateDirectories: true)
+        fm.createFile(atPath: r.dir + "/pomaly/" + name, contents: Data(repeating: 65, count: 3 << 20))
+        return JobOptions(sources: [r.dir + "/pomaly/" + name], destination: r.dir + destination, verifyAfter: false, bwlimitMB: 0.1)
+    }
+
+    // „Spustiť hneď“: popri prenose na to isté miesto nejde; keď ten skončí, kontrolu neobíde (hoci iný prenos ešte beží).
+    r = round()
+    c = context(r.options("/src", "/dst"))
+    let other = r.app.start(slow(r, "x.bin", to: "/dst2"), choice: .now)!
+    running = r.app.start(r.options("/other", "/dst"), choice: .now)
+    r.holdAnswer = true
+    q = r.app.start(r.options("/src", "/dst"), choice: .queue, check: c)!
+    r.app.startQueuedNow(q)
+    check(q.state == .queued && q.launches == 0 && !q.awaitingAnswer, "fronta: Spustiť hneď nejde popri prenose na to isté miesto")
+    spin { done(running) }
+    r.app.startQueuedNow(q)
+    spin { r.heldAnswer != nil }
+    check(other.state == .running && q.launches == 0 && r.asked == [["b.txt"]], "fronta: Spustiť hneď sa najprv opýta \(r.asked)")
+    r.heldAnswer?([])
+    spin { done(q) }
+    check(q.launches == 1 && q.state == .succeeded && other.state == .running, "fronta: po odpovedi sa spustí raz \(r.asked) \(q.statusText)")
+    other.cancel()
+    spin { done(other) }
+
+    // Dva prenosy „hneď“ s tým istým súborom, ktorý v cieli pri kontrole ešte nebol: druhý počká a opýta sa naň.
+    r = round()
+    fm.createFile(atPath: r.dir + "/src2/b.bin", contents: Data("druhý".utf8))
+    var twice = JobOptions(sources: [r.dir + "/src2/b.bin"], destination: r.dir + "/dst3")
+    c = context(twice)
+    var first = r.app.start(slow(r, "b.bin", to: "/dst3"), choice: .now)!
+    r.answers = [["b.bin"]]
+    q = r.app.start(twice, choice: .now, check: c)!
+    check(first.state == .running && q.state == .queued && q.launches == 0, "to isté miesto: druhý prenos nejde naraz ani pri Spustiť hneď")
+    first.setSpeedLimit(0)
+    spin { done(q) }
+    let size = (try? fm.attributesOfItem(atPath: r.dir + "/dst3/b.bin"))?[.size] as? Int
+    check(first.state == .succeeded && r.asked == [["b.bin"]] && size == 3 << 20,
+          "to isté miesto: na súbor z prvého prenosu sa opýta a preskočený ostane \(r.asked) \(size ?? -1) \(first.statusText)")
+
+    // Iný súbor do toho istého priečinka ide naraz.
+    r = round()
+    first = r.app.start(slow(r, "b.bin", to: "/dst3"), choice: .now)!
+    twice = JobOptions(sources: [r.dir + "/src/a.txt"], destination: r.dir + "/dst3")
+    q = r.app.start(twice, choice: .now, check: context(twice))!
+    spin { done(q) }
+    check(q.state == .succeeded && first.state == .running, "to isté miesto: iný súbor do toho istého priečinka ide naraz")
+    first.cancel()
+    spin { done(first) }
+
+    // Kým sa čakajúci prenos pýtal, rozbehol sa na to isté miesto iný: ostane vo fronte a odpovede si pamätá.
     r = round()
     c = context(r.options("/src", "/dst"))
     running = r.app.start(r.options("/other", "/dst"), choice: .now)
     r.holdAnswer = true
-    r.holdCheck = true   // kontrola až po zápise bežiaceho prenosu, inak by výsledok závisel od rýchlosti
     q = r.app.start(r.options("/src", "/dst"), choice: .queue, check: c)!
-    r.app.startQueuedNow(q)
-    spin { r.heldCheck != nil && done(running) }
-    check(q.launches == 0 && q.awaitingAnswer, "fronta: Spustiť hneď sa najprv skontroluje")
-    r.holdCheck = false
-    r.heldCheck?()
     spin { r.heldAnswer != nil }
-    check(q.launches == 0 && r.asked == [["b.txt"]], "fronta: Spustiť hneď sa najprv opýta \(r.asked)")
-    r.heldAnswer?([])
+    first = r.app.start(slow(r, "b.bin", to: "/dst"), choice: .now)!
+    r.holdAnswer = false
+    r.heldAnswer?(["b.txt"])
+    spin(3) { q.launches > 0 }
+    check(q.state == .queued && q.launches == 0 && !q.awaitingAnswer && first.state == .running,
+          "to isté miesto: po odpovedi počká na prenos, ktorý sa medzitým rozbehol \(q.statusText)")
+    first.cancel()
     spin { done(q) }
-    check(q.launches == 1 && q.state == .succeeded, "fronta: po odpovedi sa spustí raz \(r.asked) \(q.statusText)")
+    check(q.launches == 1 && r.asked == [["b.txt"]] && r.text("/dst/b.txt") == "z bežiaceho prenosu" && r.text("/dst/a.txt") == "zdroj a",
+          "to isté miesto: potom sa spustí s pôvodnými odpoveďami \(r.asked) \(q.statusText)")
+
+    // Pravidlo samo.
+    func o(_ sources: [String], _ destination: String, _ change: (inout JobOptions) -> Void = { _ in }) -> JobOptions {
+        var options = JobOptions(sources: sources, destination: destination)
+        change(&options)
+        return options
+    }
+    let one = o(["/x/a", "/x/b"], "/t/c")
+    let rules: [(JobOptions, JobOptions, Bool, String)] = [
+        (one, o(["/y/B/"], "/t/c/"), true, "rovnaký názov, iná veľkosť písmen, lomka na konci"),
+        (one, o(["/y/d"], "/t/c"), false, "iný názov"),
+        (one, o(["/y/d"], "/t/c/a"), true, "cieľ vnútri prenášaného priečinka"),
+        (one, o(["/y/d"], "/t/c/e"), false, "cieľ v inom podpriečinku"),
+        (one, o(["/y/c"], "/t"), true, "prenášaný priečinok obsahuje cieľ"),
+        (one, o(["/y/d"], "/t/c") { $0.contentsOnly = true }, true, "obsah priečinka = celý cieľ"),
+        (one, o(["/y/d"], "/t/c") { $0.filesFromPath = "/z" }, true, "zoznam súborov = celý cieľ"),
+        (one, o(["/y/d"], "/t/c") { $0.extraArgs = "-vR" }, true, "-R = celý cieľ"),
+        (one, o(["/y/b"], "/t/c") { $0.mode = .verify }, false, "overenie nezapisuje"),
+        (one, o(["/y/b"], "/t/c") { $0.dryRun = true }, false, "nanečisto nezapisuje"),
+        (o(["/x/\u{e1}"], "/t"), o(["/y/a\u{301}"], "/t"), true, "diakritika v inom tvare"),
+        (o(["/x/a"], "me@srv:/d"), o(["/y/a"], "SRV:/d/"), true, "ten istý server"),
+        (o(["/x/a"], "srv:/d"), o(["/y/a"], "/d"), false, "server a tento počítač"),
+        (o(["/x/a"], "srv:/d"), o(["/y/b"], "srv:d"), true, "relatívna cesta na serveri: radšej počká"),
+        (o(["srv::mod"], "/t"), o(["/y/b"], "/t"), true, "celý modul démona"),
+    ]
+    for (a, b, expected, what) in rules {
+        check(DestinationWrites.collide(a, b) == expected && DestinationWrites.collide(b, a) == expected, "to isté miesto: \(what)")
+    }
+    let many = o((0..<20_000).map { "/x/f\($0)" }, "/t"), more = o((0..<20_000).map { "/y/g\($0)" }, "/t")
+    let began = Date()
+    check(!DestinationWrites.collide(many, more) && Date().timeIntervalSince(began) < 3, "to isté miesto: 20 000 položiek rýchlo")
 
     try? fm.removeItem(atPath: base)
     exit(failed == 0 ? 0 : 1)
@@ -1274,6 +1356,26 @@ if (modeFlag("--pane-selftest") != nil) {
           "virtuálny panel: rovnaké názvy z rôznych priečinkov")
     pane.goUp()
     check(!pane.isVirtual && pane.path == base && pane.allNames.sorted() == ["a", "x.txt"], "virtuálny panel: ⌫ späť do priečinka")
+    // Správa v pätičke prežije obnovenie panela; po odpojení sú vymenované všetky zväzky.
+    pane.flashFooter("správa", seconds: 0.4)
+    pane.reload()
+    check(pane.footerText == "správa", "pätička: obnovenie správu neprepíše (\(pane.footerText))")
+    RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+    check(pane.footerText != "správa" && !pane.footerText.isEmpty, "pätička: po čase sa vráti súhrn (\(pane.footerText))")
+    pane.showEjected(["USB", "DATA"])
+    pane.reload()
+    check(pane.footerText == "✓ " + L("Úspešne odpojené: \("USB, DATA")") && pane.bannerText == pane.footerText,
+          "odpojený disk: pás aj pätička menujú všetky zväzky (\(pane.footerText))")
+    pane.layoutSubtreeIfNeeded()
+    if let strip = pane.subviews.first(where: { $0 is PaneBanner }) {
+        check(strip.frame.width > 200 && strip.frame.height < 60 && pane.bounds.contains(strip.frame), "odpojený disk: pás má rozumný rozmer (\(strip.frame))")
+        if let file = ProcessInfo.processInfo.environment["RSC_TEST_PANE_PICTURE"], let image = pane.bitmapImageRepForCachingDisplay(in: pane.bounds) {
+            pane.cacheDisplay(in: pane.bounds, to: image)
+            try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
+        }
+    } else {
+        check(false, "odpojený disk: pás je v paneli")
+    }
     slowDiskSelftest(base: base, check)
     try? FileManager.default.removeItem(atPath: base)
     // Fronta štartov počas kontroly voľného miesta: poradie, žiadny sa nestratí, rovnaký štart sa ignoruje

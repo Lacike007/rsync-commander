@@ -106,6 +106,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     private let places = NSButton()
     private var loadError: String?
     private var flashToken = 0
+    /// Správa, ktorá je práve v pätičke; kým platí, bežný súhrn ju neprepíše (`flashFooter`).
+    private var flashText: String?
+    private var banner: PaneBanner?
     private var favoritesEditor: FavoritesEditor?
     private var loadToken = 0
     private var loading = false
@@ -421,7 +424,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         innerFrame.borderColor = borderColor.cgColor
         scroll.layer?.cornerRadius = classic ? 0 : 5
         needsLayout = true
-        footer.textColor = footerColor
+        if flashText == nil { footer.textColor = footerColor }
         footer.font = classic ? theme?.font() : NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         setActive(isActivePane)
         table.reloadData()
@@ -1196,10 +1199,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     /// pri chybe okno s dôvodom a „Skúsiť znova“, inak spustí kopírovanie.
     private func send(_ sources: [String], to server: String) {
         guard let location = RemoteLocation(server) else { return }
-        footer.stringValue = L("Pripájam sa k \(location.host)…")
+        flashFooter(L("Pripájam sa k \(location.host)…"), seconds: nil)
         RemoteLister.list(location, showHidden: false) { [weak self] _, failure in
             guard let self else { return }
-            self.updateFooter()
+            self.endFlash()
             guard let failure else {
                 self.onTransfer?(sources, server, false)
                 return
@@ -1864,6 +1867,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }
 
     private func updateFooter() {
+        // Obnovenie priečinka či zmena označenia nesmie zmazať správu skôr, než si ju stihne niekto prečítať.
+        guard flashText == nil else { return }
         if isRemote && RemoteLocation(path) == nil {
             footer.stringValue = L("Vzdialené umiestnenie – obsah sa nezobrazuje, dá sa použiť iba ako cieľ.")
             return
@@ -2458,7 +2463,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         // Sieťové zväzky sa sem nedostanú (EjectGroup.eligible), takže tracker sa netýka súrodencov.
         let paths = [volumePath] + siblings.map { $0.mount }
         for p in paths { NotificationCenter.default.post(name: FilePane.volumeEjecting, object: p) }
-        flashFooter(L("Vysúvam…"))
+        flashFooter(L("Vysúvam…"), seconds: nil)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             // Po potvrdení sa všetko zistí znova: zoznam musí byť presne ten, ktorý používateľ potvrdil (inak sa nevysunie nič).
             let now = EjectGroup.discover()
@@ -2487,7 +2492,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             }
             DispatchQueue.main.async {
                 guard let self else { return }
-                if outcome.ok { self.flashFooter(L("Vysunuté: \(name)")); return }
+                if outcome.ok { self.showEjected([name] + siblings.map { $0.name }); return }
                 let text: String
                 if !outcome.busy.isEmpty {
                     var t = EjectGroup.busyText(users: users, lead: L("Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: \(outcome.busy.joined(separator: ", ")). Disk zostal pripojený."))
@@ -2515,7 +2520,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         // Vysunul ho používateľ sám: ak ho pripojila appka, „Pripojiť znova“ sa neponúkne.
         NetworkMountTracker.shared.userEjects(volumePath)
         NotificationCenter.default.post(name: FilePane.volumeEjecting, object: volumePath)
-        flashFooter(L("Vysúvam…"))
+        flashFooter(L("Vysúvam…"), seconds: nil)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var failure: String?
             var users: [String] = []
@@ -2541,7 +2546,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                     alert.addButton(withTitle: "OK")
                     if let window = self.window { alert.beginKeyedSheet(for: window) }
                 } else {
-                    self.flashFooter(L("Vysunuté: \(name)"))
+                    self.showEjected([name])
                 }
             }
         }
@@ -2596,18 +2601,52 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         flashFooter(L("Odobrané z obľúbených: \(removedTitles.joined(separator: ", "))"))
     }
 
-    /// Krátka správa v riadku pod panelom, potom sa vráti bežný súhrn.
-    private func flashFooter(_ text: String) {
+    /// Správa v riadku pod panelom, potom sa vráti bežný súhrn. `seconds` nil = kým ju nenahradí iná alebo `endFlash`
+    /// (práca, ktorá trvá: vysúvanie, rýchla akcia).
+    func flashFooter(_ text: String, seconds: Double? = 3.5) {
+        flashText = text
         footer.stringValue = text
         footer.textColor = theme?.folderColor ?? .labelColor
         flashToken += 1
+        guard let seconds else { return }
         let token = flashToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             guard let self, self.flashToken == token else { return }
-            self.footer.textColor = self.footerColor
-            self.updateFooter()
+            self.endFlash()
         }
     }
+
+    private func endFlash() {
+        flashToken += 1
+        flashText = nil
+        footer.textColor = footerColor
+        updateFooter()
+    }
+
+    /// Disk je odpojený: zelený pás cez panel a tá istá správa v pätičke, s menami všetkých odpojených zväzkov.
+    func showEjected(_ names: [String]) {
+        let text = "✓ " + L("Úspešne odpojené: \(names.joined(separator: ", "))")
+        flashFooter(text, seconds: 10)
+        banner?.removeFromSuperview()
+        let shown = PaneBanner(text: text)
+        banner = shown
+        addSubview(shown)
+        NSLayoutConstraint.activate([
+            shown.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
+            shown.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -24),
+            shown.widthAnchor.constraint(lessThanOrEqualTo: scroll.widthAnchor, constant: -32),
+        ])
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self, weak shown] in
+            shown?.removeFromSuperview()
+            if let self, self.banner === shown { self.banner = nil }
+        }
+    }
+
+    /// Len pre test: text pätičky a pásu.
+    var footerText: String { footer.stringValue }
+    var bannerText: String? { banner?.text }
 
     // MARK: - Kontextové menu (pravý klik)
 
@@ -2994,11 +3033,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         }
         quickRunning = true
         let folder = path
-        footer.stringValue = L("Pracujem…")
+        flashFooter(L("Pracujem…"), seconds: nil)
         // Úloha v Prenosoch: ukončenie appky sa na ňu opýta a zruší ju (zabije nástroj), zámok zariadenia ju vidí.
         QuickRunner.start(title: L("Rýchla akcia: \((folder as NSString).lastPathComponent)"), folder: folder, work: work) { [weak self] result, wasCancelled in
             guard let self else { return }
             self.quickRunning = false
+            self.endFlash()
             if self.path == folder {
                 self.reload()
                 if case .success(let made) = result {
@@ -3349,3 +3389,36 @@ final class VolumeMenuRow: NSView {
     }
 }
 #endif
+
+/// Zelený pás s dobrou správou cez spodok panela. Na klik nereaguje (prepustí ho zoznamu pod sebou) a zmizne sám.
+final class PaneBanner: NSView {
+    let text: String
+
+    init(text: String) {
+        self.text = text
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(srgbRed: 0.13, green: 0.45, blue: 0.2, alpha: 1).cgColor
+        layer?.cornerRadius = 8
+        layer?.zPosition = 200
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.font = .boldSystemFont(ofSize: NSFont.systemFontSize + 1)
+        label.textColor = .white
+        label.alignment = .center
+        label.isSelectable = false
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}

@@ -566,7 +566,7 @@ EN = {
     "Úložisko „%s“ je pripojené.": "The storage “%s” is connected.",
     "/cesta alebo user@server:/cesta": "/path or user@server:/path",
     "Disky": "Disks", "Servery": "Servers",
-    "Vysunúť": "Eject", "Vysúvam…": "Ejecting…", "Vysunuté: %s": "Ejected: %s",
+    "Vysunúť": "Eject", "Vysúvam…": "Ejecting…",
     "Disk sa nepodarilo vysunúť": "The volume could not be ejected",
     "%s\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.": "%s\n\nUsually another application or a running transfer is still using it.",
     "Najprv skúška nanečisto": "Dry Run First",
@@ -750,6 +750,10 @@ EN = {
     "Disk je pripojený. Správca súborov ho otvorí; v paneloch chýba gvfs-fuse.":
         "The disk is mounted. The file manager opens it; the panes lack gvfs-fuse.",
     "Už beží iný prenos": "Another transfer is already running",
+    "Úspešne odpojené: %s": "Successfully ejected: %s",
+    "Iný prenos práve zapisuje na to isté miesto": "Another transfer is writing to the same place",
+    "„%s“ počká vo fronte, kým ten prenos skončí. Naraz by si mohli navzájom prepísať súbory.": "“%s” will wait in the queue until that transfer finishes. Running together, they could overwrite each other's files.",
+    "„%s“ čaká vo fronte: iný prenos práve zapisuje na to isté miesto.": "“%s” is waiting in the queue: another transfer is writing to the same place.",
     "„%s“ môže začať hneď popri ňom, alebo počkať vo fronte, kým skončí to, čo beží teraz. Prenosy vo fronte idú po jednom.": "“%s” can start right away alongside it, or wait in the queue until what is running now has finished. Queued transfers run one at a time.",
     "Do fronty": "Queue",
     "Nabudúce sa nepýtať (dá sa zmeniť v Nastaveniach)": "Don’t ask next time (can be changed in Settings)",
@@ -7813,7 +7817,7 @@ class Pane(QWidget):
         self.tab_bar.hide()
         self.flash_timer = QTimer(self)
         self.flash_timer.setSingleShot(True)
-        self.flash_timer.timeout.connect(self.update_footer)
+        self.flash_timer.timeout.connect(self.end_flash)
         # Sledovanie zobrazeného priečinka: súbor, ktorý doň uloží iná appka (stiahnutie z prehliadača), sa objaví
         # sám. Len lokálne priečinky; servery a archívy sa nesledujú.
         self.watcher = QFileSystemWatcher(self)
@@ -8620,10 +8624,51 @@ class Pane(QWidget):
 
     # Schránka
 
-    def flash(self, text: str) -> None:
-        """Krátka správa v pätičke panela."""
+    flash_text: str | None = None
+    flash_until: float | None = None   # dokedy ju bežný súhrn neprepíše; None = kým ju nenahradí iná alebo end_flash()
+
+    def flash(self, text: str, seconds: float | None = 3, hold: float | None = None) -> None:
+        """Správa v pätičke panela. Obnovenie priečinka či zmena označenia ju neprepíše skôr než po `hold` sekundách
+        (inak po celý čas); `seconds` None = platí, kým ju nenahradí iná alebo end_flash() (práca, ktorá trvá)."""
+        self.flash_text = text
         self.footer.setText(text)
-        self.flash_timer.start(3000)
+        if seconds is None:
+            self.flash_until = None
+            self.flash_timer.stop()
+        else:
+            self.flash_until = time.monotonic() + (seconds if hold is None else hold)
+            self.flash_timer.start(int(seconds * 1000))
+
+    def end_flash(self) -> None:
+        self.flash_text = None
+        self.flash_timer.stop()
+        self.update_footer()
+
+    banner: "QLabel | None" = None
+
+    def show_ejected(self, names: str) -> None:
+        """Disk je odpojený: zelený pás cez panel a tá istá správa v pätičke, s menami všetkých odpojených zväzkov."""
+        text = "✓ " + T("Úspešne odpojené: %s") % names
+        self.flash(text, 10)
+        if self.banner is None:
+            self.banner = QLabel(self)
+            self.banner.setTextFormat(Qt.TextFormat.PlainText)
+            self.banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.banner.setWordWrap(True)
+            self.banner.setStyleSheet("background: #217333; color: white; font-weight: bold; border-radius: 8px; padding: 10px 18px;")
+            # Na klik nereaguje (prepustí ho zoznamu pod sebou) a zmizne sám.
+            self.banner.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            self.banner_timer = QTimer(self)
+            self.banner_timer.setSingleShot(True)
+            self.banner_timer.timeout.connect(self.banner.hide)
+        self.banner.setText(text)
+        area = self.table.geometry()
+        width = min(max(120, area.width() - 32), self.banner.fontMetrics().horizontalAdvance(text) + 48)
+        height = max(self.banner.heightForWidth(width), self.banner.fontMetrics().height() + 20)
+        self.banner.setGeometry(area.x() + (area.width() - width) // 2, max(area.y(), area.bottom() - height - 24), width, height)
+        self.banner.show()
+        self.banner.raise_()
+        self.banner_timer.start(7000)
 
     def copy_selection(self) -> None:
         chosen = {id(entry) for entry in self.selected_entries()}
@@ -8858,8 +8903,7 @@ class Pane(QWidget):
             if self.path == os.path.dirname(os.path.abspath(path)):
                 self.pending_select = {os.path.basename(value)}
                 self.load()
-            self.footer.setText(T("Uložený doterajší preklad: %s") % os.path.basename(value))
-            self.flash_timer.start(12000)
+            self.flash(T("Uložený doterajší preklad: %s") % os.path.basename(value), 12, hold=3)
         run_in_thread(self, lambda: translate_partial(path, code, track), done)
 
     def show_translation(self, batch: "TranslateBatch", session: "TranslateSession | None" = None) -> None:
@@ -8940,8 +8984,7 @@ class Pane(QWidget):
                     self.pending_select = {os.path.basename(p) for p in result["paths"]}
                     self.load()
                 if result.get("ok"):
-                    self.footer.setText(result.get("text", ""))
-                    self.flash_timer.start(12000)
+                    self.flash(result.get("text", ""), 12, hold=3)
                 elif not result.get("cancelled"):
                     plain_warning(self.window_ref, T("Preklad súborov"), result.get("error") or "?")
                     if result.get("missing_tool"):
@@ -9066,8 +9109,7 @@ class Pane(QWidget):
                     self.pending_select = {os.path.basename(p) for p in result["paths"]}
                     self.load()
                 if result.get("ok"):
-                    self.footer.setText(result.get("text", ""))
-                    self.flash_timer.start(12000)
+                    self.flash(result.get("text", ""), 12, hold=3)
                 elif not result.get("cancelled"):
                     plain_warning(self.window_ref, T("Prepísať reč na text"), result.get("error") or "?")
             try:
@@ -9114,8 +9156,7 @@ class Pane(QWidget):
             if self.path == folder:
                 self.pending_select = {os.path.basename(v) for v in value}
                 self.load()
-            self.footer.setText(T("Uložený doterajší prepis: %s") % ", ".join(os.path.basename(v) for v in value))
-            self.flash_timer.start(12000)
+            self.flash(T("Uložený doterajší prepis: %s") % ", ".join(os.path.basename(v) for v in value), 12, hold=3)
         run_in_thread(self, lambda: transcribe_partial(session.path, session.options), done)
 
     def run_media_job(self, title: str, work, folder: str) -> None:
@@ -9179,7 +9220,7 @@ class Pane(QWidget):
             self.flash(T("Pracujem…"))
             return
         self.quick_running = True
-        self.footer.setText(T("Pracujem…"))
+        self.flash(T("Pracujem…"), None)
 
         def check() -> None:
             try:
@@ -9191,10 +9232,10 @@ class Pane(QWidget):
 
     def _split_checked(self, paths: list, warnings: list) -> None:
         self.quick_running = False
+        self.end_flash()
         if warnings:
             text = "\n".join(warnings) + "\n\n" + T("Pokračovať?")
             if QMessageBox.question(self, "Rsync Commander", text) != QMessageBox.StandardButton.Yes:
-                self.load()   # obnoví pätu po „Pracujem…“
                 return
         self.run_quick(lambda cancel: pdf_split(paths, cancel), cancellable=True)
 
@@ -9259,7 +9300,7 @@ class Pane(QWidget):
             return
         self.quick_running = True
         folder = self.path
-        self.footer.setText(T("Pracujem…"))
+        self.flash(T("Pracujem…"), None)
 
         def job(report, cancel) -> dict:
             try:
@@ -9276,6 +9317,7 @@ class Pane(QWidget):
                              folder, "quick", cancellable=cancellable, show=False)
         except Exception:
             self.quick_running = False
+            self.end_flash()
             raise
 
     quick_running = False
@@ -9283,14 +9325,14 @@ class Pane(QWidget):
 
     def _quick_done(self, folder: str, made: list, error: str) -> None:
         self.quick_running = False
+        self.end_flash()
         if self.path == folder:
             self.pending_select = {os.path.basename(p) for p in made}
             self.load()
         if error:
             QMessageBox.warning(self, T("Rýchla akcia sa nepodarila"), error)
         elif self.quick_note and self.path == folder:
-            self.footer.setText(self.quick_note)   # nezablokuje; zmizne po niekoľkých sekundách
-            self.flash_timer.start(12000)
+            self.flash(self.quick_note, 12, hold=3)   # nezablokuje; zmizne po niekoľkých sekundách
         self.quick_note = ""
 
     def compute_sizes(self) -> None:
@@ -9457,6 +9499,11 @@ class Pane(QWidget):
     # Pätička
 
     def update_footer(self) -> None:
+        if self.flash_text is not None:
+            if self.flash_until is None or time.monotonic() < self.flash_until:
+                return
+            self.flash_text = None
+            self.flash_timer.stop()
         if self.loading:
             self.footer.setText(T("Načítavam…"))
             return
@@ -9745,7 +9792,7 @@ class Pane(QWidget):
         for pane in (self.window_ref.left, self.window_ref.right):
             if not pane.remote and not pane.archive and any(os.path.normcase(pane.path).startswith(p) for p in paths):
                 pane.navigate(home)
-        self.footer.setText(T("Vysúvam…"))
+        self.flash(T("Vysúvam…"), None)
         letters = sorted(v["letter"] for v in volumes)
         keys = list(dict.fromkeys([root] + [v["mount"] for v in volumes]))
         self._eject_launch(keys)
@@ -9765,7 +9812,7 @@ class Pane(QWidget):
                 result = rsc_devices.WindowsEject.eject(disk)
             except Exception as error:  # noqa: BLE001
                 result = (False, 0, "", str(error))
-            self.ejectFinished.emit(title, "windows", result)
+            self.ejectFinished.emit(", ".join(v["title"] for v in volumes), "windows", result)
         threading.Thread(target=work, daemon=True).start()
 
     def _group_idle(self, volumes: list) -> bool:
@@ -9784,7 +9831,7 @@ class Pane(QWidget):
         for pane in (self.window_ref.left, self.window_ref.right):
             if not pane.remote and not pane.archive and (pane.path == root or pane.path.startswith(root.rstrip("/") + "/")):
                 pane.navigate(home)
-        self.footer.setText(T("Vysúvam…"))
+        self.flash(T("Vysúvam…"), None)
         self._eject_launch([root])
 
         def work() -> None:
@@ -9834,7 +9881,7 @@ class Pane(QWidget):
         for pane in (self.window_ref.left, self.window_ref.right):
             if not pane.remote and not pane.archive and any(pane.path == p or pane.path.startswith(p.rstrip("/") + "/") for p in paths):
                 pane.navigate(home)
-        self.footer.setText(T("Vysúvam…"))
+        self.flash(T("Vysúvam…"), None)
         keys = list(dict.fromkeys([root] + paths))
         self._eject_launch(keys)
 
@@ -9866,12 +9913,12 @@ class Pane(QWidget):
                 return
             busy, failure, not_back = rsc_devices.EjectGroup.linux_eject_all(volumes, disk, run)
             users = rsc_devices.EjectGroup.linux_users([v["mount"] for v in volumes if v["title"] in busy]) if busy else []
-            self.ejectFinished.emit(title, "done", (busy, failure, not_back, users))
+            self.ejectFinished.emit(", ".join(v["title"] for v in volumes), "done", (busy, failure, not_back, users))
         threading.Thread(target=work, daemon=True).start()
 
     def _eject_finished(self, title: str, kind: str, result) -> None:
+        self.end_flash()   # koniec „Vysúvam…“
         if kind == "changed":
-            self.footer.setText("")
             self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), T("Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova."))
             return
         if kind == "windows":
@@ -9879,9 +9926,8 @@ class Pane(QWidget):
             error_text = result[3] if len(result) > 3 else ""
             Pane._windows_eject_cache["time"] = 0.0
             if ok:
-                self.footer.setText(T("Vysunuté: %s") % title)
+                self.show_ejected(title)
             else:
-                self.footer.setText("")
                 reason = rsc_devices.WindowsEject.veto_reason(veto_type, veto_name)
                 if veto_type in rsc_devices.WindowsEject.IN_USE_VETOES:
                     self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), T("Disk sa nedá vysunúť, lebo sa s ním práve pracuje.") + "\n\n" + reason
@@ -9896,7 +9942,7 @@ class Pane(QWidget):
                 self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), rsc_devices.EjectGroup.busy_text(users) if users else
                                            T("%s\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.") % failure)
             else:
-                self.footer.setText(T("Vysunuté: %s") % title)
+                self.show_ejected(title)
             self.reload()
             return
         busy, failure, not_back, users = result
@@ -9912,7 +9958,7 @@ class Pane(QWidget):
                 text += "\n\n" + T("Zväzky sa nepodarilo pripojiť späť: %s. Sú odpojené, ale disk je stále pripojený.") % ", ".join(not_back)
             self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), text)
         else:
-            self.footer.setText(T("Vysunuté: %s") % title)
+            self.show_ejected(title)
         self.reload()
 
     def _context_menu(self, position) -> None:
@@ -12755,6 +12801,10 @@ class Transfers(QWidget):
                 return False
         else:
             how = "now"
+        # Prenos, ktorý by písal na to isté miesto ako bežiaci, nejde popri ňom ani pri „Spustiť hneď“.
+        waits = how == "now" and bool(self.colliding(job))
+        if waits:
+            how = "queue"
         # Zoznam preskočených: prenos, ktorý štartuje hneď, ho dostane teraz; čakajúci až pri spustení, aj s tým,
         # na čo sa dovtedy ešte opýta.
         if how == "now" and check and check["skipped"] and not self._skip(job, check["skipped"]):
@@ -12770,6 +12820,8 @@ class Transfers(QWidget):
             self.queue.append(job)
             self._summary()
             self.update_buttons()
+            if waits:
+                self.note(self.collision_note(job))
             self.start_next()
         else:
             self.start(job)
@@ -12783,6 +12835,16 @@ class Transfers(QWidget):
             if not self.add(job, how):
                 return
             how = how or ("queue" if job in self.queue else "now")
+
+    def colliding(self, job: Job) -> list[Job]:
+        """Bežiace prenosy, ktoré zapisujú na to isté miesto ako tento."""
+        def what(j: Job) -> tuple:
+            return j.mode, j.sources, j.destination, j.flags
+        return [j for j in self.active if j is not job and rsc_paths.transfers_collide(what(j), what(job), is_remote)]
+
+    @staticmethod
+    def collision_note(job: Job) -> str:
+        return T("„%s“ čaká vo fronte: iný prenos práve zapisuje na to isté miesto.") % job.title
 
     @staticmethod
     def writes(job: Job) -> bool:
@@ -12805,6 +12867,14 @@ class Transfers(QWidget):
         box = QMessageBox(self.window())
         box.setIcon(QMessageBox.Icon.Question)
         box.setWindowTitle("Rsync Commander")
+        if self.colliding(job):
+            box.setText(T("Iný prenos práve zapisuje na to isté miesto"))
+            box.setInformativeText(T("„%s“ počká vo fronte, kým ten prenos skončí. Naraz by si mohli navzájom prepísať súbory.") % job.title)
+            queue = box.addButton(T("Do fronty"), QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(queue)
+            box.exec()
+            return "queue" if box.clickedButton() is queue else None
         box.setText(T("Už beží iný prenos"))
         box.setInformativeText(T("„%s“ môže začať hneď popri ňom, alebo počkať vo fronte, kým skončí to, čo beží teraz. Prenosy vo fronte idú po jednom.") % job.title)
         queue = box.addButton(T("Do fronty"), QMessageBox.ButtonRole.AcceptRole)
@@ -12834,7 +12904,7 @@ class Transfers(QWidget):
                 if not self.queue or any(j.asking for j in self.queue):
                     return
                 job = self.queue[0]
-                if any(j.from_queue or j in job.waits_for for j in self.active):
+                if any(j.from_queue or j in job.waits_for for j in self.active) or self.colliding(job):
                     return
                 self._begin(job, True)
         finally:
@@ -12844,6 +12914,10 @@ class Transfers(QWidget):
 
     def start_now(self, job: Job) -> None:
         """„Spustiť hneď“ z fronty: predbehne ostatné, ale otázku o tom, čo sa medzitým v cieli zmenilo, neobíde."""
+        if job in self.queue and self.colliding(job):
+            self.label.setText(html.escape(self.collision_note(job)))
+            QApplication.beep()
+            return
         self._begin(job, False)
 
     def _begin(self, job: Job, in_turn: bool) -> None:
@@ -12874,6 +12948,12 @@ class Transfers(QWidget):
         self.start_next()
 
     def _launch_queued(self, job: Job, skipped: list, in_turn: bool) -> None:
+        if self.colliding(job):
+            # Počas kontroly sa na to isté miesto rozbehol iný prenos: ostáva vo fronte (odpovede má v `check`).
+            job.text = T("čaká vo fronte")
+            self._summary()
+            self.changed.emit()
+            return
         if skipped and not self._skip(job, skipped):
             self.queue.remove(job)
             self.refuse(job, T("Preskočené súbory sa nedajú z prenosu vynechať – prenos sa nespustil."))
@@ -13559,7 +13639,11 @@ def fill_job_menu(menu: QMenu, transfers: "Transfers", job: "Job") -> None:
     """Ponuka jednej úlohy (okno Prenosy aj ikona v paneli úloh): spustenie, pozastavenie, limit, log, zrušenie."""
     active = job.state in ("queued", "running", "paused")
     if job.state == "queued" and not job.asking:
-        menu.addAction(T("Spustiť hneď"), lambda: transfers.start_now(job))
+        now = menu.addAction(T("Spustiť hneď"), lambda: transfers.start_now(job))
+        if transfers.colliding(job):
+            now.setEnabled(False)
+            now.setToolTip(T("Iný prenos práve zapisuje na to isté miesto"))
+            menu.setToolTipsVisible(True)
         if job in transfers.queue:
             index = transfers.queue.index(job)
             if index > 0:
@@ -13712,17 +13796,7 @@ class InstalledVersion:
 def destinations_overlap(first: str, second: str) -> bool:
     """Ten istý priečinok, alebo jeden leží v druhom. Pri pochybnosti áno (veľkosť písmen, relatívna cesta na
     serveri): zbytočná je len ďalšia kontrola. Ako DestinationWrites.overlap na macOS."""
-    def parts(path: str):
-        if is_remote(path):
-            host, inner = split_remote(path)
-            # Bez mena používateľa: „srv:/data“ a „me@srv:/data“ sú to isté miesto (radšej kontrola navyše).
-            return host.rsplit("@", 1)[-1].lower(), inner.startswith("/"), [n.lower() for n in inner.split("/") if n not in ("", ".", "~")]
-        real = os.path.realpath(os.path.expanduser(path)).replace("\\", "/")
-        return "", True, [n.lower() for n in real.split("/") if n]
-    (host_a, absolute_a, a), (host_b, absolute_b, b) = parts(first), parts(second)
-    if host_a != host_b:
-        return False
-    return absolute_a != absolute_b or all(x == y for x, y in zip(a, b))
+    return rsc_paths.places_overlap(*(rsc_paths.place_of(p, is_remote(p)) for p in (first, second)))
 
 
 class OverwriteCheck:
@@ -31416,7 +31490,7 @@ class MainWindow(QMainWindow):
         if failure:
             self.warn(T("Disk sa nepodarilo vysunúť"), failure)
         else:
-            self.status(T("Vysunuté: %s") % plain(title))
+            self.active.show_ejected(plain(title))
 
     def _connecting(self, pane: Pane, done: bool = False) -> None:
         """Kým sa server ozve, je to vidieť v stavovom riadku (ssh môže čakať aj 15 sekúnd)."""
@@ -31786,6 +31860,7 @@ class MainWindow(QMainWindow):
         def round_(shown: dict, skipped: list, since: float, ended_only: bool) -> None:
             changed = self.transfers.ended if ended_only else self.transfers.touched
             if not changed(job.destination, since):
+                job.check = {"since": since, "shown": shown, "skipped": skipped}
                 reply(skipped, False)
                 return
             started = time.time()
@@ -31830,8 +31905,8 @@ class MainWindow(QMainWindow):
     def overwrite_answered(self, job: Job, check: "dict | None", since: float | None = None) -> None:
         """Ako na macOS: všetko už v cieli je → povie to; súbory, čo sa líšia → otázka pri každom zvlášť."""
         if check is None:
-            # Kontrola zlyhala: prenos to ohlási sám.
-            self.transfers.add(job)
+            # Kontrola zlyhala: prenos to ohlási sám. Ak má najprv čakať vo fronte, cieľ sa pred spustením skontroluje znova.
+            self.transfers.add(job, None, {"since": time.time() if since is None else since, "shown": {}, "skipped": []})
             return
         if job.mode == "copy" and check["new"] == 0 and check["other"] == 0 and not check["conflicts"]:
             self.status(T("V cieli už všetko je – nebolo čo kopírovať."))

@@ -62,6 +62,8 @@ EN = {
     "Prenos zrušený – nič sa nezmenilo.": "Transfer cancelled – nothing changed.",
     "P pozastaviť / pokračovať · N spustiť hneď · - + posunúť vo fronte · Delete zrušiť · X vymazať dokončené · Esc": "P pause / resume · N start now · - + move in the queue · Delete cancel · X clear finished · Esc",
     "Už beží iný prenos – „%s“": "Another transfer is already running – “%s”",
+    "Iný prenos práve zapisuje na to isté miesto": "Another transfer is writing to the same place",
+    "„%s“ čaká vo fronte: iný prenos práve zapisuje na to isté miesto.": "“%s” is waiting in the queue: another transfer is writing to the same place.",
     "Do fronty – počká, kým skončí to, čo beží teraz": "Queue – waits until what is running now has finished",
     "Prenos je vo fronte – spustí sa, keď skončí to, čo beží teraz (Ctrl+T).": "The transfer is queued – it starts when what is running now has finished (Ctrl+T).",
     "beží: %d": "running: %d",
@@ -5410,16 +5412,34 @@ class Commander(App):
             if how is None:
                 self.status(T("Prenos zrušený – nič sa nezmenilo."))
                 return
-            job.queued = how == "queue"
+            waits = how == "now" and self.colliding(job)
+            job.queued = how == "queue" or waits
             job.waits_for = {j.id for j in self.jobs if j.state == "running"} if job.queued else set()
             self.jobs.append(job)
-            if job.queued:
+            if waits:
+                self.notify(self.collision_note(job), markup=False)
+            elif job.queued:
                 self.notify(T("Prenos je vo fronte – spustí sa, keď skončí to, čo beží teraz (Ctrl+T)."), markup=False)
             self.pump()
 
-        self.push_screen(Choose(T("Už beží iný prenos – „%s“") % core.safe(job.title),
-                                [("queue", T("Do fronty – počká, kým skončí to, čo beží teraz")),
-                                 ("now", T("Spustiť hneď popri ňom"))]), chosen)
+        choices = [("queue", T("Do fronty – počká, kým skončí to, čo beží teraz"))]
+        busy = self.colliding(job)
+        if not busy:
+            choices.append(("now", T("Spustiť hneď popri ňom")))
+        title = T("Iný prenos práve zapisuje na to isté miesto") if busy else T("Už beží iný prenos – „%s“") % core.safe(job.title)
+        self.push_screen(Choose(title, choices), chosen)
+
+    def colliding(self, job: Job) -> bool:
+        """Zapisuje niektorý bežiaci prenos na to isté miesto? Taký prenos nejde popri ňom, naraz by si prepísali súbory."""
+        def what(j: Job) -> tuple:
+            return j.mode, j.sources, j.destination, j.arguments
+        # Zrušený prenos, ktorého proces ešte neskončil, stále zapisuje.
+        return any(j is not job and (j.state == "running" or j.process is not None)
+                   and rsc_paths.transfers_collide(what(j), what(job), is_remote) for j in self.jobs)
+
+    @staticmethod
+    def collision_note(job: Job) -> str:
+        return T("„%s“ čaká vo fronte: iný prenos práve zapisuje na to isté miesto.") % core.safe(job.title)
 
     def _launch(self, job: Job) -> None:
         job.state = "running"
@@ -5434,7 +5454,7 @@ class Commander(App):
             self._launch(job)
         running = [j for j in self.jobs if j.state == "running"]
         first = next((j for j in self.jobs if j.state == "queued" and j.queued), None)
-        if first is not None and not any(j.from_queue or j.id in first.waits_for for j in running):
+        if first is not None and not any(j.from_queue or j.id in first.waits_for for j in running) and not self.colliding(first):
             first.from_queue = True
             first.waits_for = set()
             self._launch(first)
@@ -5443,6 +5463,9 @@ class Commander(App):
     def start_now(self, job: Job) -> None:
         """Prenos z fronty sa spustí hneď popri tých, čo bežia."""
         if job.state == "queued":
+            if self.colliding(job):
+                self.notify(self.collision_note(job), severity="warning", markup=False)
+                return
             job.queued = False
             job.waits_for = set()
             self.pump()
