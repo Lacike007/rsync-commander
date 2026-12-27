@@ -1322,6 +1322,21 @@ if (modeFlag("--queue-selftest") != nil) {
     for (a, b, expected, what) in rules {
         check(DestinationWrites.collide(a, b) == expected && DestinationWrites.collide(b, a) == expected, "to isté miesto: \(what)")
     }
+    // Cieľ, ktorý ešte neexistuje, za odkazom; a disk, ktorý neodpovedá, okno nezastaví.
+    r = round()
+    try? fm.createSymbolicLink(atPath: r.dir + "/odkaz", withDestinationPath: r.dir + "/dst")
+    check(DestinationWrites.collide(o(["/y/novy"], r.dir + "/dst"), o(["/y/d"], r.dir + "/odkaz/novy/hlbsie")),
+          "to isté miesto: nový priečinok za odkazom")
+    let resolve = RealPlace.resolve
+    let answer = DispatchSemaphore(value: 0)
+    RealPlace.resolve = { if $0.hasPrefix("/nemy") { answer.wait() }; return resolve($0) }
+    let asked = Date()
+    for _ in 0..<20 { _ = DestinationWrites.collide(one, o(["/y/a"], "/nemy/disk")) }
+    let took = Date().timeIntervalSince(asked)
+    check(took < 1.5 && DestinationWrites.collide(o(["/y/a"], "/nemy/disk"), o(["/y/a"], "/nemy/disk")),
+          "to isté miesto: disk, ktorý neodpovedá, zdrží okno najviac raz (\(took) s)")
+    answer.signal()
+    RealPlace.resolve = resolve
     let many = o((0..<20_000).map { "/x/f\($0)" }, "/t"), more = o((0..<20_000).map { "/y/g\($0)" }, "/t")
     let began = Date()
     check(!DestinationWrites.collide(many, more) && Date().timeIntervalSince(began) < 3, "to isté miesto: 20 000 položiek rýchlo")

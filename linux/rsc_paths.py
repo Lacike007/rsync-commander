@@ -24,6 +24,7 @@ import os
 import stat
 import re
 import sys
+import threading
 import time
 import unicodedata
 from pathlib import Path
@@ -1351,6 +1352,30 @@ def close_job(job, leave: bool) -> None:
 
 # --- Dva prenosy a jedno miesto v cieli (okno aj rscc ui; na macOS DestinationWrites v Overwrite.swift) ---
 
+PLACE_WAIT, PLACE_KEEP = 0.4, 3.0
+_places: dict[str, dict] = {}
+
+
+def real_place(path: str) -> str:
+    """Skutočná cesta miestneho cieľa. Pýta sa vedľajšie vlákno: disk, ktorý neodpovedá, nesmie zastaviť okno. Čaká sa
+    najviac PLACE_WAIT a kým odpoveď nepríde, na tú istú cestu sa už znova nepýta; dovtedy platí posledná známa odpoveď,
+    inak cesta podľa textu. Ako RealPlace na macOS."""
+    if len(_places) > 2000:
+        for old in [p for p, e in _places.items() if e["thread"] is None or not e["thread"].is_alive()]:
+            del _places[old]
+    entry = _places.setdefault(path, {"known": None, "at": -PLACE_KEEP, "thread": None})
+    busy = entry["thread"] is not None and entry["thread"].is_alive()
+    if not busy and (entry["known"] is None or time.monotonic() - entry["at"] >= PLACE_KEEP):
+        def work() -> None:
+            with contextlib.suppress(OSError, ValueError):
+                entry["known"] = os.path.realpath(os.path.expanduser(path))
+                entry["at"] = time.monotonic()
+        entry["thread"] = threading.Thread(target=work, daemon=True)
+        entry["thread"].start()
+        entry["thread"].join(PLACE_WAIT)
+    return entry["known"] or os.path.abspath(os.path.expanduser(path))
+
+
 def place_of(path: str, remote: bool) -> tuple[str, bool, list[str]]:
     """(server, absolútna cesta, časti cesty) na porovnávanie cieľov; bez ohľadu na veľkosť písmen a tvar diakritiky."""
     def names(text: str) -> list[str]:
@@ -1359,7 +1384,7 @@ def place_of(path: str, remote: bool) -> tuple[str, bool, list[str]]:
         host, _, inner = path.partition(":")
         # Bez mena používateľa: „srv:/data“ a „me@srv:/data“ sú to isté miesto (radšej kontrola navyše).
         return host.rsplit("@", 1)[-1].lower(), inner.startswith("/"), [n for n in names(inner) if n not in (".", "~")]
-    return "", True, names(os.path.realpath(os.path.expanduser(path)).replace("\\", "/"))
+    return "", True, names(real_place(path).replace("\\", "/"))
 
 
 def places_overlap(a: tuple, b: tuple) -> bool:

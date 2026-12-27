@@ -10857,6 +10857,24 @@ try:
         check(rc.rsc_paths.transfers_collide(_a, _b, rc.is_remote) == _expected == rc.rsc_paths.transfers_collide(_b, _a, rc.is_remote),
               f"to isté miesto: {_what}")
 
+    # Cieľ, ktorý ešte neexistuje, za odkazom (Windows bez práva na odkazy vynechá); nemý disk okno nezastaví.
+    _f = _round()
+    with contextlib.suppress(OSError):
+        os.symlink(_f / "dst", _f / "odkaz")
+        check(rc.rsc_paths.transfers_collide(("copy", ["/y/novy"], str(_f / "dst"), []), ("copy", ["/y/d"], str(_f / "odkaz" / "novy" / "x"), []), rc.is_remote),
+              "to isté miesto: nový priečinok za odkazom")
+    _real, _hold = os.path.realpath, threading.Event()
+    os.path.realpath = lambda p, **k: (_hold.wait(20) and "" or _real(p, **k)) if "nemy-disk" in str(p) else _real(p, **k)
+    try:
+        _began = time.monotonic()
+        for _ in range(20):
+            rc.rsc_paths.transfers_collide(_one, ("copy", ["/y/a"], "/nemy-disk/x", []), rc.is_remote)
+        _took = time.monotonic() - _began
+    finally:
+        _hold.set()
+        os.path.realpath = _real
+    check(_took < 1.5, f"to isté miesto: disk, ktorý neodpovedá, zdrží okno najviac raz ({_took:.2f} s)")
+
     # Správa v pätičke prežije obnovenie panela; po odpojení disku sú vymenované všetky zväzky.
     window.left._eject_finished("USB, DATA", "single", ("", []))
     _text = "✓ " + rc.T("Úspešne odpojené: %s") % "USB, DATA"

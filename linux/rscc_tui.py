@@ -2375,6 +2375,7 @@ class Job:
         self.queued = False
         self.waits_for: set[int] = set()
         self.from_queue = False
+        self.working = False   # jadro prenosu beží (aj po zrušení, kým naozaj neskončí)
 
     @property
     def active(self) -> bool:
@@ -5434,7 +5435,7 @@ class Commander(App):
         def what(j: Job) -> tuple:
             return j.mode, j.sources, j.destination, j.arguments
         # Zrušený prenos, ktorého proces ešte neskončil, stále zapisuje.
-        return any(j is not job and (j.state == "running" or j.process is not None)
+        return any(j is not job and j.working
                    and rsc_paths.transfers_collide(what(j), what(job), is_remote) for j in self.jobs)
 
     @staticmethod
@@ -5443,6 +5444,7 @@ class Commander(App):
 
     def _launch(self, job: Job) -> None:
         job.state = "running"
+        job.working = True
         job.text = T("Prenos")
         self.query_one("#bar", ProgressBar).update(total=100, progress=0)
         self._transfer(job)
@@ -5451,7 +5453,10 @@ class Commander(App):
         """Spustí prenosy, ktoré nečakajú vo fronte, a prvý z fronty, keď skončilo všetko, na čo čaká;
         obnoví riadok s priebehom."""
         for job in [j for j in self.jobs if j.state == "queued" and not j.queued]:
-            self._launch(job)
+            if self.colliding(job):   # napr. práve zrušený prenos ešte dobieha
+                job.queued = True
+            else:
+                self._launch(job)
         running = [j for j in self.jobs if j.state == "running"]
         first = next((j for j in self.jobs if j.state == "queued" and j.queued), None)
         if first is not None and not any(j.from_queue or j.id in first.waits_for for j in running) and not self.colliding(first):
@@ -5565,6 +5570,7 @@ class Commander(App):
         cancelled = job.state == "cancelled"
         job.result = result
         job.process = None
+        job.working = False
         job.paused = False
         ok = bool(result.get("ok"))
         job.state = "cancelled" if cancelled else ("done" if ok else "failed")

@@ -343,6 +343,52 @@ private final class ButtonHandler: NSObject {
 }
 #endif
 
+/// Skutočná cesta miestneho cieľa (odkazy rozložené, aj keď cieľ ešte neexistuje) pre porovnávanie z hlavného vlákna. Disk,
+/// ktorý neodpovedá, okno nezastaví: čaká sa najviac 0,4 s a kým odpoveď nepríde, na tú istú cestu sa už znova nepýta.
+/// Dovtedy platí posledná známa odpoveď, inak cesta podľa textu.
+enum RealPlace {
+    private final class Entry {
+        var known: String?
+        var at = Date.distantPast
+        var asking = false
+    }
+    static var wait: TimeInterval = 0.4
+    /// Ako dlho sa odpoveď pamätá (jedno porovnanie sa pýta na tie isté ciele viackrát).
+    static var keep: TimeInterval = 3
+    static var resolve: (String) -> String = { TransferGuard.physical($0).path }
+    private static let lock = NSLock()
+    private static var entries: [String: Entry] = [:]
+
+    static func of(_ path: String) -> String {
+        let text = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.path
+        lock.lock()
+        if entries.count > 2000 { entries = entries.filter { $0.value.asking } }
+        let entry = entries[path] ?? Entry()
+        entries[path] = entry
+        if entry.asking || Date().timeIntervalSince(entry.at) < keep {
+            defer { lock.unlock() }
+            return entry.known ?? text
+        }
+        entry.asking = true
+        lock.unlock()
+        let done = DispatchSemaphore(value: 0)
+        let work = resolve
+        Thread.detachNewThread {
+            let real = work(path)
+            lock.lock()
+            entry.known = real
+            entry.at = Date()
+            entry.asking = false
+            lock.unlock()
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + wait)
+        lock.lock()
+        defer { lock.unlock() }
+        return entry.known ?? text
+    }
+}
+
 /// Ktoré prenosy písali do cieľov. Výsledok kontroly prepísania zostarne, keď do toho istého miesta (alebo nad či
 /// pod ním) medzitým zapísal iný prenos – fronta beží aj počas otázky.
 struct DestinationWrites {
@@ -384,8 +430,7 @@ struct DestinationWrites {
             return (host.lowercased(), remote.path.hasPrefix("/"),
                     remote.path.split(separator: "/").map { $0.lowercased() }.filter { $0 != "." && $0 != "~" })
         }
-        let real = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath().standardizedFileURL.path
-        return ("", true, real.split(separator: "/").map { $0.lowercased() })
+        return ("", true, RealPlace.of(path).split(separator: "/").map { $0.lowercased() })
     }
 
     /// Mohli by dva prenosy písať do toho istého súboru, keby bežali naraz? Každý si cieľ kontroluje pred štartom, takže súbor,

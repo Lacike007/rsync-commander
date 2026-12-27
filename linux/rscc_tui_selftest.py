@@ -735,6 +735,14 @@ async def main() -> int:
             check(app.jobs[-1].state == "queued" and app.jobs[-1].process is None, "to isté miesto: ani „hneď“ ho nespustí popri prvom")
             await wait_for(pilot, lambda: not any(j.active for j in app.jobs), 90)
             check(app.jobs[-1].state == "done" and (right / "q1.bin").read_text() == "druhý", "to isté miesto: potom prebehne")
+            # zrušený prenos ešte chvíľu dobieha: nový na to isté miesto počká, kým jeho jadro skončí
+            app.run_transfer("copy", [str(left / "q1.bin")], str(right), title="s3", extra=["--bw", "0.05"])
+            await pilot.pause(0.3)
+            app.cancel_job(app.jobs[-1])
+            app.run_transfer("copy", [str(left / "iny" / "q1.bin")], str(right), title="s4")
+            check(app.jobs[-2].working and app.jobs[-1].state == "queued", "to isté miesto: zrušený prenos, ktorý dobieha, ešte blokuje")
+            await wait_for(pilot, lambda: not any(j.active for j in app.jobs), 90)
+            check(app.jobs[-1].state == "done", "to isté miesto: po dobehnutí zrušeného prebehne")
             await app.run_action("transfers")
             await pilot.pause(0.6)
             check(isinstance(app.screen, rscc_tui.TransfersScreen) and app.screen.query_one(rscc_tui.DataTable).row_count >= 3,
