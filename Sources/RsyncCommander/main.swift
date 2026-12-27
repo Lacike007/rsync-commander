@@ -6912,6 +6912,48 @@ if modeFlag("--eject-selftest") != nil {
     print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
     exit(failures.isEmpty ? 0 : 1)
 }
+// --eject-pane <prípojný bod> <očakávané zväzky, oddelené čiarkou>: vysunutie cez skutočný panel aj s otázkou „Vysunúť všetky“; overí,
+// že sa disk naozaj odpojil a že pás aj pätička menujú všetky zväzky. Skutočne vysúva disk, preto len s RSC_DEV_EJECT_ALL=1.
+if let flag = modeFlag("--eject-pane") {
+    guard ProcessInfo.processInfo.environment["RSC_DEV_EJECT_ALL"] == "1", flag + 2 < CommandLine.arguments.count else {
+        FileHandle.standardError.write(Data("--eject-pane <prípojný bod> <zväzky> je len na skúšky (RSC_DEV_EJECT_ALL=1)\n".utf8))
+        exit(2)
+    }
+    let mount = CommandLine.arguments[flag + 1]
+    let wanted = CommandLine.arguments[flag + 2].split(separator: ",").map(String.init)
+    _ = NSApplication.shared
+    let pane = FilePane()
+    let stage = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+    stage.isReleasedWhenClosed = false
+    pane.frame = NSRect(x: 0, y: 0, width: 500, height: 300)
+    stage.contentView?.addSubview(pane)
+    pane.navigate(to: mount)
+    let name = (mount as NSString).lastPathComponent
+    pane.eject(volumePath: mount, name: name)
+    var asked = false, steps: [String] = []
+    let end = Date().addingTimeInterval(60)
+    while pane.bannerText == nil, Date() < end {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        if steps.last != pane.footerText { steps.append(pane.footerText) }
+        guard let sheet = stage.attachedSheet else { continue }
+        func buttons(_ view: NSView) -> [NSButton] { (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons) }
+        let all = sheet.contentView.map(buttons) ?? []
+        guard !asked, let button = all.first(where: { $0.title == L("Vysunúť všetky") }) else {
+            if asked || !all.contains(where: { $0.title == "OK" }) { continue }
+            break   // hlásenie o chybe
+        }
+        asked = true
+        button.performClick(nil)
+    }
+    let text = pane.bannerText ?? ""
+    RunLoop.main.run(until: Date().addingTimeInterval(1.5))   // obnovenie panela správu nesmie prepísať
+    let left = (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil) ?? []).map(\.path)
+    let gone = !left.contains { path in wanted.contains((path as NSString).lastPathComponent) }
+    let ok = !text.isEmpty && pane.footerText == text && wanted.allSatisfy { text.contains($0) } && gone && asked == (wanted.count > 1)
+        && !pane.path.hasPrefix(mount)
+    print(ok ? "ok" : "FAIL", "pás: \(text) | pätička: \(pane.footerText) | otázka: \(asked) | odpojené: \(gone) | priebeh: \(steps)")
+    exit(ok ? 0 : 1)
+}
 // --eject-all <prípojný bod>: skúška na skutočnom disku (ako „Vysunúť všetky“ v okne, bez otázky); vypíše výsledok a text pre používateľa.
 // Skutočne vysúva disk bez potvrdenia, preto je dovolené len s RSC_DEV_EJECT_ALL=1.
 if let flag = modeFlag("--eject-all") {

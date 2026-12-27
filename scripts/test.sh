@@ -174,6 +174,22 @@ fi
 check "čas naplánovaných prenosov (--schedule-selftest)" "$BIN" --schedule-selftest
 check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
 [[ $MAC == 1 ]] && check "vysunutie disku so všetkými zväzkami (--eject-selftest)" "$BIN" --eject-selftest
+# To isté naozaj: obraz disku s jedným a s dvoma zväzkami, vysunutý cez panel aplikácie.
+if [[ $MAC == 1 ]]; then
+    for names in "RSCE$$A" "RSCE$$B,RSCE$$C"; do
+        first="${names%%,*}"; second="${names#*,}"
+        if [[ "$names" == *,* ]]; then parts=(2 MBR ExFAT "$first" 50% ExFAT "$second" 0b); else parts=(1 MBR ExFAT "$first" 0b); fi
+        ejdisk="$(diskutil image attach --noMount ram://131072 2> /dev/null | awk 'NR==1 {print $1}')"
+        if [[ "$ejdisk" != /dev/disk* ]] || ! diskutil partitionDisk "$ejdisk" $parts > "$WORK/eject-pane.txt" 2>&1; then
+            fail "vysunutie cez panel: skúšobný disk sa nepripravil ($names)"
+        elif RSC_DEV_EJECT_ALL=1 "$BIN" --eject-pane "/Volumes/$first" "$names" > "$WORK/eject-pane.txt" 2>&1; then
+            pass "vysunutie skutočného disku cez panel ($names)"
+        else
+            fail "vysunutie skutočného disku cez panel ($names)"; tail -5 "$WORK/eject-pane.txt" | sed 's/^/        /'
+        fi
+        [[ "$ejdisk" == /dev/disk* ]] && hdiutil info | grep -q "^$ejdisk[[:space:]]" && hdiutil detach "$ejdisk" -force > /dev/null 2>&1
+    done
+fi
 [[ $MAC == 1 ]] && check "dostupnosť servera na porte SSH (--ping-selftest)" "$BIN" --ping-selftest
 check "odhad zostávajúceho času (--eta-selftest)" "$BIN" --eta-selftest
 check "tipy na začiatok a Čo je nové: tips.json, rozhodovanie (linux/tips_selftest.py)" python3 "$ROOT/linux/tips_selftest.py"

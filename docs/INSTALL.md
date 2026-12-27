@@ -237,14 +237,14 @@ switch between the AppImage, the `.deb` and the tar.gz without losing anything. 
 there is no menu entry until a tool such as AppImageLauncher or your file manager's "Integrate" adds one.
 
 **Updating:** Help → Check for Updates… tells you about a new version and opens the release page; download the new file
-and replace the old one (the app does not replace itself). From the version after 3.5.0 the file also carries update
+and replace the old one (the app does not replace itself). From version 3.5.1 the file also carries update
 information and every release has a `.zsync` file next to it, so tools such as
 [AppImageUpdate](https://github.com/AppImage/AppImageUpdate) or [AppManager](https://github.com/kem-a/AppManager) can
 find the new version and download only the parts that changed. AppImageUpdate also checks that the new file is signed with
 the same key as the one you have; other tools may trust the GitHub release alone. **Removing:** delete the file (settings can stay or be
 removed from the two folders above).
 
-Only the x86_64 build exists. From the version after 3.5.0 the image carries a GPG signature made with the key of the
+Only the x86_64 build exists. From version 3.5.1 the image carries a GPG signature made with the key of the
 apt repository (fingerprint above); the runtime does not check it when the app starts. You can also compare the SHA-256 in
 the release notes. What is inside is listed
 in `usr/share/doc/rsync-commander/THIRD-PARTY-NOTICES.txt` (`--appimage-extract` unpacks it).
