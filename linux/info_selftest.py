@@ -585,11 +585,13 @@ if GIT and POSIX:
               and rsc_info.run_bounded([sys.executable, "-c", "print('x'*5000)"], 5, cap=1000) is None, "run_bounded: limit výstupu")
         # vnuk, ktorý drží rúru: po limite sa zabije celá skupina (aj vnuk), bez čakania bez limitu
         gc = base / "grandchild"; pidfile = base / "gc.pid"
-        gc.write_text(f"#!/bin/sh\nsleep 30 &\necho $! > '{pidfile}'\nsleep 30\n"); gc.chmod(0o755)
+        gc.write_text(f"#!/bin/sh\n[ \"$1\" = zahriatie ] && exit 0\nsleep 30 &\necho $! > '{pidfile}'\nsleep 30\n"); gc.chmod(0o755)
+        subprocess.run([str(gc), "zahriatie"], timeout=60)   # macOS prvé spustenie nového súboru zdrží, limit by uplynul skôr
         t0 = time.monotonic()
         check(rsc_info.run_bounded([str(gc)], 0.5) is None and time.monotonic() - t0 < 4, "run_bounded: visiaci proces s vnukom sa po limite zabije")
         check(pidfile.exists() and pid_gone(int(pidfile.read_text())), "run_bounded: zabil sa aj vnuk")
-        gc.write_text(f"#!/bin/sh\nsleep 30 &\necho $! > '{pidfile}'\nexit 0\n")
+        gc.write_text(f"#!/bin/sh\n[ \"$1\" = zahriatie ] && exit 0\nsleep 30 &\necho $! > '{pidfile}'\nexit 0\n")
+        subprocess.run([str(gc), "zahriatie"], timeout=60)
         t0 = time.monotonic()
         check(rsc_info.run_bounded([str(gc)], 20) is None and time.monotonic() - t0 < 6, "run_bounded: vnuk drží rúru po skončení rodiča → po krátkej lehote sa vzdá")
         check(pid_gone(int(pidfile.read_text())), "run_bounded: zabil sa aj vnuk po skončení rodiča")
