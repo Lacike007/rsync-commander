@@ -1086,6 +1086,8 @@ def exact_command(arguments: list[str]) -> tuple[list[str], str | None]:
 
 def remote_arg(path: str) -> str:
     # Relatívna cesta (v domovskom priečinku) dostane „./“, aby ju príkaz nevzal ako prepínač.
+    import rsc_shred
+    path = rsc_shred.remote_path(path)
     return shlex.quote(path if path.startswith("/") else "./" + path)
 
 
@@ -4424,7 +4426,10 @@ class Commander(App):
                               f"mv -- {remote_arg(inner[0])} {remote_arg(inner[1])}"
                     command = "sh -c " + shlex.quote(command)
                 else:
-                    command = "rm -rf -- " + " ".join(remote_arg(p) for p in inner)
+                    import rsc_shred
+                    if any(rsc_shred.remote_path(p).rstrip("/") in ("", ".", "..") for p in inner):
+                        return   # domovský priečinok ani koreň sa takto nemažú
+                    command = "sh -c " + shlex.quote(rsc_shred.remote_delete_script([remote_arg(p) for p in inner]))
                 code, output = run_ssh(host, command, self.ssh_env)
                 if code != 0:
                     error = output or f"exit {code}"

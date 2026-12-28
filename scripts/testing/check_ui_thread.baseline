@@ -87,7 +87,6 @@ linux/rsync_commander.py	AIAPI.attachments	file	open	1	left: runs only after Ask
 linux/rsync_commander.py	AIAPI.attachments	file	os.path.getsize	1	left: runs only after AskAIDialog has read the same files off the window thread
 linux/rsync_commander.py	AIAPI.attachments	file	os.path.isfile	1	left: runs only after AskAIDialog has read the same files off the window thread
 linux/rsync_commander.py	AIAPI.attachments	file	os.path.islink	1	left: runs only after AskAIDialog has read the same files off the window thread
-linux/rsync_commander.py	AIAnswerDialog._save	file	.write_text	1	left: small file, path chosen in the file dialog just before
 linux/rsync_commander.py	AIAnswerDialog._save	qt-path	QFileDialog.getSaveFileName	1	left: small file, path chosen in the file dialog just before
 linux/rsync_commander.py	AptUpdate.available	file	os.path.exists	1	not reviewed
 linux/rsync_commander.py	AptUpdate.available	file	os.path.isfile	1	not reviewed
@@ -100,7 +99,6 @@ linux/rsync_commander.py	ChecksumDialog.choose_list	qt-path	QFileDialog.getOpenF
 linux/rsync_commander.py	ChecksumDialog.expand	file	os.path.isfile	1	skimmed: runs in a worker thread (guard false alarm)
 linux/rsync_commander.py	ChecksumDialog.expand	file	os.path.islink	1	skimmed: runs in a worker thread (guard false alarm)
 linux/rsync_commander.py	ChecksumDialog.expand	file	os.walk	1	skimmed: runs in a worker thread (guard false alarm)
-linux/rsync_commander.py	ChecksumDialog.save	file	open	1	left: small file, folder chosen in the file dialog just before
 linux/rsync_commander.py	ChecksumDialog.save	qt-path	QFileDialog.getSaveFileName	1	left: small file, folder chosen in the file dialog just before
 linux/rsync_commander.py	CloudAddDialog._open_auth	qt-path	QDesktopServices.openUrl	1	not reviewed
 linux/rsync_commander.py	CompareDialog.pane_paths	file	os.path.lexists	1	not reviewed
@@ -126,17 +124,13 @@ linux/rsync_commander.py	FavoriteEditDialog._choose_key	file	.is_dir	1	not revie
 linux/rsync_commander.py	FavoriteEditDialog._choose_key	qt-path	QFileDialog.getOpenFileName	1	not reviewed
 linux/rsync_commander.py	Favorites.defaults	file	os.path.isdir	1	skimmed: system disk / program detection, left
 linux/rsync_commander.py	Favorites.export_file	qt-path	QFileDialog.getSaveFileName	1	not reviewed
-linux/rsync_commander.py	Favorites.export_file.write	file	os.open	1	not reviewed
 linux/rsync_commander.py	Favorites.import_file	file	open	1	not reviewed
-linux/rsync_commander.py	Favorites.import_file	file	os.path.isdir	1	not reviewed
-linux/rsync_commander.py	Favorites.import_file	file	os.path.isfile	1	not reviewed
 linux/rsync_commander.py	Favorites.import_file	qt-path	QFileDialog.getOpenFileName	1	not reviewed
 linux/rsync_commander.py	FeaturesDialog._next_install	spawn	subprocess.Popen	1	not reviewed
 linux/rsync_commander.py	FileDiff.pair	file	os.path.isfile	1	not reviewed
 linux/rsync_commander.py	FileDiff.tools	file	os.path.isfile	1	not reviewed
 linux/rsync_commander.py	FileDiffDialog.open_in	spawn	subprocess.Popen	1	not reviewed
 linux/rsync_commander.py	FileZilla.load	file	open	1	not reviewed
-linux/rsync_commander.py	FileZilla.run	file	os.path.isfile	1	not reviewed
 linux/rsync_commander.py	InstalledVersion.launcher	file	.resolve	1	not reviewed
 linux/rsync_commander.py	InstalledVersion.on_disk	file	.resolve	1	not reviewed
 linux/rsync_commander.py	MCPSettingsTab.mcp_command	file	.is_file	2	not reviewed
@@ -194,7 +188,6 @@ linux/rsync_commander.py	Pane.navigate	file	os.path.isdir	1	safe: touch_unsafe g
 linux/rsync_commander.py	Pane.open_with_other	qt-path	QFileDialog.getOpenFileName	1	not reviewed
 linux/rsync_commander.py	Pane.select_tab	file	os.path.isdir	1	safe: touch_unsafe guard
 linux/rsync_commander.py	Pane.update_watch	file	os.path.isdir	1	safe: touch_unsafe guard
-linux/rsync_commander.py	RemoteEditor.__init__	file	shutil.rmtree	1	not reviewed
 linux/rsync_commander.py	RemoteEditor.edit	file	.mkdir	1	not reviewed
 linux/rsync_commander.py	RemoteEditor.edit.downloaded	file	os.path.lexists	1	not reviewed
 linux/rsync_commander.py	RemoteEditor.edit.downloaded	file	shutil.rmtree	1	not reviewed
