@@ -932,7 +932,14 @@ final class RsyncJob {
             try? errors[0].fileHandleForWriting.close()
             try? data.fileHandleForWriting.close()
         }
-        let errorReaders = errors.map { pipe in OrderedPipe(pipe.fileHandleForReading) { [weak self] in self?.sshErrorOutput($0) } }
+        // Celé chybové výstupy oboch strán (s rozumným stropom) rozhodujú, či sa dá časť položiek dať na miesto.
+        let collected = [SSHErrorText(), SSHErrorText()]
+        let errorReaders = errors.enumerated().map { side, pipe in
+            OrderedPipe(pipe.fileHandleForReading) { [weak self] in
+                collected[side].append($0)
+                self?.sshErrorOutput($0)
+            }
+        }
         errorReaders.forEach { $0.start() }
         do {
             try consumer.run()
@@ -942,7 +949,7 @@ final class RsyncJob {
             // Zavrieme naše konce rúr na zápis; čítače uvoľníme mimo hlavného vlákna, keby ešte dobiehal ukončený proces.
             for pipe in [data, feed] + errors + (out.map { [$0] } ?? []) { try? pipe.fileHandleForWriting.close() }
             DispatchQueue.global(qos: .utility).async { errorReaders.forEach { $0.finish() } }
-            _ = plan.complete?(false)
+            _ = plan.complete?(false, { false })
             finish(.failed(L("Prenos cez SSH sa nepodarilo spustiť: \(error.localizedDescription)")))
             return
         }
@@ -954,6 +961,9 @@ final class RsyncJob {
         let roots = plan.tarRoots
         let rules = plan.rules
         let marker = plan.marker
+        let scan = plan.scan
+        let unread = plan.unread
+        let partialCheck = plan.partial
         let archiveLog = plan.archiveLog
         let report = plan.report
         sshRunning = true
@@ -993,7 +1003,8 @@ final class RsyncJob {
             if producer == nil {
                 do {
                     try TarWriter(excludes: [], write: forward, log: archiveLog,
-                                  skip: { rules.excludes($0, isDirectory: $1) }, marker: marker).archive(roots)
+                                  skip: { rules.excludes($0, isDirectory: $1) }, marker: marker,
+                                  onUnreadable: { unread?.paths.append($0) }).archive(roots)
                 } catch {
                     archiveError = error.localizedDescription
                 }
@@ -1002,9 +1013,10 @@ final class RsyncJob {
                 while true {
                     let chunk = reader.availableData
                     if chunk.isEmpty { break }
+                    scan?.feed(chunk)   // pred zápisom: koncové nuly už tar nemusí prevziať
                     do { try forward(chunk) } catch {
                         // Zvyšok sa dočíta, inak by odosielateľ ostal visieť na plnej rúre.
-                        while !reader.availableData.isEmpty {}
+                        while case let rest = reader.availableData, !rest.isEmpty { scan?.feed(rest) }
                         break
                     }
                 }
@@ -1016,9 +1028,16 @@ final class RsyncJob {
             errorReaders.forEach { $0.finish() }
             let producerStatus = producer?.terminationStatus ?? (archiveError == nil ? 0 : 1)
             var ok = producerStatus == 0 && consumer.terminationStatus == 0
-            let completeError = complete?(ok && self?.cancelled == false)
-            if completeError != nil { ok = false }
-            let removeError = ok && self?.cancelled == false ? removal?() : nil
+            let stop: () -> Bool = { self?.cancelled != false }
+            // Hlásenia sa zbierajú na hlavnom vlákne; všetky už zaradené tam týmto dobehnú.
+            let texts = DispatchQueue.main.sync { collected.map { $0.text } }
+            var partial: String?
+            if !stop(), let first = texts[0], let second = texts[1] {
+                partial = partialCheck?(producerStatus, consumer.terminationStatus, first, second)
+            }
+            let completeError = complete?((ok || partial != nil) && !stop(), stop)
+            if completeError != nil || partial != nil { ok = false }
+            let removeError = ok && !stop() ? removal?(stop) : nil
             let status = consumer.terminationStatus != 0 ? consumer.terminationStatus : producerStatus
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -1028,6 +1047,9 @@ final class RsyncJob {
                 if self.cancelled { self.finish(.cancelled); return }
                 if let archiveError { self.sshErrorOutput(Data((archiveError + "\n").utf8)) }
                 if let completeError { self.sshErrorOutput(Data((completeError + "\n").utf8)) }
+                if let partial { self.finish(.failed(partial)); return }
+                // Obe strany prešli, zlyhalo až ukladanie: kód 0 by nič nepovedal.
+                if status == 0, let completeError { self.finish(.failed(completeError)); return }
                 guard ok else {
                     let detail = self.errorDetail.map { " – \($0)" } ?? ""
                     self.finish(.failed(L("Prenos cez SSH skončil s kódom \(status)\(detail)")))
@@ -1043,6 +1065,16 @@ final class RsyncJob {
                 self.finish(.succeeded)
             }
         }
+    }
+
+    private final class SSHErrorText {
+        private var data = Data()
+        private var overflow = false
+        func append(_ chunk: Data) {
+            if data.count + chunk.count > 4 << 20 { overflow = true } else { data += chunk }
+        }
+        /// nil = prišlo toho priveľa, nedá sa posúdiť.
+        var text: String? { overflow ? nil : String(decoding: data, as: UTF8.self) }
     }
 
     private func sshProgress(sent: Int64, total: Int64?, elapsed: Double) {
@@ -1233,6 +1265,16 @@ final class RsyncJob {
     }
     #endif
 
+    /// Príkaz pre server, ktorý po presune zmaže prázdne priečinky; nil, keď by mohol siahnuť na domovský priečinok,
+    /// koreň alebo nad ne. Server to overí ešte raz (cesta môže na ne ukazovať aj cez odkaz).
+    static func remotePrune(_ raw: String, contentsOnly: Bool) -> String? {
+        guard !SSHCopy.isUnsafeRemoteRoot(raw) else { return nil }
+        let path = SSHCopy.remotePath(raw)
+        let root = SSH.quote(path.hasPrefix("/") ? path : "./" + path)
+        return "r=$(cd -P -- \(root) 2>/dev/null && pwd -P); h=$(cd 2>/dev/null && pwd -P); [ -n \"$r\" ] && [ \"$r\" != / ] && [ \"$r\" != \"$h\" ] "
+            + "&& find \(root) -depth\(contentsOnly ? " -mindepth 1" : "") -type d -empty -delete 2>/dev/null"
+    }
+
     /// Po presune zmaže prázdne priečinky, ktoré po --remove-source-files ostali v zdroji (aj na serveri).
     private func runCleanup() {
         log("\n=== \(phase.title) ===\n")
@@ -1246,10 +1288,10 @@ final class RsyncJob {
             for dir in dirs { RsyncJob.pruneEmpty(dir, removeSelf: !contentsOnly, dropJunk: dropDSStore) }
             // Na serveri to isté jedným príkazom find; čo nie je priečinok alebo už neexistuje, find len preskočí.
             let group = DispatchGroup()
-            for remote in remotes where !remote.path.isEmpty && remote.path != "/" {
-                let root = remote.path.hasPrefix("/") ? remote.path : "./" + remote.path
+            for remote in remotes {
+                guard let command = RsyncJob.remotePrune(remote.path, contentsOnly: contentsOnly) else { continue }
                 group.enter()
-                SSH.run(host: remote.host, command: "find \(SSH.quote(root)) -depth\(contentsOnly ? " -mindepth 1" : "") -type d -empty -delete 2>/dev/null") { _, _ in
+                SSH.run(host: remote.host, command: command) { _, _ in
                     group.leave()
                 }
             }

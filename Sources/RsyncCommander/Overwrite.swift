@@ -187,7 +187,7 @@ enum OverwriteCheck {
             // GNU stat aj BSD stat; pre každý súbor jeden riadok „veľkosť čas“, pri chybe „-“.
             let loop = "for f in " + paths.map { SSH.quote($0) }.joined(separator: " ")
                 + "; do stat -c '%s %Y' -- \"$f\" 2>/dev/null || stat -f '%z %m' -- \"$f\" 2>/dev/null || echo -; done"
-            let command = remote.path.isEmpty ? loop : "cd -- \(SSH.quote(remote.path)) && \(loop)"
+            let command = remote.path.isEmpty ? loop : "cd -- \(SSH.quote(SSHCopy.remotePath(remote.path))) && \(loop)"
             SSH.run(host: remote.host, command: command) { _, output in
                 let lines = output.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
                 guard lines.count == paths.count else {

@@ -667,7 +667,7 @@ enum TransferGuard {
             let path = remote ? source : stripped(source)
             let name = remote ? RemoteLocation(path)?.lastComponent ?? (path as NSString).lastPathComponent
                               : (path as NSString).lastPathComponent
-            let key = name.precomposedStringWithCanonicalMapping.lowercased()
+            let key = SSHCopy.foldedName(name)
             if let other = seen[key], other != path { return name }
             seen[key] = path
         }

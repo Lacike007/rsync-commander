@@ -4,11 +4,14 @@
 Kontrola pred prepísaním, prenos a presun cez tar+ssh (server bez rsyncu), zrkadlenie zo servera, presun cez tento
 počítač a rovnaké názvy zdrojov. Len dočasné priečinky.
 """
+import io
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 
@@ -131,7 +134,7 @@ def removal():
     put(src + "/stary.txt", "starý")
     put(src + "/meneny.txt", "pred")
     put(src + "/sub/f.txt", "f")
-    hook = f"""case $1 in "tar -cf"*) sh -c "$*"; rc=$?
+    hook = f"""case $1 in *"tar -cf"*) sh -c "$*"; rc=$?
   echo nový > '{src}/pribudol.txt'; echo 'po zmene' > '{src}/meneny.txt'; exit $rc;; esac"""
     code, out = run("--headless", "move", base + "/ciel", "srv:" + src, "--via-ssh", ssh=fake_ssh("ssh-mv", hook))
     check("presun: súbor pridaný po prečítaní ostane na serveri", read(src + "/pribudol.txt") == "nový\n", out)
@@ -160,7 +163,7 @@ def removal():
     src, outside = base + "/server/data", base + "/mimo"
     put(src + "/sub/f.txt", "rovnaké", MTIME)
     put(outside + "/f.txt", "rovnaké", MTIME)
-    hook = f"""case $1 in "tar -cf"*) sh -c "$*"; rc=$?
+    hook = f"""case $1 in *"tar -cf"*) sh -c "$*"; rc=$?
   mv '{src}/sub' '{base}/odlozene'; ln -s '{outside}' '{src}/sub'; exit $rc;; esac"""
     code, out = run("--headless", "move", base + "/ciel", "srv:" + src, "--via-ssh", ssh=fake_ssh("ssh-link", hook))
     check("presun: podstrčený odkaz na mieste priečinka nič mimo nezmaže", os.path.exists(outside + "/f.txt") and code != 0, out)
@@ -190,7 +193,7 @@ def truncation():
         put(dst + "/data/a.txt", old)
         put(dst + "/data/b.txt", old)
         if direction == "sťahovanie":
-            ssh = fake_ssh("ssh-cut-d", 'case $1 in "tar -cf"*) sh -c "$*" | head -c 60000; exit 255;; esac')
+            ssh = fake_ssh("ssh-cut-d", 'case $1 in *"tar -cf"*) sh -c "$*" | head -c 60000; exit 255;; esac')
             # Obsah priečinka sa predtým rozbaľoval rovno do cieľa.
             code, out = run("--headless", "copy", dst + "/data", "srv:" + src, "--via-ssh", "--contents", ssh=ssh)
         else:
@@ -210,7 +213,7 @@ def truncation():
     src, dst = base + "/cancel/src/data", base + "/cancel/dst"
     put(src + "/a.txt", new)
     put(dst + "/data/a.txt", old)
-    ssh = fake_ssh("ssh-slow", 'case $1 in "tar -cf"*) sh -c "$*" | head -c 60000; exec sleep 30;; esac')
+    ssh = fake_ssh("ssh-slow", 'case $1 in *"tar -cf"*) sh -c "$*" | head -c 60000; exec sleep 30;; esac')
     env = dict(os.environ, RSC_SSH_TOOL=ssh, CFFIXED_USER_HOME=HOME)
     p = subprocess.Popen([BIN, "--headless", "copy", dst + "/data", "srv:" + src, "--via-ssh", "--contents"], env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
@@ -327,7 +330,281 @@ def duplicates():
     check("presun obsahu dvoch priečinkov nestratí ani jeden súbor", "A" in kept and "B" in kept, f"{kept}\n{out}")
 
 
-GROUPS = [overwrite, removal, truncation, rules, mirror, relay, duplicates]
+# MARK: veľký presun – mazanie po dávkach
+
+def batches():
+    shell = "/bin/dash" if os.path.exists("/bin/dash") else "sh"
+    for label, fail in (("všetky dávky", 0), ("zlyhaná dávka", 2)):
+        base = folder(f"batch-{fail}")
+        src = base + "/server/data"
+        for i in range(2500):
+            put(f"{src}/d{i % 7}/sub/f{i}", "x", MTIME)
+        hook = f"""case $1 in sh) f='{base}'/script; cat > "$f"
+  if grep -q '^f() ' "$f"; then echo >> '{base}/n'; cp "$f" '{base}'/script.$(wc -l < '{base}/n' | tr -d ' ')
+    [ $(wc -l < '{base}/n') -eq {fail} ] && {{ echo 'spojenie spadlo' >&2; exit 255; }}; fi
+  exec {shell} "$f";; esac"""
+        code, out = run("--headless", "move", base + "/ciel", "srv:" + src, "--via-ssh", ssh=fake_ssh(f"ssh-batch-{fail}", hook), timeout=300)
+        longest = 0
+        for name in os.listdir(base):
+            if name.startswith("script."):
+                block = 0
+                for line in open(base + "/" + name).read().split("\n"):
+                    block = 0 if line.startswith("( ") else block + 1
+                    longest = max(longest, block)
+        left = sum(len(f) for _, _, f in os.walk(src))
+        check(f"{label}: jeden blok skriptu má najviac 1000 položiek", 0 < longest <= 1001, f"{longest}\n{out}")
+        if fail:
+            check("zlyhaná dávka: úloha povie, že mazanie sa nedokončilo a koľko ostalo",
+                  code != 0 and "nedokončilo" in out and "spojenie spadlo" in out and 0 < left < 2500, f"{left}\n{out}")
+        else:
+            check("po dávkach sa zmazalo všetko", code == 0 and not os.path.exists(src), f"{left}\n{out}")
+
+
+# MARK: archív prišiel celý, ale tar vynechal jednotlivé položky
+
+def server_tar(name, base, entries, errors="", status=0, cut=False):
+    """Server, ktorého tar pošle zostavený archív, vypíše `errors` a skončí `status`."""
+    archive = f"{base}/{name}.tar"
+    with tarfile.open(archive, "w", format=tarfile.GNU_FORMAT) as t:
+        for entry, kind, value, mode in entries:
+            info = tarfile.TarInfo(entry)
+            info.mtime, info.mode, info.type = MTIME, mode, kind
+            data = None
+            if kind == tarfile.REGTYPE:
+                info.size, data = len(value), io.BytesIO(value.encode())
+            else:
+                info.linkname = value
+            t.addfile(info, data)
+    if cut:
+        with open(archive, "r+b") as f:
+            f.truncate(512 * 3)
+    with open(f"{base}/{name}.err", "w") as f:
+        f.write(errors)
+    return fake_ssh("ssh-" + name, f"""case $1 in *"tar -cf"*) cat '{archive}'; cat '{base}/{name}.err' >&2; exit {status};; esac""")
+
+
+def partial():
+    base = folder("part")
+    reg, sym, dirs = tarfile.REGTYPE, tarfile.SYMTYPE, tarfile.DIRTYPE
+    cases = [
+        ("doplnený nulami", [("./data", dirs, "", 0o755), ("./data/ok", reg, "nové", 0o644), ("./data/menil", reg, "\0\0\0", 0o644)],
+         "tar: ./data/menil: File shrank by 3 bytes; padding with zeros\n", 1, False, True),
+        ("menil sa počas čítania", [("./data/ok", reg, "nové", 0o644), ("./data/menil", reg, "pol", 0o644)],
+         "tar: ./data/menil: file changed as we read it\n", 1, False, True),
+        ("nečitateľná položka", [("./data/ok", reg, "nové", 0o644)],
+         "tar: ./data/nie: Cannot open: Permission denied\ntar: Exiting with failure status due to previous errors\n", 2, False, True),
+        ("odkaz sa nedá uložiť", [("./data/ok", reg, "nové", 0o644), ("./data/odkaz", sym, "a" * 2000, 0o777)], "", 0, False, True),
+        ("neurčiteľný zmenený súbor", [("./data/ok", reg, "nové", 0o644)],
+         "tar: nieco: File shrank by 3 bytes; padding with zeros\n", 1, False, False),
+        ("useknutý prúd", [("./data/ok", reg, "nové", 0o644), ("./data/menil", reg, "n" * 4000, 0o644)],
+         "tar: ./data/nie: Cannot open: Permission denied\n", 1, True, False),
+    ]
+    for n, (label, entries, errors, status, cut, delivered) in enumerate(cases):
+        here = f"{base}/{n}"
+        src, dst = here + "/server/data", here + "/ciel"
+        put(src + "/ok", "nové", MTIME)
+        put(src + "/menil", "celé", MTIME)
+        put(dst + "/data/menil", "dobré")
+        ssh = server_tar(f"part-{n}", base, entries, errors, status, cut)
+        code, out = run("--headless", "move", dst, "srv:" + src, "--via-ssh", ssh=ssh)
+        got = (read(dst + "/data/ok"), read(dst + "/data/menil"))
+        check(f"sťahovanie, {label}: " + ("celé položky sú na mieste" if delivered else "na miesto sa nedá nič"),
+              got == ("nové" if delivered else None, "dobré"), f"{got}\n{out}")
+        check(f"sťahovanie, {label}: chyba a zo servera sa nič nezmazalo",
+              code != 0 and read(src + "/ok") == "nové" and read(src + "/menil") == "celé" and not leftovers(dst)
+              and ("Prenos nie je úplný" in out) == delivered, out)
+
+    # Skutočný tar „servera“ s nečitateľným súborom.
+    src, dst = base + "/real/server/data", base + "/real/ciel"
+    put(src + "/a", "a")
+    put(src + "/zamknuty", "z")
+    os.chmod(src + "/zamknuty", 0)
+    code, out = run("--headless", "move", dst, "srv:" + src, "--via-ssh")
+    check("sťahovanie so skutočným tar: čiastočný prenos sa ohlási a zdroj ostane",
+          code != 0 and os.path.exists(dst + "/data") and read(src + "/a") == "a" and os.path.exists(src + "/zamknuty"), out)
+    os.chmod(src + "/zamknuty", 0o644)
+
+    # Nahrávanie s nečitateľným miestnym súborom a priečinkom.
+    src, dst = base + "/up/data", base + "/up/server"
+    put(src + "/a", "a")
+    put(src + "/zamknuty", "z")
+    put(src + "/zz/f", "f")
+    put(src + "/zavrety/g", "g")
+    put(dst + "/data/zamknuty", "dobré")
+    os.chmod(src + "/zamknuty", 0)
+    os.chmod(src + "/zavrety", 0)
+    code, out = run("--headless", "move", "srv:" + dst, src, "--via-ssh")
+    os.chmod(src + "/zamknuty", 0o644)
+    os.chmod(src + "/zavrety", 0o755)
+    check("nahrávanie s nečitateľnou položkou: ostatné sú na serveri, cieľ neprepísaný",
+          read(dst + "/data/a") == "a" and read(dst + "/data/zz/f") == "f" and read(dst + "/data/zamknuty") == "dobré", out)
+    check("nahrávanie s nečitateľnou položkou: chyba ju menuje a nič sa nezmaže",
+          code != 0 and "zamknuty" in out and read(src + "/a") == "a" and read(src + "/zz/f") == "f" and not leftovers(dst), out)
+
+    # tar na serveri nevie vytvoriť jednu položku / nevie zapísať.
+    for label, message, delivered in (("nevie vytvoriť odkaz", "x: Can't create 'x': Operation not permitted", True),
+                                      ("zlyhaný zápis", "tar: x: Write failed", False)):
+        here = folder("up-" + str(int(delivered)))
+        put(here + "/bin/tar", f"#!/bin/sh\n/usr/bin/tar \"$@\"\necho \"{message}\" >&2\nexit 1\n")
+        os.chmod(here + "/bin/tar", 0o755)
+        put(here + "/data/a", "nové")
+        put(here + "/server/data/a", "staré")
+        ssh = fake_ssh("ssh-servertar-" + str(int(delivered)), f"PATH='{here}/bin':$PATH; export PATH")
+        code, out = run("--headless", "move", f"srv:{here}/server", here + "/data", "--via-ssh", ssh=ssh)
+        check(f"nahrávanie, server {label}: " + ("rozbalené sa dá na miesto" if delivered else "na miesto sa nedá nič"),
+              read(here + "/server/data/a") == ("nové" if delivered else "staré") and code != 0
+              and read(here + "/data/a") == "nové" and not leftovers(here + "/server"), out)
+
+
+# MARK: nepriateľský archív zo servera
+
+def hostile():
+    base = folder("evil")
+    reg, sym, hard, dirs = tarfile.REGTYPE, tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.DIRTYPE
+    out_dir = base + "/mimo"
+    put(out_dir + "/poklad", "poklad")
+    os.chmod(out_dir + "/poklad", 0o600)
+    attacks = [
+        ("pevný odkaz von a zápis cez neho", [("./data/h", hard, out_dir + "/poklad", 0o644), ("./data/h", reg, "PWN", 0o644)]),
+        ("relatívny pevný odkaz von", [("./data/h", hard, "../../mimo/poklad", 0o644), ("./data/h", reg, "PWN", 0o644)]),
+        ("odkaz a súbor cez neho", [("./data/l", sym, out_dir, 0o777), ("./data/l/poklad", reg, "PWN", 0o644)]),
+        ("relatívny odkaz a súbor cez neho", [("./data/l", sym, "../../../mimo", 0o777), ("./data/l/poklad", reg, "PWN", 0o644)]),
+        ("bodkobodky", [("./data/../../../mimo/poklad", reg, "PWN", 0o644), ("../mimo/nove", reg, "PWN", 0o644)]),
+        ("absolútne meno", [(out_dir + "/poklad", reg, "PWN", 0o644), (out_dir + "/nove", reg, "PWN", 0o644)]),
+        ("zariadenia", [("./data/dev", tarfile.CHRTYPE, "", 0o666), ("./data/blk", tarfile.BLKTYPE, "", 0o666),
+                        ("./data/fifo", tarfile.FIFOTYPE, "", 0o666)]),
+        ("setuid a sticky", [("./data", dirs, "", 0o7777), ("./data/s", reg, "x", 0o6755), ("./data/d", dirs, "", 0o7555),
+                             ("./data/d/f", reg, "x", 0o644)]),
+    ]
+    for n, (label, entries) in enumerate(attacks):
+        dst = f"{base}/{n}/ciel"
+        os.makedirs(dst)
+        ssh = server_tar(f"evil-{n}", base, [("./data/ok", reg, "ok", 0o644)] + entries)
+        code, out = run("--headless", "copy", dst, "srv:/x/data", "--via-ssh", ssh=ssh)
+        safe = (read(out_dir + "/poklad") == "poklad" and os.listdir(out_dir) == ["poklad"]
+                and os.stat(out_dir + "/poklad").st_nlink == 1 and stat.S_IMODE(os.stat(out_dir + "/poklad").st_mode) == 0o600)
+        bad = []
+        for d, names, files in os.walk(dst):
+            for name in names + files:
+                m = os.lstat(os.path.join(d, name)).st_mode
+                if stat.S_ISCHR(m) or stat.S_ISBLK(m) or m & (stat.S_ISUID | stat.S_ISVTX) or (stat.S_ISREG(m) and m & stat.S_ISGID):
+                    bad.append(f"{name} {oct(m)}")
+        check(f"nepriateľský archív, {label}: nič mimo cieľa ani nebezpečné práva", safe and not bad and not leftovers(dst),
+              f"{bad}\n{out}")
+
+
+# MARK: práva priečinkov
+
+def modes():
+    base = folder("modes")
+    dirs, reg = tarfile.DIRTYPE, tarfile.REGTYPE
+    dst, outside = base + "/ciel", base + "/mimo"
+    put(dst + "/data/uz/x", "x")
+    put(outside + "/f")
+    os.chmod(outside, 0o700)
+    os.chmod(dst + "/data/uz", 0o755)
+    os.symlink(outside, dst + "/data/secret")
+    ssh = server_tar("modes", base, [("./data", dirs, "", 0o755), ("./data/uz", dirs, "", 0o500), ("./data/uz/nove", dirs, "", 0o500),
+                                     ("./data/uz/nove/f", reg, "f", 0o644), ("./data/secret", dirs, "", 0o500)])
+    code, out = run("--headless", "copy", dst, "srv:/x/data", "--via-ssh", "--excludes", "secret", ssh=ssh)
+    mode = lambda p: stat.S_IMODE(os.stat(p).st_mode)
+    check("nový priečinok v zlúčenom dostane práva zo servera", code == 0 and mode(dst + "/data/uz/nove") == 0o500,
+          f"{oct(mode(dst + '/data/uz/nove'))}\n{out}")
+    check("existujúcemu priečinku sa práva nemenia", mode(dst + "/data/uz") == 0o755, out)
+    check("vynechaná položka nezmení práva cez odkaz v cieli", mode(outside) == 0o700, f"{oct(mode(outside))}\n{out}")
+
+
+# MARK: „~//“ ostáva v domovskom priečinku
+
+def tilde():
+    base = folder("tilde")
+    home = base + "/home"
+    absolute = base + "/abs/data"
+    inside = home + absolute
+    put(absolute + "/f", "mimo domova")
+    put(inside + "/f", "doma")
+    ssh = fake_ssh("ssh-home", f"HOME='{home}'; export HOME; cd \"$HOME\"")
+    code, out = run("--headless", "move", base + "/ciel", "srv:~/" + absolute, "--via-ssh", ssh=ssh)
+    check("~//cesta: presunie a zmaže v domovskom priečinku, nie absolútnu cestu",
+          code == 0 and read(base + "/ciel/data/f") == "doma" and read(absolute + "/f") == "mimo domova"
+          and not os.path.exists(inside), out)
+    put(home + "/nechaj", "x")
+    for source in ("srv:~", "srv:~/", "srv:~///", "srv:~/./", "srv:~/../home"):
+        code, out = run("--headless", "move", base + "/ciel2", source, "--via-ssh", ssh=ssh)
+        check(f"presun {source} sa odmietne", code != 0 and read(home + "/nechaj") == "x", out)
+
+
+# MARK: mená, ktoré disk považuje za jedno
+
+def folding():
+    base = folder("fold")
+    put(base + "/a/σ.txt", "AAAA", MTIME)
+    put(base + "/b/ς.txt", "BBBB", MTIME)
+    code, out = run("--headless", "move", base + "/ciel", f"srv:{base}/a", f"srv:{base}/b", "--via-ssh", "--contents")
+    kept = [read(base + "/a/σ.txt"), read(base + "/b/ς.txt"), read(base + "/ciel/σ.txt"), read(base + "/ciel/ς.txt")]
+    check("σ a ς: presun nestratí ani jeden obsah", "AAAA" in kept and "BBBB" in kept, f"{kept}\n{out}")
+    put(base + "/c/ς", "C")
+    put(base + "/d/σ", "D")
+    code, out = run("--headless", "copy", base + "/ciel2", base + "/c/ς", base + "/d/σ")
+    check("σ a ς sú pre kontrolu zdrojov jeden názov", code != 0 and not os.path.exists(base + "/ciel2/σ"), out)
+
+
+# MARK: hlásenia
+
+def messages():
+    base = folder("msg")
+    put(base + "/server/data/x", "x")
+    os.makedirs(base + "/ciel/data/x")
+    code, out = run("--headless", "copy", base + "/ciel", f"srv:{base}/server/data", "--via-ssh")
+    check("sťahovanie: chyba ukladania nehovorí o kóde 0", code != 0 and "rovnakým názvom" in out and "kódom 0" not in out, out)
+    put(base + "/up/data/x", "x")
+    os.makedirs(base + "/server2/data/x")
+    code, out = run("--headless", "copy", f"srv:{base}/server2", base + "/up/data", "--via-ssh")
+    check("nahrávanie: hlásenie o rovnakom názve bez zatúlanej zátvorky", code != 0 and "názvom: x" in out and "názvom: )" not in out, out)
+
+
+# MARK: zrušenie počas mazania
+
+def cancel_removal():
+    base = folder("stop")
+    src = base + "/server/data"
+    for i in range(2500):
+        put(f"{src}/f{i}", "x", MTIME)
+    hook = f"""case $1 in sh) f='{base}'/script; cat > "$f"
+  if grep -q '^f() ' "$f"; then echo >> '{base}/n'; kill -TERM $PPID; sleep 1; fi
+  exec sh "$f";; esac"""
+    code, out = run("--headless", "move", base + "/ciel", "srv:" + src, "--via-ssh", ssh=fake_ssh("ssh-stop", hook), timeout=300)
+    left = len(os.listdir(src)) if os.path.isdir(src) else 0
+    with open(base + "/n") as f:
+        calls = len(f.readlines())
+    check("zrušenie počas mazania: ďalšia dávka sa už nepošle", calls == 1 and left >= 1400 and code != 0
+          and len(os.listdir(base + "/ciel/data")) == 2500, f"{calls} {left}\n{out}")
+
+
+# MARK: cieľ na FAT (časy po 2 s)
+
+def fat():
+    if sys.platform != "darwin":
+        return
+    base = folder("fat")
+    image, point = base + "/fat.dmg", base + "/disk"
+    os.makedirs(point)
+    made = subprocess.run(["hdiutil", "create", "-size", "20m", "-fs", "MS-DOS", "-volname", "RSCFAT", image], capture_output=True)
+    if made.returncode or subprocess.run(["hdiutil", "attach", "-nobrowse", "-mountpoint", point, image], capture_output=True).returncode:
+        print("      (obraz FAT sa nedá vytvoriť – preskočené)")
+        return
+    try:
+        src = base + "/server/data"
+        for i in range(6):
+            put(f"{src}/f{i}", "x" * i, MTIME + i)
+        code, out = run("--headless", "move", point, "srv:" + src, "--via-ssh")
+        check("presun na FAT: zmaže sa všetko, hoci disk časy zaokrúhli", code == 0 and not os.path.exists(src), out)
+    finally:
+        subprocess.run(["hdiutil", "detach", "-force", point], capture_output=True)
+
+
+GROUPS = [overwrite, removal, truncation, rules, mirror, relay, duplicates, batches, partial, hostile, modes, folding,
+          messages, cancel_removal, fat, tilde]
 try:
     for group in GROUPS:
         if len(sys.argv) > 2 and group.__name__ not in sys.argv[2:]:

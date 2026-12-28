@@ -24,16 +24,22 @@ enum SSHCopy {
         var marker: String?
         /// Pri nahrávaní: čo server pre pravidlá o existujúcich súboroch nechal tak.
         var report: KeptReport?
+        /// Pri nahrávaní: miestne položky, ktoré sa nedali prečítať.
+        var unread: UnreadList?
         var consumer: Command
         /// Celková veľkosť pri nahrávaní (z lokálneho disku); pri sťahovaní nie je známa.
         var total: Int64?
         var display: String
-        /// Zmazanie zdroja po presune.
-        var removal: (() -> String?)?
+        /// Zmazanie zdroja po presune; parameter hovorí, či používateľ medzitým zrušil úlohu.
+        var removal: ((@escaping () -> Bool) -> String?)?
         /// Pred spustením (napr. dočasný priečinok pre sťahovanie); vráti chybu alebo nil.
         var prepare: (() -> String?)?
         /// Po skončení tar-u (true = prešiel); vráti chybu alebo nil. Volá sa vždy, aj po chybe a zrušení.
-        var complete: ((Bool) -> String?)?
+        var complete: ((Bool, @escaping () -> Bool) -> String?)?
+        /// Pri sťahovaní: sleduje, či archív prišiel celý.
+        var scan: TarScan?
+        /// Po skončení oboch strán: správa, keď sa dá (alebo dalo) na miesto dať len časť položiek; nil = nie.
+        var partial: ((_ producer: Int32, _ consumer: Int32, _ producerErrors: String, _ consumerErrors: String) -> String?)?
         /// Čo `TarWriter` skutočne zapísal do archívu (pre mazanie zdroja po presune).
         var archiveLog: ArchiveLog?
     }
@@ -41,9 +47,13 @@ enum SSHCopy {
     static func q(_ text: String) -> String { SSH.quote(text) }
 
     /// Cesta na serveri pre shell: prázdna = domovský priečinok, „~/x“ = „x“ (ssh začína v domovskom priečinku).
+    /// „~//etc“ je tiež v domovskom priečinku, preto sa zahodia všetky lomky – nesmie z toho byť „/etc“.
     static func remotePath(_ path: String) -> String {
         if path.isEmpty || path == "~" { return "." }
-        if path.hasPrefix("~/") { return String(path.dropFirst(2)).isEmpty ? "." : String(path.dropFirst(2)) }
+        if path.hasPrefix("~/") {
+            let rest = path.dropFirst(2).drop { $0 == "/" }
+            return rest.isEmpty ? "." : String(rest)
+        }
         return path
     }
 
@@ -109,14 +119,20 @@ enum SSHCopy {
             let archiveLog = ArchiveLog()
             let report = KeptReport()
             let dropJunk = options.excludeDSStore
+            let unread = UnreadList()
             return .success(Plan(
-                producer: nil, tarRoots: roots, rules: rules, marker: marker, report: report,
+                producer: nil, tarRoots: roots, rules: rules, marker: marker, report: report, unread: unread,
                 consumer: consumer, total: localSize(roots.map { $0.path }),
                 display: "(archív tar: " + roots.map { q($0.name) }.joined(separator: " ") + ") | ssh \(destination.host) "
                     + q("tar -x → " + remotePath(destination.path)),
                 removal: options.mode == .move
                     ? { removeLocal(sources, contentsOnly: contentsOnly, log: archiveLog, dropJunk: dropJunk,
-                                    notDelivered: report.paths) } : nil,
+                                    notDelivered: report.paths, stop: $0) } : nil,
+                partial: { _, consumer, _, errors in
+                    // 76 = server dal na miesto všetko, čo vedel rozbaliť.
+                    guard consumer == 76 || (consumer == 0 && !unread.paths.isEmpty) else { return nil }
+                    return partialMessage(unread.paths.map { ($0 as NSString).lastPathComponent } + problemLines(errors))
+                },
                 archiveLog: archiveLog))
         }
 
@@ -141,7 +157,8 @@ enum SSHCopy {
                     names.append((path as NSString).lastPathComponent)
                 }
             }
-            let producer = ssh(host, "tar -cf - " + parts.joined(separator: " "))
+            // Hlásenia servera sa vyhodnocujú, preto po anglicky.
+            let producer = ssh(host, "LC_MESSAGES=C tar -cf - " + parts.joined(separator: " "))
             let destination = RsyncCommand.normalizedDestination(options.destination)
             // Tar rozbalí do skrytého priečinka v cieli; do cieľa sa presunú až po úspechu (pozri `Staging`).
             let staging = Staging(destination: destination, names: options.contentsOnly ? nil : names, rules: rules)
@@ -153,16 +170,46 @@ enum SSHCopy {
             let paths = remoteSources.map { remotePath($0.path) }
             let contentsOnly = options.contentsOnly
             let dropJunk = options.excludeDSStore
+            let scan = TarScan()
             return .success(Plan(
                 producer: producer, rules: rules, consumer: consumer, total: nil,
                 display: "ssh \(host) " + q(producer.arguments.last ?? "") + " | tar "
                     + consumer.arguments.map(q).joined(separator: " "),
                 removal: options.mode == .move
-                    ? { removeRemote(host: host, paths, contentsOnly: contentsOnly, delivered: staging.log.items, dropJunk: dropJunk) } : nil,
+                    ? { removeRemote(host: host, paths, contentsOnly: contentsOnly, delivered: staging.log.items,
+                                     destination: destination, sent: scan.times, dropJunk: dropJunk, stop: $0) } : nil,
                 prepare: { staging.create() },
-                complete: { staging.finish($0) }))
+                complete: { staging.finish($0, stop: $1) },
+                scan: scan,
+                partial: { producer, consumer, producerErrors, consumerErrors in
+                    // tar na serveri končí 1 alebo 2, keď vynechal jednotlivé položky; ssh pri spadnutom spojení 255.
+                    guard scan.complete, producer != 0 || consumer != 0, (0...2).contains(producer),
+                          consumer == 0 || onlyCreationErrors(consumerErrors),
+                          staging.discardChanged(producerErrors) else { return nil }
+                    return partialMessage(problemLines(producerErrors + "\n" + consumerErrors))
+                }))
         }
         return .failure(.unsupported)
+    }
+
+    /// Hlásenia tar-u o položkách, ktoré nevedel vytvoriť – tie potom v dočasnom priečinku jednoducho nie sú.
+    /// Iná chyba (plný disk, zlyhaný zápis) mohla nechať súbor neúplný, vtedy sa na miesto nedáva nič.
+    private static let creationErrors = "Can't create |Cannot create symlink to |Cannot create symbolic link|Cannot hard link to "
+        + "|Error exit delayed from previous errors|Exiting with failure status due to previous errors"
+
+    private static func onlyCreationErrors(_ errors: String) -> Bool {
+        errors.split(separator: "\n").allSatisfy { $0.range(of: creationErrors, options: .regularExpression) != nil }
+    }
+
+    private static func problemLines(_ errors: String) -> [String] {
+        errors.split(separator: "\n").map(String.init).filter {
+            !$0.contains("Error exit delayed") && !$0.contains("Exiting with failure status")
+        }
+    }
+
+    private static func partialMessage(_ items: [String]) -> String {
+        let sample = items.prefix(3).joined(separator: "; ")
+        return L("Prenos nie je úplný: \(sample). Čo prišlo celé, je na mieste; zo zdroja sa nič nezmazalo.")
     }
 
     /// Skript pre server pri nahrávaní: rozbalí do skrytého priečinka v cieli, overí, že prišiel celý archív,
@@ -171,7 +218,7 @@ enum SSHCopy {
         // Priečinok a súbor s rovnakým názvom: pri „preskočiť existujúce“ ostane cieľ tak, inak je to chyba.
         let clash = rules.skipExisting
             ? "printf '\\0K%s\\0' \"$r\""
-            : "printf '%s%s\\n' \(q(L("Priečinok a súbor s rovnakým názvom: \(""))"))) \"$n\" >&2; return 1"
+            : "printf '%s%s\\n' \(q(L("Priečinok a súbor s rovnakým názvom: \("")"))) \"$n\" >&2; return 1"
         var keep = "false"
         if rules.skipExisting {
             keep = "true"
@@ -182,7 +229,7 @@ enum SSHCopy {
             "mkdir -p -- \(q(destination)) && cd -- \(q(destination)) || exit 1",
             "t=./.rsc-upload-\(id)",
             "mkdir -- \"$t\" && chmod 700 \"$t\" || exit 1",
-            "trap 'chmod -R u+rwx \"$t\" 2>/dev/null; rm -rf -- \"$t\"' EXIT",
+            "trap 'chmod -R u+rwx \"$t\" 2>/dev/null; rm -rf -- \"$t\" \"$t.err\"' EXIT",
             "trap 'exit 1' HUP INT TERM PIPE",
         ]
         if rules.onlyOlder {
@@ -190,8 +237,11 @@ enum SSHCopy {
             lines.append("[ -n \"$(mt \"$t\")\" ] || exit 1")
         }
         lines += [
-            "tar -xf - -C \"$t\" || exit 1",
-            "[ -f \"$t/\(marker)\" ] || exit 75",
+            "LC_MESSAGES=C tar -xf - -C \"$t\" 2>\"$t.err\"; x=$?",
+            "cat \"$t.err\" >&2",
+            "[ -f \"$t/\(marker)\" ] || { [ \"$x\" = 0 ] && exit 75; exit 1; }",
+            // Len položky, ktoré sa nedali vytvoriť: ostatné sa dajú na miesto a skript skončí 76.
+            "if [ \"$x\" != 0 ] && grep -Ev \(q(creationErrors)) \"$t.err\" >/dev/null; then exit 1; fi",
             "rm -f -- \"$t/\(marker)\"",
             "m() {",
             "for s in \"$1\"/* \"$1\"/.[!.]* \"$1\"/..?*; do",
@@ -209,7 +259,8 @@ enum SSHCopy {
             "fi",
             "done",
             "}",
-            "m \"$t\" . ''",
+            "m \"$t\" . '' || exit 1",
+            "[ \"$x\" = 0 ] || exit 76",
         ]
         return lines.joined(separator: "\n")
     }
@@ -226,7 +277,7 @@ enum SSHCopy {
     /// Priečinok sa zmaže len vtedy, keď je po tom prázdny. Vráti chybu (aj keď niečo ostalo) alebo nil.
     /// `notDelivered` sú názvy v archíve, ktoré server pre pravidlá o existujúcich súboroch nezapísal.
     static func removeLocal(_ paths: [String], contentsOnly: Bool, log: ArchiveLog, dropJunk: Bool,
-                            notDelivered: Set<String> = []) -> String? {
+                            notDelivered: Set<String> = [], stop: () -> Bool = { false }) -> String? {
         let fm = FileManager.default
         var kept: [String] = []
         // Každý nadradený priečinok ponechanej položky: „ostal v ňom súbor?“ je potom jedno hľadanie v množine.
@@ -257,6 +308,7 @@ enum SSHCopy {
             return false
         }
         for e in log.entries {
+            if stop() { return nil }
             if e.kind != .directory, leftOut(e.name) || seen[foldedName(e.name), default: 0] > 1 { keep(e.path); continue }
             let attrs = try? fm.attributesOfItem(atPath: e.path)
             guard let attrs else { continue }   // zmizlo samo
@@ -293,7 +345,10 @@ enum SSHCopy {
         return keptMessage(kept) + (errors.first.map { " " + $0 } ?? "")
     }
 
-    static func foldedName(_ name: String) -> String { name.precomposedStringWithCanonicalMapping.lowercased() }
+    /// Meno, ako ho porovnáva disk bez ohľadu na veľkosť písmen (aj σ/ς je tam jedno meno) a zloženie znakov.
+    static func foldedName(_ name: String) -> String {
+        name.folding(options: .caseInsensitive, locale: nil).precomposedStringWithCanonicalMapping
+    }
 
     private static func keptMessage(_ kept: [String]) -> String {
         let sample = kept.prefix(3).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
@@ -323,7 +378,8 @@ enum SSHCopy {
     /// Presun zo servera: zmaže len to, čo sa naozaj dostalo do cieľa (`delivered`) a má na serveri stále rovnakú
     /// veľkosť a čas, potom prázdne priečinky. Odkazy sa nenasledujú. Vráti chybu (aj keď niečo ostalo) alebo nil.
     private static func removeRemote(host: String, _ paths: [String], contentsOnly: Bool,
-                                     delivered: [String: Staging.Delivered], dropJunk: Bool) -> String? {
+                                     delivered: [String: Staging.Delivered], destination: String,
+                                     sent: [String: Int64], dropJunk: Bool, stop: () -> Bool) -> String? {
         let refused = q(L("Zdroj je domovský priečinok alebo koreň servera – nezmazané."))
         let bases = paths.map { path -> (base: String, start: String) in
             if contentsOnly { return (path, ".") }
@@ -363,9 +419,33 @@ enum SSHCopy {
         var seen: [String: Int] = [:]
         for e in entries where e.kind != "d" { seen[foldedName(relative(e.path)), default: 0] += 1 }
 
+        // Dve položky, ktoré v cieli ukazujú na ten istý súbor, splynuli (disk porovnáva mená po svojom).
+        func identity(_ name: String) -> String? {
+            let path = (destination as NSString).appendingPathComponent(name)
+            guard let a = try? FileManager.default.attributesOfItem(atPath: path),
+                  let file = (a[.systemFileNumber] as? NSNumber)?.uint64Value else { return nil }
+            // Viac pevných odkazov = naozaj rôzne mená; prázdne súbory majú na FAT spoločné číslo.
+            if ((a[.referenceCount] as? NSNumber)?.intValue ?? 1) > 1 || (a[.size] as? NSNumber)?.int64Value == 0 { return "" }
+            return "\((a[.systemNumber] as? NSNumber)?.uint64Value ?? 0):\(file)"
+        }
+        var identities: [String: String] = [:]
+        var sameItem: [String: Int] = [:]
+        for e in entries where e.kind != "d" {
+            let name = relative(e.path)
+            guard delivered[name] != nil, let id = identity(name) else { continue }
+            identities[name] = id
+            if !id.isEmpty { sameItem[id, default: 0] += 1 }
+        }
+        func alone(_ name: String) -> Bool {
+            guard seen[foldedName(name)] == 1, let id = identities[name] else { return false }
+            return id.isEmpty || sameItem[id] == 1
+        }
+        // FAT/exFAT zaokrúhľuje časy na 2 s: tam platí presný čas, ktorý prišiel v archíve.
+        let fat = DiskBackup.isFAT(destination)
+
         // 2. Zmazanie: len položky, ktoré sú overene v cieli. Server si veľkosť a čas skontroluje ešte raz.
         var kept: [String] = []
-        var calls = [[String]](repeating: [], count: paths.count)
+        var calls = [[(line: String, path: String)]](repeating: [], count: paths.count)
         var folders = [[String]](repeating: [], count: paths.count)
         for e in entries {
             let name = relative(e.path)
@@ -377,15 +457,16 @@ enum SSHCopy {
             switch (e.kind, d.kind) {
             case ("d", .directory):
                 folders[e.index].append(e.path)
-            case ("f", .file) where seen[foldedName(name)] == 1 && e.meta == "\(d.size) \(d.mtime)":
-                calls[e.index].append("f \(q(e.path)) \(q(e.meta))")
-            case ("l", .link) where seen[foldedName(name)] == 1:
-                calls[e.index].append("l \(q(e.path)) \(q(d.link))")
+            case ("f", .file) where alone(name) && (e.meta == "\(d.size) \(d.mtime)"
+                || fat && e.meta == "\(d.size) \(sent[name.precomposedStringWithCanonicalMapping] ?? d.mtime)"):
+                calls[e.index].append(("f \(q(e.path)) \(q(e.meta))", e.path))
+            case ("l", .link) where alone(name):
+                calls[e.index].append(("l \(q(e.path)) \(q(d.link))", e.path))
             default:
                 if !junk { kept.append(e.path) }
             }
         }
-        var script = [
+        let functions = [
             // Žiadny z nadradených priečinkov nesmie byť (medzičasom podstrčený) odkaz.
             "par() { p=$1; while :; do case $p in */*) p=${p%/*};; *) return 0;; esac; if [ -L \"$p\" ]; then return 1; fi; done; }",
             "no() { printf '\\0K\\0%s' \"$1\"; }",
@@ -394,19 +475,38 @@ enum SSHCopy {
             "junk() { \(dropJunk ? "if [ -f \"$1/.DS_Store\" ] && [ ! -L \"$1/.DS_Store\" ]; then rm -f -- \"$1/.DS_Store\"; fi" : ":"); }",
             "d() { par \"$1\" && [ ! -L \"$1\" ] && { junk \"$1\"; rmdir -- \"$1\" 2>/dev/null; } || no \"$1\"; }",
         ]
+        // Po dávkach: jeden zátvorkový blok s desaťtisícmi riadkov shell (dash) zhodí.
+        let limit = 1000
+        var batches: [(script: [String], paths: [String])] = []
+        var count = limit
         for index in paths.indices {
-            script.append("( \(enter(index))")
-            script += calls[index]
-            // Najhlbšie priečinky prvé.
-            script += folders[index].sorted { $0.utf8.count > $1.utf8.count }.map { "d \(q($0))" }
-            if contentsOnly { script.append("junk .") }
-            script.append(") || exit 1")
+            // Najprv súbory, potom priečinky od najhlbších.
+            var lines = calls[index] + folders[index].sorted { $0.utf8.count > $1.utf8.count }.map { ("d \(q($0))", $0) }
+            if contentsOnly { lines.append(("junk .", "")) }
+            var start = 0
+            while start < lines.count {
+                if count >= limit { batches.append((functions, [])); count = 0 }
+                let part = lines[start..<min(lines.count, start + limit - count)]
+                batches[batches.count - 1].script.append("( \(enter(index))")
+                batches[batches.count - 1].script += part.map { $0.line }
+                batches[batches.count - 1].script.append(") || exit 1")
+                batches[batches.count - 1].paths += part.map { $0.path }.filter { !$0.isEmpty }
+                count += part.count
+                start += part.count
+            }
         }
-        script.append("printf '\\0E'")
-        let removed = runScript(host, script.joined(separator: "\n") + "\n")
-        let answer = removed.out.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
-        guard removed.status == 0, answer.last == "E" else { return failure(removed) }
-        for (n, field) in answer.enumerated() where field == "K" && n + 1 < answer.count { kept.append(answer[n + 1]) }
+        for (number, batch) in batches.enumerated() {
+            if stop() { return nil }
+            let removed = runScript(host, (batch.script + ["printf '\\0E'"]).joined(separator: "\n") + "\n")
+            let answer = removed.out.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+            guard removed.status == 0, answer.last == "E" else {
+                let left = kept + batches[number...].flatMap { $0.paths }
+                let sample = left.prefix(3).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
+                let reason = failure(removed)
+                return L("Mazanie zdroja na serveri sa nedokončilo (\(reason)) – nezmazaných alebo neoverených ostalo \(left.count) položiek (napr. \(sample)).")
+            }
+            for (n, field) in answer.enumerated() where field == "K" && n + 1 < answer.count { kept.append(answer[n + 1]) }
+        }
         return kept.isEmpty ? nil : keptMessage(kept)
     }
 }
@@ -478,6 +578,107 @@ final class KeptReport {
     }
 }
 
+/// Miestne položky, ktoré sa pri nahrávaní nedali prečítať.
+final class UnreadList {
+    var paths: [String] = []
+}
+
+/// Sleduje preposielaný archív: či za poslednou celou položkou prišiel koncový blok, a časy súborov z hlavičiek.
+final class TarScan {
+    private(set) var complete = false
+    /// Meno od koreňa prenosu → čas zmeny v celých sekundách.
+    private(set) var times: [String: Int64] = [:]
+    private var broken = false
+    private var buffer: [UInt8] = []
+    private var wanted = 512
+    private var skip: Int64 = 0
+    /// Druh rozšírenej hlavičky, ktorej telo sa práve zbiera (pax „x“ alebo dlhé meno GNU „L“).
+    private var extended: UInt8 = 0
+    private var bodySize = 0
+    private var name: String?
+    private var size: Int64?
+    private var time: Int64?
+
+    func feed(_ chunk: Data) {
+        var i = chunk.startIndex
+        while i < chunk.endIndex, !complete, !broken {
+            if skip > 0 {
+                let n = Int(min(skip, Int64(chunk.endIndex - i)))
+                i += n
+                skip -= Int64(n)
+                continue
+            }
+            let n = min(wanted - buffer.count, chunk.endIndex - i)
+            buffer += chunk[i..<i + n]
+            i += n
+            if buffer.count == wanted { take() }
+        }
+    }
+
+    private static func number(_ field: ArraySlice<UInt8>) -> Int64 {
+        // Veľké čísla GNU zapisuje binárne (najvyšší bit prvého bajtu).
+        if let first = field.first, first & 0x80 != 0 {
+            return field.dropFirst().reduce(Int64(first & 0x7F)) { $0 &* 256 &+ Int64($1) }
+        }
+        let digits = field.drop { $0 == 0x20 }.prefix { $0 >= 0x30 && $0 <= 0x37 }
+        return digits.reduce(0) { $0 &* 8 &+ Int64($1 - 0x30) }
+    }
+
+    private static func text(_ field: ArraySlice<UInt8>) -> String { String(decoding: field.prefix { $0 != 0 }, as: UTF8.self) }
+
+    private func take() {
+        let block = buffer
+        buffer = []
+        if extended != 0 {
+            if extended == 0x4C {
+                name = Self.text(block[0..<bodySize])
+            } else {
+                // Záznamy pax „dĺžka kľúč=hodnota\n“.
+                var at = 0
+                while at < bodySize, let space = block[at..<bodySize].firstIndex(of: 0x20),
+                      let length = Int(String(decoding: block[at..<space], as: UTF8.self)), length > space - at + 1, at + length <= bodySize {
+                    let pair = String(decoding: block[(space + 1)..<(at + length - 1)], as: UTF8.self)
+                    if pair.hasPrefix("path=") { name = String(pair.dropFirst(5)) }
+                    if pair.hasPrefix("size=") { size = Int64(pair.dropFirst(5)) }
+                    if pair.hasPrefix("mtime=") { time = Double(pair.dropFirst(6)).map { Int64($0.rounded(.down)) } }
+                    at += length
+                }
+            }
+            extended = 0
+            wanted = 512
+            return
+        }
+        if block.allSatisfy({ $0 == 0 }) { complete = true; return }
+        let sum = block.reduce(0) { $0 + Int($1) } - block[148..<156].reduce(0) { $0 + Int($1) } + 8 * 32
+        let type = block[156]
+        let length = size ?? Self.number(block[124..<136])
+        guard Int64(sum) == Self.number(block[148..<156]), length >= 0, length < 1 << 50,
+              type != 0x53 else { broken = true; return }
+        let padded = (length + 511) / 512 * 512
+        if type == 0x78 || type == 0x4C {
+            guard length > 0, length <= 1 << 20 else { broken = true; return }
+            extended = type
+            bodySize = Int(length)
+            wanted = Int(padded)
+            size = nil
+            return
+        }
+        skip = padded
+        if type == 0x67 || type == 0x4B { return }
+        if type == 0x30 || type == 0 {
+            var full = name ?? Self.text(block[0..<100])
+            if name == nil, Array(block[257..<263]) == Array("ustar\0".utf8), block[345] != 0 {
+                full = Self.text(block[345..<500]) + "/" + full
+            }
+            while full.hasPrefix("./") { full.removeFirst(2) }
+            times[full.precomposedStringWithCanonicalMapping] = time ?? Self.number(block[136..<148])
+        }
+        name = nil
+        size = nil
+        time = nil
+    }
+}
+
 enum SSHCopyError: Error {
     case mixedHosts, unsupported, unsafeRemoteRoot, needsRsync
     case option(String)
@@ -522,6 +723,8 @@ struct TarWriter {
     var skip: ((String, Bool) -> Bool)?
     /// Prázdny súbor na konci archívu – dôkaz, že prišiel celý.
     var marker: String?
+    /// Keď je nastavené, nečitateľná položka sa vynechá a ohlási; inak je to chyba celého archívu.
+    var onUnreadable: ((String) -> Void)?
 
     /// Prvý priečinok zdroja, ktorý sa nedá vypísať – pri „len obsahu“ by sa inak neposlalo nič a prenos by „prešiel“.
     static func unreadable(_ sources: [String], contentsOnly: Bool) -> String? {
@@ -557,7 +760,14 @@ struct TarWriter {
     private func add(_ path: String, as name: String) throws {
         guard !excluded((name as NSString).lastPathComponent) else { return }
         let fm = FileManager.default
-        let attrs = try fm.attributesOfItem(atPath: path)
+        func readable<T>(_ read: () throws -> T) throws -> T? {
+            do { return try read() } catch {
+                guard let onUnreadable else { throw error }
+                onUnreadable(path)
+                return nil
+            }
+        }
+        guard let attrs = try readable({ try fm.attributesOfItem(atPath: path) }) else { return }
         let type = attrs[.type] as? FileAttributeType
         let mode = (attrs[.posixPermissions] as? Int) ?? 0o644
         let mtimeExact = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
@@ -565,8 +775,9 @@ struct TarWriter {
         if skip?(name, type == .typeDirectory) == true { return }
         switch type {
         case .typeDirectory?:
+            guard let children = try readable({ try fm.contentsOfDirectory(atPath: path) }) else { return }
             try header(name + "/", type: "5", mode: mode, size: 0, mtime: mtime)
-            for child in try fm.contentsOfDirectory(atPath: path).sorted() {
+            for child in children.sorted() {
                 try add((path as NSString).appendingPathComponent(child),
                         as: name + "/" + child.precomposedStringWithCanonicalMapping)
             }
@@ -577,9 +788,10 @@ struct TarWriter {
             log?.entries.append(.init(path: path, name: name, kind: .link, link: target))
         case .typeRegular?:
             let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
-            try header(name, type: "0", mode: mode, size: size, mtime: mtime)
-            let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+            // Otvorenie pred hlavičkou: čo sa nedá otvoriť, do archívu vôbec nepríde.
+            guard let handle = try readable({ try FileHandle(forReadingFrom: URL(fileURLWithPath: path)) }) else { return }
             defer { try? handle.close() }
+            try header(name, type: "0", mode: mode, size: size, mtime: mtime)
             var written: Int64 = 0
             while written < size, let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
                 let part = chunk.prefix(Int(min(Int64(chunk.count), size - written)))
@@ -682,7 +894,12 @@ struct Staging {
         var mtime: Int64
         var link: String
     }
-    final class Log { var items: [String: Delivered] = [:] }
+    final class Log {
+        var items: [String: Delivered] = [:]
+        /// Priečinky v dočasnom priečinku, ktorým sa dočasne pridali práva → pôvodné práva.
+        var modes: [String: Int] = [:]
+    }
+    private struct Stopped: Error {}
 
     let destination: String
     /// Vyžiadané položky; nil = obsah priečinka (patrí do cieľa všetko).
@@ -709,7 +926,8 @@ struct Staging {
         }
     }
 
-    func finish(_ ok: Bool) -> String? {
+    /// `stop` sa pýta pred každou položkou: zrušenie skončí medzi dvoma celými premenovaniami.
+    func finish(_ ok: Bool, stop: () -> Bool = { false }) -> String? {
         let fm = FileManager.default
         defer {
             _ = Staging.unlock(folder)   // priečinok bez práva na zápis by sa nedal zmazať
@@ -725,15 +943,62 @@ struct Staging {
             for name in try fm.contentsOfDirectory(atPath: folder) where wanted?.contains(key(name)) != false && name != "." && name != ".." {
                 arrived.insert(key(name))
                 try merge((folder as NSString).appendingPathComponent(name),
-                          into: (destination as NSString).appendingPathComponent(name), name)
+                          into: (destination as NSString).appendingPathComponent(name), name, stop)
             }
             // Čo neprišlo pod pýtaným názvom (napr. názov, ktorý tento systém nevie zapísať), sa nepovažuje
             // za prenesené – inak by presun zmazal na serveri položku, ktorá v cieli nie je.
             let missing = (names ?? []).filter { !arrived.contains(key($0)) }.sorted()
             return missing.isEmpty ? nil : L("Tieto položky sa nepodarilo uložiť pod ich názvom: \(missing.prefix(5).joined(separator: ", "))")
+        } catch is Stopped {
+            return nil
         } catch {
             return error.localizedDescription
         }
+    }
+
+    /// Súbory, ktoré tar na serveri doplnil nulami alebo sa mu menili pod rukami, sa zo dočasného priečinka zahodia.
+    /// Vráti false, keď sa niektorý nedá s istotou určiť – vtedy sa na miesto nedáva nič.
+    func discardChanged(_ serverErrors: String) -> Bool {
+        let fm = FileManager.default
+        guard (try? fm.contentsOfDirectory(atPath: folder))?.isEmpty == false else { return false }
+        for line in serverErrors.split(separator: "\n").map(String.init) {
+            guard line.range(of: "file changed|File shrank|padding with zeros|Read error|Truncated", options: .regularExpression) != nil
+            else { continue }
+            guard let end = line.range(of: ": (file changed as we read it|File shrank by |Read error at byte )", options: [.regularExpression, .backwards]),
+                  let start = line.range(of: "tar: "), start.upperBound <= end.lowerBound else { return false }
+            var parts = Staging.unquote(String(line[start.upperBound..<end.lowerBound])).split(separator: "/").map(String.init)
+            while parts.first == "." { parts.removeFirst() }
+            guard !parts.isEmpty, !parts.contains("..") else { return false }
+            var path = folder
+            for (n, part) in parts.enumerated() {
+                path = (path as NSString).appendingPathComponent(part)
+                guard let type = Staging.type(path), n == parts.count - 1 || type == .typeDirectory else { return false }
+            }
+            if Staging.type(path) == .typeDirectory { continue }   // zmenil sa len zoznam priečinka
+            // Pevný odkaz by ten istý obsah nechal pod iným menom.
+            let links = ((try? fm.attributesOfItem(atPath: path))?[.referenceCount] as? NSNumber)?.intValue ?? 1
+            guard links == 1, (try? fm.removeItem(atPath: path)) != nil else { return false }
+        }
+        return true
+    }
+
+    /// Meno z hlásenia GNU tar: „\n“, „\\“ a „\ooo“ späť na bajty.
+    static func unquote(_ text: String) -> String {
+        var out: [UInt8] = []
+        let bytes = Array(text.utf8)
+        var i = 0
+        while i < bytes.count {
+            if bytes[i] == 0x5C, i + 1 < bytes.count {
+                if i + 3 < bytes.count, let v = UInt8(String(decoding: bytes[(i + 1)...(i + 3)], as: UTF8.self), radix: 8) {
+                    out.append(v); i += 4; continue
+                }
+                let plain: [UInt8: UInt8] = [0x6E: 10, 0x74: 9, 0x72: 13, 0x5C: 0x5C]
+                if let v = plain[bytes[i + 1]] { out.append(v); i += 2; continue }
+            }
+            out.append(bytes[i])
+            i += 1
+        }
+        return String(decoding: out, as: UTF8.self)
     }
 
     private static func type(_ path: String) -> FileAttributeType? {
@@ -741,34 +1006,57 @@ struct Staging {
     }
 
     /// Priečinkom bez práv vlastníka ich dočasne pridá; vráti pôvodné práva (cesty vzhľadom na `path`).
-    private static func unlock(_ path: String, deep: Bool = true, _ relative: String = "") -> [(String, Int)] {
+    /// Zároveň im zoberie setuid a sticky (a setgid, ak ho nemá ani cieľ) – tie server určovať nesmie.
+    private static func unlock(_ path: String, deep: Bool = true, keepSetgid: Bool = false, _ relative: String = "") -> [(String, Int)] {
         let fm = FileManager.default
         guard let attrs = try? fm.attributesOfItem(atPath: path), attrs[.type] as? FileAttributeType == .typeDirectory else { return [] }
         var changed: [(String, Int)] = []
-        if let mode = attrs[.posixPermissions] as? Int, mode & 0o700 != 0o700 {
-            try? fm.setAttributes([.posixPermissions: mode | 0o700], ofItemAtPath: path)
-            changed.append((relative, mode))
+        if let mode = attrs[.posixPermissions] as? Int {
+            let safe = mode & (keepSetgid ? 0o2777 : 0o777)
+            if safe | 0o700 != mode { try? fm.setAttributes([.posixPermissions: safe | 0o700], ofItemAtPath: path) }
+            if mode & 0o700 != 0o700 { changed.append((relative, safe)) }
         }
         if deep {
             for name in (try? fm.contentsOfDirectory(atPath: path)) ?? [] {
-                changed += unlock((path as NSString).appendingPathComponent(name), deep: true, relative + "/" + name)
+                changed += unlock((path as NSString).appendingPathComponent(name), deep: true, keepSetgid: keepSetgid,
+                                  relative + "/" + name)
             }
         }
         return changed
     }
 
-    private func note(_ source: String, _ relative: String) throws {
+    /// Vráti pôvodné práva priečinkom, ktoré sa práve celé presunuli zo `source` na `target`. Po odkazoch sa nejde.
+    private func restoreModes(from source: String, to target: String) {
+        #if !os(Windows)
+        let mine = log.modes.filter { $0.key == source || $0.key.hasPrefix(source + "/") }
+        // Najhlbšie prvé, kým sa cez nadradené ešte dá prejsť.
+        for (staged, mode) in mine.sorted(by: { $0.key.utf8.count > $1.key.utf8.count }) {
+            var fd = open(target, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+            for part in staged.dropFirst(source.count).split(separator: "/") where fd >= 0 {
+                let next = openat(fd, String(part), O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+                close(fd)
+                fd = next
+            }
+            guard fd >= 0 else { continue }
+            var info = stat()
+            if fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFDIR { fchmod(fd, mode_t(mode)) }
+            close(fd)
+        }
+        #endif
+    }
+
+    private func note(_ source: String, _ relative: String, into items: inout [String: Delivered]) throws {
         let fm = FileManager.default
         let attrs = try fm.attributesOfItem(atPath: source)
         let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
         let mtime = Int64(((attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0).rounded(.down))
         switch attrs[.type] as? FileAttributeType {
         case .typeDirectory?:
-            log.items[relative] = Delivered(kind: .directory, size: 0, mtime: mtime, link: "")
+            items[relative] = Delivered(kind: .directory, size: 0, mtime: mtime, link: "")
         case .typeRegular?:
-            log.items[relative] = Delivered(kind: .file, size: size, mtime: mtime, link: "")
+            items[relative] = Delivered(kind: .file, size: size, mtime: mtime, link: "")
         case .typeSymbolicLink?:
-            log.items[relative] = Delivered(kind: .link, size: 0, mtime: mtime, link: try fm.destinationOfSymbolicLink(atPath: source))
+            items[relative] = Delivered(kind: .link, size: 0, mtime: mtime, link: try fm.destinationOfSymbolicLink(atPath: source))
         default:
             break   // rúry a zariadenia sa do „preneseného“ nerátajú, na serveri ostanú
         }
@@ -791,45 +1079,41 @@ struct Staging {
         return true
     }
 
-    private func noteTree(_ source: String, _ relative: String) throws {
-        try note(source, relative)
+    private func noteTree(_ source: String, _ relative: String, into items: inout [String: Delivered]) throws {
+        try note(source, relative, into: &items)
         guard Staging.type(source) == .typeDirectory else { return }
         for name in try FileManager.default.contentsOfDirectory(atPath: source) {
-            try noteTree((source as NSString).appendingPathComponent(name), relative + "/" + name)
+            try noteTree((source as NSString).appendingPathComponent(name), relative + "/" + name, into: &items)
         }
     }
 
     /// Presun na miesto: priečinok sa zlúči s existujúcim, súbor prepíše existujúci súbor jedným premenovaním.
     /// Existujúci priečinok sa súborom nenahradí (ani naopak) a cez odkaz v cieli sa nezapisuje.
-    private func merge(_ source: String, into target: String, _ relative: String) throws {
-        let fm = FileManager.default
-        let changed = Staging.unlock(source)
-        defer {
-            // Priečinok, ktorý sa presunul celý, dostane pôvodné práva (najhlbšie prvé).
-            if !fm.fileExists(atPath: source) {
-                for (part, mode) in changed.reversed() {
-                    try? fm.setAttributes([.posixPermissions: mode], ofItemAtPath: target + part)
-                }
-            }
-        }
+    private func merge(_ source: String, into target: String, _ relative: String, _ stop: () -> Bool) throws {
+        let setgid = (((try? FileManager.default.attributesOfItem(atPath: folder))?[.posixPermissions] as? Int) ?? 0) & 0o2000 != 0
+        for (part, mode) in Staging.unlock(source, keepSetgid: setgid) { log.modes[source + part] = mode }
         guard try prepare(source, relative) else { return }
-        try place(source, into: target, relative)
+        try place(source, into: target, relative, stop)
     }
 
-    private func place(_ source: String, into target: String, _ relative: String) throws {
+    private func place(_ source: String, into target: String, _ relative: String, _ stop: () -> Bool) throws {
         let fm = FileManager.default
+        if stop() { throw Stopped() }
         let sourceType = try fm.attributesOfItem(atPath: source)[.type] as? FileAttributeType
         guard let targetType = Staging.type(target) else {
-            let before = log.items
-            try noteTree(source, relative)
-            do { try Staging.replace(source, target) } catch { log.items = before; throw error }
+            // Zapíše sa až po úspešnom presune.
+            var found: [String: Delivered] = [:]
+            try noteTree(source, relative, into: &found)
+            try Staging.replace(source, target)
+            for (key, value) in found { log.items[key] = value }
+            restoreModes(from: source, to: target)
             return
         }
         if sourceType == .typeDirectory, targetType == .typeDirectory {
-            try note(source, relative)
+            try note(source, relative, into: &log.items)
             for name in try fm.contentsOfDirectory(atPath: source) {
                 try place((source as NSString).appendingPathComponent(name),
-                          into: (target as NSString).appendingPathComponent(name), relative + "/" + name)
+                          into: (target as NSString).appendingPathComponent(name), relative + "/" + name, stop)
             }
             return
         }
@@ -847,9 +1131,10 @@ struct Staging {
             }
             if mtime(target) > mtime(source) { return }
         }
-        let before = log.items[relative]
-        try note(source, relative)
-        do { try Staging.replace(source, target) } catch { log.items[relative] = before; throw error }
+        var found: [String: Delivered] = [:]
+        try note(source, relative, into: &found)
+        try Staging.replace(source, target)
+        for (key, value) in found { log.items[key] = value }
     }
 
     /// Premenovanie, ktoré cieľ nahradí naraz. Cez hranicu disku (pripojený priečinok v cieli) sa najprv

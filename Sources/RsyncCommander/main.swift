@@ -6887,6 +6887,31 @@ if modeFlag("--guard-selftest") != nil {
         check(SSHCopy.removeLocal([root + "/obsah"], contentsOnly: true, log: log3, dropJunk: false) == nil
               && fm.fileExists(atPath: root + "/obsah") && !fm.fileExists(atPath: root + "/obsah/m.txt"), "obsah priečinka sa zmazal, priečinok ostal")
     }
+    // Zrušenie uprostred presunu na miesto: skončí medzi dvoma celými súbormi, dočasný priečinok zmizne.
+    do {
+        let dst = root + "/stop-dst"
+        for i in 0..<10 { put(dst + "/d/f\(i)", "staré") }
+        let staging = Staging(destination: dst, names: ["d"])
+        _ = staging.create()
+        for i in 0..<10 { put(staging.folder + "/d/f\(i)", "nové") }
+        var asked = 0
+        let error = staging.finish(true, stop: { asked += 1; return asked > 4 })
+        let texts = (0..<10).compactMap { try? String(contentsOfFile: dst + "/d/f\($0)", encoding: .utf8) }
+        check(error == nil && texts.count == 10 && texts.filter { $0 == "nové" }.count == 3 && texts.filter { $0 == "staré" }.count == 7
+              && !fm.fileExists(atPath: staging.folder), "zrušenie počas presunu na miesto skončí na celom súbore")
+    }
+    check(SSHCopy.foldedName("Σ") == SSHCopy.foldedName("ς") && SSHCopy.foldedName("σ") == SSHCopy.foldedName("ς")
+          && SSHCopy.foldedName("A\u{301}") == SSHCopy.foldedName("á"), "mená sa porovnávajú ako na disku")
+    check(Staging.unquote("a\\303\\241\\nb\\\\") == "á\nb\\", "meno z hlásenia tar")
+    for (path, expected) in [("~//etc/x", "etc/x"), ("~///", "."), ("~/", "."), ("~", "."), ("~/../x", "../x"), ("~/a//b", "a//b"),
+                             ("~user/x", "~user/x"), ("/etc/x", "/etc/x")] {
+        check(SSHCopy.remotePath(path) == expected, "cesta na serveri \(path) → \(SSHCopy.remotePath(path))")
+    }
+    for path in ["~///", "~/", "~", "~/../x", "~/./", "~/.", "~//..", ".", "/"] {
+        check(RsyncJob.remotePrune(path, contentsOnly: false) == nil && RsyncJob.remotePrune(path, contentsOnly: true) == nil,
+              "po presune sa na serveri neupratuje \(path)")
+    }
+    check(RsyncJob.remotePrune("~//etc/x", contentsOnly: false)?.contains("find './etc/x' -depth") == true, "~//etc/x ostáva v domovskom priečinku")
     check(SSHCopy.isUnsafeRemoteRoot("") && SSHCopy.isUnsafeRemoteRoot("/") && SSHCopy.isUnsafeRemoteRoot(".")
           && SSHCopy.isUnsafeRemoteRoot("~") && SSHCopy.isUnsafeRemoteRoot("..") && SSHCopy.isUnsafeRemoteRoot("a/../..")
           && SSHCopy.isUnsafeRemoteRoot("//") && SSHCopy.isUnsafeRemoteRoot("x/."), "nebezpečné koreňové cesty na serveri")
