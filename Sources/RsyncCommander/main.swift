@@ -1471,6 +1471,7 @@ if (modeFlag("--pane-selftest") != nil) {
         check(q.submit(o1) == .runNow, "fronta štartov: po skončení sa rovnaký štart dá spustiť znova")
     }
     volumeMenuSelftest(check)
+    fileWorkSelftest(check)
     // Zoradenie a filter: označenie ostáva na tých istých súboroch (aj s riadkom „..“ navrchu).
     do {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-sort-\(Platform.pid)").path
@@ -1756,6 +1757,124 @@ func volumeMenuSelftest(_ check: (Bool, String) -> Void) {
     for _ in 0..<50 { gate.signal() }
     (list.list, list.query, list.mounted) = real
     list.forget()
+}
+
+// Operácie so súbormi mimo hlavného vlákna: falošná operácia visí na semafore, hlavná slučka beží (súčasť --pane-selftest).
+func fileWorkSelftest(_ check: (Bool, String) -> Void) {
+    func spin(_ seconds: Double, until: () -> Bool = { false }) {
+        let end = Date().addingTimeInterval(seconds)
+        while !until() && Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+    }
+    let fm = FileManager.default
+    let saved = (FileWork.grace, FileWork.limit)
+    defer { (FileWork.grace, FileWork.limit) = saved; FileWork.beforeWork = nil }
+    FileWork.grace = 0.1
+    FileWork.limit = 0.3
+    let gate = DispatchSemaphore(value: 0)
+
+    var got: [Int] = [], slow = 0, silent = 0
+    check(FileWork.run("t", { 1 }, done: { got.append($0) }) && got == [1], "disk odpovie hneď: výsledok príde ešte počas volania")
+    let started = Date()
+    check(FileWork.run("t", { gate.wait(); return 2 }, slow: { slow += 1 }, silent: { silent += 1 }, done: { got.append($0) }),
+          "operácia sa spustí")
+    check(Date().timeIntervalSince(started) < 1 && got == [1] && slow == 1, "mlčiaci disk okno nezastaví")
+    var again = false
+    check(!FileWork.run("t", { 3 }, done: { _ in again = true }) && !again, "rovnaká operácia sa druhýkrát nespustí")
+    spin(2) { silent == 1 }
+    check(silent == 1 && got == [1] && FileWork.isRunning("t"), "po limite sa ohlási mlčanie a čaká sa ďalej")
+    gate.signal()
+    spin(5) { got.count == 2 }
+    check(got == [1, 2] && !FileWork.isRunning("t"), "zmena sa po odpovedi dokončí")
+    silent = 0
+    FileWork.run("t", abandon: true, { gate.wait(); return 4 }, silent: { silent += 1 }, done: { got.append($0) })
+    spin(2) { silent == 1 }
+    gate.signal()
+    spin(5) { !FileWork.isRunning("t") }
+    check(silent == 1 && got == [1, 2] && !FileWork.isRunning("t"), "otázka po limite: neskorá odpoveď sa zahodí")
+
+    let dir = fm.temporaryDirectory.appendingPathComponent("rsc-filework-\(Platform.pid)").path
+    defer { try? fm.removeItem(atPath: dir) }
+    try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    fm.createFile(atPath: dir + "/a", contents: Data("a".utf8))
+    fm.createFile(atPath: dir + "/b", contents: Data("b".utf8))
+    let url = { (name: String) in URL(fileURLWithPath: dir + "/" + name) }
+    check(CommanderWindowController.renameItem(url("a"), to: url("b"), caseOnly: false) == .taken, "premenovanie: obsadený názov")
+    check(CommanderWindowController.renameItem(url("a"), to: url("c"), caseOnly: false) == .done && fm.fileExists(atPath: dir + "/c"), "premenovanie")
+    check(CommanderWindowController.makeFolder(url("n/m")) == nil && fm.fileExists(atPath: dir + "/n/m")
+          && CommanderWindowController.makeFolder(url("b/x")) != nil, "nový priečinok")
+
+    // Ikona riadka na disku, ktorý neodpovedá.
+    let mounts = PathProbe.mounts
+    let load = RowIcons.shared.load
+    defer { PathProbe.mounts = mounts; RowIcons.shared.load = load }
+    // Skutočná cesta (aj s /private), ako ju vidí PathProbe.
+    let resolved = realpath(dir, nil).map { pointer -> String in defer { free(pointer) }; return String(cString: pointer) } ?? dir
+    PathProbe.mounts = { mounts() + [NetworkVolumes.Mount(point: resolved, type: "smbfs", network: true, source: "t")] }
+    let real = NSImage(size: NSSize(width: 7, height: 7))
+    RowIcons.shared.load = { _ in gate.wait(); return real }
+    let pane = FilePane(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    pane.navigate(to: resolved)
+    spin(3) { pane.allNames.contains("c") }
+    if let entry = pane.selftestEntries.first(where: { $0.name == "c" }) {
+        let began = Date()
+        let placeholder = pane.selftestIcon(entry)
+        check(Date().timeIntervalSince(began) < 1 && placeholder !== real, "ikona: na disk sa nečaká")
+        for _ in 0..<20 { gate.signal() }
+        spin(5) { pane.selftestIcon(entry) === real }
+        check(pane.selftestIcon(entry) === real, "ikona: po odpovedi je skutočná a pamätá sa")
+    } else {
+        check(false, "ikona: položka v paneli \(pane.allNames)")
+    }
+    for _ in 0..<20 { gate.signal() }
+    spin(0.3)
+    while gate.wait(timeout: .now()) == .success {}
+    PathProbe.mounts = mounts
+
+    // Mazanie starých snímok: na pozadí, pod menom, ktoré nevyzerá ako záloha; cez odkazy sa nejde.
+    let scheduler = TransferScheduler()
+    let base = dir + "/zaloha", old = "2026-01-02_0304", left = TransferScheduler.discardPrefix + "2025-01-01_0000"
+    let stuck = "2026-02-02_0304"
+    for folder in [base + "/" + old + "/d", base + "/" + left, base + "/" + stuck + "/zamknute", base + "/moje", dir + "/vonku"] {
+        try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    }
+    for file in [base + "/" + old + "/d/č.txt", base + "/" + stuck + "/zamknute/x", dir + "/vonku/ostane"] {
+        fm.createFile(atPath: file, contents: Data("1".utf8))
+    }
+    try? fm.createSymbolicLink(atPath: base + "/" + old + "/odkaz", withDestinationPath: dir + "/vonku")
+    try? fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: base + "/" + stuck + "/zamknute")
+    TransferScheduler.beforeCleaning = { _ in gate.wait() }
+    let began = Date()
+    scheduler.removeSnapshots([old, stuck, "moje"], in: base)
+    check(Date().timeIntervalSince(began) < 1 && TransferScheduler.cleaningPaths == [base] && fm.fileExists(atPath: base + "/" + old),
+          "snímky: mazanie nezastaví okno a disk je počas neho obsadený")
+    gate.signal()
+    spin(5) { TransferScheduler.cleaningPaths.isEmpty }
+    TransferScheduler.beforeCleaning = nil
+    let names = ((try? fm.contentsOfDirectory(atPath: base)) ?? []).sorted()
+    check(names == [TransferScheduler.discardPrefix + stuck, "moje"], "snímky: zmazané aj zvyšok z minula, nedomazaná nevyzerá ako záloha \(names)")
+    check(!BackupSettings.isSnapshotName(TransferScheduler.discardPrefix + stuck), "snímky: meno mazanej nie je meno snímky")
+    check(fm.fileExists(atPath: dir + "/vonku/ostane"), "snímky: cez odkaz sa nemaže")
+    try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: base + "/" + TransferScheduler.discardPrefix + stuck + "/zamknute")
+
+    // Naplánovaný prenos: kým disk neodpovie, nespustí sa dvakrát.
+    let transfers = ScheduledTransfers.all
+    defer { ScheduledTransfers.all = transfers }
+    var item = ScheduledTransfer(name: "t", options: JobOptions(sources: [dir], destination: dir + "/ciel"),
+                                 schedule: TransferSchedule(kind: .daily, date: Date().addingTimeInterval(3600)))
+    item.nextRun = Date().addingTimeInterval(3600)
+    ScheduledTransfers.all = [item]
+    var launched = 0
+    scheduler.start = { _ in launched += 1; return nil }
+    FileWork.limit = 30
+    FileWork.beforeWork = { key in if key.hasPrefix("schedule:") { gate.wait() } }
+    scheduler.run(item.id)
+    scheduler.run(item.id)
+    spin(0.3)
+    check(launched == 0 && ScheduledTransfers.all.first?.lastResult == nil, "naplánovaný prenos: čaká na disk bez zlyhania")
+    gate.signal()
+    spin(5) { launched > 0 }
+    spin(0.3)
+    check(launched == 1, "naplánovaný prenos: po odpovedi sa spustí raz (\(launched))")
 }
 
 // Otvorenie priečinka na disku, ktorý neodpovedá (súčasť --pane-selftest).

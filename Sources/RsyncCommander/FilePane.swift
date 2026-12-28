@@ -12,6 +12,8 @@ struct FileEntry {
     let modified: Date?
     /// Riadok „..“ navrchu zoznamu – nie je to položka priečinka a nedá sa označiť na prenos.
     var isParent = false
+    /// Symbolický odkaz (jeho ikonu vie dať len disk, na ktorý ukazuje).
+    var isLink = false
 }
 
 // Len macOS: tento súbor potrebuje AppKit. Na Linuxe sa zostavuje iba jadro bez okien.
@@ -1407,7 +1409,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             a.runModal()
             return
         }
-        CastController.shared.begin(paths: selectedEntries.map { $0.path })
+        CastController.shared.begin(paths: selectedEntries.map { $0.path }) { [weak self] text in self?.flashFooter(text) }
     }
 
     /// Otvorené okno Informácie ide za výberom v aktívnom paneli.
@@ -1534,6 +1536,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     // MARK: - Načítanie
 
     private func loadEntries(attempt: Int = 0) {
+        iconPlace = nil
         loadError = nil
         allEntries = []
         applyFilter()
@@ -1676,7 +1679,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                              name: url.lastPathComponent,
                              isDirectory: isDir,
                              size: plainFile ? values?.fileSize.map(Int64.init) : nil,
-                             modified: values?.contentModificationDate)
+                             modified: values?.contentModificationDate,
+                             isLink: values?.isSymbolicLink == true)
         }
     }
 
@@ -2034,7 +2038,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                     : (UTType(filenameExtension: (entry.name as NSString).pathExtension) ?? .data)
                 cell.imageView?.image = NSWorkspace.shared.icon(for: type)
             } else {
-                cell.imageView?.image = NSWorkspace.shared.icon(forFile: entry.path)
+                cell.imageView?.image = fileIcon(entry)
             }
         case "size":
             let classic = theme?.isClassic == true
@@ -2053,6 +2057,34 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         style(cell, column: id.rawValue, entry: entry, selected: tableView.isRowSelected(row))
         return cell
     }
+
+    /// Priečinok panela pre ikony: na akom disku leží a kde sú pripojené disky (zistí sa raz na výpis).
+    private var iconPlace: (path: String, disk: String?, mounts: [NetworkVolumes.Mount])?
+
+    /// Ikona súboru zo systému. Na systémovom disku hneď; inde (aj za odkazom) sa na disk nečaká.
+    private func fileIcon(_ entry: FileEntry) -> NSImage {
+        if iconPlace?.path != path {
+            let mounts = PathProbe.mounts()
+            iconPlace = (path, PathProbe.outsideRoot(path, mounts: mounts), mounts)
+        }
+        let mounts = iconPlace?.mounts ?? []
+        var disk = iconPlace?.disk
+        if disk == nil, entry.isLink {
+            disk = PathProbe.outsideRoot(entry.path, mounts: mounts, parentInside: true)
+        } else if disk == nil, entry.isDirectory, mounts.contains(where: { $0.point == entry.path && $0.point != "/" }) {
+            disk = entry.path
+        }
+        guard let disk else { return NSWorkspace.shared.icon(forFile: entry.path) }
+        let known = RowIcons.shared.icon(entry.path, modified: entry.modified, disk: disk) { [weak self] image in
+            guard let self, let row = self.entries.firstIndex(where: { $0.path == entry.path && !$0.isParent }),
+                  let column = self.table.tableColumns.firstIndex(where: { $0.identifier.rawValue == "name" }) else { return }
+            (self.table.view(atColumn: column, row: row, makeIfNecessary: false) as? NSTableCellView)?.imageView?.image = image
+        }
+        return known ?? NSWorkspace.shared.icon(for: entry.isDirectory ? UTType.folder
+            : (UTType(filenameExtension: (entry.name as NSString).pathExtension) ?? .data))
+    }
+
+    func selftestIcon(_ entry: FileEntry) -> NSImage { fileIcon(entry) }
 
     private func makeCell(id: NSUserInterfaceItemIdentifier, withImage: Bool) -> NSTableCellView {
         let cell = NSTableCellView()
@@ -2514,11 +2546,16 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     /// Zálohy sa len prezerajú; kopírovať z nich von sa dá, zapisovať do nich nie (systém ich chráni).
     @objc private func timeMachineOpen(_ sender: NSMenuItem) {
         guard let parts = sender.representedObject as? [String], parts.count == 2 else { return }
-        let target = TimeMachine.browsePath(latest: parts[1].isEmpty ? nil : parts[1], mount: parts[0]) {
-            FileManager.default.fileExists(atPath: $0)
-        }
-        navigate(to: target)
-        focus()
+        let latest = parts[1].isEmpty ? nil : parts[1], mount = parts[0]
+        // Disk záloh môže byť sieťový a neodpovedať.
+        FileWork.run("timemachine:" + mount, abandon: true, {
+            TimeMachine.browsePath(latest: latest, mount: mount) { FileManager.default.fileExists(atPath: $0) }
+        }, silent: { [weak self] in
+            self?.flashFooter(L("Disk neodpovedá"))
+        }, done: { [weak self] target in
+            self?.navigate(to: target)
+            self?.focus()
+        })
     }
 
     /// Vysunie disk ako vo Finderi. Panely, ktoré sú na ňom, sa najprv vrátia domov, inak by bol „používaný“.

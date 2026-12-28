@@ -116,4 +116,39 @@ final class VolumeList {
         }
     }
 }
+
+/// Ikony riadkov panela, na ktoré sa treba pýtať disku mimo systémového (aj cez odkaz): kým odpovie, riadok má ikonu
+/// podľa druhu. Zisťujú sa mimo hlavného vlákna, pre každý disk po jednej (mŕtvy disk zdrží len svoje) a pamätajú sa,
+/// takže obnovenie priečinka nebliká. Len hlavné vlákno.
+final class RowIcons {
+    static let shared = RowIcons()
+    /// Pre testy.
+    var load: (String) -> NSImage = { NSWorkspace.shared.icon(forFile: $0) }
+    private var known: [String: (image: NSImage, modified: Date?)] = [:]
+    private var waiting: [String: [(NSImage) -> Void]] = [:]
+    private var queues: [String: DispatchQueue] = [:]
+
+    /// Známa ikona (aj staršia) alebo nil. Keď chýba alebo sa položka zmenila, `loaded` dostane novú neskôr.
+    func icon(_ path: String, modified: Date?, disk: String, loaded: @escaping (NSImage) -> Void) -> NSImage? {
+        let have = known[path]
+        if let have, have.modified == modified { return have.image }
+        if waiting[path] != nil {
+            waiting[path]?.append(loaded)
+        } else {
+            waiting[path] = [loaded]
+            let queue = queues[disk] ?? DispatchQueue(label: "rsc.icons", qos: .userInitiated)
+            queues[disk] = queue
+            let load = self.load
+            queue.async {
+                let image = load(path)
+                DispatchQueue.main.async { [self] in
+                    if known.count > 5000 { known = [:] }
+                    known[path] = (image, modified)
+                    (waiting.removeValue(forKey: path) ?? []).forEach { $0(image) }
+                }
+            }
+        }
+        return have?.image
+    }
+}
 #endif

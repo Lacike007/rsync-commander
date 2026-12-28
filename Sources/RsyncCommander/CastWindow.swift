@@ -236,8 +236,18 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     // MARK: Začiatok
 
     /// Vstup z panela: cesty označených položiek v lokálnom priečinku.
-    func begin(paths: [String]) {
-        let gathered = CastMedia.gather(paths)
+    func begin(paths: [String], status: @escaping (String) -> Void = { _ in }) {
+        // Priečinky sa prechádzajú mimo hlavného vlákna: disk, ktorý neodpovedá, okno nezastaví.
+        FileWork.run("cast", abandon: true, { CastMedia.gather(paths) }, slow: {
+            status(L("Načítavam…"))
+        }, silent: {
+            status(L("Disk neodpovedá"))
+        }, done: { [weak self] gathered in
+            self?.begin(gathered)
+        })
+    }
+
+    private func begin(_ gathered: CastMedia.Gathered) {
         guard !gathered.paths.isEmpty else {
             alert(L("Nič z označeného sa nedá poslať do televízora. Vyberte videá, hudbu, obrázky, PDF alebo prezentáciu."))
             return

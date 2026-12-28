@@ -326,6 +326,17 @@ struct DiskBackup: Codable, Equatable {
         _ = rename(plain, path)
         return false
     }
+
+    /// Zmaže položku aj s celým obsahom; odkazy sa zmažú samy, nikdy sa cez ne nejde. false = niečo ostalo.
+    static func removeTree(_ path: String) -> Bool {
+        var info = stat()
+        if lstat(path, &info) != 0 { return errno == ENOENT }
+        guard (info.st_mode & S_IFMT) == S_IFDIR else { return remove(path, unlink) }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: path) else { return false }
+        var ok = true
+        for name in names where !removeTree(path + "/" + name) { ok = false }
+        return remove(path) { Foundation.rmdir($0) } && ok
+    }
     #endif
 
     /// Je cesta na disku FAT alebo exFAT (macOS)?

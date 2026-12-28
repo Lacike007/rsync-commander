@@ -1,6 +1,7 @@
 // Len macOS: tento súbor potrebuje AppKit. Na Linuxe sa zostavuje iba jadro bez okien.
 #if canImport(AppKit)
 import AppKit
+import UniformTypeIdentifiers
 
 /// Okno na úpravu obľúbených: poradie (vlastné alebo abecedné), úprava položky, odobratie.
 /// Priečinky a servery sú dve samostatné skupiny a položka sa posúva len v rámci svojej.
@@ -419,13 +420,25 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
                 }
             } else {
                 location = ((entered.folder as NSString).expandingTildeInPath as NSString).standardizingPath
-                var isDirectory: ObjCBool = false
-                guard location.hasPrefix("/"),
-                      FileManager.default.fileExists(atPath: location, isDirectory: &isDirectory),
-                      isDirectory.boolValue else {
-                    fail(L("Priečinok sa nenašiel"), location)
-                    return
-                }
+                // Priečinok môže ležať na disku, ktorý neodpovedá: pýta sa mimo hlavného vlákna.
+                let chosen = location
+                let failed = { fail(L("Priečinok sa nenašiel"), chosen) }
+                FileWork.run("favorite:" + chosen, abandon: true, { () -> Bool in
+                    var isDirectory: ObjCBool = false
+                    return chosen.hasPrefix("/") && FileManager.default.fileExists(atPath: chosen, isDirectory: &isDirectory)
+                        && isDirectory.boolValue
+                }, silent: {
+                    fail(L("Disk neodpovedá"), chosen)
+                }, done: { [weak self] exists in
+                    guard let self else { return }
+                    guard exists else { return failed() }
+                    if chosen != path, Preferences.favorites.contains(chosen) {
+                        fail(L("Taká položka už v obľúbených je"), chosen)
+                        return
+                    }
+                    self.store(entered, location: chosen, for: path)
+                })
+                return
             }
             if location != path, Preferences.favorites.contains(location) {
                 fail(L("Taká položka už v obľúbených je"), location)
@@ -433,6 +446,10 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
             }
         }
 
+        store(entered, location: location, for: path)
+    }
+
+    private func store(_ entered: Draft, location: String, for path: String) {
         var favorites = Preferences.favorites
         if let index = favorites.firstIndex(of: path) { favorites[index] = location }
         Preferences.favorites = favorites
@@ -536,7 +553,8 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
             let image = NSImageView()
             let base = RsyncCommand.isRemote(path)
                 ? NSImage(systemSymbolName: "network", accessibilityDescription: nil)
-                : NSWorkspace.shared.icon(forFile: path)
+                : (PathProbe.isOutside(path) ? VolumeList.shared.icon(path) ?? NSWorkspace.shared.icon(for: .folder)
+                   : NSWorkspace.shared.icon(forFile: path))
             image.image = FavoriteMark.image(for: path, base: base)
             let text = NSTextField(labelWithString: Preferences.favoriteTitle(path))
             text.lineBreakMode = .byTruncatingMiddle

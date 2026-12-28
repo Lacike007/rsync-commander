@@ -123,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let mounts = NetworkMountTracker.shared
         mounts.busyPaths = { [weak self] in
             (self?.jobs ?? []).filter { $0.state.isActive }
-                .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) } + ShredTasks.activePaths + Deletions.activePaths
+                .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) } + ShredTasks.activePaths + Deletions.activePaths + TransferScheduler.cleaningPaths
         }
         mounts.status = { [weak self] text in self?.commander?.showStatus(text) }
         mounts.begin()

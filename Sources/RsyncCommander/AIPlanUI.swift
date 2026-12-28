@@ -25,17 +25,22 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
     var onCopy: (([String]) -> Void)?
 
     /// `paths` = označené položky v jednom priečinku na tomto počítači (najviac `AIPlan.limit`).
-    init(paths: [String], otherPane: String?) {
-        self.paths = Array(paths.prefix(AIPlan.limit))
-        total = paths.count
-        folder = (self.paths.first.map { ($0 as NSString).deletingLastPathComponent }) ?? ""
-        self.otherPane = otherPane
-        items = self.paths.map { path in
+    /// Druh a veľkosť položiek (pýta sa disku).
+    static func items(for paths: [String]) -> [AIPlan.Item] {
+        paths.prefix(AIPlan.limit).map { path in
             var isDir: ObjCBool = false
             FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
             let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)??.int64Value ?? 0
             return AIPlan.Item(name: (path as NSString).lastPathComponent, isFolder: isDir.boolValue, size: size)
         }
+    }
+
+    init(paths: [String], otherPane: String?, items known: [AIPlan.Item]? = nil) {
+        self.paths = Array(paths.prefix(AIPlan.limit))
+        total = paths.count
+        folder = (self.paths.first.map { ($0 as NSString).deletingLastPathComponent }) ?? ""
+        self.otherPane = otherPane
+        items = known ?? Self.items(for: self.paths)
         panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 480), styleMask: [.titled, .resizable],
                          backing: .buffered, defer: false)
         super.init()

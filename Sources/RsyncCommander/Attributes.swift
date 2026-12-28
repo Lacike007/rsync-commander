@@ -194,7 +194,7 @@ final class AttributesController: NSObject {
         datePopup.target = self
         datePopup.action = #selector(changed)
         datePicker.datePickerElements = [.yearMonthDay, .hourMinuteSecond]
-        datePicker.dateValue = (try? FileManager.default.attributesOfItem(atPath: paths[0])[.modificationDate] as? Date) ?? Date()
+        datePicker.dateValue = Date()
         let dateRow = NSStackView(views: [datePopup, datePicker])
         dateRow.orientation = .horizontal
         for popup in [readOnlyPopup, hiddenPopup, executablePopup] {
@@ -202,8 +202,8 @@ final class AttributesController: NSObject {
             popup.target = self
             popup.action = #selector(changed)
         }
-        let hasFolders = paths.contains { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }
-        recursiveToggle.isEnabled = hasFolders
+        recursiveToggle.isEnabled = false
+        readCurrent()
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: L("Dátum zmeny:")), dateRow],
             [NSTextField(labelWithString: L("Len na čítanie:")), readOnlyPopup],
@@ -251,6 +251,32 @@ final class AttributesController: NSObject {
         panel.setContentSize(content.fittingSize)
         changed()
     }
+
+    /// Dátum prvej položky a či sú medzi nimi priečinky. Disk, ktorý neodpovedá, okno nezastaví.
+    private func readCurrent() {
+        let paths = self.paths, initial = datePicker.dateValue
+        FileWork.run("attributes:\(ObjectIdentifier(self))", { () -> (date: Date?, folders: Bool) in
+            let date = (try? FileManager.default.attributesOfItem(atPath: paths[0]))?[.modificationDate] as? Date
+            let folders = paths.contains { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }
+            return (date, folders)
+        }, slow: { [weak self] in
+            self?.status.stringValue = L("Načítavam…")
+        }, silent: { [weak self] in
+            self?.status.stringValue = L("Disk neodpovedá")
+        }, done: { [weak self] found in
+            guard let self else { return }
+            // Dátum, ktorý medzitým zadal používateľ, ostáva.
+            if let date = found.date, self.datePicker.dateValue == initial { self.datePicker.dateValue = date }
+            guard self.run == nil else {
+                if found.folders { self.locked.append(self.recursiveToggle) }
+                return
+            }
+            self.recursiveToggle.isEnabled = found.folders
+            if [L("Načítavam…"), L("Disk neodpovedá")].contains(self.status.stringValue) { self.status.stringValue = "" }
+        })
+    }
+
+    var selftestCurrent: (date: Date, folders: Bool, status: String) { (datePicker.dateValue, recursiveToggle.isEnabled, status.stringValue) }
 
     func begin(on window: NSWindow) {
         parent = window
