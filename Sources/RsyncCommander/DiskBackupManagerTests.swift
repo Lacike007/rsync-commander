@@ -289,6 +289,12 @@ extension DiskBackupManager {
         m.save(mine); w.disks = [disk]; m.run(mine.id)
         expect(m.items[0].folder == theirs.folder + " (2)" && w.started.first?.1.destination == mount + "/" + theirs.folder + " (2)"
                && DiskBackup.hasMarker(mount: mount, folder: theirs.folder, id: theirs.id), "záloha iného počítača sa neprepíše")
+        m.save(mine)   // okno otvorené pred behom má ešte starý priečinok
+        expect(m.items[0].folder == theirs.folder + " (2)", "uloženie z okna nevráti starý priečinok")
+        var target: String?
+        m.tidy = { path, _, _ in target = path; return DiskBackup.Pruned() }
+        _ = m.jobFinished(w.started[0].0, .succeeded)
+        expect(target == mount + "/" + theirs.folder + " (2)", "upratuje sa len v priečinku behu")
         let fresh = DiskBackup(volume: "U1", name: "Test", folder: theirs.folder)
         expect(resolve(fresh, mount: mount, former: []).draft.folder == theirs.folder + " (3)", "nová záloha dostane voľný priečinok")
         expect(resolve(fresh, mount: mount, former: [theirs.id.uuidString]).draft.id == theirs.id, "po „Prestať zálohovať“ sa v starej pokračuje")
@@ -296,6 +302,8 @@ extension DiskBackupManager {
                "nepripojený disk: verzie tam môžu byť")
         m.remove(mine.id)
         expect(m.store.former == [mine.id.uuidString], "zrušená záloha sa zapamätá")
+        m.save(mine)
+        expect(m.store.former.isEmpty, "používaná záloha nie je medzi bývalými")
 
         // Disk odpojený počas zisťovania pri štarte
         w = World(); m = make(w, .memory()); let early = item(); m.save(early); w.disks = [disk]

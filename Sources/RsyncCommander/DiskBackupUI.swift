@@ -533,6 +533,8 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
         }
         // Čo zapísal beh, sa prevezme; rozpísané voľby ostanú.
         if let draft, let stored = manager.items.first(where: { $0.id == draft.id }) {
+            self.draft?.name = stored.name
+            self.draft?.folder = stored.folder
             self.draft?.lastRun = stored.lastRun
             self.draft?.lastSuccess = stored.lastSuccess
             self.draft?.lastResult = stored.lastResult

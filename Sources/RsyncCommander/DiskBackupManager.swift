@@ -114,7 +114,10 @@ struct DiskBackupStore {
 
     /// Id záloh, ktoré sa tu prestali používať: ich priečinok na disku je náš a nová záloha v ňom môže pokračovať.
     var former: [String] {
-        get { read(Self.formerKey) as? [String] ?? [] }
+        get {
+            let used = Set(items.map { $0.id.uuidString })
+            return (read(Self.formerKey) as? [String] ?? []).filter { !used.contains($0) }
+        }
         nonmutating set { write(Self.formerKey, Array(newValue.suffix(200))) }
     }
 
@@ -173,6 +176,8 @@ final class DiskBackupManager {
     private struct Run {
         var item: UUID
         var volume: DiskBackupVolume
+        /// Priečinok na disku, do ktorého tento beh zapisuje.
+        var folder: String
         var skipped: [String]
         var empty: [String]
         /// Priečinok verzií tohto behu (nil = verzie sa nevytvárajú).
@@ -213,11 +218,13 @@ final class DiskBackupManager {
         changed()
     }
 
-    /// Uloží zmeny z okna. Čo medzitým zapísal beh (kedy bežal a ako dopadol), ostane.
+    /// Uloží zmeny z okna. Čo medzitým zapísal beh (priečinok, kedy bežal a ako dopadol), ostane.
     func save(_ edited: DiskBackup) {
         var list = store.items
         if let index = list.firstIndex(where: { $0.id == edited.id }) {
             var item = edited
+            item.name = list[index].name
+            item.folder = list[index].folder
             item.lastRun = list[index].lastRun
             item.lastSuccess = list[index].lastSuccess
             item.lastResult = list[index].lastResult
@@ -225,6 +232,7 @@ final class DiskBackupManager {
             list[index] = item
         } else {
             list.append(edited)
+            store.former = store.former.filter { $0 != edited.id.uuidString }   // odteraz je zasa používaná
             store.ignoredDisks = store.ignoredDisks.filter { $0 != edited.volume }
             closeQuestion(edited.volume)
         }
@@ -246,8 +254,8 @@ final class DiskBackupManager {
 
     /// Prestať zálohovať: zmaže sa len záznam, súbory na disku ostanú. Bežiaca záloha sa zruší.
     func remove(_ id: UUID) {
-        store.former = store.former.filter { $0 != id.uuidString } + [id.uuidString]
         store.items = store.items.filter { $0.id != id }
+        store.former = store.former.filter { $0 != id.uuidString } + [id.uuidString]
         for (job, run) in running where run.item == id { cancel(job) }
         changed()
     }
@@ -483,7 +491,7 @@ final class DiskBackupManager {
                 guard let self, !registered else { return }
                 registered = true
                 let stamp = ready.options.backupDir.map { ($0 as NSString).lastPathComponent }
-                self.running[job] = Run(item: id, volume: ready.volume, skipped: ready.skipped, empty: ready.empty, stamp: stamp)
+                self.running[job] = Run(item: id, volume: ready.volume, folder: ready.folder, skipped: ready.skipped, empty: ready.empty, stamp: stamp)
                 self.busy.remove(id)
                 let now = self.clock()
                 // „Nedokončená“ platí od spustenia: keď appku medzitým ukončí, dobehne nabudúce.
@@ -523,11 +531,11 @@ final class DiskBackupManager {
                 problem = Self.duplicateText
             } else if found.first?.mount != run.volume.mount {
                 problem = L("Disk nie je pripojený.")
-            } else if !DiskBackup.hasMarker(mount: run.volume.mount, folder: item.folder, id: item.id) {
+            } else if !DiskBackup.hasMarker(mount: run.volume.mount, folder: run.folder, id: item.id) {
                 // Značku zapísala príprava behu; ak chýba, na mieste je medzitým iný disk.
                 problem = L("Na tomto disku zatiaľ nie je záloha z tejto appky.")
             } else {
-                problem = DiskBackup.prepare(mount: run.volume.mount, folder: item.folder, id: item.id)
+                problem = DiskBackup.prepare(mount: run.volume.mount, folder: run.folder, id: item.id)
             }
             self.main { done(problem) }
         }
@@ -608,8 +616,9 @@ final class DiskBackupManager {
             guard let self else { return }
             var text = done
             // Pred mazaním starších verzií sa ešte raz overí, že na tom mieste je stále ten istý disk.
-            if let stamp = run.stamp, self.volumeAt(volume.mount)?.identity == volume.identity {
-                let pruned = self.tidy(DiskBackup.target(mount: volume.mount, folder: item.folder), item.keep ?? 0, stamp)
+            if let stamp = run.stamp, self.volumeAt(volume.mount)?.identity == volume.identity,
+               DiskBackup.hasMarker(mount: volume.mount, folder: run.folder, id: item.id) {
+                let pruned = self.tidy(DiskBackup.target(mount: volume.mount, folder: run.folder), item.keep ?? 0, stamp)
                 if pruned.failed > 0 { text += " " + L("Niektoré staršie verzie sa nepodarilo zmazať (\(pruned.failed)).") }
             }
             let current = self.volumeAt(volume.mount)

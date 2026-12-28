@@ -30731,7 +30731,7 @@ class MiddleElidedLabel(QLabel):
 class BackupsDialog(QDialog):
     """Okno „Zálohy na disk“: vľavo disky, vpravo nastavenie vybranej zálohy. Nemodálne."""
 
-    CONFIG = ("name", "folder", "sources", "trigger", "ejectAfter", "keep")
+    CONFIG = ("sources", "trigger", "ejectAfter", "keep")   # názov disku a priečinok určuje beh
 
     def __init__(self, manager: Backups, parent: QWidget) -> None:
         super().__init__(parent)
@@ -30955,6 +30955,7 @@ class BackupsDialog(QDialog):
             else:
                 changed = self.dirty
                 self.original = stored.copy()
+                self.draft.name, self.draft.folder = stored.name, stored.folder
                 if not changed:
                     self.draft = stored.copy()
         if self.draft is None and items:

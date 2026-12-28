@@ -287,7 +287,8 @@ struct DiskBackup: Codable, Equatable {
         var left = Set(there), list: [String] = []
         if let newest { left.remove(newest) }
         let file = root + "/" + orderFile
-        if type(file) == .typeRegular, let data = FileManager.default.contents(atPath: file) {
+        let size = ((try? FileManager.default.attributesOfItem(atPath: file))?[.size] as? NSNumber)?.intValue ?? 0
+        if type(file) == .typeRegular, size <= 1 << 20, let data = FileManager.default.contents(atPath: file) {
             for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).map(String.init) where left.remove(line) != nil {
                 list.append(line)
             }
