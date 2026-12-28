@@ -11333,6 +11333,7 @@ _q.yes_button.click()
 _bold = _marker.parent.relative_to(_bdisk).as_posix()
 check(wait(_bidle, 60) and len(window.transfers.jobs) == _jobs + 1 and _marker.read_text().startswith("00000000") and _bitem().folder == _bold + " (2)"
       and rc.rsc_backup.has_marker(str(_bdisk), _bitem().folder, _bitem().id), "cudzia značka: po potvrdení beží do vlastného priečinka")
+rc.shutil.rmtree(_bdisk / _bitem().folder)
 _marker.unlink()
 _bm.update(_bitem().id, folder=_bold)
 
