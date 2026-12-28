@@ -212,6 +212,38 @@ final class RsyncJob {
         finish(.failed(message))
     }
 
+    // Verzie pri opakovanom spustení (pozri VersionRuns).
+    /// Dočasné priečinky ďalších spustení; pripoja sa naraz na konci úlohy, keď je v cieli konečný obsah.
+    private var versionRuns: [VersionRuns.Run] = []
+    private var versionsMerging = false
+    private var versionsExisted = false
+    /// Koľko spustení s prenosom už skončilo (pri cieli na serveri dostane ďalšie vlastný priečinok).
+    private var writingRuns = 0
+
+    private var remoteBackupDir: String? {
+        guard writingRuns > 0, let dir = options.backupDir, JobOptions.isSafeBackupDir(dir),
+              RsyncCommand.isRemote(options.destination) || RemoteLocation(options.destination) != nil else { return nil }
+        var base = dir
+        while base.hasSuffix("/") { base.removeLast() }
+        return base + String(format: "-%02d", writingRuns + 1)
+    }
+
+    /// Presunie verzie z dočasných priečinkov k ostatným (v poradí spustení), mimo hlavného vlákna.
+    private func mergeVersions(_ runs: [VersionRuns.Run], then: @escaping () -> Void) {
+        versionsMerging = true
+        let options = options, partial = !versionsExisted
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let left = runs.filter { !VersionRuns.merge($0, options: options, partial: partial && !$0.relative.isEmpty) }
+            DispatchQueue.main.async {
+                guard let self, self.state.isActive else { return }
+                self.versionsMerging = false
+                runs.forEach(VersionRuns.done)
+                for run in left { self.log(L("Časť starších verzií ostala v priečinku \(run.staging).\n")) }
+                if self.cancelled { self.finish(.cancelled) } else { then() }
+            }
+        }
+    }
+
     func start() {
         launches += 1
         state = .running
@@ -285,12 +317,24 @@ final class RsyncJob {
             fatMirror = true
         }
         #endif
-        runCurrentPhase()
+        let leftovers = VersionRuns.leftovers(options)
+        if leftovers.isEmpty {
+            versionsExisted = VersionRuns.exists(options)
+            runCurrentPhase()
+        } else {
+            mergeVersions(leftovers) { [weak self] in
+                guard let self else { return }
+                self.versionsExisted = VersionRuns.exists(self.options)
+                self.runCurrentPhase()
+            }
+        }
     }
 
     func cancel() {
         guard state.isActive else { return }
         cancelled = true
+        // Presúvanie verzií sa dokončí a potom úlohu uzavrie.
+        if versionsMerging { return }
         #if os(macOS)
         if let step = fatStep {
             step.cancel()
@@ -512,7 +556,9 @@ final class RsyncJob {
         var input: Data?
         if let plan = pairPlan {
             // Server → server: rsync beží na A; skript ide ako jediný argument ssh, zoznamy súborov cez jeho vstup.
-            let rsyncArguments = RsyncCommand.arguments(phase: phase, options: phaseOptions, tool: plan.tool, pair: plan)
+            var launch = phaseOptions
+            if case .transfer = phase, let dir = remoteBackupDir { launch.backupDir = dir }
+            let rsyncArguments = RsyncCommand.arguments(phase: phase, options: launch, tool: plan.tool, pair: plan)
             switch plan.payload(options) {
             case .failure(let message):
                 finish(.failed(message))
@@ -526,7 +572,13 @@ final class RsyncJob {
             args = SSH.options(for: plan.sourceHost) + ["-T", "--", plan.sourceHost, RemotePair.remoteCommand(script)]
             environment = SSH.environment(host: plan.sourceHost)
         } else {
-            args = RsyncCommand.arguments(phase: phase, options: phaseOptions, tool: tool)
+            var launch = phaseOptions
+            if case .transfer = phase {
+                let run = VersionRuns.next(launch)
+                if let run { versionRuns.append(run) }
+                if let dir = run?.relative ?? remoteBackupDir { launch.backupDir = dir }
+            }
+            args = RsyncCommand.arguments(phase: phase, options: launch, tool: tool)
             #if os(macOS)
             if fatMirror {
                 args = FATMirror.withoutDelete(args)
@@ -706,7 +758,8 @@ final class RsyncJob {
             o.verifyAfter = options.mode == .move ? true : options.verifyAfter
             o.filesFromPath = nil
             o.skipListPath = nil
-            o.backupDir = options.backupDir
+            // Dorovnanie je druhé nahratie: vlastný priečinok, aby neprepísalo verzie z prvého.
+            o.backupDir = stage == .upload ? options.backupDir : options.backupDir.map { $0 + "-koniec" }
             o.linkDest = options.linkDest
             o.destination = options.destination
             if options.contentsOnly {
@@ -833,6 +886,7 @@ final class RsyncJob {
             return
         }
         if pendingRestart {
+            writingRuns += 1
             pendingRestart = false
             launchRetries = 0
             runCurrentPhase()
@@ -903,6 +957,7 @@ final class RsyncJob {
                 }
             }
         }
+        if case .transfer = phase { writingRuns += 1 }
         index += 1
         if index < phases.count {
             runCurrentPhase()
@@ -919,7 +974,13 @@ final class RsyncJob {
             return
         }
         let limit = FATMirror.maxDelete(options.extraArgs)
-        let step = FATMirror.Step(options: options, tool: tool,
+        let versions = purpose == .list ? nil : VersionRuns.next(options)
+        var stepOptions = options
+        if let versions {
+            versionRuns.append(versions)
+            stepOptions.backupDir = versions.relative
+        }
+        let step = FATMirror.Step(options: stepOptions, tool: tool,
                                   arguments: RsyncCommand.arguments(phase: .verify, options: options, tool: tool),
                                   purpose: purpose, budget: limit.map { max(0, $0 - (phase == .verify ? 0 : fatDeleted)) })
         fatStep = step
@@ -1354,6 +1415,14 @@ final class RsyncJob {
 
     private func finish(_ newState: State) {
         guard state.isActive else { return }
+        if !versionRuns.isEmpty {
+            let runs = versionRuns
+            versionRuns = []
+            // Zrušenie, ktoré príde počas presúvania, už výsledok nemení.
+            cancelled = false
+            mergeVersions(runs) { [weak self] in self?.finish(newState) }
+            return
+        }
         relayChild?.cancel()
         var keep = relayKeep
         if case .succeeded = newState { keep = false }

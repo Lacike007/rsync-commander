@@ -305,7 +305,7 @@ struct DiskBackup: Codable, Equatable {
     }
 
     /// Jeden súbor alebo odkaz, nikdy priečinok s obsahom.
-    private static func removeFile(_ path: String) -> Bool {
+    static func removeFile(_ path: String) -> Bool {
         #if os(Windows)
         return (try? FileManager.default.removeItem(atPath: path)) != nil
         #else
