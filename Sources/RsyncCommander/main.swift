@@ -607,6 +607,14 @@ if let flag = modeFlag("--tidy-versions") {
     if let data = try? JSONEncoder().encode(result) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
     exit(result.failed == 0 ? 0 : 1)
 }
+#if os(macOS)
+// Mazanie zvyškov po presune: --leftover-selftest <priečinok na disku FAT/exFAT> <prázdny priečinok inde>
+if let flag = modeFlag("--leftover-selftest"), flag + 2 < CommandLine.arguments.count {
+    let failures = RsyncJob.leftoverSelfTest(disk: CommandLine.arguments[flag + 1], other: CommandLine.arguments[flag + 2])
+    print(failures.isEmpty ? "ok" : failures.map { "FAIL  " + $0 }.joined(separator: "\n"))
+    exit(failures.isEmpty ? 0 : 1)
+}
+#endif
 // Test výpočtu času naplánovaných prenosov: --schedule-selftest
 if (modeFlag("--schedule-selftest") != nil) {
     var calendar = Calendar(identifier: .gregorian)

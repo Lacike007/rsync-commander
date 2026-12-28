@@ -30919,6 +30919,8 @@ class BackupsDialog(QDialog):
         box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", title, parent=self)
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setInformativeText(text)
+        for label in box.findChildren(QLabel):
+            label.setTextFormat(Qt.TextFormat.PlainText)
         go = box.addButton(yes, QMessageBox.ButtonRole.DestructiveRole)
         back = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(back)

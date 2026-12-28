@@ -835,6 +835,8 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.saving = false
+                    // Medzitým zahodená alebo vybraná iná záloha: nič sa neuloží.
+                    guard self.draft?.id == draft.id else { then(false); return }
                     self.draft?.id = fresh.id
                     self.draft?.folder = fresh.folder
                     if DiskBackupManager.mustConfirm(old: nil, new: fresh, versionsOnDisk: found) {

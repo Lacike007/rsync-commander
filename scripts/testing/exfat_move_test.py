@@ -15,7 +15,9 @@ image, bad = work + "/x.dmg", 0
 
 
 def sh(*args):
-    return subprocess.run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    # Appka spustená z Findera nemá nastavený jazyk: rsync vtedy píše diakritiku ako \\#ooo.
+    env = {k: v for k, v in os.environ.items() if k != "LANG" and not k.startswith("LC_")}
+    return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=env)
 
 
 def check(ok, what, detail=""):
@@ -37,7 +39,8 @@ if made.returncode:
 assert made.returncode == 0, made.stderr
 try:
     assert sh("hdiutil", "attach", "-nobrowse", image).returncode == 0
-    for flags in ([], ["--no-verify"], ["--contents"]):
+    apple = ["-forceSystemRsync", "YES"]   # rsync od Applu
+    for system, flags in ((s, f) for s in ([], apple) for f in ([], ["--no-verify"], ["--contents"])):
         source, target = MOUNT + "/Číslo", tempfile.mkdtemp(dir=work)
         want = {}
         for name in ("súbor.txt", "plain.txt", "pod/ďalší.txt", "pod/ešte/ľahký.txt"):
@@ -47,11 +50,13 @@ try:
                 handle.write(name)
             os.utime(path, (1_700_000_000, 1_700_000_000))
             want[name if flags == ["--contents"] else "Číslo/" + name] = name
-        done = sh(ENGINE, "--headless", "move", target, source, "--json", *flags)
+        done = sh(ENGINE, "--headless", "move", target, source, "--json", *flags, *system)
         left = files(source) if os.path.isdir(source) else {}
-        check(done.returncode == 0 and not left, f"{FS} {flags}: v zdroji nič neostalo", (done.returncode, left, done.stdout[-400:], done.stderr[-300:]))
-        check(files(target) == want, f"{FS} {flags}: obsah v cieli sedí", files(target))
-        check(os.path.isdir(source) == (flags == ["--contents"]), f"{FS} {flags}: priečinok zdroja", os.listdir(MOUNT))
+        check(done.returncode == 0 and not left, f"{FS} {flags + system}: v zdroji nič neostalo", (done.returncode, left, done.stdout[-400:], done.stderr[-300:]))
+        check(files(target) == want, f"{FS} {flags + system}: obsah v cieli sedí", files(target))
+        check(os.path.isdir(source) == (flags == ["--contents"]), f"{FS} {flags + system}: priečinok zdroja", os.listdir(MOUNT))
+    probe = sh(ENGINE, "--leftover-selftest", MOUNT, tempfile.mkdtemp(dir=work))
+    check(probe.returncode == 0, f"{FS}: mazanie zvyškov neverí výpisu rsyncu", probe.stdout + probe.stderr)
 finally:
     sh("hdiutil", "detach", "-force", MOUNT)
     shutil.rmtree(work)
