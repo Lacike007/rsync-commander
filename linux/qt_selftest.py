@@ -11110,7 +11110,8 @@ check(wait(_bidle, 60), "beh: skončil")
 check((_target / "Documents" / "list.txt").read_text() == "prvá verzia\n" and (_target / "Pictures" / "obraz.jpg").exists()
       and (_bdocs / "list.txt").exists(), "beh: súbory sú na disku, zdroj ostal")
 check(_bitem().lastSuccess and not _bitem().unfinished and _job.state == "succeeded" and _bnotes[-1][0] == rc.T("Záloha: %s") % "Záloha doma"
-      and not _bengine and len(answers.get("shown", [])) == _shown, f"beh: úspech bez okien a bez upratovania ({_bitem().lastResult})")
+      and len(_bengine) == 1 and _bengine[0][0] == "--tidy-versions" and len(answers.get("shown", [])) == _shown,
+      f"beh: úspech bez okien ({_bitem().lastResult})")
 
 # Verzie, upratovanie, málo miesta
 _win.keep.combo.setCurrentIndex(_win.keep.combo.findData(2))
@@ -11126,7 +11127,8 @@ _bm.run(_bitem().id)
 wait(_bidle, 60)
 _old = list((_target / "_verzie").glob("*/Documents/list.txt"))
 check(len(_old) == 1 and _old[0].read_text() == "prvá verzia\n", f"verzie: stará verzia je v _verzie ({_old})")
-check(_bengine == [["--prune-versions", str(_target).replace("\\", "/"), "2"]], f"upratovanie: volá jadro ({_bengine})")
+check(len(_bengine) == 2 and _bengine[0][2] == "0" and _bengine[1][:3] == ["--tidy-versions", str(_target).replace("\\", "/"), "2"]
+      and _bengine[1][3] == _old[0].parts[-3], f"upratovanie: volá jadro aj pri „Všetky“ ({_bengine})")
 check(rc.T("Na disku ostáva málo miesta (menej ako 5 %).") in _bitem().lastResult, "málo miesta: upozornenie")
 _bfree[0] = (500, 1000)
 _breport[0] = None
@@ -11300,8 +11302,147 @@ _stub, _quit = _Stub(), app.quitOnLastWindowClosed()
 rc.start_in_background(_stub, 0)
 check(_stub.done == (["tray"] if rc.QSystemTrayIcon.isSystemTrayAvailable() else ["min"]), f"po prihlásení: ikona alebo zmenšené okno ({_stub.done})")
 app.setQuitOnLastWindowClosed(_quit)
+# Znova pripojený disk, kým sa starý beh ešte končí
+_held: list = []
+_mock_engine = _bm.engine
+_bm.engine = lambda owner, args, done, timeout_ms=0: _held.append(done)
+_bplug()
+_bm.store([rc.rsc_backup.Backup("TEST-UUID-1", "Záloha doma", _bitem().folder, sources=[str(_bdocs)], id=_bitem().id)])
+_jobs = len(window.transfers.jobs)
+_bplug(_bvol)
+check(wait(lambda: len(_held) == 1, 60), "znova pripojený: starý beh sa končí")
+_bplug()
+_bplug(rc.rsc_backup.Volume("TEST-UUID-1", str(_bdisk), "Záloha doma", "usb", "7", "8:1"))
+check(len(window.transfers.jobs) == _jobs + 1 and _bm.again == {_bitem().id}, "znova pripojený: zapamätá sa")
+_bm.engine = _mock_engine
+_held[0](_breport[0])
+check(wait(lambda: len(window.transfers.jobs) == _jobs + 2 and _bidle(), 60) and not _bm.again and not _bitem().unfinished,
+      "znova pripojený: po skončení starého behu sa spustí znova")
+
+# Bez značky na disku sa automaticky nespustí (napodobnený identifikátor)
+_marker = _bdisk / _bitem().folder / ".rsync-commander-backup"
+_marker.write_text("00000000-0000-0000-0000-000000000000\n")
+_bplug()
+_jobs = len(window.transfers.jobs)
+_bplug(_bvol)
+_q = _bm.questions.get("TEST-UUID-1")
+check(_q is not None and len(window.transfers.jobs) == _jobs
+      and any(rc.T("Na tomto disku zatiaľ nie je záloha z tejto appky.") in w.text() for w in _q.findChildren(rc.QLabel)),
+      "bez značky: nespustí sa, opýta sa")
+_q.yes_button.click()
+check(wait(_bidle, 60) and len(window.transfers.jobs) == _jobs + 1 and _marker.read_text().strip() == _bitem().id, "bez značky: po potvrdení beží a značku zapíše")
+
+# Spiaci disk (Windows): kontrola beží mimo okna; neodpovedajúci disk nepokazí dobrú zálohu
+_pending: list = []
+_sync = _bm.run_async
+_bm.slow_disks = True
+
+
+def _deferred(work, then):
+    if "check_present" in work.__qualname__:
+        _pending.append((work, then))
+    else:
+        then(work())
+
+
+_bm.run_async = _deferred
+_bm.run(_bitem().id)
+_job = window.transfers.jobs[-1]
+check(_job.checking and _job.process is None and window.transfers.busy and len(_pending) == 1, "spiaci disk: čaká sa bez blokovania okna")
+_work, _then = _pending.pop()
+_then(True)
+check(not _job.checking and _job.process is not None, "spiaci disk: po odpovedi sa prenos spustí")
+check(wait(lambda: _pending, 60), "spiaci disk: na konci sa pýta znova")
+while _pending:
+    _work, _then = _pending.pop()
+    _then(None)
+check(_bidle() and not _bitem().unfinished and _job.text.startswith(rc.T("Záloha je hotová.")), f"spiaci disk: neodpoveď nie je odpojenie ({_job.text})")
+_bm.run(_bitem().id)
+_job = window.transfers.jobs[-1]
+window.transfers.cancel(_job)
+
+
+def _drain() -> bool:
+    while _pending:
+        _pending.pop()[1](True)
+    return _bidle()
+
+
+wait(_drain, 10)
+check(wait(_bidle, 10) and _job.state == "cancelled" and _job.process is None and _bitem().unfinished, "spiaci disk: zrušenie počas čakania")
+_bm.run_async, _bm.slow_disks = _sync, False
+
+# Priečinok cez odkaz sa uloží ako skutočný; prázdne priečinky; verzie už na disku pri novom disku; záznam z novšej verzie
+_bm.open()
+_win = _bm.dialog
+if not WIN:
+    os.symlink(_bpics, _bdir / "odkaz")
+    _win.choose_folder = lambda: str(_bdir / "odkaz")
+    _win.add_folder_button.click()
+    check(_win.draft.sources[-1] == str(_bpics), f"okno: z odkazu sa uloží skutočný priečinok ({_win.draft.sources})")
+    _win.draft.sources = [str(_bdocs)]
+(_bdir / "prázdny").mkdir()
+_bm.update(_bitem().id, sources=[str(_bdocs), str(_bdir / "prázdny")])
+_bm.run(_bitem().id)
+wait(_bidle, 60)
+check(rc.T("Prázdne priečinky (nič sa z nich nezálohovalo): %s") % (_bdir / "prázdny") in _bitem().lastResult, f"prázdny zdroj: pomenovaný ({_bitem().lastResult})")
+_bm.update(_bitem().id, sources=[str(_bdir / "prázdny")])
+_bm.run(_bitem().id)
+check(_bidle() and _bitem().lastResult == rc.T("Zdrojové priečinky sú prázdne, nič sa nezálohovalo.") and _bitem().unfinished, "prázdne zdroje: beh zlyhá")
+_old_items = _bm.items()
+_bm.store([])
+_win.reload()
+(_bdisk / rc.rsc_backup.default_folder(rc.socket.gethostname().split(".")[0]) / "_verzie" / "2026-01-01_1000").mkdir(parents=True, exist_ok=True)
+_win.add_disk(_bvol)
+_win.draft.sources, _win.draft.keep = [str(_bdocs)], 3
+_asked_keep = []
+_win.confirm = lambda *a: (_asked_keep.append(a), False)[1]
+check(not _win.save() and len(_asked_keep) == 1 and not _bm.items(), "nový disk s verziami: pred uložením sa potvrdzuje")
+_win.confirm = lambda *a: True
+check(_win.save() and _bm.items()[0].keep == 3, "nový disk s verziami: po potvrdení uložený")
+_saved = _bm.items()[0]
+_mark = _bdisk / _saved.folder / ".rsync-commander-backup"
+check(_mark.read_text().strip() == _saved.id, "uloženie na pripojenom disku zapíše značku")
+_mark.unlink()
+_present, _bsys.present = _bsys.present, [rc.rsc_backup.Volume("TEST-UUID-9", str(_bdisk), "Cudzí", "usb", "9", "8:9")]
+_bm.mark(_saved.id)
+check(not _mark.exists() and _bm.items()[0].lastResult is None, "značka: na iný disk sa nezapisuje")
+_bsys.present = _present
+_mark.mkdir()
+_bm.mark(_saved.id)
+check(_bm.items()[0].lastResult == rc.T("„%s“ nie je obyčajný súbor, záloha sa nespustila.") % (str(_bdisk) + "/" + _saved.folder + "/.rsync-commander-backup"),
+      f"značka: chyba je posledný výsledok, záloha ostane uložená ({_bm.items()[0].lastResult})")
+_mark.rmdir()
+_win.ask_unsaved = lambda: "discard"
+_win.close()
+_newer = {"id": "N-1", "volume": "TEST-UUID-1", "name": "Šifrovaná", "folder": "f", "sources": [str(_bdocs)], "encrypted": True}
+_bsettings.setValue("diskBackups", json.dumps([_newer]))
+_bplug()
+_jobs = len(window.transfers.jobs)
+_bplug(_bvol)
+check(not _bm.questions and len(window.transfers.jobs) == _jobs and not _bm.run("N-1"), "novšia verzia: nikdy sa nespustí")
+_bm.open()
+_win = _bm.dialog
+check(not _win.run_button.isEnabled() and not _win.table.isEnabled() and not _win.save_button.isEnabled() and _win.draft.name == "Šifrovaná",
+      "novšia verzia: v okne sa nedá použiť")
+_bm.store(_bm.items() + [rc.rsc_backup.Backup("TEST-UUID-2", "Iný", "f", sources=[str(_bdocs)])])
+check(json.loads(_bsettings.value("diskBackups"))[0] == _newer, "novšia verzia: uloženie ju nezmení")
+_win.close()
 for _k, _v in _bsaved.items():
     _bsettings.remove(_k) if _v is None else _bsettings.setValue(_k, _v)
+
+# Spustenie po prihlásení sa pri štarte opraví len nainštalovanej appke
+_refreshed: list = []
+_real = rc.backup_autostart, rc.installed_copy
+rc.backup_autostart = lambda: type("A", (), {"refresh": lambda self: _refreshed.append(1)})()
+rc.installed_copy = lambda: False
+rc.refresh_autostart()
+rc.installed_copy = lambda: True
+rc.refresh_autostart()
+rc.backup_autostart = lambda: None
+rc.refresh_autostart()
+rc.backup_autostart, rc.installed_copy = _real
+check(_refreshed == [1] and not rc.installed_copy(), "autostart pri štarte: nie z prenosnej kópie ani zo zdrojákov")
 _bm.watcher, _bm.volumes = rc.rsc_backup.Watcher(), []
 # <<< zálohy na disk
 

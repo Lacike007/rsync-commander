@@ -174,6 +174,12 @@ fi
 check "čas naplánovaných prenosov (--schedule-selftest)" "$BIN" --schedule-selftest
 check "zálohy na disk (--disk-backup-selftest)" "$BIN" --disk-backup-selftest
 check "zálohy na disk: pripojenie, štart a koniec behu (--disk-backup-run-selftest)" "$BIN" --disk-backup-run-selftest
+if [[ $MAC == 1 ]]; then
+    # Skutočné dočasné obrazy diskov, ktoré test sám vytvorí, násilne odpojí a zmaže.
+    for part in APFS ExFAT MS-DOS FULL; do
+        check "zálohy na disk: vytiahnutý disk ($part)" python3 -I scripts/testing/disk_fault_test.py $part "$BIN"
+    done
+fi
 check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
 [[ $MAC == 1 ]] && check "vysunutie disku so všetkými zväzkami (--eject-selftest)" "$BIN" --eject-selftest
 # To isté naozaj: obraz disku s jedným a s dvoma zväzkami, vysunutý cez panel aplikácie.

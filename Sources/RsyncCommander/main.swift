@@ -582,6 +582,31 @@ if let flag = modeFlag("--list"), flag + 1 < CommandLine.arguments.count {
     RunLoop.main.run()
 }
 
+// Zálohy na disk (DiskBackup.swift): --disk-backup-selftest; --tidy-versions <priečinok zálohy> <počet> <verzia> volá aj okno
+// pre Linux a Windows a vypíše JSON {removed, bytes, failed}.
+if modeFlag("--disk-backup-selftest") != nil {
+    let failures = DiskBackup.selfTest()
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
+// Rozhodovanie záloh (pripojenie, štart, koniec behu) s vymyslenými diskami: --disk-backup-run-selftest
+if modeFlag("--disk-backup-run-selftest") != nil {
+    pinSlovakForSelfTest()
+    let failures = DiskBackupManager.selfTest()
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
+if let flag = modeFlag("--tidy-versions") {
+    let rest = Array(CommandLine.arguments[(flag + 1)...])
+    guard rest.count == 3, let keep = Int(rest[1]), (0...DiskBackup.maxKeep).contains(keep), BackupSettings.isSnapshotName(rest[2]) else {
+        FileHandle.standardError.write(Data("použitie: --tidy-versions <priečinok zálohy> <0–\(DiskBackup.maxKeep)> <verzia tohto behu>\n".utf8)); exit(2)
+    }
+    let result = DiskBackup.tidy(backup: rest[0].replacingOccurrences(of: "\\", with: "/"), keep: keep, stamp: rest[2])
+    if let data = try? JSONEncoder().encode(result) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
+    exit(result.failed == 0 ? 0 : 1)
+}
 // Test výpočtu času naplánovaných prenosov: --schedule-selftest
 if (modeFlag("--schedule-selftest") != nil) {
     var calendar = Calendar(identifier: .gregorian)
@@ -7110,31 +7135,6 @@ if let flag = modeFlag("--eject-all") {
     exit(outcome.ok ? 0 : 1)
 }
 #endif
-// Zálohy na disk (DiskBackup.swift): --disk-backup-selftest; --prune-versions <priečinok zálohy> <počet> volá aj okno
-// pre Linux a Windows a vypíše JSON {removed, bytes, failed}.
-if modeFlag("--disk-backup-selftest") != nil {
-    let failures = DiskBackup.selfTest()
-    for failure in failures { print("FAIL \(failure)") }
-    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
-    exit(failures.isEmpty ? 0 : 1)
-}
-// Rozhodovanie záloh (pripojenie, štart, koniec behu) s vymyslenými diskami: --disk-backup-run-selftest
-if modeFlag("--disk-backup-run-selftest") != nil {
-    pinSlovakForSelfTest()
-    let failures = DiskBackupManager.selfTest()
-    for failure in failures { print("FAIL \(failure)") }
-    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
-    exit(failures.isEmpty ? 0 : 1)
-}
-if let flag = modeFlag("--prune-versions") {
-    let rest = Array(CommandLine.arguments[(flag + 1)...])
-    guard rest.count == 2, let keep = Int(rest[1]), (1...DiskBackup.maxKeep).contains(keep) else {
-        FileHandle.standardError.write(Data("použitie: --prune-versions <priečinok zálohy> <1–\(DiskBackup.maxKeep)>\n".utf8)); exit(2)
-    }
-    let result = DiskBackup.prune(backup: rest[0].replacingOccurrences(of: "\\", with: "/"), keep: keep)
-    if let data = try? JSONEncoder().encode(result) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
-    exit(result.failed == 0 ? 0 : 1)
-}
 if modeFlag("--label-selftest") != nil {
     let failures = DeviceLabel.selfTest()
     for failure in failures { print("FAIL \(failure)") }
@@ -7434,6 +7434,16 @@ if let flag = modeFlag("--headless") {
     if let i = rest.firstIndex(of: "--bw"), i + 1 < rest.count {
         options.bwlimitMB = Double(rest[i + 1]) ?? 0
         rest.removeSubrange(i...(i + 1))
+    }
+    // Zálohy na disk: vlastný dočasný priečinok v cieli, vyčistený od zvyškov prerušenej zálohy.
+    if let i = rest.firstIndex(of: "--own-temp-dir") {
+        rest.remove(at: i)
+        if rest.count >= 2, let problem = DiskBackup.cleanTemp(backup: rest[1].replacingOccurrences(of: "\\", with: "/")) {
+            FileHandle.standardError.write(Data((problem + "\n").utf8))
+            exit(2)
+        }
+        options.ownTempDir = true
+        if rest.count >= 2 { DiskBackup.adapt(&options, backup: rest[1].replacingOccurrences(of: "\\", with: "/")) }
     }
     // Zálohy: staré verzie do priečinka v cieli, alebo nový priečinok s prepojením na predošlú zálohu.
     if let i = rest.firstIndex(of: "--backup-dir"), i + 1 < rest.count {

@@ -27,6 +27,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Porovnať dva súbory podľa obsahu](#porovnať-dva-súbory-podľa-obsahu)
 - [Uložiť si prenos ako úlohu](#uložiť-si-prenos-ako-úlohu)
 - [Naplánované prenosy a zálohy](#naplánované-prenosy-a-zálohy)
+- [Zálohy na disk](#zálohy-na-disk)
 - [Schránka a ťahanie myšou](#schránka-a-ťahanie-myšou)
 - [Karty, história, filter a veľkosť priečinkov](#karty-história-filter-a-veľkosť-priečinkov)
 - [Hľadať súbory](#hľadať-súbory)
@@ -808,6 +809,51 @@ beží (stačí ikona v menu lište alebo v oznamovacej oblasti; netreba cron, l
 - Keď server nie je dostupný alebo disk nie je pripojený, skúsi to znova 3-krát po 5 minútach.
 - Pri ukončení pripomenie, že kým je appka vypnutá, naplánované prenosy sa nespustia; zmeškaný beh ponúkne
   pri ďalšom štarte.
+
+## Zálohy na disk
+
+Priečinky (napr. Dokumenty a Fotky) sa zálohujú na externý disk, USB kľúč alebo SD kartu hneď po pripojení.
+Nastavíte to raz.
+
+1. Pripojte disk a dajte **Úlohy → Zálohy na disk…** → **Pridať disk…**. Pri prvom pripojení nového disku sa
+   appka spýta aj sama (**Nastaviť zálohu…** / **Teraz nie**). Pri jednom disku otázku vypnete zaškrtnutím
+   **Pri tomto disku sa už nepýtať** a **Teraz nie**; pre všetky disky v **Nastavenia → Zálohy**
+   (**Pri prvom pripojení disku sa opýtať, či naň zálohovať**).
+2. **Čo sa zálohuje:** **Pridať priečinok…**. Celý disk pridať nemožno. Nepridajú sa ani dva priečinky s rovnakým
+   názvom (napr. `Dokumenty/Fotky` a `Obrázky/Fotky`), lebo na disku by sa zmiešali.
+3. **Keď sa disk pripojí:** **Zálohovať automaticky na pozadí** (predvolené), **Najprv sa opýtať**, alebo
+   **Nerobiť nič, spustím ju ručne**. Voliteľne **Po úspešnej zálohe disk vysunúť**.
+4. **Uložiť**. Prvú zálohu spustíte tlačidlom **Zálohovať teraz**.
+
+Záloha beží v okne **Prenosy**, kde ju môžete pozastaviť alebo zrušiť. Po skončení príde oznámenie.
+
+Appka musí bežať (stačí ikona v menu lište alebo v oznamovacej oblasti). Aby bežala stále, zapnite
+**Nastavenia → Zálohy → Spúšťať Rsync Commander po prihlásení** (prenosná verzia a Flatpak túto voľbu nemajú).
+Pri štarte appky sa na už pripojený disk automatická záloha spustí, len ak je nedokončená alebo staršia než
+12 hodín.
+
+**Kde sú súbory:** na disku v `Rsync Commander/<názov počítača>/`, napr.
+`Rsync Commander/<počítač>/Dokumenty/`. Sú to obyčajné súbory – otvoríte a skopírujete ich aj bez appky.
+
+- **Obnova:** skopírujte súbor alebo priečinok z disku späť do počítača.
+- **Zmazané súbory:** čo zmažete v počítači, v zálohe ostane.
+- **Staršie verzie:** pred prepísaním zmeneného súboru sa jeho predošlá verzia presunie do
+  `_verzie/<dátum_čas>/` v priečinku zálohy. Obnovíte ju tak isto – skopírovaním späť.
+- **Koľko verzií:** **Staršie verzie každého súboru** – pri **Všetky** (predvolené) sa žiadna staršia verzia
+  sama nezmaže. Pri obmedzenom počte appka po úspešnej zálohe zmaže najstaršie. Pri **Žiadne** sa zmenený súbor
+  prepíše. Keď dochádza miesto, appka upozorní.
+
+**Vytiahnutý disk:** pod správnym názvom neostane napoly zapísaný súbor. Automatická záloha sa dokončí pri
+ďalšom pripojení (pri ostatných voľbách ju potvrdíte alebo spustíte sami).
+
+**„Na tomto disku zatiaľ nie je záloha z tejto appky.“** Appka si do priečinka zálohy zapíše značku. Ak na disku
+chýba (napr. disk ste preformátovali alebo priečinok zmazali), automatická záloha sa sama nespustí a appka sa
+najprv spýta: samotný identifikátor disku sa dá napodobniť a vaše súbory by sa mohli skopírovať na cudzí disk.
+
+**Na čo myslieť:**
+- Záloha **nie je šifrovaná** – kto má disk v ruke, súbory si prečíta.
+- Na disky FAT a exFAT sa symbolické odkazy nekopírujú. FAT32 neprijme súbor väčší ako 4 GB.
+- Jeden disk doma nechráni pred požiarom ani krádežou; majte druhý disk inde.
 
 ## Schránka a ťahanie myšou
 

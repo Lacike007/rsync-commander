@@ -46,7 +46,7 @@ when = datetime.datetime.fromtimestamp(1_790_000_000)
 stamp = b.stamp(when)
 o = b.options(item, mount + "/", when)
 check(o and o["destination"] == mount + "/Rsync Commander/pc" and o["backup_dir"] == "_verzie/" + stamp
-      and o["flags"] == ["--no-verify", "--backup-dir", "_verzie/" + stamp], "voľby behu")
+      and o["flags"] == ["--no-verify", "--own-temp-dir", "--backup-dir", "_verzie/" + stamp], "voľby behu")
 item.keep = 0
 check(b.options(item, mount, when)["backup_dir"] is None, "bez verzií")
 item.folder = "../x"
@@ -59,32 +59,78 @@ check("keep" not in saved and saved["lastSuccess"] == 12.5 and set(saved) == {
 good = {"volume": "U", "name": "n", "folder": "f"}
 damaged = [None, 5, "x", {}, {"volume": "U"}, dict(good, sources="x"), dict(good, keep=-1), dict(good, keep=1000),
            dict(good, keep=True), dict(good, trigger="now"), dict(good, lastRun="včera"), dict(good, volume="")]
-check(b.load(json.dumps(damaged + [dict(good, id="1")])) == [b.Backup("U", "n", "f", id="1")], "poškodené položky sa preskočia")
+loaded = b.load(json.dumps(damaged + [dict(good, id="1")]))
+check([i for i in loaded if i.usable] == [b.Backup("U", "n", "f", id="1")], "poškodené položky sa nepoužijú")
+newer = [dict(good, id="N1", trigger="onUnlock"), dict(good, id="N2", encrypted=True), {"format": 2}]
+loaded = b.load(json.dumps(newer + [dict(good, id="1")]))
+check([i.usable for i in loaded] == [False, False, False, True] and [i.id for i in loaded][:2] == ["N1", "N2"]
+      and loaded[1].volume == "U" and loaded[1].sources == [], "neznámy spúšťač, kľúč či tvar sa nepoužije")
+check(json.loads(b.dump(loaded))[:3] == newer and b.load(b.dump(loaded)) == loaded, "záznamy z novšej verzie prežijú uloženie bez zmeny")
+watcher = b.Watcher()
+watcher.observe([], loaded, True, set())
+check(watcher.observe([b.Volume("U", "/x", "x", "usb", "1")], [loaded[1]], True, set()) == [],
+      "záznam z novšej verzie sa nespustí a disk sa neponúkne ako nový")
 for raw in (None, "", "{", "{}", "3", "[" * 100000):
     check(b.load(raw) == [], f"poškodené nastavenie nespadne: {str(raw)[:10]!r}")
 
-check(b.prepare(mount, "Rsync Commander/pc") is None and os.path.isdir(mount + "/Rsync Commander/pc"), "priečinok sa vytvorí")
-check(b.prepare(mount, "../x") is not None, "neplatný priečinok sa nepripraví")
+check(b.source_problem("/x/.Rsync-Commander-TMP", [], None) == "Tento názov priečinka používa samotná záloha.", "dočasný priečinok je vyhradený")
+ID = "11111111-AAAA-BBBB-CCCC-222222222222"
+pc = mount + "/Rsync Commander/pc"
+check(not b.has_marker(mount, "Rsync Commander/pc", ID), "pred prvou zálohou značka nie je")
+check(b.prepare(mount, "Rsync Commander/pc", ID.lower()) is None and os.path.isdir(pc), "priečinok sa vytvorí")
+check(Path(pc + "/.rsync-commander-backup").read_bytes() == (ID + "\n").encode() and b.has_marker(mount, "Rsync Commander/pc", ID.lower())
+      and not b.has_marker(mount, "Rsync Commander/pc", ID.replace("1", "3")), "značka patrí len tejto zálohe")
+Path(pc + "/.rsync-commander-backup").write_text(ID + " " * 80)
+check(not b.has_marker(mount, "Rsync Commander/pc", ID), "dlhší súbor nie je značka")
+os.unlink(pc + "/.rsync-commander-backup")
+os.mkdir(pc + "/.rsync-commander-backup")
+check(b.prepare(mount, "Rsync Commander/pc", ID) is not None and not b.has_marker(mount, "Rsync Commander/pc", ID), "priečinok namiesto značky sa odmietne")
+os.rmdir(pc + "/.rsync-commander-backup")
+for name in ("_verzie", ".rsync-commander-tmp"):
+    Path(pc + "/" + name).write_text("x")
+    check(b.prepare(mount, "Rsync Commander/pc", ID) is not None, f"súbor namiesto {name} sa odmietne")
+    os.unlink(pc + "/" + name)
+check(b.prepare(mount, "../x", ID) is not None, "neplatný priečinok sa nepripraví")
 (base / "subor").write_text("x")
-check(b.prepare(mount, "subor/pc") is not None, "súbor na ceste sa odmietne")
+check(b.prepare(mount, "subor/pc", ID) is not None, "súbor na ceste sa odmietne")
 if not WIN:
     os.symlink("/tmp", mount + "/odkaz")
-    check(b.prepare(mount, "odkaz/pc") is not None, "odkaz na ceste sa odmietne")
+    check(b.prepare(mount, "odkaz/pc", ID) is not None, "odkaz na ceste sa odmietne")
+    for name in ("_verzie", ".rsync-commander-tmp", ".rsync-commander-backup"):
+        os.symlink(str(base / "subor") if "backup" in name else str(base), pc + "/" + name)
+        check(b.prepare(mount, "Rsync Commander/pc", ID) is not None, f"odkaz namiesto {name} sa odmietne")
+        os.unlink(pc + "/" + name)
+    check((base / "subor").read_text() == "x", "cez odkaz sa nič nezapíše")
+check(not b.has_versions(mount, "Rsync Commander/pc"), "bez verzií")
 os.makedirs(mount + "/Rsync Commander/pc/_verzie/" + stamp)
 item = b.Backup("U1", "Test", "Rsync Commander/pc", sources=["/a/b"])
 check(b.options(item, mount, when)["backup_dir"] == "_verzie/" + stamp + "-01", "druhý beh v tej istej minúte")
+check(b.has_versions(mount, "Rsync Commander/pc"), "na disku už sú verzie")
 
 # --- plán behu --------------------------------------------------------------------------------------------
 disk = base / "disk"
 disk.mkdir()
 source = base / "zdroj"
 source.mkdir()
+(source / "x").write_text("x")
 volume = b.Volume("U1", str(disk), "Test", "usb", "1", "8:17")
 item = b.Backup("U1", "Test", "Rsync Commander/pc", sources=[str(source), str(base / "nie-je")])
 p = b.plan(item, [volume], when)
 check(p.get("sources") == [str(source)] and p.get("missing") == [str(base / "nie-je")] and (disk / "Rsync Commander" / "pc").is_dir(),
       "chýbajúci zdroj sa preskočí a pomenuje")
+check(p["stamp"] == stamp and b.has_marker(str(disk), "Rsync Commander/pc", item.id), "plán: meno verzie behu a značka na disku")
 check("error" in b.plan(b.Backup("U1", "T", "f", sources=[str(base / "nie-je")]), [volume]), "bez jediného zdroja beh zlyhá")
+empty = base / "prazdny"
+empty.mkdir()
+p = b.plan(b.Backup("U1", "T", "f", sources=[str(source), str(empty)]), [volume])
+check(p["sources"] == [str(source)] and p["empty"] == [str(empty)], "prázdny zdroj sa pomenuje")
+for sources in ([str(empty)], [str(empty), str(base / "nie-je")]):
+    check(b.plan(b.Backup("U1", "T", "f", sources=sources), [volume]) == {"error": "Zdrojové priečinky sú prázdne, nič sa nezálohovalo."},
+          "všetky zdroje prázdne alebo chýbajú")
+if not WIN:
+    os.symlink(source, base / "odkaz-zdroj")
+    p = b.plan(b.Backup("U1", "T", "f", sources=[str(source), str(base / "odkaz-zdroj")]), [volume])
+    check(p["sources"] == [str(source)] and p["missing"] == [str(base / "odkaz-zdroj")], "zdroj, ktorý je odkaz, sa vynechá")
 check(b.plan(item, []) == {"error": "Disk nie je pripojený."}, "nepripojený disk")
 check(b.plan(item, [volume, b.Volume("U1", "/y", "x")]) == {"error": b.DUPLICATE_TEXT}, "dva rovnaké identifikátory sa nespustia")
 if not WIN:
@@ -139,7 +185,7 @@ check(b.state_text(ask, False, False, NOW) == "nepripojený · nedokončená", "
 (source / "a").write_bytes(b"1234")
 (source / "d").mkdir()
 (source / "d" / "b").write_bytes(b"12")
-check(b.folder_size(str(source)) == 6 and b.folder_size(str(base / "nie")) is None and b.folder_size(str(source), lambda: True) is None,
+check(b.folder_size(str(source)) == 7 and b.folder_size(str(base / "nie")) is None and b.folder_size(str(source), lambda: True) is None,
       "veľkosť priečinka")
 
 # --- Linux: disky z vymyslených /sys, udev a mountinfo ----------------------------------------------------
@@ -226,22 +272,59 @@ if not WIN:
     check(start.enabled() and 'Exec="/opt/a b/rsync-commander" --background\n' in content, "autostart: zapnutý, cesta s medzerou v úvodzovkách")
     Path(start.path).write_text(content + "Hidden=true\n")
     check(not start.enabled(), "autostart: Hidden=true je vypnutý")
+    start.set(True)
+    check(not start.refresh(), "autostart: aktuálny príkaz sa neprepisuje")
+    moved = b.LinuxAutostart(["/opt/new/Rsync.AppImage"], env)
+    Path(start.path).write_text(Path(start.path).read_text() + "X-GNOME-Autostart-Delay=5\n")
+    check(moved.refresh() and "Exec=/opt/new/Rsync.AppImage --background\n" in Path(start.path).read_text()
+          and "TryExec=/opt/new/Rsync.AppImage\n" in Path(start.path).read_text() and "Delay=5" in Path(start.path).read_text(),
+          "autostart: zastaraný príkaz sa opraví, ostatné ostane")
     start.set(False)
     start.set(False)
-    check(not os.path.exists(start.path), "autostart: súbor zmazaný")
+    check(not os.path.exists(start.path) and not moved.refresh() and not os.path.exists(start.path), "autostart: vypnutý sa nezapne")
     check(b.autostart_path({"HOME": "/h", "XDG_CONFIG_HOME": "relativne"}) == "/h/.config/autostart/rsync-commander.desktop",
           "autostart: relatívne XDG_CONFIG_HOME neplatí")
     check(b.desktop_argument('/a "b" $c 100%') == '"/a \\\\"b\\\\" \\\\$c 100%%"', "autostart: úniky v Exec")
 
 
 # --- Windows: predstierané API a register -----------------------------------------------------------------
-info_ = {"E:\\": (0x1234ABCD, 0, "exFAT", "Kľúč"), "F:\\": (0, 0, "FAT32", ""), "G:\\": (5, 0x80000, "NTFS", "ro")}
-win = b.WindowsSystem(lambda: [{"letter": "C", "removable": False}, {"letter": "E", "removable": True, "disk": 2},
-                               {"letter": "F", "removable": True}, {"letter": "G", "removable": True}], info_.get)
+import threading
+import time
+
+
+def drive(kind=2, serial=0x1234ABCD, flags=0, fs="exFAT", label="Kľúč", disk=2, bus=7):
+    return {"type": kind, "serial": serial, "flags": flags, "fs": fs, "label": label, "disk": disk, "bus": bus}
+
+
+hang = threading.Event()
+drives = {"C": drive(3, 1, disk=0, bus=11), "E": drive(), "F": drive(serial=0, fs="FAT32", disk=3), "G": drive(serial=5, flags=0x80000, disk=4),
+          "H": drive(3, 7, disk=0, bus=7), "I": None}
+asked: list = []
+
+
+def probe(letter):
+    asked.append(letter)
+    if letter == "Z":
+        hang.wait(30)
+    return drives.get(letter, drive(serial=9, disk=9))
+
+
+win = b.WindowsSystem(lambda: ["C", "E", "F", "G", "H", "I"], probe, 1.0)
 found = win.volumes()
-check([(v.identity, v.mount, v.disk) for v in found] == [("1234ABCD-EXFAT", "E:\\", 2), ("", "F:\\", None)],
-      f"Windows: sériové číslo a súborový systém, len zapisovateľné vymeniteľné: {found}")
-check(win.still_there(found[0]) and not win.still_there(found[1]), "Windows: kontrola identity")
+check([(v.identity, v.mount, v.disk) for v in found] == [("1234ABCD-EXFAT", "E:\\", 2), ("", "F:\\", 3)],
+      f"Windows: sériové číslo a súborový systém, len zapisovateľné vymeniteľné mimo systémového disku: {found}")
+check(win.still_there(found[0]) is True and win.still_there(found[1]) is False, "Windows: kontrola identity")
+asked.clear()
+win = b.WindowsSystem(lambda: ["E", "Z"], probe, 0.3)
+began = time.monotonic()
+check([v.mount for v in win.volumes()] == ["E:\\"] and time.monotonic() - began < 5, "Windows: visiaci disk nezdrží ostatné")
+began = time.monotonic()
+check([v.mount for v in win.volumes()] == ["E:\\"] and time.monotonic() - began < 0.25 and asked.count("Z") == 1,
+      f"Windows: visiaci disk sa preskočí a druhé vlákno nedostane ({asked})")
+check(win.still_there(b.Volume("x", "Z:\\", "z")) is None, "Windows: neodpovedajúci disk – nevie sa")
+hang.set()
+win.threads["Z"][0].join(5)
+check([v.mount for v in win.volumes()] == ["E:\\", "Z:\\"], "Windows: po skončení vlákna sa disk pýta znova")
 
 
 class Registry:
@@ -289,9 +372,11 @@ reg.data[(b.APPROVED_KEY, b.RUN_NAME)] = b"\x03\0\0\0"
 check(not start.enabled(), "Windows autostart: vypnuté v Správcovi úloh")
 start.set(True)
 check(start.enabled(), "Windows autostart: znova zapnutý")
+moved = b.WindowsAutostart([r"D:\Nové\Rsync Commander.exe"], reg)
+check(moved.refresh() and reg.data[(b.RUN_KEY, b.RUN_NAME)] == moved.command_line() and not moved.refresh(), "Windows autostart: oprava príkazu")
 start.set(False)
 start.set(False)
-check(not start.enabled() and not reg.data, "Windows autostart: hodnota zmazaná")
+check(not start.enabled() and not reg.data and not moved.refresh() and not reg.data, "Windows autostart: hodnota zmazaná")
 
 shutil.rmtree(base, ignore_errors=True)
 print("Všetko prešlo." if failed == 0 else f"Zlyhalo: {failed}")

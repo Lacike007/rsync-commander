@@ -24,6 +24,11 @@ struct DiskBackup: Codable, Equatable {
     var unfinished = false
 
     static let maxKeep = 999
+    /// Rozrobené súbory počas zálohy (rsync --temp-dir), vždy v priečinku zálohy.
+    static let tempFolder = ".rsync-commander-tmp"
+    /// Značka v priečinku zálohy s id tejto zálohy. Identifikátor disku sa dá napodobniť; bez značky sa automatická
+    /// záloha sama nespustí, appka sa najprv opýta.
+    static let markerFile = ".rsync-commander-backup"
 
     /// Predvolený priečinok na disku: každý počítač má vlastný, aby si dva počítače zálohu neprepisovali.
     static func defaultFolder(computer: String) -> String {
@@ -56,6 +61,7 @@ struct DiskBackup: Codable, Equatable {
         }
         let new = norm(path), last = (new as NSString).lastPathComponent
         if new.isEmpty || last.isEmpty || last == "/" || last.hasSuffix(":") { return L("Celý disk sa zálohovať nedá, vyberte priečinok.") }
+        if last.lowercased() == tempFolder { return L("Tento názov priečinka používa samotná záloha.") }
         if last.lowercased() == BackupSettings.versionsFolder { return L("Názov „_verzie“ je vyhradený pre staršie verzie.") }
         if let mount {
             let root = norm(mount)
@@ -80,6 +86,8 @@ struct DiskBackup: Codable, Equatable {
         o.sources = sources
         o.destination = Self.target(mount: mount, folder: folder)
         o.verifyAfter = false
+        o.ownTempDir = true
+        Self.adapt(&o, backup: o.destination)
         if keep != 0 {
             var stamp = BackupSettings.stamp(date), n = 1
             let base = o.destination + "/" + BackupSettings.versionsFolder + "/"
@@ -98,8 +106,54 @@ struct DiskBackup: Codable, Equatable {
         return root + "/" + folder
     }
 
+    // MARK: - Priečinok zálohy
+
+    /// Druh položky bez nasledovania odkazu; nil = nie je tam.
+    static func type(_ path: String) -> FileAttributeType? {
+        (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType
+    }
+
+    static func isLink(_ path: String) -> Bool { type(path) == .typeSymbolicLink }
+
+    /// Cesta bez odkazov. Zdroj, ktorý je sám odkazom, by rsync zálohoval len ako odkaz, bez súborov.
+    static func realFolder(_ path: String) -> String {
+        #if os(Windows)
+        return path
+        #else
+        guard let real = realpath(path, nil) else { return path }
+        defer { free(real) }
+        return String(cString: real)
+        #endif
+    }
+
+    /// FAT a exFAT nepoznajú odkazy ani práva: s -a by každá záloha s odkazom v zdroji skončila chybou. Odkazy sa
+    /// tam vynechajú a kopíruje sa obsah a čas. Vo Windowse sa nezisťuje (odkaz smie vytvoriť len správca).
+    static func adapt(_ options: inout JobOptions, backup: String) {
+        #if !os(Windows)
+        let probe = backup + "/" + tempFolder + "/odkaz-" + UUID().uuidString
+        guard type(backup + "/" + tempFolder) == .typeDirectory else { return }
+        if symlink("x", probe) == 0 { unlink(probe); return }
+        guard errno == EPERM || errno == ENOTSUP || errno == EOPNOTSUPP || errno == ENOSYS else { return }
+        options.noLinks = true
+        options.archive = false
+        #endif
+    }
+
+    private static func markerText(_ path: String) -> String? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path), attributes[.type] as? FileAttributeType == .typeRegular,
+              let size = attributes[.size] as? NSNumber, size.intValue <= 100,
+              let data = FileManager.default.contents(atPath: path) else { return nil }
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    }
+
+    static func hasMarker(mount: String, folder: String, id: UUID) -> Bool {
+        guard isSafeFolder(folder) else { return false }
+        return markerText(target(mount: mount, folder: folder) + "/" + markerFile) == id.uuidString.uppercased()
+    }
+
     /// Pripraví priečinok záloh. Odkaz na ceste by zálohu presmeroval inam (aj na tento počítač), preto sa odmietne.
-    static func prepare(mount: String, folder: String) -> String? {
+    /// `clean` false: dočasného priečinka sa nedotkne (môže doň práve zapisovať bežiaca záloha).
+    static func prepare(mount: String, folder: String, id: UUID, clean: Bool = true) -> String? {
         guard isSafeFolder(folder) else { return L("Neplatný priečinok zálohy.") }
         var path = target(mount: mount, folder: "")
         while path.hasSuffix("/") { path.removeLast() }
@@ -113,6 +167,31 @@ struct DiskBackup: Codable, Equatable {
                 }
             }
         }
+        let versions = path + "/" + BackupSettings.versionsFolder
+        if let found = type(versions), found != .typeDirectory {
+            return L("„\(versions)“ nie je obyčajný priečinok, záloha sa nespustila.")
+        }
+        let marker = path + "/" + markerFile
+        if let found = type(marker), found != .typeRegular {
+            return L("„\(marker)“ nie je obyčajný súbor, záloha sa nespustila.")
+        }
+        if markerText(marker) != id.uuidString.uppercased() {
+            do { try Data((id.uuidString.uppercased() + "\n").utf8).write(to: URL(fileURLWithPath: marker)) } catch { return error.localizedDescription }
+        }
+        return clean ? cleanTemp(backup: path) : nil
+    }
+
+    /// Pripraví prázdny dočasný priečinok. Maže len obyčajné súbory priamo v ňom (iné tam rsync nevytvorí); cez odkaz nejde.
+    static func cleanTemp(backup: String) -> String? {
+        let fm = FileManager.default, path = backup + "/" + tempFolder
+        guard let existing = type(path) else {
+            do { try fm.createDirectory(atPath: path, withIntermediateDirectories: false) } catch { return error.localizedDescription }
+            return nil
+        }
+        guard existing == .typeDirectory else { return L("„\(path)“ nie je obyčajný priečinok, záloha sa nespustila.") }
+        for name in (try? fm.contentsOfDirectory(atPath: path)) ?? [] where [.typeRegular, .typeSymbolicLink].contains(type(path + "/" + name)) {
+            _ = removeFile(path + "/" + name)
+        }
         return nil
     }
 
@@ -122,15 +201,16 @@ struct DiskBackup: Codable, Equatable {
 
     /// Z priečinka „_verzie“ v zálohe ponechá pri každom súbore najviac `keep` najnovších verzií. Dotkne sa len
     /// priečinkov s menom, aké dáva appka (dátum a čas), a nikdy nejde cez odkazy. keep < 1 = nič nemazať.
-    static func prune(backup: String, keep: Int) -> Pruned {
+    /// `newest` je verzia práve skončeného behu: je najnovšia, aj keby sa hodiny počítača vrátili dozadu.
+    static func prune(backup: String, keep: Int, newest: String? = nil) -> Pruned {
         var result = Pruned()
         guard keep >= 1 else { return result }
         let fm = FileManager.default
-        func type(_ path: String) -> FileAttributeType? { (try? fm.attributesOfItem(atPath: path))?[.type] as? FileAttributeType }
         let root = backup + "/" + BackupSettings.versionsFolder
         guard type(backup) == .typeDirectory, type(root) == .typeDirectory else { return result }
-        let stamps = ((try? fm.contentsOfDirectory(atPath: root)) ?? [])
+        var stamps = ((try? fm.contentsOfDirectory(atPath: root)) ?? [])
             .filter { BackupSettings.isSnapshotName($0) && type(root + "/" + $0) == .typeDirectory }.sorted(by: >)
+        if let newest, let index = stamps.firstIndex(of: newest) { stamps.insert(stamps.remove(at: index), at: 0) }
         var seen: [String: Int] = [:]
         /// Vráti true, ak priečinok ostal prázdny.
         func walk(_ folder: String, _ relative: String, depth: Int) -> Bool {
@@ -146,22 +226,80 @@ struct DiskBackup: Codable, Equatable {
                 let count = seen[key, default: 0] + 1
                 seen[key] = count
                 guard count > keep else { continue }
-                do {
-                    try fm.removeItem(atPath: path)
+                if removeFile(path) {
                     left -= 1
                     result.removed += 1
                     result.bytes += (attributes[.size] as? NSNumber)?.int64Value ?? 0
-                } catch { result.failed += 1 }
+                } else { result.failed += 1 }
             }
             return left == 0
         }
-        /// Len naozaj prázdny priečinok (removeItem by zmazal aj obsah, ktorý medzitým pribudol).
-        func rmdir(_ path: String) -> Bool {
-            guard (try? fm.contentsOfDirectory(atPath: path))?.isEmpty == true else { return false }
-            return (try? fm.removeItem(atPath: path)) != nil
-        }
         for stamp in stamps where walk(root + "/" + stamp, "", depth: 0) { _ = rmdir(root + "/" + stamp) }
         return result
+    }
+
+    /// Jeden súbor alebo odkaz, nikdy priečinok s obsahom.
+    private static func removeFile(_ path: String) -> Bool {
+        #if os(Windows)
+        return (try? FileManager.default.removeItem(atPath: path)) != nil
+        #else
+        return remove(path, unlink)
+        #endif
+    }
+
+    #if !os(Windows)
+    /// macOS na exFAT vypíše meno s diakritikou v inom zápise (rozloženom), než pod akým ho dovolí zmazať: súbor existuje,
+    /// ale unlink aj rmdir hlásia ENOENT (zlyhá na tom aj `rm -rf`). Premenovanie funguje, preto sa najprv premenuje.
+    private static func remove(_ path: String, _ call: (UnsafePointer<CChar>) -> Int32) -> Bool {
+        if call(path) == 0 { return true }
+        guard errno == ENOENT else { return false }
+        if type(path) == nil { return true }   // už tam nie je
+        let plain = (path as NSString).deletingLastPathComponent + "/.rsc-zmazat-" + UUID().uuidString
+        guard rename(path, plain) == 0 else { return false }
+        if call(plain) == 0 { return true }
+        _ = rename(plain, path)
+        return false
+    }
+    #endif
+
+    /// Len naozaj prázdny priečinok (removeItem by zmazal aj obsah, ktorý medzitým pribudol).
+    private static func rmdir(_ path: String) -> Bool {
+        guard (try? FileManager.default.contentsOfDirectory(atPath: path))?.isEmpty == true else { return false }
+        #if os(Windows)
+        return (try? FileManager.default.removeItem(atPath: path)) != nil
+        #else
+        return remove(path) { Foundation.rmdir($0) }
+        #endif
+    }
+
+    /// Po úspešnej zálohe: verzie z tohto behu, ktoré sú zhodné s aktuálnou kópiou, sa zahodia (súbor zmenil len čas –
+    /// napr. FAT po zmene letného času), aby nevytláčali skutočné staršie verzie; potom ostane `keep` verzií (0 = všetky).
+    static func tidy(backup: String, keep: Int, stamp: String) -> Pruned {
+        guard BackupSettings.isSnapshotName(stamp) else { return Pruned() }
+        let fm = FileManager.default, versions = backup + "/" + BackupSettings.versionsFolder, root = versions + "/" + stamp
+        var result = Pruned()
+        func size(_ path: String) -> Int64? {
+            guard let a = try? fm.attributesOfItem(atPath: path), a[.type] as? FileAttributeType == .typeRegular else { return nil }
+            return (a[.size] as? NSNumber)?.int64Value
+        }
+        func walk(_ folder: String, _ current: String, depth: Int) -> Bool {
+            guard depth < 200, let names = try? fm.contentsOfDirectory(atPath: folder) else { return false }
+            var left = names.count
+            for name in names {
+                let old = folder + "/" + name, new = current + "/" + name
+                if type(old) == .typeDirectory {
+                    if type(new) == .typeDirectory, walk(old, new, depth: depth + 1), rmdir(old) { left -= 1 }
+                } else if let bytes = size(old), bytes == size(new), fm.contentsEqual(atPath: old, andPath: new), removeFile(old) {
+                    left -= 1
+                    result.removed += 1
+                    result.bytes += bytes
+                }
+            }
+            return left == 0
+        }
+        if type(backup) == .typeDirectory, type(versions) == .typeDirectory, type(root) == .typeDirectory, walk(root, backup, depth: 0) { _ = rmdir(root) }
+        let pruned = prune(backup: backup, keep: keep, newest: stamp)
+        return Pruned(removed: result.removed + pruned.removed, bytes: result.bytes + pruned.bytes, failed: pruned.failed)
     }
 
     // MARK: - Test
@@ -199,13 +337,17 @@ struct DiskBackup: Codable, Equatable {
             expect((try? JSONDecoder().decode(DiskBackup.self, from: data)) == item, "uloženie a načítanie")
         }
 
-        expect(prepare(mount: mount, folder: "Rsync Commander/pc") == nil && fm.fileExists(atPath: mount + "/Rsync Commander/pc"), "priečinok sa vytvorí")
+        expect(prepare(mount: mount, folder: "Rsync Commander/pc", id: item.id) == nil && fm.fileExists(atPath: mount + "/Rsync Commander/pc"), "priečinok sa vytvorí")
         #if !os(Windows)
         try? fm.createSymbolicLink(atPath: mount + "/odkaz", withDestinationPath: "/tmp")
-        expect(prepare(mount: mount, folder: "odkaz/pc") != nil, "odkaz na ceste sa odmietne")
+        expect(prepare(mount: mount, folder: "odkaz/pc", id: item.id) != nil, "odkaz na ceste sa odmietne")
         #endif
 
         let backup = mount + "/Rsync Commander/pc", versions = backup + "/_verzie/"
+        let temp = backup + "/" + tempFolder
+        fm.createFile(atPath: temp + "/.a.txt.X1y2Z3", contents: Data("zvyšok".utf8))
+        expect(prepare(mount: mount, folder: "Rsync Commander/pc", id: item.id) == nil && (try? fm.contentsOfDirectory(atPath: temp)) == [], "zvyšky prerušenej zálohy sa zmažú")
+        expect(o?.ownTempDir == true, "rozrobené súbory majú vlastný priečinok")
         func put(_ path: String) {
             try? fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
             fm.createFile(atPath: path, contents: Data("1234".utf8))
@@ -229,6 +371,23 @@ struct DiskBackup: Codable, Equatable {
         expect(fm.fileExists(atPath: mount + "/vonku/b/a.txt"), "cez odkaz sa nemaže")
         #endif
         expect(prune(backup: backup, keep: 2) == Pruned(), "druhé upratovanie nemá čo mazať")
+        expect(hasMarker(mount: mount, folder: "Rsync Commander/pc", id: item.id) && !hasMarker(mount: mount, folder: "Rsync Commander/pc", id: UUID()),
+               "značka patrí len tejto zálohe")
+        // Hodiny sa vrátili: verzia tohto behu má starší dátum, ale je najnovšia. Zhodná verzia sa nepočíta.
+        fm.createFile(atPath: backup + "/b/a.txt", contents: Data("teraz".utf8))
+        put(versions + "2020-01-01_1000/b/a.txt")
+        put(backup + "/b/zhodny.txt")
+        put(versions + "2020-01-01_1000/b/zhodny.txt")
+        let tidied = tidy(backup: backup, keep: 1, stamp: "2020-01-01_1000")
+        expect(has("2020-01-01_1000/b/a.txt") && !has("2026-12-04_1000/b/a.txt") && !has("2020-01-01_1000/b/zhodny.txt"),
+               "verzia tohto behu ostane, zhodná sa zahodí: \(tidied)")
+        expect(fm.fileExists(atPath: backup + "/b/zhodny.txt") && has("2026-12-01_1000/b/len-raz.txt"), "aktuálna kópia a jediné verzie ostali")
+        #if !os(Windows)
+        try? fm.removeItem(atPath: backup + "/_verzie")
+        try? fm.createSymbolicLink(atPath: backup + "/_verzie", withDestinationPath: mount + "/vonku")
+        expect(prepare(mount: mount, folder: "Rsync Commander/pc", id: item.id) != nil, "odkaz namiesto priečinka verzií sa odmietne")
+        expect(realFolder(mount + "/odkaz") != mount + "/odkaz" && isLink(mount + "/odkaz"), "odkaz sa preloží na skutočný priečinok")
+        #endif
         return failures
     }
 }

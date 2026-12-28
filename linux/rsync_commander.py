@@ -2697,6 +2697,104 @@ EN = {
     "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá – chýba nástroj gio.": "The name contains characters that cannot be moved to Trash – the gio tool is missing.",
     "Meno obsahuje znaky, s ktorými sa do Koša presunúť nedá.": "The name contains characters that cannot be moved to Trash.",
     "Vynechané položky: %d. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.": "Entries left out: %d. Their names contain characters outside UTF-8, which would keep the Mac app from reading the file.",
+    "Nedokončená: disk bol odpojený. Dokončí sa pri ďalšom pripojení.": "Unfinished: the disk was disconnected. It will finish at the next connection.",
+    "Zálohovať teraz?": "Back up now?",
+    "Súbory, ktoré už sú na disku, tam ostanú. Zmaže sa len toto nastavenie.": "The files already on the disk stay there. Only this setup is deleted.",
+    "Vlastný počet…": "Custom Number…",
+    "Koľko starších verzií každého súboru ponechať?": "How many older versions of each file to keep?",
+    "Nový disk": "New disk",
+    "Chcete naň pravidelne zálohovať? Nastavíte to raz a záloha sa potom spustí pri každom pripojení.": "Do you want to back up to it regularly? You set it up once and the backup then starts every time you connect it.",
+    "Nastaviť zálohu…": "Set Up Backup…",
+    "Pri tomto disku sa už nepýtať": "Do not ask again for this disk",
+    "Pre všetky disky sa otázka vypína v Nastavenia → Zálohy.": "To stop the question for all disks, use Settings → Backups.",
+    "Záloha na disk": "Backup to a Disk",
+    "Zálohovať teraz": "Back Up Now",
+    "Záloha: %s": "Backup: %s",
+    "Zálohy na disk": "Backups to a Disk",
+    "Disky so zálohou": "Disks with a backup",
+    "Pridať disk…": "Add Disk…",
+    "Čo sa zálohuje": "What is backed up",
+    "Pridať priečinok…": "Add Folder…",
+    "Priebeh je v Prenosoch a dá sa kedykoľvek zrušiť.": "Progress is shown in Transfers; you can cancel the backup at any time.",
+    "Po úspešnej zálohe disk vysunúť": "Eject the disk after a successful backup",
+    "Staršie verzie každého súboru": "Older versions of each file",
+    "Zatiaľ nie je nastavená žiadna záloha. Pripojte externý disk alebo USB kľúč a stlačte „Pridať disk…“.": "No backup is set up yet. Connect an external disk or a USB stick and press “Add Disk…”.",
+    "Prestať zálohovať na tento disk…": "Stop Backing Up to This Disk…",
+    "Túto zálohu nastavila iná verzia appky. Táto verzia ju nevie upraviť ani spustiť; nastavenie ostáva nezmenené.": "This backup was set up by a different version of the app. This version cannot edit or start it; its settings stay unchanged.",
+    "Nové disky": "New disks",
+    "Pri prvom pripojení disku sa opýtať, či naň zálohovať": "Ask whether to back up to a disk when it is connected for the first time",
+    "Vypnuté: zálohu nastavíte v ponuke Úlohy → Zálohy na disk…": "Off: set up a backup in the menu Jobs → Back up to a disk…",
+    "Predvolené pre nové zálohy": "Defaults for new backups",
+    "Pri každom disku sa dá zvoliť inak. Pri obmedzenom počte appka najstaršie verzie maže.": "You can choose differently for each disk. With a limited number, the app deletes the oldest versions.",
+    "Všetky": "All",
+    "Pripojili ste disk „%s“": "You connected the disk “%s”",
+    "Zálohovať automaticky na pozadí": "Back up automatically in the background",
+    "Najprv sa opýtať": "Ask first",
+    "Nerobiť nič, spustím ju ručne": "Do nothing, I will start it myself",
+    "Keď sa disk pripojí": "When the disk is connected",
+    "Zmenené a zmazané súbory": "Changed and deleted files",
+    "Uložiť zmeny zálohy „%s“?": "Save the changes to the backup “%s”?",
+    "neuložené": "not saved",
+    "Pri voľbe Všetky sa z disku nič samo nemaže; keď dochádza miesto, appka len upozorní.": "With All, nothing is deleted from the disk automatically; when space runs low, the app only warns you.",
+    "Disk nie je pripojený.": "The disk is not connected.",
+    "Zálohuje sa…": "Backing up…",
+    "Pridajte aspoň jeden priečinok, ktorý sa má zálohovať.": "Add at least one folder to back up.",
+    "Bežiaca záloha sa zruší.": "The running backup will be cancelled.",
+    "Prestať zálohovať": "Stop Backing Up",
+    "Beh na pozadí": "Running in the background",
+    "Spúšťať Rsync Commander po prihlásení": "Start Rsync Commander after login",
+    "Aby sa záloha spustila, aj keď appku neotvoríte.": "So that the backup starts even if you do not open the app.",
+    "Žiadne": "None",
+    "Na tomto disku zatiaľ nie je záloha z tejto appky.": "There is no backup from this app on this disk yet.",
+    "Prenos sa nepodarilo spustiť.": "The transfer could not be started.",
+    "Vynechané (nenašli sa): %s": "Skipped (not found): %s",
+    "Prázdne priečinky (nič sa z nich nezálohovalo): %s": "Empty folders (nothing was backed up from them): %s",
+    "Disk ostal pripojený, lebo ho používa iná úloha.": "The disk stayed connected because another job is using it.",
+    "z inej verzie appky": "from another app version",
+    "Staršie verzie sa nevytvárajú: zmenený súbor sa na disku prepíše. Nič sa nezmaže.": "No older versions are kept: a changed file is overwritten on the disk. Nothing is deleted.",
+    "nenašiel sa": "not found",
+    "Ponechať menej starších verzií?": "Keep fewer older versions?",
+    "Prestať zálohovať na disk „%s“?": "Stop backing up to the disk “%s”?",
+    "Staršie verzie sa nepodarilo zmazať.": "The older versions could not be deleted.",
+    "dva disky s rovnakým identifikátorom": "two disks with the same identifier",
+    "Nie je pripojený žiadny ďalší vhodný disk": "No other suitable disk is connected",
+    "Pri každom súbore ostane najviac %s starších verzií v priečinku „_verzie“, najstaršie appka po zálohe zmaže.": "Maximum number of older versions kept for each file in the “_verzie” folder: %s. The app deletes the oldest ones after a backup.",
+    "voľné %s zo %s": "%s free of %s",
+    "Po ďalšej zálohe appka z disku „%s“ natrvalo zmaže verzie nad %s pri každom súbore.": "After the next backup the app will permanently delete from the disk “%s” any versions of each file beyond %s.",
+    "Spúšťanie po prihlásení sa nepodarilo zmeniť": "Could not change starting after login",
+    "Disk „%s“ sa nepodarilo vysunúť": "The disk “%s” could not be ejected",
+    "Niektoré staršie verzie sa nepodarilo zmazať (%s).": "Some older versions could not be deleted (%s).",
+    "Na disku ostáva málo miesta (menej ako 5 %).": "The disk is running out of space (less than 5% left).",
+    "Celý disk sa zálohovať nedá, vyberte priečinok.": "A whole disk cannot be backed up, choose a folder.",
+    "Tento názov priečinka používa samotná záloha.": "This folder name is used by the backup itself.",
+    "Názov „_verzie“ je vyhradený pre staršie verzie.": "The name “_verzie” is reserved for older versions.",
+    "Neplatný priečinok zálohy.": "Invalid backup folder.",
+    "USB kľúč": "USB stick",
+    "včera": "yesterday",
+    "Priečinok leží na disku, na ktorý sa zálohuje.": "The folder is on the disk the backup goes to.",
+    "Priečinok obsahuje disk, na ktorý sa zálohuje.": "The folder contains the disk the backup goes to.",
+    "Tento priečinok sa už zálohuje.": "This folder is already backed up.",
+    "SD karta": "SD card",
+    "externý disk": "external disk",
+    "Záloha je hotová.": "The backup is done.",
+    "Nedokončená: záloha bola zrušená.": "Unfinished: the backup was cancelled.",
+    "Nedokončená: na disku nie je dosť miesta. Uvoľnite miesto a spustite zálohu znova.": "Unfinished: not enough space on the disk. Free up space and start the backup again.",
+    "Nedokončená: %s": "Unfinished: %s",
+    "pred %d dňami": "%d days ago",
+    "pripojený": "connected",
+    "nepripojený": "not connected",
+    "zálohuje sa…": "backing up…",
+    "Priečinok sa už zálohuje ako súčasť „%s“.": "The folder is already backed up as part of “%s”.",
+    "Priečinok s názvom „%s“ sa už zálohuje, na disku by sa zmiešali.": "A folder named “%s” is already backed up; the two would be mixed together on the disk.",
+    "„%s“ nie je obyčajný súbor, záloha sa nespustila.": "“%s” is not an ordinary file, the backup did not start.",
+    "Zdrojové priečinky sú prázdne, nič sa nezálohovalo.": "The source folders are empty, nothing was backed up.",
+    "Žiadny zo zálohovaných priečinkov sa nenašiel.": "None of the backed-up folders was found.",
+    "nedokončená": "unfinished",
+    "„%s“ nie je obyčajný priečinok, záloha sa nespustila.": "“%s” is not an ordinary folder, the backup did not start.",
+    "disk nemá identifikátor, nedá sa pridať": "the disk has no identifier, it cannot be added",
+    "Sú pripojené dva disky s rovnakým identifikátorom, záloha sa nespustila. Jeden z nich odpojte.": "Two disks with the same identifier are connected, the backup did not start. Disconnect one of them.",
+    "Zálohy na disk…": "Back up to a disk…",
+    "Zálohy": "Backups",
 }
 
 
@@ -12598,6 +12696,7 @@ class Job:
     guard_problem: str = ""
     # Posledná kontrola tesne pred štartom (záloha na disk: je tam stále ten istý disk?); vráti text = nespustiť.
     precheck: object = None
+    checking: bool = False   # práve beží precheck(then) – jadro ešte nie je spustené
 
     @property
     def verifying(self) -> bool:
@@ -13147,9 +13246,12 @@ class Transfers(QWidget):
         if bad is not None:
             self.refuse(job, T("Cesta nesmie začínať pomlčkou: %s") % bad)
             return
-        problem = network_guard(job.network_roots, sources=job.network_sources) or (job.precheck() if job.precheck else None)
+        problem = network_guard(job.network_roots, sources=job.network_sources)
         if problem:
             self.refuse(job, problem)
+            return
+        if job.precheck is not None:
+            self._check_first(job)
             return
         unsafe = unsafe_argument([job.destination, *job.sources, *job.flags])
         if unsafe is not None:
@@ -13187,6 +13289,27 @@ class Transfers(QWidget):
                 lambda error: error == QProcess.ProcessError.FailedToStart and Path(listing).unlink(missing_ok=True))
         process.start(ENGINE, [*ENGINE_LANGUAGE, *arguments])
         self.changed.emit()
+
+    def _check_first(self, job: Job) -> None:
+        """precheck(then) môže odpovedať hneď alebo neskôr (pomalý disk); kým neodpovie, úloha drží miesto medzi bežiacimi."""
+        check, job.precheck = job.precheck, None
+        job.state, job.text, job.checking = "running", T("Pripravujem…"), True
+        self.active.append(job)
+
+        def checked(problem) -> None:
+            if not job.checking:
+                return   # medzitým zrušený
+            job.checking = False
+            self.active.remove(job)
+            if problem:
+                self.refuse(job, problem)
+            else:
+                job.state = "queued"
+                self.start(job)
+        check(checked)
+        if job.checking:
+            self.update_buttons()
+            self.changed.emit()
 
     def set_limit(self, job: Job, megabytes: float) -> None:
         """Zmení limit rýchlosti úlohy; bežiaci prenos jadro preruší a naviaže s novým limitom."""
@@ -13365,6 +13488,14 @@ class Transfers(QWidget):
             return
         if job in self.queue:
             self.queue.remove(job)
+            job.state, job.text = "cancelled", T("zrušené")
+            self._summary()
+            self.update_buttons()
+            self.start_next()
+            self.changed.emit()
+        elif job.checking:
+            job.checking = False
+            self.active.remove(job)
             job.state, job.text = "cancelled", T("zrušené")
             self._summary()
             self.update_buttons()
@@ -29888,6 +30019,24 @@ def backup_autostart():
     return rsc_backup.WindowsAutostart(command) if ON_WINDOWS else rsc_backup.LinuxAutostart(command)
 
 
+def installed_copy() -> bool:
+    """Nainštalovaná appka, AppImage či zabalený program – nie beh zo zdrojákov (ten spustenie po prihlásení neprepisuje)."""
+    if APPIMAGE_PATH or getattr(sys, "frozen", False):
+        return True
+    return not ON_WINDOWS and len(autostart_command()) == 1
+
+
+def refresh_autostart() -> None:
+    """Zapnuté spustenie po prihlásení má ukazovať na túto appku (nový AppImage, presunutý priečinok)."""
+    start = backup_autostart()
+    if start is None or not installed_copy():
+        return
+    try:
+        start.refresh()
+    except OSError as error:
+        print(f"Zálohy na disk: {error!r}", file=sys.stderr)
+
+
 def disk_icon(usb: bool = True) -> QIcon:
     """Ikona disku z témy systému; bez nej (Windows) zo štýlu Qt."""
     plain_drive = QApplication.style().standardIcon(QStyle.StandardPixmap.SP_DriveHDIcon)
@@ -29952,6 +30101,9 @@ class Backups(QObject):
         self.window_: "MainWindow | None" = None
         self.scanning = False
         self.signature: str | None = None
+        self.again: set = set()   # disk sa znova pripojil, kým sa starý beh ešte končil
+        # Windows: či je disk na mieste, sa zisťuje mimo vlákna okna (spiaci disk odpovie aj po niekoľkých sekundách).
+        self.slow_disks = ON_WINDOWS
         self.answered.connect(lambda then, result: then(result))
         self.timer = QTimer(self)
         self.timer.setInterval(3000)
@@ -30002,6 +30154,7 @@ class Backups(QObject):
         self.store(items)
 
     def remove(self, item_id: str) -> None:
+        self.again.discard(item_id)
         state = self.running.pop(item_id, None)
         if state and state.get("job") is not None and self.window_ is not None:
             self.window_.transfers.cancel(state["job"])
@@ -30030,13 +30183,13 @@ class Backups(QObject):
     def set_default_keep(value: int | None) -> None:
         Favorites.settings().setValue("defaultKeep", -1 if value is None else value)
 
-    def present(self, volume) -> bool:
-        """Je na mieste stále ten istý disk? Volá sa z vlákna okna: na Linuxe sa na disk nesiaha, vo Windowse sa naň
-        čaká len chvíľu (disk, ktorý neodpovedá, sa ráta ako preč)."""
+    def check_present(self, volume, then) -> None:
+        """then(True = na mieste je stále ten istý disk, False = nie je, None = disk neodpovedal do 10 s)."""
         system = self.system
-        if not ON_WINDOWS:
-            return system.still_there(volume)
-        return DISK_ANSWERS.ask(volume.mount, None, lambda _at: system.still_there(volume)) is True
+        if not self.slow_disks:   # Linux: z tabuľky pripojení a udev, na disk sa nesiaha
+            then(system.still_there(volume))
+            return
+        self.run_async(lambda: rsc_backup.ask(lambda: system.still_there(volume)), then)
 
     # Sledovanie diskov
 
@@ -30075,7 +30228,7 @@ class Backups(QObject):
             if kind == "gone":
                 self.disk_gone(value)
             elif kind == "run":
-                self.run(value.id)
+                self.auto_run(value)
             elif kind == "ask_run":
                 self.ask_run(value)
             elif kind == "new":
@@ -30093,12 +30246,16 @@ class Backups(QObject):
         if dialog is not None:
             dialog.dismiss()
         text = T("Nedokončená: disk bol odpojený. Dokončí sa pri ďalšom pripojení.")
-        for state in list(self.running.values()):
+        for item_id, state in list(self.running.items()):
+            if state["identity"] != identity:
+                continue
+            self.again.discard(item_id)   # znova odpojený: počká sa na ďalšie pripojenie
+            state["gone"] = True
             job = state.get("job")
-            if job is None or state["volume"].identity != identity or self.window_ is None:
+            if job is None or self.window_ is None:
                 continue
             job.guard_problem = text
-            queued = job in self.window_.transfers.queue
+            queued = job in self.window_.transfers.queue or job.checking
             self.window_.transfers.cancel(job)
             if queued:
                 job.state, job.text = "failed", text
@@ -30127,11 +30284,17 @@ class Backups(QObject):
         dialog.answer.connect(answer)
         self._ask(volume.identity, dialog)
 
-    def ask_run(self, item) -> None:
+    def ask_run(self, item, unmarked: bool = False) -> None:
+        if item.id in self.running:
+            self.remember(item)
+            return
         if item.volume in self.questions or self.window_ is None:
             return
+        text = T("Zálohovať teraz?")
+        if unmarked:
+            text = T("Na tomto disku zatiaľ nie je záloha z tejto appky.") + " " + text
         dialog = BackupQuestion(self.window_, T("Záloha na disk"), T("Pripojili ste disk „%s“") % item.name,
-                                T("Zálohovať teraz?"), T("Teraz nie"), T("Zálohovať teraz"))
+                                text, T("Teraz nie"), T("Zálohovať teraz"))
         dialog.answer.connect(lambda yes, _never, i=item.id: yes and self.run(i))
         self._ask(item.volume, dialog)
 
@@ -30155,11 +30318,81 @@ class Backups(QObject):
 
     # Beh zálohy
 
+    def remember(self, item) -> None:
+        """Pripojenie počas behu: ak ide o nové pripojenie (starý beh sa ešte len končí), spustí sa po ňom."""
+        state = self.running.get(item.id)
+        if state is None:
+            return
+        volume, old = self.volume_of(item.volume), state.get("volume")
+        if state.get("gone") or (volume is not None and old is not None and volume.key != old.key):
+            self.again.add(item.id)
+
+    def release(self, item_id: str) -> None:
+        self.running.pop(item_id, None)
+        if item_id in self.again:
+            QTimer.singleShot(0, lambda: self.reconnected(item_id))
+
+    def reconnected(self, item_id: str) -> None:
+        if item_id not in self.again:
+            return
+        self.again.discard(item_id)
+        item = self.item(item_id)
+        if item is None or not item.usable or self.volume_of(item.volume) is None:
+            return
+        if item.trigger == "auto":
+            self.auto_run(item)
+        elif item.trigger == "ask":
+            self.ask_run(item)
+
+    def auto_run(self, item) -> None:
+        """Automaticky sa spustí len na disk, na ktorom už je značka tejto zálohy; inak sa appka opýta."""
+        if item.id in self.running:
+            self.remember(item)
+            return
+        volume = self.volume_of(item.volume)
+        if volume is None:
+            return
+
+        def checked(marked) -> None:
+            current = self.item(item.id)
+            now = self.volume_of(item.volume)
+            if current is None or now is None or now.key != volume.key:
+                return
+            if marked is True:
+                self.run(item.id)
+            else:
+                self.ask_run(current, unmarked=True)
+        self.run_async(lambda: rsc_backup.ask(lambda: rsc_backup.has_marker(volume.mount, item.folder, item.id)), checked)
+
+    def mark(self, item_id: str) -> None:
+        """Disk práve vybral používateľ sám: značka sa zapíše hneď po uložení, aby sa ďalšie pripojenie nepýtalo."""
+        item = self.item(item_id)
+        if item is None or not item.usable or item_id in self.running:
+            return
+        volume, problem = rsc_backup.find(self.volumes, item.volume)
+        if problem:
+            return
+        system = self.system
+
+        def work():   # "" = netreba nič hlásiť; na iný či odpojený disk sa nezapisuje
+            if not system.still_there(volume):
+                return ""
+            return rsc_backup.prepare(volume.mount, item.folder, item.id) or ""
+
+        def done(problem) -> None:
+            if problem and self.item(item_id) is not None:
+                self.update(item_id, lastResult=problem)
+                self.changed.emit()
+        self.run_async(lambda: rsc_backup.ask(work), done)
+
     def run(self, item_id: str) -> bool:
         item = self.item(item_id)
-        if item is None or item_id in self.running or self.window_ is None:
+        if item is None or not item.usable or self.window_ is None:
             return False
-        state = {"state": "planning", "job": None}
+        if item_id in self.running:
+            self.remember(item)
+            return False
+        state = {"state": "planning", "job": None, "identity": item.volume}
         self.running[item_id] = state
         self.changed.emit()
         system = self.system
@@ -30171,7 +30404,7 @@ class Backups(QObject):
         if self.running.get(item_id) is not state:
             return
         if item is None:
-            self.running.pop(item_id)
+            self.release(item_id)
             return
         if plan is None or "error" in plan:
             self.failed(item_id, plan["error"] if plan else T("Prenos sa nepodarilo spustiť."))
@@ -30179,14 +30412,15 @@ class Backups(QObject):
         volume = plan["volume"]
         job = Job("copy", plan["destination"], list(plan["sources"]), list(plan["flags"]), T("Záloha: %s") % volume.name)
         # Tesne pred štartom (aj po čakaní vo fronte): na mieste disku musí byť stále ten istý disk.
-        job.precheck = lambda: None if self.present(volume) else T("Disk nie je pripojený.")
-        state.update(state="running", job=job, volume=volume, missing=plan["missing"])
+        job.precheck = lambda then: self.check_present(
+            volume, lambda there: then(None if there is True else T("Disk nie je pripojený.")))
+        state.update(state="running", job=job, volume=volume, missing=plan["missing"], empty=plan["empty"], stamp=plan["stamp"])
         # Nedokončená, kým sa nepotvrdí opak (aj keď appku medzitým niekto vypne).
         self.update(item_id, lastRun=time.time(), unfinished=True)
         self.window_.transfers.add(job, "queue" if Prefs.when_busy() == "queue" else "now")
 
     def failed(self, item_id: str, text: str) -> None:
-        self.running.pop(item_id, None)
+        self.release(item_id)
         item = self.item(item_id)
         if item is None:
             return
@@ -30215,34 +30449,48 @@ class Backups(QObject):
 
     def finish(self, item_id: str, result: dict) -> None:
         state = self.running.get(item_id)
+        if state is None or self.item(item_id) is None:
+            self.release(item_id)
+            return
+        state["state"] = "finishing"   # kým sa beh končí a upratuje, ďalší tej istej zálohy nezačne
+        self.check_present(state["volume"], lambda there: self.finished(item_id, state, result, there))
+
+    def finished(self, item_id: str, state: dict, result: dict, there: bool | None) -> None:
         item = self.item(item_id)
-        if state is None or item is None:
-            self.running.pop(item_id, None)
+        if self.running.get(item_id) is not state or item is None:
             return
         job, volume = state["job"], state["volume"]
-        gone = not self.present(volume)
-        ok, text = rsc_backup.outcome(result, job.error_lines, gone)
+        # Disk, ktorý len neodpovedá (None), nie je dôvod vyhlásiť dobrú zálohu za odpojenú.
+        ok, text = rsc_backup.outcome(result, job.error_lines, there is False or bool(state.get("gone")))
         name = T("Záloha: %s") % volume.name
+
+        def show(message: str) -> None:
+            job.text = message
+            if self.window_ is not None:
+                self.window_.transfers.changed.emit()
+
         if not ok:
-            job.text = text
-            self.running.pop(item_id)
+            show(text)
             self.update(item_id, lastResult=text, unfinished=True)
+            self.release(item_id)
+            self.changed.emit()
             self.notify(name, text)
             return
         if state["missing"]:
             text += " " + T("Vynechané (nenašli sa): %s") % ", ".join(state["missing"])
-        job.text = text
-        state["state"] = "finishing"   # kým sa upratuje, ďalší beh tej istej zálohy nezačne
+        if state["empty"]:
+            text += " " + T("Prázdne priečinky (nič sa z nich nezálohovalo): %s") % ", ".join(state["empty"])
+        show(text)
         self.update(item_id, lastSuccess=time.time(), lastResult=text, unfinished=False)
         item = self.item(item_id)
 
         def checked(present) -> None:
-            if not present:
+            if present is not True:
                 done(text)
                 return
-            self.engine(self, ["--prune-versions", job.destination, str(item.keep)], pruned, 30 * 60 * 1000)
+            self.engine(self, ["--tidy-versions", job.destination, str(item.keep or 0), state["stamp"]], tidied, 30 * 60 * 1000)
 
-        def pruned(report) -> None:
+        def tidied(report) -> None:
             if report is None:
                 done(text + " " + T("Staršie verzie sa nepodarilo zmazať."))
                 return
@@ -30257,19 +30505,20 @@ class Backups(QObject):
             self.run_async(low_space, lambda low: end(message + (" " + T("Na disku ostáva málo miesta (menej ako 5 %).") if low else "")))
 
         def end(message: str) -> None:
-            if self.running.get(item_id) is state:
-                self.running.pop(item_id)
+            if self.running.get(item_id) is not state:
+                return
             if self.item(item_id) is not None:
                 self.update(item_id, lastResult=message)
+            replugged = item_id in self.again
+            self.release(item_id)
             self.changed.emit()
             self.notify(name, message)
             current = self.item(item_id)
-            if current is not None and current.ejectAfter:
+            if current is not None and current.ejectAfter and not replugged:
                 self.eject(volume)
 
-        if item.keep is not None and item.keep >= 1:
-            system = self.system
-            self.run_async(lambda: system.still_there(volume), checked)
+        if state["stamp"]:   # beh s verziami: aj pri „Všetky“ sa zahodia verzie zhodné s aktuálnym súborom
+            self.check_present(volume, checked)
         else:
             done(text)
 
@@ -30304,9 +30553,11 @@ class Backups(QObject):
         def checked(found) -> None:
             disk, mounts = found if found else (None, [])
             mounts = list(dict.fromkeys([volume.mount, *mounts]))
+            if self.window_ is not None:
+                self.check_present(volume, lambda there: there is True and proceed(disk, mounts))
+
+        def proceed(disk, mounts: list) -> None:
             title = T("Záloha: %s") % volume.name
-            if self.window_ is None or not self.present(volume):
-                return
             if self._used(mounts, volume.identity) or any(m in Pane._ejecting for m in mounts):
                 self.notify(title, T("Disk ostal pripojený, lebo ho používa iná úloha."))
                 return
@@ -30665,7 +30916,8 @@ class BackupsDialog(QDialog):
         for item in items:
             volume = self.manager.volume_of(item.volume)
             new = self.draft is not None and item.id == self.draft.id and self.original is None
-            state = T("neuložené") if new else rsc_backup.state_text(item, volume is not None, item.id in self.manager.running)
+            state = T("neuložené") if new else rsc_backup.state_text(item, volume is not None, item.id in self.manager.running) \
+                if item.usable else T("z inej verzie appky")
             usb = volume is None or volume.kind != "disk"
             row = QListWidgetItem(disk_icon(usb), f"{item.name}\n{state}")
             row.setData(Qt.ItemDataRole.UserRole, item.id)
@@ -30815,10 +31067,14 @@ class BackupsDialog(QDialog):
                 QTimer.singleShot(0, self.measure_disks)
             self.subtitle.set_full(text)
         running = draft.id in self.manager.running
-        self.run_button.setEnabled(volume is not None and not running)
+        for widget in (self.table, self.add_folder_button, *self.triggers.values(), self.eject_box, self.keep):
+            widget.setEnabled(draft.usable)
+        self.run_button.setEnabled(draft.usable and volume is not None and not running)
         self.run_button.setText(T("Zálohuje sa…") if running else T("Zálohovať teraz"))
         stored = self.original
         text = (stored.lastResult or "") if stored is not None else ""
+        if not draft.usable:
+            text = T("Túto zálohu nastavila iná verzia appky. Táto verzia ju nevie upraviť ani spustiť; nastavenie ostáva nezmenené.")
         self.status_line.setText(text)
         self.status_line.setVisible(bool(text))
         self.save_button.setEnabled(self.dirty)
@@ -30842,7 +31098,13 @@ class BackupsDialog(QDialog):
         # Zoznam sa počas výberu mohol obnoviť (skončila záloha): platí ten istý disk, nie ten istý objekt.
         if not path or self.draft is None or self.draft.id != draft.id:
             return
+        # Skutočný priečinok: odkaz by sa zálohoval len ako odkaz, bez súborov.
+        self.manager.run_async(lambda: os.path.realpath(path), lambda real, i=draft.id: self._add_source(i, real or path))
+
+    def _add_source(self, item_id: str, path: str) -> None:
         draft = self.draft
+        if draft is None or draft.id != item_id or self.closing:
+            return
         volume = self.manager.volume_of(draft.volume)
         problem = rsc_backup.source_problem(path, draft.sources, volume.mount if volume else None)
         if not problem and not qt_safe(path):
@@ -30863,15 +31125,27 @@ class BackupsDialog(QDialog):
         self._show_sources()
         self._show_state()
 
+    def _versions_there(self, draft) -> bool | None:
+        """Sú v priečinku nového disku už staršie verzie? None = nevie sa (disk neodpovedá či nie je pripojený)."""
+        volume = self.manager.volume_of(draft.volume)
+        if volume is None:
+            return None
+        return rsc_backup.ask(lambda: rsc_backup.has_versions(volume.mount, draft.folder), 3.0)
+
     def save(self) -> bool:
         draft, stored = self.draft, self.original
-        if draft is None:
+        if draft is None or not draft.usable:
             return True
         if not draft.sources:
             self.say(T("Pridajte aspoň jeden priečinok, ktorý sa má zálohovať."))
             return False
         keep, old = draft.keep, stored.keep if stored is not None else None
         if stored is not None and keep is not None and keep >= 1 and (old is None or old == 0 or keep < old):
+            if not self.confirm(T("Ponechať menej starších verzií?"),
+                                T("Po ďalšej zálohe appka z disku „%s“ natrvalo zmaže verzie nad %s pri každom súbore.") % (draft.name, keep),
+                                T("Uložiť")):
+                return False
+        if stored is None and keep is not None and keep >= 1 and self._versions_there(draft) is not False:
             if not self.confirm(T("Ponechať menej starších verzií?"),
                                 T("Po ďalšej zálohe appka z disku „%s“ natrvalo zmaže verzie nad %s pri každom súbore.") % (draft.name, keep),
                                 T("Uložiť")):
@@ -30887,6 +31161,7 @@ class BackupsDialog(QDialog):
         self.original = draft.copy()
         self.say("")
         self.manager.store(items)
+        self.manager.mark(draft.id)
         return True
 
     def run_now(self) -> None:
@@ -34708,6 +34983,7 @@ def main() -> int:
         else:
             window.apply_tray()
         QTimer.singleShot(2000, BACKUPS.begin)
+        QTimer.singleShot(2500, refresh_autostart)
         # Najviac raz denne, potichu; ozve sa len pri novšej verzii (dá sa vypnúť v Nastaveniach).
         QTimer.singleShot(3000, lambda: WINDOWS and WINDOWS[0].check_updates(manual=False))
         # Najviac raz za 7 dní (len keď to používateľ zapol) a raz za deň podpísaný zoznam minimálnych verzií; na pozadí a potichu.

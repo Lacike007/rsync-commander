@@ -27,6 +27,7 @@ Step-by-step recipes for common tasks.
 - [Compare two files by content](#compare-two-files-by-content)
 - [Save a transfer as a job](#save-a-transfer-as-a-job)
 - [Scheduled transfers and backups](#scheduled-transfers-and-backups)
+- [Backups to a disk](#backups-to-a-disk)
 - [Clipboard and drag and drop](#clipboard-and-drag-and-drop)
 - [Tabs, history, filter and folder sizes](#tabs-history-filter-and-folder-sizes)
 - [Find files](#find-files)
@@ -830,6 +831,53 @@ What the app does around it:
 - If the server cannot be reached or the disk is not connected, it tries again 3 times after 5 minutes.
 - When quitting it reminds you that scheduled transfers do not run while the app is closed; a run missed
   while the app was not running is offered at the next start.
+
+## Backups to a disk
+
+Folders (for example Documents and Pictures) are backed up to an external disk, USB stick or SD card as soon as
+you connect it. You set it up once.
+
+1. Connect the disk, then **Jobs → Back up to a disk…** → **Add Disk…**. When a new disk is connected for the
+   first time, the app also asks by itself (**Set Up Backup…** / **Not Now**). To stop the question for one disk,
+   tick **Do not ask again for this disk** and press **Not Now**; for all disks, use **Settings → Backups**
+   (**Ask whether to back up to a disk when it is connected for the first time**).
+2. **What is backed up:** **Add Folder…**. A whole disk cannot be added. Neither can two folders with the same
+   name (e.g. `Documents/Photos` and `Pictures/Photos`), because they would be mixed together on the disk.
+3. **When the disk is connected:** **Back up automatically in the background** (default), **Ask first**, or
+   **Do nothing, I will start it myself**. Optionally **Eject the disk after a successful backup**.
+4. **Save**. Start the first backup with **Back Up Now**.
+
+The backup runs in the **Transfers** window, where you can pause or cancel it. You get a notification when it
+ends.
+
+The app has to be running (the menu bar or tray icon is enough). To have it always running, turn on
+**Settings → Backups → Start Rsync Commander after login** (the portable version and Flatpak do not have this
+option). When the app starts, a disk that is already connected is backed up automatically only if the last
+backup did not finish or is older than 12 hours.
+
+**Where the files are:** on the disk in `Rsync Commander/<computer name>/`, e.g.
+`Rsync Commander/<computer>/Documents/`. They are ordinary files – you can open and copy them without the app.
+
+- **Restore:** copy the file or folder from the disk back to the computer.
+- **Deleted files:** what you delete on the computer stays in the backup.
+- **Older versions:** before a changed file is overwritten, its previous version is moved to
+  `_verzie/<date_time>/` in the backup folder. Restore it the same way – copy it back.
+- **How many versions:** **Older versions of each file** – with **All** (default) no older version is deleted
+  automatically. With a limit, the app deletes the oldest ones after a successful backup. With **None** a
+  changed file is simply overwritten. The app warns you when the disk is running out of space.
+
+**A disk pulled out:** no half-written file is left under its proper name. An automatic backup finishes at the
+next connection (with the other choices, you confirm or start it yourself).
+
+**“There is no backup from this app on this disk yet.”** The app writes a mark into the backup folder. If it is
+missing on the disk (for example the disk was reformatted or the folder deleted), an automatic backup does not
+start by itself and the app asks first: a disk identifier alone can be imitated, and your files could be copied
+to someone else's disk.
+
+**Keep in mind:**
+- The backup is **not encrypted** – whoever holds the disk can read the files.
+- Symbolic links are not copied to FAT and exFAT disks. FAT32 cannot hold a file larger than 4 GB.
+- One disk at home does not protect against fire or theft; keep a second one elsewhere.
 
 ## Clipboard and drag and drop
 

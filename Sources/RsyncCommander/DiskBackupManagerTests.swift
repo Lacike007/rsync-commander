@@ -12,6 +12,7 @@ extension DiskBackupManager {
         let mount = root + "/disk", source = root + "/zdroj"
         try? fm.createDirectory(atPath: mount, withIntermediateDirectories: true)
         try? fm.createDirectory(atPath: source, withIntermediateDirectories: true)
+        fm.createFile(atPath: source + "/obsah.txt", contents: Data("x".utf8))
 
         final class World {
             var disks: [DiskBackupVolume] = []
@@ -26,6 +27,9 @@ extension DiskBackupManager {
             var now = Date(timeIntervalSince1970: 1_790_000_000)
             var refuse = false
             var ejectProblem: String?
+            var tidied: [String] = []
+            var unmarked: [Bool] = []
+            var finishAtStart = false
         }
         func make(_ world: World, _ store: DiskBackupStore) -> DiskBackupManager {
             let m = DiskBackupManager(store: store)
@@ -33,26 +37,39 @@ extension DiskBackupManager {
             m.main = { $0() }
             m.scan = { world.disks }
             m.volumeAt = { point in world.disks.first { $0.mount == point } }
-            m.start = { options in
+            m.start = { [weak m] options, created in
                 if world.refuse { return nil }
                 let id = UUID()
                 world.started.append((id, options))
+                created(id)
+                if world.finishAtStart { m?.jobFinished(id, .failed("hneď", outOfSpace: false)) }
                 return id
             }
             m.cancel = { world.cancelled.append($0) }
             m.notify = { title, body in world.notes.append(title + " | " + body) }
             m.askNewDisk = { world.newDisk.append($0.identity) }
-            m.askRun = { item, _ in world.asked.append(item.volume) }
+            m.askRun = { item, _, unmarked in
+                world.asked.append(item.volume)
+                world.unmarked.append(unmarked)
+            }
             m.closeQuestion = { world.closed.append($0) }
             m.eject = { volume, done in world.ejected.append(volume.mount); done(world.ejectProblem) }
-            m.prune = { _, keep in world.pruned.append(keep); return DiskBackup.Pruned() }
+            m.tidy = { _, keep, stamp in
+                world.pruned.append(keep)
+                world.tidied.append(stamp)
+                return DiskBackup.Pruned()
+            }
             m.clock = { world.now }
             return m
         }
         let disk = DiskBackupVolume(identity: "U1", mount: mount, name: "Test", total: 100, free: 50)
-        func item(_ trigger: DiskBackup.Trigger = .auto) -> DiskBackup {
-            var i = DiskBackup(volume: "U1", name: "Test", folder: "Rsync Commander/pc", sources: [source])
+        /// Každá záloha má svoj priečinok, v ktorom už je jej značka (inak by sa automatická najprv opýtala).
+        var made = 0
+        func item(_ trigger: DiskBackup.Trigger = .auto, marked: Bool = true) -> DiskBackup {
+            made += 1
+            var i = DiskBackup(volume: "U1", name: "Test", folder: "Rsync Commander/pc\(made)", sources: [source])
             i.trigger = trigger
+            if marked { _ = DiskBackup.prepare(mount: mount, folder: i.folder, id: i.id) }
             return i
         }
 
@@ -95,6 +112,20 @@ extension DiskBackupManager {
         w = World(); m = make(w, .memory()); m.save(item(.manual)); w.disks = [disk]; m.mounted(disk)
         expect(w.asked.isEmpty && w.started.isEmpty && w.newDisk.isEmpty, "ručná záloha: nič")
 
+        // Uloženie v okne pri pripojenom disku zapíše značku, bežiacej zálohe nesiahne na dočasné súbory.
+        w = World(); m = make(w, .memory())
+        let chosen = item(.auto, marked: false)
+        m.save(chosen); m.mark(chosen.id)
+        expect(!DiskBackup.hasMarker(mount: mount, folder: chosen.folder, id: chosen.id), "nepripojený disk značku nedostane")
+        w.disks = [disk]; m.mark(chosen.id)
+        expect(DiskBackup.hasMarker(mount: mount, folder: chosen.folder, id: chosen.id), "po uložení má disk značku")
+        let busyFile = mount + "/" + chosen.folder + "/" + DiskBackup.tempFolder + "/rozrobeny"
+        _ = DiskBackup.prepare(mount: mount, folder: chosen.folder, id: chosen.id)
+        fm.createFile(atPath: busyFile, contents: Data("x".utf8)); m.mark(chosen.id)
+        expect(fm.fileExists(atPath: busyFile), "značka po uložení nemaže rozrobené súbory")
+        m.mounted(disk)
+        expect(w.started.count == 1 && w.asked.isEmpty, "po uložení sa ďalšie pripojenie nepýta")
+
         // Automatická záloha a úspešný koniec
         w = World(); m = make(w, .memory())
         var auto = item(); auto.keep = 3; auto.ejectAfter = true
@@ -102,7 +133,7 @@ extension DiskBackupManager {
         m.save(auto); w.disks = [disk]; m.mounted(disk)
         expect(w.started.count == 1, "automatická záloha sa spustí po pripojení")
         let o: JobOptions = w.started.first?.1 ?? JobOptions()
-        let wanted: String = mount + "/Rsync Commander/pc"
+        let wanted: String = mount + "/" + auto.folder
         expect(o.mode == .copy, "beh: kopírovanie")
         expect(o.sources == [source], "beh: len existujúce zdroje")
         expect(o.destination == wanted, "beh: cieľ")
@@ -203,24 +234,145 @@ extension DiskBackupManager {
         m.remove(i7.id)
         expect(m.items.isEmpty && w.cancelled.count == 1, "zmazanie zálohy zruší jej beh")
         expect(m.jobFinished(w.started[0].0, .cancelled) && w.notes.isEmpty, "zmazaná záloha už nič neoznamuje")
-        expect(fm.fileExists(atPath: mount + "/Rsync Commander/pc"), "priečinok na disku ostal")
+        expect(fm.fileExists(atPath: mount + "/" + i7.folder), "priečinok na disku ostal")
+
+        // Verzie: upratanie po každom úspechu s verziami, aj pri „Všetky“ (počet 0)
+        w = World(); m = make(w, .memory()); let all = item(.manual); m.save(all); w.disks = [disk]; m.run(all.id)
+        _ = m.jobFinished(w.started[0].0, .succeeded)
+        let stampOfRun: String = w.started[0].1.backupDir.map { ($0 as NSString).lastPathComponent } ?? "?"
+        expect(w.pruned == [0] && w.tidied == [stampOfRun], "pri „Všetky“ sa upratuje s počtom 0 a priečinkom behu")
+
+        // Značka: automatická záloha na disk bez nej sa najprv opýta
+        w = World(); m = make(w, .memory()); let forged = item(.auto, marked: false); m.save(forged); w.disks = [disk]; m.mounted(disk)
+        expect(w.started.isEmpty && w.asked == ["U1"] && w.unmarked == [true] && !m.isBusy(forged.id), "bez značky: otázka, nič sa nespustí")
+        expect(!fm.fileExists(atPath: mount + "/" + forged.folder), "bez značky sa na disk nič nezapíše")
+        w = World(); m = make(w, .memory()); m.save(forged); w.disks = [disk]; m.started(with: [disk])
+        expect(w.started.isEmpty && w.unmarked == [true], "bez značky ani pri štarte")
+        m.run(forged.id)
+        expect(w.started.count == 1 && DiskBackup.hasMarker(mount: mount, folder: forged.folder, id: forged.id), "po potvrdení sa spustí a označí")
+
+        // Disk pripojený znova, kým predošlý beh ešte končí
+        w = World(); m = make(w, .memory()); let again = item(); m.save(again); w.disks = [disk]; m.mounted(disk)
+        m.unmounted(mount); m.mounted(disk)
+        expect(w.started.count == 1, "počas končiaceho behu sa nespustí druhý")
+        _ = m.jobFinished(w.started[0].0, .cancelled)
+        expect(w.started.count == 2 && m.isBusy(again.id), "po jeho skončení sa spustí znova")
+        w = World(); m = make(w, .memory()); var ejecting = item(); ejecting.ejectAfter = true; m.save(ejecting); w.disks = [disk]; m.mounted(disk)
+        m.unmounted(mount); m.mounted(disk)
+        _ = m.jobFinished(w.started[0].0, .succeeded)
+        expect(w.ejected.isEmpty && w.started.count == 2, "znova pripojený disk sa nevysunie a zálohuje sa")
+
+        // Disk odpojený počas zisťovania pri štarte
+        w = World(); m = make(w, .memory()); let early = item(); m.save(early); w.disks = [disk]
+        var pending: [() -> Void] = []
+        m.main = { pending.append($0) }
+        m.begin()
+        m.unmounted(mount)
+        while !pending.isEmpty { pending.removeFirst()() }
+        expect(m.connected.isEmpty && w.started.isEmpty, "odpojený počas štartu neostane medzi pripojenými")
+
+        // Úloha, ktorá skončí ešte počas spustenia
+        w = World(); m = make(w, .memory()); let quick = item(.manual); m.save(quick); w.disks = [disk]; w.finishAtStart = true; m.run(quick.id)
+        expect(!m.isBusy(quick.id) && m.items.first?.unfinished == true, "hneď skončená úloha: nezostane zaneprázdnená")
+        expect(m.items.first?.lastResult?.contains("hneď") == true && w.notes.count == 1, "hneď skončená úloha: vybavená ako záloha")
+
+        // Overenie tesne pred spustením z fronty
+        w = World(); m = make(w, .memory()); let queued = item(.manual); m.save(queued); w.disks = [disk]; m.run(queued.id)
+        let waiting = w.started[0].0
+        var answers: [String?] = []
+        expect(m.owns(waiting) && !m.owns(UUID()), "úloha zálohy sa spozná")
+        m.recheck(waiting) { answers.append($0) }
+        var other = disk; other.identity = "U2"
+        w.disks = [other]
+        m.recheck(waiting) { answers.append($0) }
+        expect(answers.count == 2 && answers[0] == nil && answers[1] != nil, "na tom mieste je iný disk: nespustí sa")
+        _ = m.jobFinished(waiting, .failed(answers.last.flatMap { $0 } ?? "", outOfSpace: false))
+        expect(m.items.first?.unfinished == true, "odmietnutá z fronty: nedokončená")
+
+        // Prázdne zdroje
+        let hollow = root + "/prazdny"
+        try? fm.createDirectory(atPath: hollow, withIntermediateDirectories: true)
+        w = World(); m = make(w, .memory()); var e1 = item(.manual); e1.sources = [hollow, root + "/nic"]; m.save(e1); w.disks = [disk]; m.run(e1.id)
+        expect(w.started.isEmpty && m.items.first?.lastResult?.contains("prázdne") == true, "len prázdne a chýbajúce zdroje: beh zlyhá")
+        w = World(); m = make(w, .memory()); var e2 = item(.manual); e2.sources = [hollow, source]; m.save(e2); w.disks = [disk]; m.run(e2.id)
+        expect(w.started.first?.1.sources == [source], "prázdny zdroj sa neprenáša")
+        _ = m.jobFinished(w.started[0].0, .succeeded)
+        expect(m.items.first?.lastResult?.contains("prazdny") == true, "prázdny zdroj je vo výsledku pomenovaný")
+
+        // Zdroj, z ktorého je odkaz
+        #if !os(Windows)
+        let link = root + "/odkaz-zdroj"
+        try? fm.createSymbolicLink(atPath: link, withDestinationPath: source)
+        w = World(); m = make(w, .memory()); var linked = item(.manual); linked.sources = [link]; m.save(linked); w.disks = [disk]; m.run(linked.id)
+        expect(w.started.isEmpty && m.items.first?.unfinished == true, "odkaz ako zdroj sa vynechá")
+        #endif
+
+        // Potvrdenie pred mazaním verzií
+        func with(_ keep: Int?) -> DiskBackup { var i = item(.manual, marked: false); i.keep = keep; return i }
+        expect(mustConfirm(old: with(nil), new: with(3), versionsOnDisk: false), "zo všetkých na 3")
+        expect(mustConfirm(old: with(0), new: with(3), versionsOnDisk: false), "zo žiadnych na 3")
+        expect(mustConfirm(old: with(5), new: with(3), versionsOnDisk: false), "z 5 na 3")
+        expect(!mustConfirm(old: with(3), new: with(5), versionsOnDisk: true), "z 3 na 5 nie")
+        expect(!mustConfirm(old: with(5), new: with(0), versionsOnDisk: true), "na žiadne nie")
+        expect(mustConfirm(old: nil, new: with(3), versionsOnDisk: true), "nová s počtom, verzie už sú")
+        expect(!mustConfirm(old: nil, new: with(3), versionsOnDisk: false), "nová s počtom, verzie nie sú")
+        expect(!mustConfirm(old: nil, new: with(nil), versionsOnDisk: true), "nová so všetkými nie")
+        let vfolder = "Rsync Commander/verzie-test"
+        expect(!hasVersions(mount: mount, folder: vfolder), "bez priečinka verzií")
+        try? fm.createDirectory(atPath: mount + "/" + vfolder + "/_verzie/2026-12-01_1000", withIntermediateDirectories: true)
+        expect(hasVersions(mount: mount, folder: vfolder), "priečinok verzií s obsahom")
+
+        // Záznamy od inej verzie prežijú zápis bez zmeny a nikdy sa nespustia
+        let mixed = DiskBackupStore.memory()
+        let known = item(.manual)
+        mixed.items = [known]
+        var list: [Any] = (mixed.read(DiskBackupStore.itemsKey) as? Data).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [Any] } ?? []
+        var newer = list.first as? [String: Any] ?? [:]
+        newer["id"] = UUID().uuidString
+        newer["volume"] = "N1"
+        newer["name"] = "Novšia"
+        newer["trigger"] = "auto"
+        newer["encrypted"] = true
+        var strange = newer
+        strange["encrypted"] = nil
+        strange["volume"] = "N2"
+        strange["trigger"] = "hourly"
+        list.append(newer)
+        list.append(strange)
+        list.append(["volume": 5])
+        mixed.write(DiskBackupStore.itemsKey, (try? JSONSerialization.data(withJSONObject: list)) ?? Data())
+        expect(mixed.items.map { $0.id } == [known.id], "neznáme záznamy sa medzi použiteľné nedostanú")
+        expect(mixed.unusable.map { $0.volume } == ["N1", "N2"], "neznáme pole a neznámy spôsob spustenia sa ukážu")
+        var renamed = known; renamed.name = "Iné meno"
+        mixed.items = [renamed, item(.manual)]
+        mixed.items = mixed.items.filter { $0.id != known.id }
+        let saved: [Any] = (mixed.read(DiskBackupStore.itemsKey) as? Data).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [Any] } ?? []
+        let objects = saved.compactMap { $0 as? NSDictionary }
+        expect(objects.contains(newer as NSDictionary) && objects.contains(strange as NSDictionary), "neznáme záznamy ostali bez zmeny")
+        expect(objects.contains(["volume": 5] as NSDictionary) && saved.count == 4, "aj poškodený ostal, zmazaný zmizol")
+        w = World(); m = make(w, mixed)
+        var foreignDisk = disk; foreignDisk.identity = "N1"
+        w.disks = [foreignDisk]; m.mounted(foreignDisk)
+        expect(w.started.isEmpty && w.newDisk.isEmpty && w.asked.isEmpty, "disk so záznamom od inej verzie: nič")
 
         #if os(macOS)
         // Skutočný prenos rsyncom do dočasného priečinka (namiesto disku), dva behy: staršia verzia ide do „_verzie“.
         w = World(); m = make(w, .memory())
         var job: RsyncJob?
-        m.start = { options in
+        var real = item(.manual)
+        real.keep = 1
+        let file = source + "/a.txt", copy = mount + "/" + real.folder + "/zdroj/a.txt"
+        m.tidy = { _, keep, _ in w.pruned.append(keep); return DiskBackup.Pruned() }
+        m.start = { options, created in
             let new = RsyncJob(options: options, tool: RsyncTool.current)
             new.onFinish = { done in
                 if let result = DiskBackupManager.result(of: done) { m.jobFinished(done.id, result) }
             }
             job = new
+            created(new.id)
             new.start()
             return new.id
         }
-        var real = item(.manual)
-        real.keep = 1
-        let file = source + "/a.txt", copy = mount + "/Rsync Commander/pc/zdroj/a.txt"
         m.save(real); w.disks = [disk]
         for (round, text) in ["prvá", "druhá, dlhšia", "tretia, ešte dlhšia"].enumerated() {
             try? Data(text.utf8).write(to: URL(fileURLWithPath: file))
@@ -235,7 +387,7 @@ extension DiskBackupManager {
                 try? fm.removeItem(at: log.appendingPathExtension("done"))
             }
         }
-        let versions = mount + "/Rsync Commander/pc/_verzie"
+        let versions = mount + "/" + real.folder + "/_verzie"
         let kept = (fm.enumerator(atPath: versions)?.compactMap { $0 as? String } ?? []).filter { $0.hasSuffix("a.txt") }
         expect(w.pruned == [1, 1, 1] && kept.count == 2, "skutočný beh: dve staršie verzie (upratovanie je v teste náhrada): \(kept)")
         expect(fm.fileExists(atPath: file), "zdroj ostal")

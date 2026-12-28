@@ -138,6 +138,9 @@ struct JobOptions: Codable, Equatable {
     /// Zálohy so starými verziami: prepísané a zmazané súbory sa presunú do tohto priečinka v cieli
     /// (relatívna cesta, napr. „_verzie/2026-12-12_1500“; rsync --backup --backup-dir).
     var backupDir: String?
+    /// Zálohy na disk: rozrobené súbory idú do DiskBackup.tempFolder v cieli (rsync --temp-dir). Po vytiahnutí disku tam
+    /// ostanú a ďalšia záloha ich zmaže; inak by sa skryté zvyšky hromadili medzi zálohovanými súbormi.
+    var ownTempDir: Bool?
     /// Zálohy do nového priečinka pri každom behu: nezmenené súbory sa len prepoja s predošlou zálohou
     /// („../2026-12-11_1500“, rsync --link-dest), takže nezaberajú miesto znova.
     var linkDest: String?

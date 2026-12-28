@@ -31,9 +31,27 @@ KEY = "diskBackups"
 MAX_KEEP = 999
 KEEP_CHOICES = (None, 10, 5, 3, 2, 0)   # None = všetky, 0 = nové verzie nevytvárať
 VERSIONS_FOLDER = "_verzie"
+TEMP_FOLDER = ".rsync-commander-tmp"         # rozrobené súbory počas zálohy (jadro, --own-temp-dir)
+MARKER_FILE = ".rsync-commander-backup"      # značka v priečinku zálohy s id tejto zálohy
+PRESENT_LIMIT = 10.0   # s: koľko sa čaká na disk, ktorý sa prebúdza
 TRIGGERS = ("auto", "ask", "manual")
 STALE_AFTER = 12 * 3600   # po štarte appky sa automatická záloha staršia než toto spustí znova
 LOW_SPACE = 0.05
+
+
+def ask(work, limit: float = PRESENT_LIMIT):
+    """work() vo vlastnom vlákne s časovým limitom; None = disk neodpovedal alebo otázka zlyhala."""
+    box: list = []
+
+    def run() -> None:
+        try:
+            box.append(work())
+        except (OSError, ValueError):
+            pass
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(limit)
+    return box[0] if box else None
 
 
 # MARK: - Uložené zálohy -----------------------------------------------------------------------------
@@ -53,11 +71,20 @@ class Backup:
     lastSuccess: float | None = None  # noqa: N815
     lastResult: str | None = None  # noqa: N815
     unfinished: bool = False
+    # Záznam, ktorý táto verzia nevie prečítať (novšia appka): ukladá sa späť presne tak a nikdy sa nespustí.
+    raw: dict | None = None
 
     OPTIONAL = ("keep", "lastRun", "lastSuccess", "lastResult")
 
+    @property
+    def usable(self) -> bool:
+        return self.raw is None
+
     def json(self) -> dict:
+        if self.raw is not None:
+            return self.raw
         data = dict(self.__dict__)
+        del data["raw"]
         data["sources"] = list(self.sources)
         return {k: v for k, v in data.items() if not (k in self.OPTIONAL and v is None)}
 
@@ -66,7 +93,7 @@ class Backup:
 
     @staticmethod
     def from_json(data) -> "Backup | None":
-        """None = poškodená položka (preskočí sa)."""
+        """None = záznam, ktorému táto verzia nerozumie (poškodený alebo z novšej verzie)."""
         def number(value) -> bool:
             return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
         if not isinstance(data, dict):
@@ -83,6 +110,8 @@ class Backup:
                   "lastSuccess": lambda v: v is None or number(v),
                   "lastResult": lambda v: v is None or isinstance(v, str),
                   "unfinished": lambda v: isinstance(v, bool)}
+        if not set(data) <= {"volume", "name", "folder", *checks}:
+            return None   # neznámy kľúč: napr. šifrovanie z novšej verzie – bez neho by sa kopírovalo nechránene
         for key, ok in checks.items():
             if key in data:
                 if not ok(data[key]):
@@ -93,6 +122,7 @@ class Backup:
 
 
 def load(raw) -> list:
+    """Uložené zálohy. Záznam, ktorému sa nerozumie, ostane ako nepoužiteľná položka so svojím pôvodným obsahom."""
     try:
         items = json.loads(raw) if isinstance(raw, str) else []
     except (ValueError, RecursionError):
@@ -100,11 +130,16 @@ def load(raw) -> list:
     if not isinstance(items, list):
         return []
     result, seen = [], set()
-    for data in items:
+    for index, data in enumerate(items):
+        if not isinstance(data, dict):
+            continue
         item = Backup.from_json(data)
-        if item is not None and item.id not in seen:
-            seen.add(item.id)
-            result.append(item)
+        if item is None or item.id in seen:
+            text = {k: data[k] for k in ("volume", "name", "id") if isinstance(data.get(k), str)}
+            ident = text.get("id") if text.get("id") and text["id"] not in seen else "raw-%d" % index
+            item = Backup(text.get("volume", ""), text.get("name") or "?", "", id=ident, trigger="manual", raw=data)
+        seen.add(item.id)
+        result.append(item)
     return result
 
 
@@ -155,6 +190,8 @@ def source_problem(path: str, existing: list, mount: str | None) -> str | None:
     last = "/" if new == "/" else new.rsplit("/", 1)[-1]
     if not new or not last or last == "/" or last.endswith(":"):
         return T("Celý disk sa zálohovať nedá, vyberte priečinok.")
+    if last.lower() == TEMP_FOLDER:
+        return T("Tento názov priečinka používa samotná záloha.")
     if last.lower() == VERSIONS_FOLDER:
         return T("Názov „_verzie“ je vyhradený pre staršie verzie.")
     if mount:
@@ -195,7 +232,7 @@ def options(item: Backup, mount: str, when: datetime.datetime | None = None) -> 
             name = "%s-%02d" % (stamp(when), number)
             number += 1
         backup_dir = VERSIONS_FOLDER + "/" + name
-    flags = ["--no-verify"] + (["--backup-dir", backup_dir] if backup_dir else [])
+    flags = ["--no-verify", "--own-temp-dir"] + (["--backup-dir", backup_dir] if backup_dir else [])
     return {"sources": list(item.sources), "destination": destination, "backup_dir": backup_dir, "flags": flags}
 
 
@@ -204,27 +241,68 @@ def _is_link(info: os.stat_result) -> bool:
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & 0x400)
 
 
-def prepare(mount: str, folder: str) -> str | None:
-    """Pripraví priečinok záloh. Odkaz na ceste by zálohu presmeroval inam, preto sa odmietne."""
+def _lstat(path: str) -> os.stat_result | None:
+    """None = nič tam nie je; iná chyba sa vyhodí."""
+    try:
+        return os.lstat(path)
+    except FileNotFoundError:
+        return None
+
+
+def _marker_text(path: str) -> str | None:
+    try:
+        info = _lstat(path)
+        if info is None or _is_link(info) or not stat.S_ISREG(info.st_mode) or info.st_size > 100:
+            return None
+        with open(path, "rb") as handle:
+            return handle.read(101).decode("utf-8", "replace").strip().upper()
+    except OSError:
+        return None
+
+
+def has_marker(mount: str, folder: str, item_id: str) -> bool:
+    """Je v priečinku zálohy značka tejto zálohy? Identifikátor disku sa dá napodobniť, preto sa bez nej sama nespustí."""
+    if not is_safe_folder(folder):
+        return False
+    return _marker_text(target(mount, folder) + "/" + MARKER_FILE) == item_id.upper()
+
+
+def has_versions(mount: str, folder: str) -> bool:
+    """Sú na disku v priečinku zálohy už nejaké staršie verzie? Disk, ktorý sa prečítať nedá, vyhodí OSError."""
+    try:
+        with os.scandir(target(mount, folder) + "/" + VERSIONS_FOLDER) as entries:
+            return next(entries, None) is not None
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def prepare(mount: str, folder: str, item_id: str) -> str | None:
+    """Pripraví priečinok záloh a zapíše doň značku. Odkaz na ceste by zálohu presmeroval inam, preto sa odmietne."""
     if not is_safe_folder(folder):
         return T("Neplatný priečinok zálohy.")
     path = target(mount, "").rstrip("/")
-    for part in folder.split("/"):
-        path += "/" + part
-        try:
-            info = os.lstat(path)
-        except FileNotFoundError:
-            info = None
-        except OSError as error:
-            return error.strerror or str(error)
-        if info is not None:
-            if _is_link(info) or not stat.S_ISDIR(info.st_mode):
-                return T("„%s“ nie je obyčajný priečinok, záloha sa nespustila.") % path
-        else:
-            try:
+    try:
+        for part in folder.split("/"):
+            path += "/" + part
+            info = _lstat(path)
+            if info is None:
                 os.mkdir(path)
-            except OSError as error:
-                return error.strerror or str(error)
+            elif _is_link(info) or not stat.S_ISDIR(info.st_mode):
+                return T("„%s“ nie je obyčajný priečinok, záloha sa nespustila.") % path
+        for name in (VERSIONS_FOLDER, TEMP_FOLDER):
+            info = _lstat(path + "/" + name)
+            if info is not None and (_is_link(info) or not stat.S_ISDIR(info.st_mode)):
+                return T("„%s“ nie je obyčajný priečinok, záloha sa nespustila.") % (path + "/" + name)
+        marker = path + "/" + MARKER_FILE
+        info = _lstat(marker)
+        if info is not None and (_is_link(info) or not stat.S_ISREG(info.st_mode)):
+            return T("„%s“ nie je obyčajný súbor, záloha sa nespustila.") % marker
+        if _marker_text(marker) != item_id.upper():
+            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+            with os.fdopen(os.open(marker, flags, 0o644), "wb") as handle:
+                handle.write((item_id.upper() + "\n").encode("utf-8"))
+    except OSError as error:
+        return error.strerror or str(error)
     return None
 
 
@@ -432,80 +510,120 @@ class LinuxSystem:
 
 
 class WindowsSystem:
-    """GetVolumeInformationW: sériové číslo zväzku a súborový systém; vymeniteľnosť z rsc_devices.WindowsEject."""
+    """GetVolumeInformationW: sériové číslo zväzku a súborový systém. Každé písmeno sa pýta vo vlastnom vlákne
+    s časovým limitom: disk, ktorý visí, nezdrží ostatné a kým jeho vlákno neskončí, nepýta sa ho znova."""
     FILE_READ_ONLY_VOLUME = 0x00080000
+    DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_REMOTE, DRIVE_CDROM = 2, 3, 4, 5
+    BUS_USB, BUS_SD, BUS_MMC, BUS_VIRTUAL = 7, 12, 13, 15
+    LIMIT = 8.0
 
-    def __init__(self, listing=None, information=None) -> None:
-        self.listing = listing or self._listing
-        self.information = information or self._information
-
-    @staticmethod
-    def _listing() -> list:
-        import rsc_devices
-        found = rsc_devices.WindowsEject.volumes()
-        kernel = rsc_devices.WindowsEject._load()["k32"]   # argtypes GetDriveTypeW nastavuje _load
-        for volume in found:   # 2 = DRIVE_REMOVABLE (USB kľúč, karta); inak externý disk
-            volume["type_removable"] = kernel.GetDriveTypeW(volume["letter"] + ":\\") == 2
-        return found
+    def __init__(self, letters=None, probe=None, limit: float | None = None) -> None:
+        self.letters = letters or self._letters
+        self.probe = probe or self._probe
+        self.limit = self.LIMIT if limit is None else limit
+        self.lock = threading.Lock()
+        self.threads: dict = {}   # písmeno → (vlákno, výsledok)
+        self.stuck: set = set()
 
     @staticmethod
-    def _information(root: str):
-        """(sériové číslo, príznaky, súborový systém, meno) alebo None."""
+    def _letters() -> list:
         import ctypes
         import rsc_devices
-        kernel = rsc_devices.WindowsEject._load()["k32"]   # argtypes GetVolumeInformationW nastavuje _load
-        label, system = ctypes.create_unicode_buffer(261), ctypes.create_unicode_buffer(261)
-        serial, longest, flags = ctypes.c_uint32(0), ctypes.c_uint32(0), ctypes.c_uint32(0)
-        if not kernel.GetVolumeInformationW(root, label, 261, ctypes.byref(serial), ctypes.byref(longest), ctypes.byref(flags),
-                                            system, 261):
-            return None
-        return serial.value, flags.value, system.value, label.value
-
-    @staticmethod
-    def mask() -> int:
-        import rsc_devices
-        import ctypes
         kernel = rsc_devices.WindowsEject._load()["k32"]
         kernel.GetLogicalDrives.argtypes = []
         kernel.GetLogicalDrives.restype = ctypes.c_uint32
-        return kernel.GetLogicalDrives()
+        mask = kernel.GetLogicalDrives()
+        return [chr(ord("A") + i) for i in range(26) if mask & (1 << i)]
+
+    @staticmethod
+    def _probe(letter: str) -> dict | None:
+        """{"type", "serial", "flags", "fs", "label", "disk", "bus"} alebo None (sieťová, optická, nepripravená)."""
+        import ctypes
+        import rsc_devices
+        eject = rsc_devices.WindowsEject
+        api = eject._load()   # nastavuje argtypes GetDriveTypeW a GetVolumeInformationW
+        kernel, root = api["k32"], letter + ":\\"
+        kind = kernel.GetDriveTypeW(root)
+        if kind not in (WindowsSystem.DRIVE_REMOVABLE, WindowsSystem.DRIVE_FIXED):
+            return None
+        label, fs = ctypes.create_unicode_buffer(261), ctypes.create_unicode_buffer(261)
+        serial, longest, flags = ctypes.c_uint32(0), ctypes.c_uint32(0), ctypes.c_uint32(0)
+        if not kernel.GetVolumeInformationW(root, label, 261, ctypes.byref(serial), ctypes.byref(longest), ctypes.byref(flags),
+                                            fs, 261):
+            return None
+        disk, bus = None, None
+        handle = eject._open(f"\\\\.\\{letter}:")
+        if handle is not None:
+            try:
+                disk, bus = eject._device_number(handle), eject._bus_type(handle)
+            finally:
+                kernel.CloseHandle(handle)
+        return {"type": kind, "serial": serial.value, "flags": flags.value, "fs": fs.value, "label": label.value,
+                "disk": disk, "bus": bus}
+
+    def probes(self, letters: list) -> dict:
+        """{písmeno: údaje} len pre disky, ktoré odpovedali."""
+        started = {}
+        with self.lock:
+            for letter in letters:
+                old = self.threads.get(letter)
+                if old is not None and old[0].is_alive():
+                    if letter not in self.stuck:
+                        started[letter] = old   # práve sa ho pýta iné vlákno: počká sa na tú istú odpoveď
+                    continue
+                self.stuck.discard(letter)
+                box: list = []
+
+                def run(letter=letter, box=box) -> None:
+                    try:
+                        box.append(self.probe(letter))
+                    except Exception:  # noqa: BLE001 – zlyhanie Windows API = disk sa vynechá
+                        box.append(None)
+                thread = threading.Thread(target=run, daemon=True)
+                self.threads[letter] = started[letter] = (thread, box)
+                thread.start()
+        deadline = time.monotonic() + self.limit
+        found = {}
+        for letter, (thread, box) in started.items():
+            thread.join(max(0.0, deadline - time.monotonic()))
+            if thread.is_alive():
+                self.stuck.add(letter)
+            elif box and box[0]:
+                found[letter] = box[0]
+        return found
 
     def signature(self) -> tuple:
-        """Lacná kontrola zmeny: písmená a sériové čísla miestnych diskov (sieťových a optických sa nepýta)."""
-        import rsc_devices
-        kernel = rsc_devices.WindowsEject._load()["k32"]
-        mask, found = self.mask(), []
-        for index in range(26):
-            if mask & (1 << index):
-                root = chr(ord("A") + index) + ":\\"
-                if kernel.GetDriveTypeW(root) in (2, 3):   # vymeniteľný, pevný
-                    info = self.information(root)
-                    found.append((root, info[0] if info else None))
-        return tuple(found)
+        """Lacná kontrola zmeny: písmená a sériové čísla miestnych diskov."""
+        return tuple(sorted((letter, info["serial"]) for letter, info in self.probes(self.letters()).items()))
 
-    def identity(self, root: str) -> str:
-        info = self.information(root)
-        if not info or not info[0] or not info[2]:
+    @staticmethod
+    def _identity(info: dict | None) -> str:
+        if not info or not info["serial"] or not info["fs"]:
             return ""
-        return "%08X-%s" % (info[0], info[2].upper())
+        return "%08X-%s" % (info["serial"], info["fs"].upper())
 
     def volumes(self) -> list:
+        found = self.probes(self.letters())
+        system = os.environ.get("SystemDrive", "C:")[:1].upper()
+        system_disk = found.get(system, {}).get("disk")
         result = []
-        for found in self.listing():
-            if not found.get("removable"):
+        for letter, info in sorted(found.items()):
+            removable = (info["type"] == self.DRIVE_REMOVABLE or info["bus"] in (self.BUS_USB, self.BUS_SD, self.BUS_MMC)) \
+                and info["bus"] != self.BUS_VIRTUAL and letter != system \
+                and not (system_disk is not None and info["disk"] == system_disk)
+            if not removable or info["flags"] & self.FILE_READ_ONLY_VOLUME:
                 continue
-            letter = found["letter"]
-            root = letter + ":\\"
-            info = self.information(root)
-            if not info or info[1] & self.FILE_READ_ONLY_VOLUME:
-                continue
-            identity = "%08X-%s" % (info[0], info[2].upper()) if info[0] and info[2] else ""
-            result.append(Volume(identity, root, info[3] or found.get("label") or "%s:" % letter,
-                                 "usb" if found.get("type_removable", True) else "disk", letter, letter, found.get("disk")))
+            result.append(Volume(self._identity(info), letter + ":\\", info["label"] or "%s:" % letter,
+                                 "usb" if info["type"] == self.DRIVE_REMOVABLE else "disk", letter, letter, info["disk"]))
         return result
 
-    def still_there(self, volume: Volume) -> bool:
-        return bool(volume.identity) and self.identity(volume.mount) == volume.identity
+    def still_there(self, volume: Volume) -> bool | None:
+        """None = disk neodpovedal (nevie sa)."""
+        letter = volume.mount[:1]
+        found = self.probes([letter])
+        if letter in self.stuck:
+            return None
+        return bool(volume.identity) and self._identity(found.get(letter)) == volume.identity
 
 
 def system():
@@ -530,7 +648,10 @@ class Watcher:
         self.seen = current
         identities = {v.identity for v in volumes if v.identity}
         actions = [("gone", identity) for identity in sorted({k[0] for k in before} - identities)]
-        configured = {i.volume: i for i in items}
+        configured: dict = {}
+        for item in items:
+            if item.volume and (item.volume not in configured or item.usable):
+                configured[item.volume] = item
         done: set = set()
         for volume in volumes:
             if not volume.identity or volume.key in before or volume.identity in done:
@@ -540,6 +661,8 @@ class Watcher:
             if item is None:
                 if not start and ask_new and volume.identity not in ignored:
                     actions.append(("new", volume))
+                continue
+            if not item.usable:
                 continue
             if sum(1 for v in volumes if v.identity == volume.identity) > 1:
                 actions.append(("duplicate", item))
@@ -567,32 +690,53 @@ def find(volumes: list, identity: str) -> tuple:
     return matching[0], None
 
 
+def _source_link(path: str) -> bool:
+    """Odkaz alebo (Windows) prípojný bod; iné body presmerovania (napr. priečinok OneDrive) sú obyčajné priečinky."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) == 0xA0000003
+
+
+def _empty_folder(path: str) -> bool:
+    try:
+        with os.scandir(path) as entries:
+            return next(entries, None) is None
+    except OSError:
+        return False
+
+
 def plan(item: Backup, volumes: list, when: datetime.datetime | None = None) -> dict:
     """Všetko, čo sa pred štartom pýta disku (beží mimo vlákna okna):
-    {"error": text} alebo {"volume", "sources", "missing", "destination", "flags"}."""
+    {"error": text} alebo {"volume", "sources", "missing", "empty", "destination", "flags", "stamp"}."""
     volume, problem = find(volumes, item.volume)
     if problem:
         return {"error": problem}
-    problem = prepare(volume.mount, item.folder)
+    problem = prepare(volume.mount, item.folder, item.id)
     if problem:
         return {"error": problem}
-    present, missing = [], []
+    present, missing, empty = [], [], []
     mount = _norm(os.path.realpath(volume.mount))
     for source in item.sources:
-        if not os.path.exists(source):
+        # Odkaz ako zdroj by rsync zálohoval len ako odkaz, bez súborov: vynechá sa ako chýbajúci.
+        if not os.path.exists(source) or _source_link(source):
             missing.append(source)
             continue
         real = _norm(os.path.realpath(source))
-        if _inside(real, mount) or _inside(mount, real):   # odkaz alebo nové pripojenie: záloha by zálohovala samu seba
+        if _inside(real, mount) or _inside(mount, real):   # odkaz na ceste alebo nové pripojenie: záloha by zálohovala samu seba
             return {"error": T("Priečinok leží na disku, na ktorý sa zálohuje.") if _inside(real, mount)
                     else T("Priečinok obsahuje disk, na ktorý sa zálohuje.")}
-        present.append(source)
+        (empty if _empty_folder(source) else present).append(source)
     if not present:
-        return {"error": T("Žiadny zo zálohovaných priečinkov sa nenašiel.")}
+        return {"error": T("Zdrojové priečinky sú prázdne, nič sa nezálohovalo.") if empty
+                else T("Žiadny zo zálohovaných priečinkov sa nenašiel.")}
     chosen = options(Backup(item.volume, item.name, item.folder, sources=present, keep=item.keep), volume.mount, when)
     if chosen is None:
         return {"error": T("Neplatný priečinok zálohy.")}
-    return {"volume": volume, "sources": present, "missing": missing, "destination": chosen["destination"], "flags": chosen["flags"]}
+    stamp_ = chosen["backup_dir"].rsplit("/", 1)[-1] if chosen["backup_dir"] else None
+    return {"volume": volume, "sources": present, "missing": missing, "empty": empty,
+            "destination": chosen["destination"], "flags": chosen["flags"], "stamp": stamp_}
 
 
 def outcome(result: dict, error_lines: list | None, gone: bool) -> tuple:
@@ -710,10 +854,26 @@ class LinuxAutostart:
                 pass
             return
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        self._write(desktop_entry(self.command))
+
+    def _write(self, text: str) -> None:
         temporary = self.path + ".new"
-        with open(temporary, "w", encoding="utf-8") as handle:
-            handle.write(desktop_entry(self.command))
+        with open(temporary, "w", encoding="utf-8", errors="surrogateescape") as handle:
+            handle.write(text)
         os.replace(temporary, self.path)
+
+    def refresh(self) -> bool:
+        """Zapnuté spustenie ukazuje inam (nový AppImage, presunutá appka): prepíše sa len príkaz. True = prepísalo sa."""
+        if not self.enabled():
+            return False
+        wanted = {line.split("=", 1)[0]: line for line in desktop_entry(self.command).splitlines()
+                  if line.startswith(("Exec=", "TryExec="))}
+        lines = _read(self.path).splitlines()
+        changed = [wanted.get(line.split("=", 1)[0], line) for line in lines]
+        if changed == lines:
+            return False
+        self._write("\n".join(changed) + "\n")
+        return True
 
 
 class WindowsAutostart:
@@ -746,6 +906,13 @@ class WindowsAutostart:
 
     def command_line(self) -> str:
         return " ".join('"%s"' % a for a in self.command) + " " + BACKGROUND_FLAG
+
+    def refresh(self) -> bool:
+        if not self.enabled() or self._value(RUN_KEY, RUN_NAME) == self.command_line():
+            return False
+        with self.reg.CreateKeyEx(self.reg.HKEY_CURRENT_USER, RUN_KEY, 0, self.reg.KEY_SET_VALUE) as handle:
+            self.reg.SetValueEx(handle, RUN_NAME, 0, self.reg.REG_SZ, self.command_line())
+        return True
 
     def set(self, on: bool) -> None:
         self._delete(APPROVED_KEY, RUN_NAME)

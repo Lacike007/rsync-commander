@@ -33,7 +33,7 @@ enum DiskBackupSystem {
         manager.volumeAt = { DiskBackupVolumes.at($0) }
         manager.eject = { volume, done in eject(volume, busyPaths: busyPaths, done: done) }
         manager.askNewDisk = { DiskBackupQuestion.newDisk($0, manager: manager) }
-        manager.askRun = { DiskBackupQuestion.askRun($0, $1, manager: manager) }
+        manager.askRun = { DiskBackupQuestion.askRun($0, $1, unmarked: $2, manager: manager) }
         manager.closeQuestion = { DiskBackupQuestion.close($0) }
         let center = NSWorkspace.shared.notificationCenter
         func path(_ note: Notification, _ key: String = NSWorkspace.volumeURLUserInfoKey) -> String? {
@@ -172,8 +172,8 @@ final class DiskBackupQuestion: NSObject, NSWindowDelegate {
         show(volume.identity) { newDiskQuestion(volume, manager: manager) }
     }
 
-    static func askRun(_ item: DiskBackup, _ volume: DiskBackupVolume, manager: DiskBackupManager) {
-        show(volume.identity) { runQuestion(item, volume, manager: manager) }
+    static func askRun(_ item: DiskBackup, _ volume: DiskBackupVolume, unmarked: Bool, manager: DiskBackupManager) {
+        show(volume.identity) { runQuestion(item, volume, unmarked: unmarked, manager: manager) }
     }
 
     static func newDiskQuestion(_ volume: DiskBackupVolume, manager: DiskBackupManager) -> DiskBackupQuestion {
@@ -186,10 +186,13 @@ final class DiskBackupQuestion: NSObject, NSWindowDelegate {
         return question
     }
 
-    static func runQuestion(_ item: DiskBackup, _ volume: DiskBackupVolume, manager: DiskBackupManager) -> DiskBackupQuestion {
+    static func runQuestion(_ item: DiskBackup, _ volume: DiskBackupVolume, unmarked: Bool = false,
+                            manager: DiskBackupManager) -> DiskBackupQuestion {
+        var text = L("Zálohovať teraz?")
+        if unmarked { text += " " + L("Na tomto disku zatiaľ nie je záloha z tejto appky.") }
         let question = DiskBackupQuestion(identity: volume.identity, title: L("Záloha na disk"),
                                           heading: L("Pripojili ste disk „\(volume.name)“"),
-                                          text: L("Zálohovať teraz?"),
+                                          text: text,
                                           declineTitle: L("Teraz nie"), acceptTitle: L("Zálohovať teraz"), withRemember: false)
         question.accept = { manager.run(item.id) }
         return question
@@ -324,6 +327,10 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
     private var draft: DiskBackup?
     private var isNew = false
     private var rows: [DiskBackup] = []
+    /// Záznamy od inej verzie appky (v zozname pod ostatnými) a ktorý z nich je vybraný.
+    private var foreign: [UnusableBackup] = []
+    private var foreignRow: Int?
+    private var saving = false
     private var reloading = false
     /// Veľkosti priečinkov (počítajú sa na pozadí); -1 = priečinok sa nenašiel.
     private var sizes: [String: Int64] = [:]
@@ -519,7 +526,11 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
         // Uložená záloha, ktorú medzitým niekto zmazal, sa už neupravuje.
         if let draft, !isNew, !all.contains(where: { $0.id == draft.id }) { self.draft = nil }
         rows = all
-        if draft == nil, let first = rows.first { open(first) }
+        foreign = manager.store.unusable
+        if let index = foreignRow, index >= foreign.count { foreignRow = nil }
+        if draft == nil && foreignRow == nil {
+            if let first = rows.first { open(first) } else if !foreign.isEmpty { foreignRow = 0 }
+        }
         // Čo zapísal beh, sa prevezme; rozpísané voľby ostanú.
         if let draft, let stored = manager.items.first(where: { $0.id == draft.id }) {
             self.draft?.lastRun = stored.lastRun
@@ -529,12 +540,17 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
         }
         reloading = true
         list.reloadData()
-        if let index = rows.firstIndex(where: { $0.id == draft?.id }) { list.selectRowIndexes([index], byExtendingSelection: false) }
+        if let index = foreignRow {
+            list.selectRowIndexes([rows.count + index], byExtendingSelection: false)
+        } else if let index = rows.firstIndex(where: { $0.id == draft?.id }) {
+            list.selectRowIndexes([index], byExtendingSelection: false)
+        }
         reloading = false
         showDetail()
     }
 
     private func open(_ item: DiskBackup) {
+        foreignRow = nil
         draft = item
         sizes = [:]
         keepPopup.show(item.keep)
@@ -582,6 +598,9 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
         let emptyBox = window.contentView?.subviews.first { $0.identifier?.rawValue == "empty" }
         detail.isHidden = draft == nil
         emptyBox?.isHidden = draft != nil
+        empty.stringValue = foreignRow == nil
+            ? L("Zatiaľ nie je nastavená žiadna záloha. Pripojte externý disk alebo USB kľúč a stlačte „Pridať disk…“.")
+            : L("Túto zálohu nastavila iná verzia appky. Táto verzia ju nevie upraviť ani spustiť; nastavenie ostáva nezmenené.")
         // Skryté tlačidlá nesmú reagovať na Enter a Esc.
         saveButton.keyEquivalent = draft == nil ? "" : "\r"
         closeButton.keyEquivalent = draft == nil ? "" : "\u{1b}"
@@ -657,7 +676,7 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
     // MARK: - Tabuľky
 
     func numberOfRows(in tableView: NSTableView) -> Int {
-        tableView === list ? rows.count : draft?.sources.count ?? 0
+        tableView === list ? rows.count + foreign.count : draft?.sources.count ?? 0
     }
 
     private static func cellLabel(_ text: String) -> NSTextField {
@@ -681,11 +700,13 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         if tableView === list {
-            guard rows.indices.contains(row) else { return nil }
-            let item = rows[row]
+            let other = row - rows.count
+            guard rows.indices.contains(row) || foreign.indices.contains(other) else { return nil }
+            let item = rows.indices.contains(row) ? rows[row]
+                : DiskBackup(volume: foreign[other].volume, name: foreign[other].name, folder: "")
             let name = Self.cellLabel(item.name)
             name.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
-            let state = Self.cellLabel(status(item))
+            let state = Self.cellLabel(rows.indices.contains(row) ? status(item) : L("z inej verzie appky"))
             state.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
             state.textColor = .secondaryLabelColor
             let texts = NSStackView(views: [name, state])
@@ -723,6 +744,18 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
             return
         }
         let row = list.selectedRow
+        let other = row - rows.count
+        if foreign.indices.contains(other) {
+            leaveDraft { [weak self] leave in
+                guard let self else { return }
+                if leave {
+                    self.discard()
+                    self.foreignRow = other
+                }
+                self.refresh()
+            }
+            return
+        }
         guard rows.indices.contains(row), rows[row].id != draft?.id else { return }
         let target = rows[row]
         leaveDraft { [weak self] leave in
@@ -782,11 +815,38 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
             guard let self else { return }
             self.isNew = false
             self.manager.save(draft)
+            self.manager.mark(draft.id)
             self.refresh()
             then(true)
         }
         let old = manager.items.first { $0.id == draft.id }
-        guard let old, let keep = draft.keep, keep >= 1, old.keep == nil || old.keep! > keep else { store(); return }
+        // Verzie, ktoré na disku už sú, sa zisťujú mimo hlavného vlákna (len pri novej zálohe).
+        if old == nil, (draft.keep ?? 0) >= 1, let mount = manager.volume(for: draft)?.mount {
+            guard !saving else { then(false); return }
+            saving = true
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let found = DiskBackupManager.hasVersions(mount: mount, folder: draft.folder)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.saving = false
+                    if DiskBackupManager.mustConfirm(old: nil, new: draft, versionsOnDisk: found) {
+                        self.confirmFewer(draft, store: store, then: then)
+                    } else {
+                        store()
+                    }
+                }
+            }
+            return
+        }
+        if DiskBackupManager.mustConfirm(old: old, new: draft, versionsOnDisk: false) {
+            confirmFewer(draft, store: store, then: then)
+        } else {
+            store()
+        }
+    }
+
+    private func confirmFewer(_ draft: DiskBackup, store: @escaping () -> Void, then: @escaping (Bool) -> Void) {
+        let keep = draft.keep ?? 0
         let alert = NSAlert()
         alert.messageText = L("Ponechať menej starších verzií?")
         alert.informativeText = L("Po ďalšej zálohe appka z disku „\(draft.name)“ natrvalo zmaže verzie nad \(keep) pri každom súbore.")
@@ -830,6 +890,17 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
     }
 
     private func addFolders(_ paths: [String]) {
+        guard let id = draft?.id else { return }
+        // Cesta bez odkazov (číta disk, preto mimo hlavného vlákna).
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let real = paths.map { DiskBackup.realFolder($0) }
+            DispatchQueue.main.async {
+                if self?.draft?.id == id { self?.addResolved(real) }
+            }
+        }
+    }
+
+    private func addResolved(_ paths: [String]) {
         guard var item = draft else { return }
         let mount = manager.volume(for: item)?.mount
         var problems: [String] = []
@@ -891,7 +962,7 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
     }
 
     private func showAddMenu(_ found: [DiskBackupVolume]) {
-        let used = Set(manager.items.map(\.volume))
+        let used = Set(manager.items.map(\.volume) + manager.store.unusable.map(\.volume))
         addCandidates = found.filter { !used.contains($0.identity) && !(isNew && draft?.volume == $0.identity) }
         let menu = NSMenu()
         menu.autoenablesItems = false

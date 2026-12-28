@@ -129,8 +129,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         mounts.begin()
         // Zálohy na disk: rovnaká cesta spustenia ako naplánované prenosy.
         let backups = DiskBackupManager.shared
-        backups.start = { [weak self] options in
-            self?.start(options, choice: Preferences.whenBusy == .queue ? .queue : .now)?.id
+        backups.start = { [weak self] options, created in
+            self?.start(options, choice: Preferences.whenBusy == .queue ? .queue : .now) { created($0.id) }?.id
         }
         backups.cancel = { [weak self] id in self?.jobs.first { $0.id == id }?.cancel() }
         backups.notify = { [weak self] title, body in self?.notify(title: title, body: body) }
@@ -701,7 +701,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// `choice` nil = podľa nastavenia „Keď už beží iný prenos“ (pri „Opýtať sa“ otázka). Vráti nil, keď
     /// používateľ prenos zrušil.
     @discardableResult
-    func start(_ options: JobOptions, choice: StartChoice? = nil, check: QueuedCheck? = nil) -> RsyncJob? {
+    func start(_ options: JobOptions, choice: StartChoice? = nil, check: QueuedCheck? = nil,
+               created: ((RsyncJob) -> Void)? = nil) -> RsyncJob? {
         let busy = jobs.contains { $0.state.isActive }
         var how = StartChoice.now
         if busy {
@@ -732,6 +733,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         job.onFinish = { [weak self] job in self?.jobFinished(job) }
         job.onOutput = { [weak self] job, text in self?.commander?.jobOutput(job, text) }
         jobs.insert(job, at: 0)
+        created?(job)   // ešte pred spustením: úloha môže skončiť hneď
         if how == .queue {
             queueWaits[job.id] = Set(jobs.filter { $0.state == .running || $0.state == .paused }.map(\.id))
             queueOrder.append(job.id)
@@ -897,8 +899,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             })
     }
 
+    /// Zálohy z fronty, ktorých disk sa tesne pred spustením už overil.
+    private var backupsChecked: Set<UUID> = []
+
     private func runQueued(_ job: RsyncJob, skipped: [String], inTurn: Bool) {
         guard job.state == .queued else { return }
+        // Záloha na disk čakala vo fronte: disk sa overí a priečinok pripraví znova. Kým to trvá, fronta stojí.
+        if DiskBackupManager.shared.owns(job.id), backupsChecked.remove(job.id) == nil {
+            queueAsking.insert(job.id)
+            DiskBackupManager.shared.recheck(job.id) { [weak self] problem in
+                guard let self else { return }
+                self.queueAsking.remove(job.id)
+                guard job.state == .queued else { return }
+                if let problem {
+                    job.refuse(problem)
+                } else if self.colliding(job.options).isEmpty {
+                    self.backupsChecked.insert(job.id)
+                    self.runQueued(job, skipped: skipped, inTurn: inTurn)
+                }
+                self.startNextQueued()
+            }
+            return
+        }
         if !skipped.isEmpty {
             guard OverwriteCheck.canExclude(skipped), let list = OverwriteCheck.writeExcludes(skipped) else {
                 job.refuse(L("Preskočené súbory sa nedajú z prenosu vynechať – prenos sa nespustil."))

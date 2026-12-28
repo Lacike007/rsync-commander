@@ -266,7 +266,7 @@ enum RsyncCommand {
             // S „preskočiť existujúce“ nie: rozrobený súbor by po prerušení ostal v cieli pod svojím menom a pokračovanie
             // by ho ako existujúci preskočilo – ostal by odseknutý. Bez --partial ho rsync pri prerušení zmaže.
             // (Platí aj pre prepínač dopísaný medzi vlastné argumenty.)
-            if options.partial, options.ignoreExisting != true,
+            if options.partial, options.ignoreExisting != true, options.ownTempDir != true,
                !splitArguments(options.extraArgs).contains("--ignore-existing") { args.append("--partial") }
             if options.compress { args.append("-z") }
             if options.checksumCompare { args.append("--checksum") }
@@ -279,6 +279,10 @@ enum RsyncCommand {
             if removeSources { args.append("--remove-source-files") }
             if let dir = options.backupDir, JobOptions.isSafeBackupDir(dir) {
                 args += ["--backup", "--backup-dir=\(dir)"]
+            }
+            if options.ownTempDir == true, !Self.isRemote(options.destination) {
+                // FAT ukladá čas s presnosťou na 2 s: bez tolerancie by sa nezmenené súbory kopírovali pri každej zálohe.
+                args += ["--temp-dir=" + DiskBackup.tempFolder, "--modify-window=1"]
             }
             if let link = options.linkDest, JobOptions.isSafeLinkDest(link) {
                 args.append("--link-dest=\(link)")
