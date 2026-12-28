@@ -15,6 +15,8 @@ ICON="$HOME/.local/share/icons/hicolor/512x512/apps/rsync-commander.png"
 if [ "${1:-}" = "--uninstall" ]; then
     rm -rf "$LIB"
     rm -f "$BIN" "$DESKTOP" "$ICON" "$HOME/.local/share/metainfo/io.github.lacike007.rsynccommander.metainfo.xml"
+    AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/rsync-commander.desktop"   # „Spúšťať po prihlásení“ tejto inštalácie
+    if [ -f "$AUTOSTART" ] && grep -qF "$BIN" "$AUTOSTART"; then rm -f "$AUTOSTART"; fi
     command -v update-desktop-database > /dev/null && update-desktop-database -q "$HOME/.local/share/applications" || true
     echo "Odstránené. Nastavenia a obľúbené sú v ~/.config/rsync-commander, logy v ~/.local/state/rsynccommander."
     exit 0
@@ -37,6 +39,7 @@ install -m 644 "$ROOT/linux/rsc_shred.py" "$LIB/rsc_shred.py"
 install -m 644 "$ROOT/linux/rsc_trash.py" "$LIB/rsc_trash.py"
 install -m 644 "$ROOT/linux/rsc_wipe.py" "$LIB/rsc_wipe.py"
 install -m 644 "$ROOT/linux/rsc_label.py" "$LIB/rsc_label.py"
+install -m 644 "$ROOT/linux/rsc_backup.py" "$LIB/rsc_backup.py"
 install -m 644 "$ROOT/linux/rsc_paths.py" "$LIB/rsc_paths.py"
 install -m 644 "$ROOT/linux/rsc_info.py" "$LIB/rsc_info.py"
 install -m 644 "$ROOT/linux/rsc_mkv.py" "$LIB/rsc_mkv.py"

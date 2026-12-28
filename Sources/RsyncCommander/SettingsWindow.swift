@@ -41,6 +41,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
     private let mcpPane = MCPSettingsPane()
     private let whisperPane = WhisperSettingsPane()
     private let translatePane = TranslateSettingsPane()
+    private let backupPane = DiskBackupSettingsPane()
     private var tabContents: [NSView] = []
     private var innerTabs: [NSTabView] = []
     private var tabsWidth: NSLayoutConstraint?
@@ -309,6 +310,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
         let terminal = page(column([wrappingCheckbox(panesToggle), terminalButton]))
         let pages = [(general, "general", L("Všeobecné")), (looks, "looks", L("Vzhľad")),
                      (inner([(files, "files", L("Súbory")), (transfersPage, "transfers", L("Prenosy"))]), "filesTransfers", L("Súbory a prenosy")),
+                     (page(backupPane.view), "backups", L("Zálohy")),
                      (security, "security", L("Bezpečnosť")), (terminal, "terminal", L("Terminál")),
                      (inner([(page(aiPane.view), "ai", L("Základ")), (page(apiPane.view), "aiapi", L("AI s kľúčom")),
                              (page(mcpPane.view), "mcp", "MCP"), (page(whisperPane.view), "whisper", L("Prepis reči")),
@@ -418,6 +420,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
         fitTabs(keepTop: true)
     }
     func showOtherTabForTest() { tabs.selectTabViewItem(at: 0) }
+    func showBackupsTabForPreview() {
+        tabs.selectTabViewItem(withIdentifier: "backups")
+        fitTabs()
+        window.contentView?.layoutSubtreeIfNeeded()
+        if let size = window.contentView?.fittingSize { window.setContentSize(size) }
+    }
     func toggleGlossaryHelpForTest() {
         translatePane.glossaryHelp.isHidden.toggle()
         fitTabs(keepTop: true)
@@ -430,6 +438,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
         // „Nepýtať sa“ v otázke o vysunutí ho mohlo medzitým vypnúť.
         ejectToggle.state = Preferences.offerEjectOnLeave ? .on : .off
         quitToggle.state = Preferences.quitOnWindowClose ? .on : .off
+        backupPane.refresh()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }

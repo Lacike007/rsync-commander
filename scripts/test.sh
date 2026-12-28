@@ -172,6 +172,8 @@ WSH
     fi
 fi
 check "čas naplánovaných prenosov (--schedule-selftest)" "$BIN" --schedule-selftest
+check "zálohy na disk (--disk-backup-selftest)" "$BIN" --disk-backup-selftest
+check "zálohy na disk: pripojenie, štart a koniec behu (--disk-backup-run-selftest)" "$BIN" --disk-backup-run-selftest
 check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
 [[ $MAC == 1 ]] && check "vysunutie disku so všetkými zväzkami (--eject-selftest)" "$BIN" --eject-selftest
 # To isté naozaj: obraz disku s jedným a s dvoma zväzkami, vysunutý cez panel aplikácie.
@@ -753,6 +755,11 @@ if command -v python3 > /dev/null; then
         pass "premenovať zväzok kľúča (linux/label_selftest.py)"
     else
         fail "premenovať zväzok kľúča (linux/label_selftest.py)"; grep -v "^ok" "$WORK/label.txt" | sed 's/^/        /'
+    fi
+    if python3 "$ROOT/linux/backup_selftest.py" > "$WORK/backup.txt" 2>&1; then
+        pass "zálohy na disk (linux/backup_selftest.py)"
+    else
+        fail "zálohy na disk (linux/backup_selftest.py)"; grep -v "^ok" "$WORK/backup.txt" | sed 's/^/        /'
     fi
     if python3 "$ROOT/linux/eject_selftest.py" > "$WORK/eject.txt" 2>&1; then
         pass "vysunutie disku so všetkými zväzkami (linux/eject_selftest.py)"

@@ -71,6 +71,7 @@ import rsc_transcribe  # „Prepísať reč na text“: priebežne ukladaný pre
 import rsc_translate  # „Preložiť…“: offline preklad súborov cez lokálnu Ollamu (rovnaké jadro ako `rscc translate`)
 import rsc_cloud  # cloudové úložiská cez rclone (rovnaké jadro ako `rscc cloud`), bez Qt
 import rsc_cloudui  # časti okna pre cloud bez Qt (výpis, kopírovanie, texty); testuje ich cloud_selftest.py
+import rsc_backup  # „Zálohy na disk“ bez Qt: model, kontroly, disky, spustenie po prihlásení; testuje ich backup_selftest.py
 import rsc_toolupdates  # verzie pomocných nástrojov, minimá a aktualizácia cez apt / winget (bez Qt)
 import rsc_features  # Funkcie a doplnky: skupiny funkcií, stav, príkazy a skrývanie položiek ponúk zo spoločného features.json (bez Qt)
 import rsc_mkv  # „Zvukové stopy a titulky…“ pre MKV: výber stôp (mkvmerge), titulky zvlášť (mkvextract)
@@ -90,7 +91,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QChe
                                QDialogButtonBox, QFrame, QGridLayout,
                                QDateTimeEdit, QDoubleSpinBox, QGroupBox, QButtonGroup, QSpinBox, QFileDialog, QFileIconProvider, QFormLayout, QHBoxLayout, QHeaderView,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QRadioButton, QScrollArea, QSlider,
-                               QMessageBox, QPlainTextEdit, QProgressBar, QTextEdit, QProgressDialog, QPushButton, QSizePolicy, QSpacerItem, QSplitter, QStyle, QStyleOptionMenuItem, QTableView, QToolTip,
+                               QMessageBox, QPlainTextEdit, QProgressBar, QStackedWidget, QTextEdit, QProgressDialog, QPushButton, QSizePolicy, QSpacerItem, QSplitter, QStyle, QStyleOptionMenuItem, QTableView, QToolTip,
                                QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabBar, QTabWidget, QToolButton, QVBoxLayout, QWidget, QAbstractItemDelegate,
                                QStyledItemDelegate)
 
@@ -103,6 +104,8 @@ TRASH_HELPER_COMMAND: list[str] | None = None   # testy: náhradný pomocník
 IN_FLATPAK = os.path.exists("/.flatpak-info")
 # Súbor AppImage (GitHub, stránka vydaní): beží z pripojeného obrazu, nová verzia = nový súbor (appka sa sama nenahrádza).
 IN_APPIMAGE = rsc_paths.package_kind() == "appimage"
+# Cesta k súboru .AppImage sa zapamätá hneď: main() jej premennú z prostredia odstráni.
+APPIMAGE_PATH = rsc_paths.appimage_file() if IN_APPIMAGE else None
 
 
 def plain(text: str) -> str:
@@ -2777,6 +2780,7 @@ rsc_devices.T = T
 rsc_shred.T = T
 rsc_wipe.T = T
 rsc_label.T = T
+rsc_backup.T = T
 rsc_info.T = T
 rsc_mkv.T = T
 rsc_pdf.T = T
@@ -5793,7 +5797,7 @@ class Prefs:
                 # Prenosná verzia na cudzom počítači heslá do jeho peňaženky predvolene neukladá (dá sa zapnúť).
                 "saveServerPasswords": not rsc_paths.portable(), "portableDeleteLogs": False,
                 # Ollamu na čas prekladu spustí a po ňom zastaví appka sama (zastaví len tú, ktorú spustila).
-                "translateOllamaAuto": True}
+                "translateOllamaAuto": True, "askNewDisks": True}
 
     @staticmethod
     def flag(key: str) -> bool:
@@ -12592,6 +12596,8 @@ class Job:
     network_sources: dict = field(default_factory=dict)
     # Text, prečo sa prenos zastavil medzi fázami (sieťový disk zmizol alebo je na ňom iný server).
     guard_problem: str = ""
+    # Posledná kontrola tesne pred štartom (záloha na disk: je tam stále ten istý disk?); vráti text = nespustiť.
+    precheck: object = None
 
     @property
     def verifying(self) -> bool:
@@ -13141,7 +13147,7 @@ class Transfers(QWidget):
         if bad is not None:
             self.refuse(job, T("Cesta nesmie začínať pomlčkou: %s") % bad)
             return
-        problem = network_guard(job.network_roots, sources=job.network_sources)
+        problem = network_guard(job.network_roots, sources=job.network_sources) or (job.precheck() if job.precheck else None)
         if problem:
             self.refuse(job, problem)
             return
@@ -14456,6 +14462,17 @@ class Scheduler(QObject):
         self.timer.setInterval(15000)
         self.timer.timeout.connect(self.tick)
         self.begun = False   # kontrola každých 15 s až po begin() a len keď je niečo naplánované
+
+    def attach(self, window: "MainWindow") -> None:
+        """Nové hlavné okno po zmene jazyka: prenosy sa spúšťajú a hlásia v ňom, nie v zatvorenom starom."""
+        if window is self.window_:
+            return
+        with contextlib.suppress(RuntimeError, TypeError):   # staré okno už môže byť zrušené
+            self.window_.transfers.changed.disconnect(self.update_awake)
+        self.window_ = window
+        self.setParent(window)
+        window.transfers.changed.connect(self.update_awake)
+        self.refresh()
 
     @property
     def items(self) -> list[dict]:
@@ -24685,10 +24702,14 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(general, T("Všeobecné"))
         self.tabs.addTab(looks, T("Vzhľad"))
         self.tabs.addTab(self.files_tabs, T("Súbory a prenosy").replace("&", "&&"))   # „Files & Transfers“: & nie je skratka
+        self.backup_tab = BackupSettingsTab()
+        self.tabs.addTab(self.backup_tab, T("Zálohy"))
         self.tabs.addTab(security, T("Bezpečnosť"))
         self.tabs.addTab(terminal, T("Terminál"))
         self.tabs.addTab(self.ai_tabs, T("AI"))
-        if tab == "aiapi" or (tab == "ai" and AIAPI.enabled()):
+        if tab == "backups":
+            self.tabs.setCurrentWidget(self.backup_tab)
+        elif tab == "aiapi" or (tab == "ai" and AIAPI.enabled()):
             self.tabs.setCurrentWidget(self.ai_tabs)
             self.ai_tabs.setCurrentWidget(self.ai_api_tab)
         elif tab == "translate":
@@ -29840,6 +29861,1159 @@ def open_https_link(url: str) -> None:
         QDesktopServices.openUrl(QUrl(url))
 
 
+# MARK: - Zálohy na disk (logika bez Qt je v rsc_backup.py, ako DiskBackup.swift na macOS) ---------------------
+
+def autostart_command() -> list[str]:
+    """Príkaz, ktorým sa táto appka spustí po prihlásení."""
+    if ON_WINDOWS:
+        if getattr(sys, "frozen", False):
+            return [sys.executable]
+        windowless = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        return [windowless if os.path.isfile(windowless) else sys.executable, os.path.abspath(__file__)]
+    if APPIMAGE_PATH:
+        return [APPIMAGE_PATH]
+    here = Path(__file__).resolve().parent
+    for folder, launcher in ((Path("/usr/lib/rsync-commander"), Path("/usr/bin/rsync-commander")),
+                             (Path.home() / ".local/lib/rsync-commander", Path.home() / ".local/bin/rsync-commander")):
+        if here == folder and launcher.is_file():
+            return [str(launcher)]
+    return [sys.executable, str(here / "rsync_commander.py")]
+
+
+def backup_autostart():
+    """Spustenie po prihlásení, alebo None, keď ho táto verzia neponúka (prenosná; Flatpak doň zapisovať nesmie)."""
+    if rsc_paths.portable() or IN_FLATPAK:
+        return None
+    command = autostart_command()
+    return rsc_backup.WindowsAutostart(command) if ON_WINDOWS else rsc_backup.LinuxAutostart(command)
+
+
+def disk_icon(usb: bool = True) -> QIcon:
+    """Ikona disku z témy systému; bez nej (Windows) zo štýlu Qt."""
+    plain_drive = QApplication.style().standardIcon(QStyle.StandardPixmap.SP_DriveHDIcon)
+    return themed("drive-removable-media-usb", themed("drive-removable-media", plain_drive)) if usb else themed("drive-harddisk", plain_drive)
+
+
+class KeepChooser(QWidget):
+    """Koľko starších verzií: Všetky, 10, 5, 3, 2, Žiadne alebo vlastný počet 1–999."""
+
+    changed = Signal()
+    CUSTOM = -2
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.combo = QComboBox()
+        for value in rsc_backup.KEEP_CHOICES:
+            title = T("Všetky") if value is None else T("Žiadne") if value == 0 else str(value)
+            self.combo.addItem(title, -1 if value is None else value)
+        self.combo.addItem(T("Vlastný počet…"), self.CUSTOM)
+        self.spin = QSpinBox()
+        self.spin.setRange(1, rsc_backup.MAX_KEEP)
+        self.spin.setAccessibleName(T("Koľko starších verzií každého súboru ponechať?"))
+        self.spin.hide()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.combo)
+        row.addWidget(self.spin)
+        self.combo.activated.connect(self._chosen)
+        self.spin.valueChanged.connect(lambda _v: self.changed.emit())
+
+    def _chosen(self, _index: int) -> None:
+        self.spin.setVisible(self.combo.currentData() == self.CUSTOM)
+        self.changed.emit()
+
+    def value(self) -> int | None:
+        data = self.combo.currentData()
+        return self.spin.value() if data == self.CUSTOM else None if data == -1 else data
+
+    def set_value(self, value: int | None) -> None:
+        self.spin.blockSignals(True)
+        custom = value not in rsc_backup.KEEP_CHOICES
+        self.combo.setCurrentIndex(self.combo.findData(self.CUSTOM if custom else -1 if value is None else value))
+        self.spin.setValue(value if value else 10)
+        self.spin.setVisible(custom)
+        self.spin.blockSignals(False)
+
+
+class Backups(QObject):
+    """Zálohy na disk: sleduje pripojené disky, spúšťa prenosy cez okno Prenosy a po konci upratuje a vysúva."""
+
+    changed = Signal()
+    answered = Signal(object, object)   # (pokračovanie, výsledok) z vedľajšieho vlákna
+
+    def __init__(self, system=None) -> None:
+        super().__init__()
+        self.system = system or rsc_backup.system()
+        self.watcher = rsc_backup.Watcher()
+        self.volumes: list = []
+        self.running: dict[str, dict] = {}   # id zálohy → {"state", "job", "volume", "missing"}
+        self.questions: dict[str, QDialog] = {}
+        self.dialog: "BackupsDialog | None" = None
+        self.window_: "MainWindow | None" = None
+        self.scanning = False
+        self.signature: str | None = None
+        self.answered.connect(lambda then, result: then(result))
+        self.timer = QTimer(self)
+        self.timer.setInterval(3000)
+        self.timer.timeout.connect(self.tick)
+        # Testy ich vymenia: jadro, voľné miesto, vysunutie, oznámenie.
+        self.engine = run_engine_json
+        self.usage = shutil.disk_usage
+
+    def attach(self, window: "MainWindow") -> None:
+        """Nové hlavné okno (aj po zmene jazyka)."""
+        self.window_ = window
+        window.transfers.changed.connect(self.transfers_changed)
+        if self.dialog is not None:
+            self.dialog.close_now()
+
+    def run_async(self, work, then) -> None:
+        """`work()` mimo vlákna okna (disk nemusí odpovedať), potom `then(výsledok)` v ňom; chyba = None."""
+        def run() -> None:
+            try:
+                result = work()
+            except Exception as error:  # noqa: BLE001 – zlyhanie zisťovania nesmie zhodiť appku
+                print(f"Zálohy na disk: {error!r}", file=sys.stderr)
+                result = None
+            with contextlib.suppress(RuntimeError):
+                self.answered.emit(then, result)
+        threading.Thread(target=run, daemon=True).start()
+
+    # Uložené údaje
+
+    @staticmethod
+    def items() -> list:
+        return rsc_backup.load(Favorites.settings().value(rsc_backup.KEY, "[]"))
+
+    def store(self, items: list) -> None:
+        Favorites.settings().setValue(rsc_backup.KEY, rsc_backup.dump(items))
+        Favorites.settings().sync()
+        self.changed.emit()
+
+    def item(self, item_id: str):
+        return next((i for i in self.items() if i.id == item_id), None)
+
+    def update(self, item_id: str, **values) -> None:
+        items = self.items()
+        for item in items:
+            if item.id == item_id:
+                for key, value in values.items():
+                    setattr(item, key, value)
+        self.store(items)
+
+    def remove(self, item_id: str) -> None:
+        state = self.running.pop(item_id, None)
+        if state and state.get("job") is not None and self.window_ is not None:
+            self.window_.transfers.cancel(state["job"])
+        self.store([i for i in self.items() if i.id != item_id])
+
+    @staticmethod
+    def ignored() -> set:
+        try:
+            values = json.loads(Favorites.settings().value("ignoredDisks", "[]"))
+        except (TypeError, ValueError):
+            return set()
+        return {v for v in values if isinstance(v, str)} if isinstance(values, list) else set()
+
+    def ignore(self, identity: str) -> None:
+        Favorites.settings().setValue("ignoredDisks", json.dumps(sorted(self.ignored() | {identity})))
+
+    @staticmethod
+    def default_keep() -> int | None:
+        try:
+            value = int(Favorites.settings().value("defaultKeep", -1))
+        except (TypeError, ValueError):
+            return None
+        return value if 0 <= value <= rsc_backup.MAX_KEEP else None
+
+    @staticmethod
+    def set_default_keep(value: int | None) -> None:
+        Favorites.settings().setValue("defaultKeep", -1 if value is None else value)
+
+    def present(self, volume) -> bool:
+        """Je na mieste stále ten istý disk? Volá sa z vlákna okna: na Linuxe sa na disk nesiaha, vo Windowse sa naň
+        čaká len chvíľu (disk, ktorý neodpovedá, sa ráta ako preč)."""
+        system = self.system
+        if not ON_WINDOWS:
+            return system.still_there(volume)
+        return DISK_ANSWERS.ask(volume.mount, None, lambda _at: system.still_there(volume)) is True
+
+    # Sledovanie diskov
+
+    def begin(self) -> None:
+        self.timer.start()
+        self.tick()
+
+    def tick(self) -> None:
+        if self.scanning:
+            return
+        if isinstance(self.system, rsc_backup.LinuxSystem):
+            # Tabuľka pripojení je v pamäti jadra; na disky sa pýta, len keď sa zmenila.
+            self.changed_signature(rsc_backup.read_mountinfo(self.system.mountinfo))
+        else:   # Windows: písmená a sériové čísla miestnych diskov, mimo vlákna okna
+            self.scanning = True
+            self.run_async(self.system.signature, self.changed_signature)
+
+    def changed_signature(self, signature) -> None:
+        self.scanning = False
+        if signature is None or signature != self.signature:
+            self.signature = signature
+            self.scan()
+
+    def scan(self) -> None:
+        self.scanning = True
+        self.run_async(self.system.volumes, self.apply)
+
+    def apply(self, volumes) -> None:
+        self.scanning = False
+        if volumes is None:
+            self.signature = None
+            return
+        before = [(v.key, v.mount) for v in self.volumes]
+        self.volumes = volumes
+        for kind, value in self.watcher.observe(volumes, self.items(), Prefs.flag("askNewDisks"), self.ignored()):
+            if kind == "gone":
+                self.disk_gone(value)
+            elif kind == "run":
+                self.run(value.id)
+            elif kind == "ask_run":
+                self.ask_run(value)
+            elif kind == "new":
+                self.ask_new(value)
+            else:
+                self.failed(value.id, T(rsc_backup.DUPLICATE_TEXT))
+        if before != [(v.key, v.mount) for v in volumes]:
+            self.changed.emit()
+
+    def volume_of(self, identity: str):
+        return rsc_backup.find(self.volumes, identity)[0]
+
+    def disk_gone(self, identity: str) -> None:
+        dialog = self.questions.pop(identity, None)
+        if dialog is not None:
+            dialog.dismiss()
+        text = T("Nedokončená: disk bol odpojený. Dokončí sa pri ďalšom pripojení.")
+        for state in list(self.running.values()):
+            job = state.get("job")
+            if job is None or state["volume"].identity != identity or self.window_ is None:
+                continue
+            job.guard_problem = text
+            queued = job in self.window_.transfers.queue
+            self.window_.transfers.cancel(job)
+            if queued:
+                job.state, job.text = "failed", text
+
+    # Otázky (nemodálne: nikdy neberú klávesnicu práci a neblokujú)
+
+    def _ask(self, identity: str, dialog: "BackupQuestion") -> None:
+        self.questions[identity] = dialog
+        dialog.finished.connect(lambda _r, i=identity, d=dialog: self.questions.get(i) is d and self.questions.pop(i))
+        dialog.show()
+
+    def ask_new(self, volume) -> None:
+        if volume.identity in self.questions or self.window_ is None:
+            return
+        dialog = BackupQuestion(
+            self.window_, T("Nový disk"), T("Pripojili ste disk „%s“") % volume.name,
+            T("Chcete naň pravidelne zálohovať? Nastavíte to raz a záloha sa potom spustí pri každom pripojení."),
+            T("Teraz nie"), T("Nastaviť zálohu…"), T("Pri tomto disku sa už nepýtať"),
+            T("Pre všetky disky sa otázka vypína v Nastavenia → Zálohy."))
+
+        def answer(yes: bool, never: bool) -> None:
+            if never:
+                self.ignore(volume.identity)
+            if yes:
+                self.open(volume)
+        dialog.answer.connect(answer)
+        self._ask(volume.identity, dialog)
+
+    def ask_run(self, item) -> None:
+        if item.volume in self.questions or self.window_ is None:
+            return
+        dialog = BackupQuestion(self.window_, T("Záloha na disk"), T("Pripojili ste disk „%s“") % item.name,
+                                T("Zálohovať teraz?"), T("Teraz nie"), T("Zálohovať teraz"))
+        dialog.answer.connect(lambda yes, _never, i=item.id: yes and self.run(i))
+        self._ask(item.volume, dialog)
+
+    def open(self, volume=None) -> None:
+        if self.window_ is None:
+            return
+        if self.dialog is None:
+            self.dialog = BackupsDialog(self, self.window_)
+            self.dialog.finished.connect(self._dialog_closed)
+        dialog = self.dialog
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        if volume is not None:
+            dialog.add_disk(volume)
+
+    def _dialog_closed(self, _result: int) -> None:
+        if self.dialog is not None:
+            self.dialog.deleteLater()
+            self.dialog = None
+
+    # Beh zálohy
+
+    def run(self, item_id: str) -> bool:
+        item = self.item(item_id)
+        if item is None or item_id in self.running or self.window_ is None:
+            return False
+        state = {"state": "planning", "job": None}
+        self.running[item_id] = state
+        self.changed.emit()
+        system = self.system
+        self.run_async(lambda: rsc_backup.plan(item, system.volumes()), lambda plan: self.planned(item_id, state, plan))
+        return True
+
+    def planned(self, item_id: str, state: dict, plan: dict | None) -> None:
+        item = self.item(item_id)
+        if self.running.get(item_id) is not state:
+            return
+        if item is None:
+            self.running.pop(item_id)
+            return
+        if plan is None or "error" in plan:
+            self.failed(item_id, plan["error"] if plan else T("Prenos sa nepodarilo spustiť."))
+            return
+        volume = plan["volume"]
+        job = Job("copy", plan["destination"], list(plan["sources"]), list(plan["flags"]), T("Záloha: %s") % volume.name)
+        # Tesne pred štartom (aj po čakaní vo fronte): na mieste disku musí byť stále ten istý disk.
+        job.precheck = lambda: None if self.present(volume) else T("Disk nie je pripojený.")
+        state.update(state="running", job=job, volume=volume, missing=plan["missing"])
+        # Nedokončená, kým sa nepotvrdí opak (aj keď appku medzitým niekto vypne).
+        self.update(item_id, lastRun=time.time(), unfinished=True)
+        self.window_.transfers.add(job, "queue" if Prefs.when_busy() == "queue" else "now")
+
+    def failed(self, item_id: str, text: str) -> None:
+        self.running.pop(item_id, None)
+        item = self.item(item_id)
+        if item is None:
+            return
+        self.update(item_id, lastRun=time.time(), lastResult=text, unfinished=True)
+        self.notify(T("Záloha: %s") % item.name, text)
+
+    def job_finished(self, job, result: dict) -> bool:
+        """True = prenos bol záloha a vybavila sa tu (bez okien, na ktoré by nikto neodpovedal)."""
+        item_id = next((i for i, s in self.running.items() if job is not None and s.get("job") is job), None)
+        if item_id is None:
+            return False
+        self.finish(item_id, result)
+        return True
+
+    def transfers_changed(self) -> None:
+        # Zrušený čakajúci prenos neohlasuje koniec (bežiaci aj odmietnutý ho ohlásia cez finishedJob, preto tu len zrušený).
+        for item_id, state in list(self.running.items()):
+            job = state.get("job")
+            if job is not None and job.process is None and job.state == "cancelled" and state["state"] == "running":
+                QTimer.singleShot(0, lambda i=item_id, s=state: self._dropped(i, s))
+
+    def _dropped(self, item_id: str, state: dict) -> None:
+        if self.running.get(item_id) is state and state["state"] == "running":
+            job = state["job"]
+            self.finish(item_id, {"ok": False, "state": job.state, "text": job.text, "error": job.text})
+
+    def finish(self, item_id: str, result: dict) -> None:
+        state = self.running.get(item_id)
+        item = self.item(item_id)
+        if state is None or item is None:
+            self.running.pop(item_id, None)
+            return
+        job, volume = state["job"], state["volume"]
+        gone = not self.present(volume)
+        ok, text = rsc_backup.outcome(result, job.error_lines, gone)
+        name = T("Záloha: %s") % volume.name
+        if not ok:
+            job.text = text
+            self.running.pop(item_id)
+            self.update(item_id, lastResult=text, unfinished=True)
+            self.notify(name, text)
+            return
+        if state["missing"]:
+            text += " " + T("Vynechané (nenašli sa): %s") % ", ".join(state["missing"])
+        job.text = text
+        state["state"] = "finishing"   # kým sa upratuje, ďalší beh tej istej zálohy nezačne
+        self.update(item_id, lastSuccess=time.time(), lastResult=text, unfinished=False)
+        item = self.item(item_id)
+
+        def checked(present) -> None:
+            if not present:
+                done(text)
+                return
+            self.engine(self, ["--prune-versions", job.destination, str(item.keep)], pruned, 30 * 60 * 1000)
+
+        def pruned(report) -> None:
+            if report is None:
+                done(text + " " + T("Staršie verzie sa nepodarilo zmazať."))
+                return
+            bad = report.get("failed", 0)
+            done(text + (" " + T("Niektoré staršie verzie sa nepodarilo zmazať (%s).") % bad if bad else ""))
+
+        def low_space() -> bool:
+            usage = self.usage(volume.mount)
+            return usage.total > 0 and usage.free / usage.total < rsc_backup.LOW_SPACE
+
+        def done(message: str) -> None:
+            self.run_async(low_space, lambda low: end(message + (" " + T("Na disku ostáva málo miesta (menej ako 5 %).") if low else "")))
+
+        def end(message: str) -> None:
+            if self.running.get(item_id) is state:
+                self.running.pop(item_id)
+            if self.item(item_id) is not None:
+                self.update(item_id, lastResult=message)
+            self.changed.emit()
+            self.notify(name, message)
+            current = self.item(item_id)
+            if current is not None and current.ejectAfter:
+                self.eject(volume)
+
+        if item.keep is not None and item.keep >= 1:
+            system = self.system
+            self.run_async(lambda: system.still_there(volume), checked)
+        else:
+            done(text)
+
+    def notify(self, title: str, body: str) -> None:
+        window = self.window_
+        if window is None:
+            return
+        tray = getattr(window, "tray", None)
+        if tray is not None:
+            tray.icon.showMessage(title, plain(body), QSystemTrayIcon.MessageIcon.Information, 10000)
+        window.status(f"{title} – {body}")
+
+    # Vysunutie po zálohe (bez otázok)
+
+    def _used(self, mounts: list[str], identity: str) -> bool:
+        transfers = self.window_.transfers
+        table = [] if ON_WINDOWS else system_mounts()
+        for mount in mounts:
+            if transfers.tasks_on(mount, table):
+                return True
+            for job in [*transfers.active, *transfers.queue]:
+                if any(lies_under(p, mount, table) for p in [job.destination, *job.sources]):
+                    return True
+        return any(s.get("volume") is not None and s["volume"].identity == identity for s in self.running.values())
+
+    def eject(self, volume) -> None:
+        def group():
+            found = Pane.windows_group(volume.mount) if ON_WINDOWS else Pane._lsblk_group(volume.mount)
+            disk, others = found if found else (None, [])
+            return disk, [o["mount"] for o in others]
+
+        def checked(found) -> None:
+            disk, mounts = found if found else (None, [])
+            mounts = list(dict.fromkeys([volume.mount, *mounts]))
+            title = T("Záloha: %s") % volume.name
+            if self.window_ is None or not self.present(volume):
+                return
+            if self._used(mounts, volume.identity) or any(m in Pane._ejecting for m in mounts):
+                self.notify(title, T("Disk ostal pripojený, lebo ho používa iná úloha."))
+                return
+            home = str(Path.home())
+            for pane in (self.window_.left, self.window_.right):
+                if not pane.remote and not pane.archive and any(lies_under(pane.path, m) for m in mounts):
+                    pane.navigate(home)
+            Pane._ejecting.update(mounts)
+
+            def ejected(problem) -> None:
+                Pane._eject_done(mounts)
+                if problem == "":
+                    self.notify(title, T("Úspešne odpojené: %s") % volume.name)
+                else:
+                    self.notify(T("Disk „%s“ sa nepodarilo vysunúť") % volume.name, problem or "")
+            self.run_async(lambda: self.eject_disk(volume, disk), ejected)
+        self.run_async(group, checked)
+
+    @staticmethod
+    def eject_disk(volume, disk) -> str:
+        """"" = vysunutý, inak prečo nie. Nič sa nevynucuje."""
+        if ON_WINDOWS:
+            number = disk if disk is not None else volume.disk
+            if number is None:
+                return T("Windows tento disk teraz nedovolí vysunúť.")
+            result = rsc_devices.WindowsEject.eject(number)
+            return "" if result[0] else rsc_devices.WindowsEject.veto_reason(result[1], result[2])
+        try:
+            done = subprocess.run(["gio", "mount", "-e", volume.mount], capture_output=True, text=True, timeout=60,  # console-ok: not on Windows (gio)
+                                  encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return str(error)
+        return "" if done.returncode == 0 else (done.stderr or done.stdout).strip() or str(done.returncode)
+
+
+BACKUPS: Backups | None = None
+
+
+class BackupQuestion(QDialog):
+    """Malá nemodálna otázka (nový disk, „Zálohovať teraz?“). Nemá predvolené tlačidlo a pri zobrazení si nepýta
+    klávesnicu, takže rozpísaný Enter ani medzera nič nepotvrdia."""
+
+    answer = Signal(bool, bool)   # (áno, „už sa nepýtať“)
+
+    def __init__(self, parent: QWidget, title: str, heading: str, text: str, no: str, yes: str,
+                 never: str | None = None, never_note: str = "") -> None:
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setModal(False)
+        icon = QLabel()
+        icon.setPixmap(disk_icon().pixmap(40, 40))
+        head = QLabel(heading)
+        head.setWordWrap(True)
+        font = head.font()
+        font.setBold(True)
+        font.setPointSizeF(font.pointSizeF() * 1.2)
+        head.setFont(font)
+        body = QLabel(text)
+        body.setWordWrap(True)
+        column = QVBoxLayout()
+        column.addWidget(head)
+        column.addWidget(body)
+        self.never = QCheckBox(never) if never else None
+        if self.never is not None:
+            column.addSpacing(8)
+            column.addWidget(self.never)
+            note = QLabel(never_note)
+            note.setWordWrap(True)
+            note.setStyleSheet("color: palette(placeholder-text)")
+            note.setContentsMargins(22, 0, 0, 0)
+            column.addWidget(note)
+        top = QHBoxLayout()
+        top.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
+        top.addSpacing(10)
+        top.addLayout(column, 1)
+        self.no_button, self.yes_button = QPushButton(no), QPushButton(yes)
+        for button, value in ((self.no_button, False), (self.yes_button, True)):
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _=False, v=value: self._answer(v))
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.no_button)
+        row.addWidget(self.yes_button)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 14)
+        layout.addLayout(top)
+        layout.addSpacing(14)
+        layout.addLayout(row)
+        self.setMinimumWidth(460)
+        self.setFocus()
+
+    def _answer(self, yes: bool) -> None:
+        never = self.never is not None and self.never.isChecked()
+        self.accept() if yes else self.reject()
+        self.answer.emit(yes, never)
+
+    def dismiss(self) -> None:
+        """Disk zmizol: zavrie sa bez odpovede."""
+        self.reject()
+
+
+class MiddleElidedLabel(QLabel):
+    """Jeden riadok, ktorý dlhý text skráti v strede a okno neroztiahne."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.full = ""
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def set_full(self, text: str) -> None:
+        self.full = text
+        self.setToolTip(plain(text))
+        self.setAccessibleName(text)
+        self._elide()
+
+    def _elide(self) -> None:
+        self.setText(self.fontMetrics().elidedText(self.full, Qt.TextElideMode.ElideMiddle, max(20, self.width())))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._elide()
+
+
+class BackupsDialog(QDialog):
+    """Okno „Zálohy na disk“: vľavo disky, vpravo nastavenie vybranej zálohy. Nemodálne."""
+
+    CONFIG = ("name", "folder", "sources", "trigger", "ejectAfter", "keep")
+
+    def __init__(self, manager: Backups, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.manager = manager
+        self.setWindowTitle(T("Zálohy na disk"))
+        self.draft = None          # upravovaná kópia vybranej zálohy
+        self.original = None       # uložený stav; None = nový disk, ešte neuložený
+        self.sizes: dict[str, int | None] = {}
+        self.sizing: set = set()
+        self.free: dict[str, tuple] = {}
+        self.closing = False
+        self.cancelled = threading.Event()
+        self._filling = False
+
+        self.list = QListWidget()
+        self.list.setAccessibleName(T("Disky so zálohou"))
+        self.list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.list.setIconSize(QSize(22, 22))
+        self.list.setSpacing(4)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.currentItemChanged.connect(self._selected)
+        self.add_button = QPushButton(T("Pridať disk…"))
+        self.add_button.setAutoDefault(False)
+        self.add_menu = QMenu(self)
+        self.add_menu.aboutToShow.connect(self.fill_add_menu)
+        self.add_button.setMenu(self.add_menu)
+        left = QVBoxLayout()
+        left.addWidget(self.list, 1)
+        left.addWidget(self.add_button)
+        left_box = QWidget()
+        left_box.setLayout(left)
+        left_box.setFixedWidth(250)
+
+        def heading(text: str) -> QLabel:
+            label = QLabel(text)
+            font = label.font()
+            font.setBold(True)
+            label.setFont(font)
+            return label
+
+        def note(text: str = "") -> QLabel:
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setStyleSheet("color: palette(placeholder-text)")
+            return label
+
+        def button(text: str, action) -> QPushButton:
+            widget = QPushButton(text)
+            widget.setAutoDefault(False)
+            widget.clicked.connect(lambda _=False: action())
+            return widget
+
+        self.title = MiddleElidedLabel()
+        font = self.title.font()
+        font.setBold(True)
+        font.setPointSizeF(font.pointSizeF() * 1.4)
+        self.title.setFont(font)
+        self.subtitle = MiddleElidedLabel()
+        self.subtitle.setStyleSheet("color: palette(placeholder-text)")
+        self.run_button = button(T("Zálohovať teraz"), self.run_now)
+        names = QVBoxLayout()
+        names.addWidget(self.title)
+        names.addWidget(self.subtitle)
+        head = QHBoxLayout()
+        head.addLayout(names, 1)
+        head.addWidget(self.run_button, 0, Qt.AlignmentFlag.AlignTop)
+        self.status_line = note()
+
+        self.table = QTableWidget(0, 2)
+        self.table.setAccessibleName(T("Čo sa zálohuje"))
+        self.table.horizontalHeader().hide()
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.table.setWordWrap(False)
+        self.table.setShowGrid(False)
+        self.table.setTabKeyNavigation(False)
+        self.table.setMinimumHeight(110)
+        self.table.itemSelectionChanged.connect(lambda: self.remove_button.setEnabled(bool(self.table.selectionModel().selectedRows())))
+        remove_key = QShortcut(QKeySequence(Qt.Key.Key_Delete), self.table)
+        remove_key.setContext(Qt.ShortcutContext.WidgetShortcut)
+        remove_key.activated.connect(self.remove_sources)
+        self.add_folder_button = button(T("Pridať priečinok…"), self.add_folder)
+        self.remove_button = button(T("Odobrať"), self.remove_sources)
+        folder_row = QHBoxLayout()
+        folder_row.addWidget(self.add_folder_button)
+        folder_row.addWidget(self.remove_button)
+        folder_row.addStretch(1)
+        self.problem = note()
+        self.problem.setStyleSheet("color: #d9822b")
+        self.problem.hide()
+
+        self.triggers = {"auto": QRadioButton(T("Zálohovať automaticky na pozadí")),
+                         "ask": QRadioButton(T("Najprv sa opýtať")),
+                         "manual": QRadioButton(T("Nerobiť nič, spustím ju ručne"))}
+        for key, radio in self.triggers.items():
+            radio.clicked.connect(lambda _=False, k=key: self._edit(trigger=k))
+        auto_note = note(T("Priebeh je v Prenosoch a dá sa kedykoľvek zrušiť."))
+        auto_note.setContentsMargins(22, 0, 0, 0)
+        self.eject_box = QCheckBox(T("Po úspešnej zálohe disk vysunúť"))
+        self.eject_box.clicked.connect(lambda on: self._edit(ejectAfter=bool(on)))
+
+        self.keep = KeepChooser()
+        self.keep.combo.setAccessibleName(T("Staršie verzie každého súboru"))
+        self.keep.changed.connect(lambda: self._edit(keep=self.keep.value()))
+        keep_row = QHBoxLayout()
+        keep_row.addWidget(QLabel(T("Staršie verzie každého súboru")))
+        keep_row.addStretch(1)
+        keep_row.addWidget(self.keep)
+        self.keep_note = note()
+
+        detail = QWidget()
+        box = QVBoxLayout(detail)
+        box.setContentsMargins(14, 10, 14, 6)
+        box.addLayout(head)
+        box.addWidget(self.status_line)
+        box.addSpacing(6)
+        box.addWidget(heading(T("Čo sa zálohuje")))
+        box.addWidget(self.table, 1)
+        box.addLayout(folder_row)
+        box.addWidget(self.problem)
+        box.addSpacing(6)
+        box.addWidget(heading(T("Keď sa disk pripojí")))
+        box.addWidget(self.triggers["auto"])
+        box.addWidget(auto_note)
+        box.addWidget(self.triggers["ask"])
+        box.addWidget(self.triggers["manual"])
+        box.addWidget(self.eject_box)
+        box.addSpacing(6)
+        box.addWidget(heading(T("Zmenené a zmazané súbory")))
+        box.addLayout(keep_row)
+        box.addWidget(self.keep_note)
+        scroll = QScrollArea()
+        scroll.setWidget(detail)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        empty = note(T("Zatiaľ nie je nastavená žiadna záloha. Pripojte externý disk alebo USB kľúč a stlačte „Pridať disk…“."))
+        empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty.setContentsMargins(30, 30, 30, 30)
+        self.pages = QStackedWidget()
+        self.pages.addWidget(empty)
+        self.pages.addWidget(scroll)
+
+        self.stop_button = button(T("Prestať zálohovať na tento disk…"), self.stop_backup)
+        self.close_button = button(T("Zavrieť"), self.close)
+        self.save_button = button(T("Uložiť"), self.save)
+        buttons = QHBoxLayout()
+        buttons.setContentsMargins(14, 0, 14, 0)
+        buttons.addWidget(self.stop_button)
+        buttons.addStretch(1)
+        buttons.addWidget(self.close_button)
+        buttons.addWidget(self.save_button)
+        right = QVBoxLayout()
+        right.addWidget(self.pages, 1)
+        right.addLayout(buttons)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(6, 6, 6, 10)
+        layout.addWidget(left_box)
+        layout.addLayout(right, 1)
+        self.resize(900, 700)
+        manager.changed.connect(self.reload)
+        manager.changed.connect(self.measure_disks)   # voľné miesto po zálohe či novom pripojení
+        self.reload()
+        self.measure_disks()
+
+    # Otázky (testy ich vymenia)
+
+    def ask_unsaved(self) -> str:
+        """"save", "discard" alebo "cancel"."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Uložiť zmeny zálohy „%s“?") % self.draft.name, parent=self)
+        save = box.addButton(T("Uložiť"), QMessageBox.ButtonRole.AcceptRole)
+        discard = box.addButton(T("Zahodiť"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(save)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return "save" if box.clickedButton() is save else "discard" if box.clickedButton() is discard else "cancel"
+
+    def confirm(self, title: str, text: str, yes: str) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", title, parent=self)
+        box.setInformativeText(text)
+        go = box.addButton(yes, QMessageBox.ButtonRole.DestructiveRole)
+        back = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(back)
+        box.setEscapeButton(back)
+        box.exec()
+        return box.clickedButton() is go
+
+    def choose_folder(self) -> str:
+        return QFileDialog.getExistingDirectory(self, T("Pridať priečinok…"), str(Path.home()))
+
+    # Zoznam
+
+    @property
+    def dirty(self) -> bool:
+        if self.draft is None:
+            return False
+        return self.original is None or any(getattr(self.draft, k) != getattr(self.original, k) for k in self.CONFIG)
+
+    def entries(self) -> list:
+        items = self.manager.items()
+        if self.draft is not None and self.original is None:
+            items.append(self.draft)
+        return items
+
+    def reload(self) -> None:
+        """Zoznam a stavy podľa uložených záloh a pripojených diskov; rozpracované nastavenia sa neprepíšu."""
+        if self.closing:
+            return
+        items = self.entries()
+        if self.draft is not None and self.original is not None:
+            stored = next((i for i in items if i.id == self.draft.id), None)
+            if stored is None:
+                self.draft = self.original = None
+            else:
+                changed = self.dirty
+                self.original = stored.copy()
+                if not changed:
+                    self.draft = stored.copy()
+        if self.draft is None and items:
+            self.draft, self.original = items[0].copy(), items[0].copy()
+            self._show_config()
+        self._filling = True
+        self.list.clear()
+        for item in items:
+            volume = self.manager.volume_of(item.volume)
+            new = self.draft is not None and item.id == self.draft.id and self.original is None
+            state = T("neuložené") if new else rsc_backup.state_text(item, volume is not None, item.id in self.manager.running)
+            usb = volume is None or volume.kind != "disk"
+            row = QListWidgetItem(disk_icon(usb), f"{item.name}\n{state}")
+            row.setData(Qt.ItemDataRole.UserRole, item.id)
+            row.setToolTip(plain(item.name))
+            self.list.addItem(row)
+            if self.draft is not None and item.id == self.draft.id:
+                self.list.setCurrentItem(row)
+        self._filling = False
+        self._show_state()
+
+    def _selected(self, row, _previous) -> None:
+        if self._filling or row is None:
+            return
+        item_id = row.data(Qt.ItemDataRole.UserRole)
+        if self.draft is not None and item_id == self.draft.id:
+            return
+        # Po návrate zo signálu: zoznam sa nesmie prestavať, kým ho Qt práve mení.
+        QTimer.singleShot(0, lambda: self.select(item_id))
+
+    def leave_draft(self) -> bool:
+        """Pred prepnutím či zavretím: neuložené zmeny uložiť, zahodiť, alebo ostať."""
+        if not self.dirty:
+            return True
+        answer = self.ask_unsaved()
+        if answer == "save":
+            return self.save()
+        if answer == "discard":
+            self.draft = self.original.copy() if self.original is not None else None
+            return True
+        return False
+
+    def select(self, item_id: str) -> None:
+        if self.closing or (self.draft is not None and item_id == self.draft.id):
+            return
+        if self.leave_draft():
+            item = next((i for i in self.manager.items() if i.id == item_id), None)
+            if item is not None:
+                self.draft, self.original = item.copy(), item.copy()
+                self._show_config()
+        self.reload()
+
+    def fill_add_menu(self) -> None:
+        menu = self.add_menu
+        menu.clear()
+        used = {i.volume for i in self.entries()}
+        for volume in self.manager.volumes:
+            if volume.identity and volume.identity in used:
+                continue
+            title = f"{volume.name}  —  {rsc_backup.kind_title(volume.kind)}".replace("&", "&&")
+            if not volume.identity:
+                title += "  –  " + T(rsc_backup.NO_IDENTITY)
+            elif sum(v.identity == volume.identity for v in self.manager.volumes) > 1:
+                title += "  –  " + T("dva disky s rovnakým identifikátorom")
+            action = menu.addAction(title, lambda v=volume: self.add_disk(v))
+            action.setEnabled(bool(volume.identity) and sum(v.identity == volume.identity for v in self.manager.volumes) == 1)
+        if not menu.actions():
+            menu.addAction(T("Nie je pripojený žiadny ďalší vhodný disk")).setEnabled(False)
+
+    def add_disk(self, volume) -> None:
+        existing = next((i for i in self.entries() if i.volume == volume.identity), None)
+        if existing is not None:
+            self.select(existing.id)
+            return
+        if not volume.identity or not self.leave_draft():
+            return
+        self.draft = rsc_backup.Backup(volume.identity, volume.name,
+                                       rsc_backup.default_folder(socket.gethostname().split(".")[0]),
+                                       keep=self.manager.default_keep())
+        self.original = None
+        self._show_config()
+        self.reload()
+
+    # Vybraná záloha
+
+    def _show_config(self) -> None:
+        draft = self.draft
+        self.problem.hide()
+        for key, radio in self.triggers.items():
+            radio.setChecked(draft.trigger == key)
+        self.eject_box.setChecked(draft.ejectAfter)
+        self.keep.set_value(draft.keep)
+        self._show_keep_note()
+        self._show_sources()
+
+    def _show_keep_note(self) -> None:
+        keep = self.draft.keep
+        self.keep_note.setText(
+            T("Pri voľbe Všetky sa z disku nič samo nemaže; keď dochádza miesto, appka len upozorní.") if keep is None else
+            T("Staršie verzie sa nevytvárajú: zmenený súbor sa na disku prepíše. Nič sa nezmaže.") if keep == 0 else
+            T("Pri každom súbore ostane najviac %s starších verzií v priečinku „_verzie“, najstaršie appka po zálohe zmaže.") % keep)
+
+    def _show_sources(self) -> None:
+        self.table.setRowCount(len(self.draft.sources))
+        for row, path in enumerate(self.draft.sources):
+            name = QTableWidgetItem(shown_name(path))
+            name.setToolTip(plain(path))
+            size = self.sizes.get(path)
+            text = "…" if path not in self.sizes else T("nenašiel sa") if size is None else human_size(size)
+            cell = QTableWidgetItem(text)
+            cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.table.setItem(row, 0, name)
+            self.table.setItem(row, 1, cell)
+            if path not in self.sizes and path not in self.sizing:
+                self.measure(path)
+        self.remove_button.setEnabled(bool(self.table.selectionModel().selectedRows()))
+
+    def measure(self, path: str) -> None:
+        self.sizing.add(path)
+        cancelled = self.cancelled
+
+        def done(size) -> None:
+            if cancelled.is_set():
+                return
+            self.sizing.discard(path)
+            self.sizes[path] = size
+            if self.draft is not None and path in self.draft.sources:
+                self._show_sources()
+        self.manager.run_async(lambda: rsc_backup.folder_size(path, cancelled.is_set), done)
+
+    def measure_disks(self) -> None:
+        usage = self.manager.usage
+        for volume in list(self.manager.volumes):
+            def done(result, identity=volume.identity) -> None:
+                if result is not None and not self.cancelled.is_set():
+                    self.free[identity] = (result.free, result.total)
+                    self._show_state()
+            self.manager.run_async(lambda mount=volume.mount: usage(mount), done)
+
+    def _show_state(self) -> None:
+        draft = self.draft
+        self.pages.setCurrentIndex(0 if draft is None else 1)
+        for widget in (self.stop_button, self.save_button):
+            widget.setVisible(draft is not None)
+        if draft is None:
+            return
+        volume = self.manager.volume_of(draft.volume)
+        self.title.set_full(draft.name)
+        if volume is None:
+            self.subtitle.set_full(T("Disk nie je pripojený."))
+        else:
+            text = rsc_backup.kind_title(volume.kind)
+            if draft.volume in self.free:
+                free, total = self.free[draft.volume]
+                text += " · " + T("voľné %s zo %s") % (human_size(free), human_size(total))
+            elif not self.cancelled.is_set() and draft.volume not in self.sizing:
+                self.sizing.add(draft.volume)
+                QTimer.singleShot(0, self.measure_disks)
+            self.subtitle.set_full(text)
+        running = draft.id in self.manager.running
+        self.run_button.setEnabled(volume is not None and not running)
+        self.run_button.setText(T("Zálohuje sa…") if running else T("Zálohovať teraz"))
+        stored = self.original
+        text = (stored.lastResult or "") if stored is not None else ""
+        self.status_line.setText(text)
+        self.status_line.setVisible(bool(text))
+        self.save_button.setEnabled(self.dirty)
+        self.stop_button.setVisible(stored is not None)   # neuložený disk sa zahodí pri zatvorení či prepnutí
+
+    def _edit(self, **values) -> None:
+        for key, value in values.items():
+            setattr(self.draft, key, value)
+        self._show_keep_note()
+        self._show_state()
+
+    def say(self, text: str) -> None:
+        self.problem.setText(text)
+        self.problem.setVisible(bool(text))
+
+    def add_folder(self) -> None:
+        draft = self.draft
+        if draft is None:
+            return
+        path = self.choose_folder()
+        # Zoznam sa počas výberu mohol obnoviť (skončila záloha): platí ten istý disk, nie ten istý objekt.
+        if not path or self.draft is None or self.draft.id != draft.id:
+            return
+        draft = self.draft
+        volume = self.manager.volume_of(draft.volume)
+        problem = rsc_backup.source_problem(path, draft.sources, volume.mount if volume else None)
+        if not problem and not qt_safe(path):
+            problem = unsafe_name_text(path)
+        self.say(problem or "")
+        if not problem:
+            self.sizes.pop(path, None)
+            draft.sources = draft.sources + [path]
+            self._show_sources()
+            self._show_state()
+
+    def remove_sources(self) -> None:
+        rows = {index.row() for index in self.table.selectionModel().selectedRows()}
+        if self.draft is None or not rows:
+            return
+        self.draft.sources = [p for i, p in enumerate(self.draft.sources) if i not in rows]
+        self.say("")
+        self._show_sources()
+        self._show_state()
+
+    def save(self) -> bool:
+        draft, stored = self.draft, self.original
+        if draft is None:
+            return True
+        if not draft.sources:
+            self.say(T("Pridajte aspoň jeden priečinok, ktorý sa má zálohovať."))
+            return False
+        keep, old = draft.keep, stored.keep if stored is not None else None
+        if stored is not None and keep is not None and keep >= 1 and (old is None or old == 0 or keep < old):
+            if not self.confirm(T("Ponechať menej starších verzií?"),
+                                T("Po ďalšej zálohe appka z disku „%s“ natrvalo zmaže verzie nad %s pri každom súbore.") % (draft.name, keep),
+                                T("Uložiť")):
+                return False
+        items = self.manager.items()
+        current = next((i for i in items if i.id == draft.id), None)
+        if current is None:
+            items.append(draft.copy())
+        else:   # výsledky behu medzitým zapísal plánovač – tie sa neprepisujú
+            for key in self.CONFIG:
+                value = getattr(draft, key)
+                setattr(current, key, list(value) if key == "sources" else value)
+        self.original = draft.copy()
+        self.say("")
+        self.manager.store(items)
+        return True
+
+    def run_now(self) -> None:
+        if self.draft is None:
+            return
+        if self.dirty and not self.save():
+            return
+        self.say("")
+        self.manager.run(self.draft.id)
+
+    def stop_backup(self) -> None:
+        draft = self.draft
+        if draft is None or self.original is None:
+            return
+        text = T("Súbory, ktoré už sú na disku, tam ostanú. Zmaže sa len toto nastavenie.")
+        if draft.id in self.manager.running:
+            text += " " + T("Bežiaca záloha sa zruší.")
+        if not self.confirm(T("Prestať zálohovať na disk „%s“?") % draft.name, text, T("Prestať zálohovať")):
+            return
+        self.draft = self.original = None
+        self.manager.remove(draft.id)
+
+    # Zatvorenie
+
+    def close_now(self) -> None:
+        self.draft = self.original = None
+        self.reject()
+
+    def reject(self) -> None:  # Esc, Zavrieť aj krížik
+        if not self.leave_draft():
+            return
+        self.closing = True
+        self.cancelled.set()
+        for slot in (self.reload, self.measure_disks):
+            with contextlib.suppress(RuntimeError, TypeError):
+                self.manager.changed.disconnect(slot)
+        super().reject()
+
+
+class BackupSettingsTab(QWidget):
+    """Nastavenia → Zálohy."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(8)
+
+        def heading(text: str) -> None:
+            label = QLabel(text)
+            font = label.font()
+            font.setBold(True)
+            label.setFont(font)
+            layout.addWidget(label)
+
+        def note(text: str, indent: int = 0) -> QLabel:
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setStyleSheet("color: palette(placeholder-text)")
+            label.setContentsMargins(indent, 0, 0, 0)
+            layout.addWidget(label)
+            return label
+
+        heading(T("Nové disky"))
+        self.ask_box = QCheckBox(T("Pri prvom pripojení disku sa opýtať, či naň zálohovať"))
+        self.ask_box.setChecked(Prefs.flag("askNewDisks"))
+        self.ask_box.clicked.connect(lambda on: Prefs.set("askNewDisks", bool(on)))
+        layout.addWidget(self.ask_box)
+        note(T("Vypnuté: zálohu nastavíte v ponuke Úlohy → Zálohy na disk…"), 22)
+        layout.addSpacing(10)
+        heading(T("Predvolené pre nové zálohy"))
+        self.keep = KeepChooser()
+        self.keep.set_value(Backups.default_keep())
+        self.keep.changed.connect(lambda: Backups.set_default_keep(self.keep.value()))
+        row = QHBoxLayout()
+        row.addWidget(QLabel(T("Staršie verzie každého súboru")))
+        row.addStretch(1)
+        row.addWidget(self.keep)
+        layout.addLayout(row)
+        note(T("Pri každom disku sa dá zvoliť inak. Pri obmedzenom počte appka najstaršie verzie maže."))
+        self.autostart = backup_autostart()
+        self.start_box = None
+        self.problem = None
+        if self.autostart is not None:
+            layout.addSpacing(10)
+            heading(T("Beh na pozadí"))
+            self.start_box = QCheckBox(T("Spúšťať Rsync Commander po prihlásení"))
+            self.start_box.setChecked(self.autostart.enabled())
+            self.start_box.clicked.connect(self._toggle)
+            layout.addWidget(self.start_box)
+            note(T("Aby sa záloha spustila, aj keď appku neotvoríte."), 22)
+            self.problem = note("", 22)
+            self.problem.hide()
+        layout.addStretch(1)
+
+    def _toggle(self, on: bool) -> None:
+        try:
+            self.autostart.set(bool(on))
+            self.problem.hide()
+        except OSError as error:
+            self.problem.setText(T("Spúšťanie po prihlásení sa nepodarilo zmeniť") + f": {error.strerror or error}")
+            self.problem.show()
+        self.start_box.setChecked(self.autostart.enabled())   # ukazuje skutočný stav systému
+
+
+def start_in_background(window: "MainWindow", wait_ms: int = 15000) -> None:
+    """Spustenie po prihlásení: len ikona pri hodinách. Panel s ikonami môže nabehnúť neskôr než appka, preto sa
+    naň chvíľu počká; keď nie je, okno sa otvorí zmenšené."""
+    deadline = time.monotonic() + wait_ms / 1000
+    QApplication.setQuitOnLastWindowClosed(False)   # otázka o disku nesmie svojím zavretím appku ukončiť
+
+    def place() -> None:
+        if window.isVisible():
+            return   # medzitým ho otvoril používateľ (druhé spustenie)
+        if not Prefs.flag("showMenuBarIcon"):
+            QApplication.setQuitOnLastWindowClosed(True)
+            window.showMinimized()
+        elif QSystemTrayIcon.isSystemTrayAvailable():
+            window.apply_tray()
+        elif time.monotonic() < deadline:
+            QTimer.singleShot(1000, place)
+        else:
+            QApplication.setQuitOnLastWindowClosed(True)
+            window.showMinimized()
+    place()
+
+
 class MainWindow(QMainWindow):
     updateChecked = Signal(object, bool)
     toolCheckDone = Signal(object, object, object)   # (výsledky novších verzií, nainštalované verzie, nové minimá z manifestu)
@@ -29984,6 +31158,10 @@ class MainWindow(QMainWindow):
             # Jeden plánovač pre celú appku (prvé okno); spustí sa, keď okno stojí.
             SCHEDULER = Scheduler(self)
             QTimer.singleShot(1500, SCHEDULER.begin)
+        global BACKUPS
+        if BACKUPS is None:
+            BACKUPS = Backups()   # disky začne sledovať až main() (testy a --screenshot na skutočné disky nesiahajú)
+        BACKUPS.attach(self)
         global NETWORK_MOUNTS
         if NETWORK_MOUNTS is None:
             # Sieťové disky pripojené appkou – jedna evidencia pre celú appku (odpojenie pri uspaní a zmene siete).
@@ -30232,6 +31410,7 @@ class MainWindow(QMainWindow):
         add("Spravovať úlohy…", self.manage_jobs)
         add("Naplánovať prenos…", self.schedule_dialog)
         add("Naplánované prenosy…", self.show_transfers)
+        add("Zálohy na disk…", lambda: BACKUPS.open())
         menu.addSeparator()
         add("Pozastaviť alebo pokračovať v prenose", self.transfers.toggle_pause, "Ctrl+P", self.transfers.busy)
         add("Zrušiť prenos", lambda: self.transfers.cancel_clicked(), "Ctrl+.", self.transfers.busy)
@@ -30792,6 +31971,8 @@ class MainWindow(QMainWindow):
         self.close()
         window = MainWindow()
         WINDOWS[:] = [window]
+        if SCHEDULER is not None:
+            SCHEDULER.attach(window)
         window.apply_tray()
         window.show()
         window.active.table.setFocus()
@@ -32358,8 +33539,9 @@ class MainWindow(QMainWindow):
                                job.title + " (SSH)"))
 
     def job_finished(self, job: Job | None, result: dict) -> None:
-        # Naplánovaný prenos vybaví plánovač (oznámenie, opakovanie) – bez okien, na ktoré by nikto neodpovedal.
-        if SCHEDULER is not None and SCHEDULER.job_finished(job, result):
+        # Naplánovaný prenos vybaví plánovač a zálohu na disk jej správca (oznámenie) – bez okien, na ktoré by nikto neodpovedal.
+        if (BACKUPS is not None and BACKUPS.job_finished(job, result)) \
+                or (SCHEDULER is not None and SCHEDULER.job_finished(job, result)):
             for pane in (self.left, self.right):
                 if not pane.remote:
                     pane.reload()
@@ -33497,8 +34679,11 @@ def main() -> int:
     had_settings = bool(app_settings().allKeys())
     window = MainWindow()
     WINDOWS[:] = [window]
-    window.show()
-    window.active.table.setFocus()
+    # Spustenie po prihlásení (--background): bez okna a bez uvítacích otázok.
+    background = rsc_backup.BACKGROUND_FLAG in sys.argv and "--screenshot" not in sys.argv
+    if not background:
+        window.show()
+        window.active.table.setFocus()
     if ON_WINDOWS:   # Správca poverení sa nepýta: zoznam úložísk aj disky sa zistia hneď po štarte, na pozadí
         refresh_drive_labels()
         QTimer.singleShot(2000, lambda: rsc_cloudui.refresh_storages_once(data_dir() / "cloud"))
@@ -33518,13 +34703,18 @@ def main() -> int:
         notifier.activated.connect(lambda *_: raised())
     load_tool_minimums()   # najnižšie bezpečné verzie nástrojov z uloženého podpísaného manifestu (podpis sa overí znova)
     if "--screenshot" not in sys.argv:
-        window.apply_tray()
+        if background:
+            start_in_background(window)
+        else:
+            window.apply_tray()
+        QTimer.singleShot(2000, BACKUPS.begin)
         # Najviac raz denne, potichu; ozve sa len pri novšej verzii (dá sa vypnúť v Nastaveniach).
         QTimer.singleShot(3000, lambda: WINDOWS and WINDOWS[0].check_updates(manual=False))
         # Najviac raz za 7 dní (len keď to používateľ zapol) a raz za deň podpísaný zoznam minimálnych verzií; na pozadí a potichu.
         QTimer.singleShot(20000, lambda: WINDOWS and WINDOWS[0].tool_checks_at_start())
         # Ručná kópia vedľa novšieho balíka z apt: ponúkne jej odstránenie.
-        QTimer.singleShot(1500, lambda: WINDOWS and DuplicateInstall.offer(WINDOWS[0]))
+        if not background:
+            QTimer.singleShot(1500, lambda: WINDOWS and DuplicateInstall.offer(WINDOWS[0]))
         # Aktualizácia cez apt počas behu: raz za 15 minút pozrie verziu na disku (len pri viditeľnom okne).
         installed_check = QTimer(window)
         installed_check.timeout.connect(lambda: window.isVisible() and InstalledVersion.offer(window))
@@ -33545,7 +34735,8 @@ def main() -> int:
                     TipsDialog.features_shown = True
                     FeaturesDialog(WINDOWS[0], preselect=chosen).exec()
                 DependenciesDialog.check_at_first_launch(WINDOWS[0])   # vždy: jadro (rsync, ssh) sa nesmie prehliadnuť ani po okne Funkcie
-        QTimer.singleShot(1500, first_launch)
+        if not background:
+            QTimer.singleShot(1500, first_launch)
     # Len na kontrolu vzhľadu bez obrazovky: --screenshot <súbor.png> (napr. s QT_QPA_PLATFORM=offscreen).
     if "--screenshot" in sys.argv:
         target = sys.argv[sys.argv.index("--screenshot") + 1]

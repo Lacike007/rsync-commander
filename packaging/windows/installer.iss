@@ -75,6 +75,8 @@ Source: "rsync-commander-cli.cmd"; DestDir: "{app}"; Flags: ignoreversion
 [Registry]
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{code:PathWithApp|{olddata}}"; Check: NeedsAddPath(False)
 Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{code:PathWithApp|{olddata}}"; Check: NeedsAddPath(True)
+; „Spúšťať po prihlásení“ zapína appka (Nastavenia → Zálohy); odinštalovanie hodnotu odstráni, inštalácia ju nevytvára.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Rsync Commander"; Flags: uninsdeletevalue dontcreatekey
 
 [UninstallDelete]
 ; Výber funkcií z inštalátora (číta ho appka pri prvom spustení; pozri „Čo chcete používať?“ nižšie).

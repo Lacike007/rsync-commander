@@ -67,8 +67,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
 
         // Spustenie appky rovno otvorí okno; do menu lišty sa stiahne až po jeho zatvorení.
+        // Spustenie po prihlásení (kvôli zálohám na disk) ostane na pozadí.
+        let atLogin = LoginStart.launchedByLogin(NSAppleEventManager.shared().currentAppleEvent)
         DispatchQueue.main.async { [weak self] in
             guard let self, self.commander == nil else { return }
+            if atLogin && !self.openedWithFiles {
+                if !Preferences.showMenuBarIcon {
+                    self.openCommander(mode: nil, sources: [])
+                    self.commander?.window.miniaturize(nil)
+                }
+                return
+            }
             self.openCommander(mode: nil, sources: [])
         }
         // Až keď okno stojí, aby prípadná ponuka novej verzie neprišla skôr než appka sama.
@@ -79,6 +88,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             DispatchQueue.main.asyncAfter(deadline: .now() + 18) { ToolLatest.runAtLaunch() }
             // Úvodné okná cez ModalQueue: naplánovaný prenos, ktorý medzitým beží, ukazuje priebeh ďalej.
             ModalQueue.run {
+                // Po prihlásení žiadne úvodné okná – ukážu sa pri bežnom spustení.
+                if atLogin {
+                    Tips.noteSkippedStart()
+                    UpdateCheck.checkAtLaunch()
+                    return
+                }
                 // Tipy na začiatok / „Čo je nové“ idú ako prvé (nie pri otvorení so súbormi); ostatné okná až po nich.
                 if let self { if self.openedWithFiles { Tips.noteSkippedStart() } else { Tips.showAtStartup() } }
                 self?.askAboutBackgroundOnce()
@@ -112,6 +127,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         mounts.status = { [weak self] text in self?.commander?.showStatus(text) }
         mounts.begin()
+        // Zálohy na disk: rovnaká cesta spustenia ako naplánované prenosy.
+        let backups = DiskBackupManager.shared
+        backups.start = { [weak self] options in
+            self?.start(options, choice: Preferences.whenBusy == .queue ? .queue : .now)?.id
+        }
+        backups.cancel = { [weak self] id in self?.jobs.first { $0.id == id }?.cancel() }
+        backups.notify = { [weak self] title, body in self?.notify(title: title, body: body) }
+        DiskBackupWindowController.onVisibilityChange = { [weak self] in self?.refreshPolicy() }
+        DiskBackupSystem.attach(backups, busyPaths: mounts.busyPaths)
     }
 
     // MARK: - Beh na pozadí
@@ -162,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func refreshPolicy() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            let windows = [self.commander?.window, self.transfers?.window, self.settings?.window]
+            let windows = [self.commander?.window, self.transfers?.window, self.settings?.window, DiskBackupWindowController.current?.window]
             let anyVisible = windows.contains { $0?.isVisible == true }
             let wanted: NSApplication.ActivationPolicy = (!Preferences.showMenuBarIcon || anyVisible) ? .regular : .accessory
             if NSApp.activationPolicy() != wanted { NSApp.setActivationPolicy(wanted) }
@@ -194,6 +218,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         editor.present(options: item.options, name: item.name, existing: item, on: transfers?.window) { updated in
             TransferScheduler.shared.replace(updated)
         }
+    }
+
+    @objc private func showDiskBackups() {
+        DiskBackupWindowController.show()
     }
 
     @objc private func showSettings() {
@@ -938,6 +966,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             transfers?.reload()
             return
         }
+        // Záloha na disk: tiež len oznámenie, bez okien.
+        if let result = DiskBackupManager.result(of: job), DiskBackupManager.shared.jobFinished(job.id, result) {
+            flash(job.state == .succeeded ? "✓" : "✗")
+            transfers?.reload()
+            return
+        }
         switch job.state {
         case .succeeded:
             if job.options.mode == .verify {
@@ -1252,12 +1286,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         commander?.window.close()
         transfers?.window.close()
         settings?.window.close()
+        let backupsVisible = DiskBackupWindowController.current?.window.isVisible ?? false
+        DiskBackupWindowController.current?.window.close()
         commander = nil
         transfers = nil
         settings = nil
         if commanderVisible { openCommander(mode: nil, sources: []) }
         if transfersVisible { showTransfers(activate: false) }
         if settingsVisible { showSettings() }
+        if backupsVisible { showDiskBackups() }
         Dependencies.rebuildWindow()
     }
 
@@ -1466,6 +1503,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let scheduledItem = NSMenuItem(title: L("Naplánované prenosy…"), action: #selector(showTransfers as () -> Void), keyEquivalent: "")
         scheduledItem.target = self
         jobsMenu.addItem(scheduledItem)
+        let backupsItem = NSMenuItem(title: L("Zálohy na disk…"), action: #selector(showDiskBackups), keyEquivalent: "")
+        backupsItem.target = self
+        jobsMenu.addItem(backupsItem)
         jobsMenu.addItem(.separator())
         jobsMenu.addItem(command(L("Pozastaviť alebo pokračovať v prenose"), .pauseJob, "p"))
         jobsMenu.addItem(command(L("Zrušiť prenos"), .cancelJob, "."))

@@ -2362,6 +2362,7 @@ window = rc.WINDOWS[0]
 wait(lambda: idle(window))
 check(window is not first and window.isVisible() and not first.isVisible() and window.left.path == str(src),
       "zmena jazyka: nové okno s tými istými priečinkami")
+check(rc.SCHEDULER.window_ is window and rc.SCHEDULER.parent() is window, "zmena jazyka: naplánované prenosy sa spúšťajú v novom okne")
 
 # --- Obľúbené so značkami, limit rýchlosti, ikona v paneli úloh ---
 rc.Favorites.settings().remove("favorites")
@@ -4172,11 +4173,11 @@ rc.open_external = real_open
 rc.Prefs.set("aiService", "claude")
 QApplication.clipboard().clear()
 settings_dialog = rc.SettingsDialog(window, "ai")
-check(settings_dialog.tabs.count() == 6 and settings_dialog.tabs.currentWidget() is settings_dialog.ai_tabs
+check(settings_dialog.tabs.count() == 7 and settings_dialog.tabs.currentWidget() is settings_dialog.ai_tabs
       and settings_dialog.ai_tabs.currentWidget() is settings_dialog.ai_tab, "AI: karta v Nastaveniach")
 check(settings_dialog.ai_tabs.tabText(2) == "MCP", "MCP: vnútorná karta pod AI")
-check([settings_dialog.tabs.tabText(i) for i in range(6)] == [rc.T(t) for t in ("Všeobecné", "Vzhľad", "Súbory a prenosy", "Bezpečnosť", "Terminál")] + ["AI"]
-      and settings_dialog.files_tabs.count() == 2, "Nastavenia: šesť kariet ako na macOS, Súbory a prenosy s dvoma vnútornými")
+check([settings_dialog.tabs.tabText(i) for i in range(7)] == [rc.T(t) for t in ("Všeobecné", "Vzhľad", "Súbory a prenosy", "Zálohy", "Bezpečnosť", "Terminál")] + ["AI"]
+      and settings_dialog.files_tabs.count() == 2, "Nastavenia: sedem kariet ako na macOS, Súbory a prenosy s dvoma vnútornými")
 check(settings_dialog.offer_shred.isChecked(), "Nastavenia: ponuka „Prepísať a zmazať“ je predvolene zapnutá")
 # Dlhé poznámky: prvá veta a „Viac…“ (nie po skratke), rozbalenie ukáže celý text.
 check(rc.first_sentence("Prvá veta. Druhá veta.") == "Prvá veta." and rc.first_sentence("Ako napr. Ollama doma. Ďalej.") == "Ako napr. Ollama doma."
@@ -10966,6 +10967,343 @@ finally:
     _T.start, _T.recheck = _start, window.recheck_queued
     window.query_overwrite, rc.OverwriteDialog.ask_each = _query, _ask_each
 # <<< veľké priečinky a zoraďovanie
+
+# >>> zálohy na disk
+# Bez skutočných diskov: disky dáva náhradný „systém“, disk zálohy je priečinok v base. Kopíruje skutočné jadro,
+# upratovanie verzií (--prune-versions), vysunutie a voľné miesto sa len zaznamenajú.
+_bkeys = ("diskBackups", "ignoredDisks", "defaultKeep", "askNewDisks", "whenBusy")
+_bsettings = rc.Favorites.settings()
+_bsaved = {k: _bsettings.value(k) for k in _bkeys}
+for _k in _bkeys:
+    _bsettings.remove(_k)
+_bdir = base / "zalohy"
+_bdisk, _bdocs, _bpics, _bother = _bdir / "disk", _bdir / "Documents", _bdir / "Pictures", _bdir / "iné" / "Documents"
+for _d in (_bdisk, _bdocs, _bpics, _bother):
+    _d.mkdir(parents=True)
+(_bdocs / "list.txt").write_text("prvá verzia\n")
+(_bpics / "obraz.jpg").write_bytes(b"x" * 1000)
+
+
+class _BSystem:
+    def __init__(self):
+        self.present: list = []
+
+    def volumes(self):
+        return list(self.present)
+
+    def still_there(self, volume):
+        return any(v.key == volume.key and v.mount == volume.mount for v in self.present)
+
+
+_bsys = _BSystem()
+# Predošlé testy mohli nechať bežať prenos a otvoriť ďalšie okno: zálohy patria tomuto oknu a začína sa s prázdnym.
+window.transfers.cancel_all()
+wait(lambda: not window.transfers.busy and not window.transfers.queue, 20)
+window.show()
+_bvol = rc.rsc_backup.Volume("TEST-UUID-1", str(_bdisk), "Záloha doma", "usb", "1", "8:1")
+_bm = rc.BACKUPS
+_bm.attach(window)
+_bm.system = _bsys
+_bm.watcher = rc.rsc_backup.Watcher()
+_bm.volumes = []
+_bm.run_async = lambda work, then: then(work())
+_bengine: list = []
+_breport = [{"removed": 1, "bytes": 5, "failed": 0}]
+_bm.engine = lambda owner, args, done, timeout_ms=0: (_bengine.append(args), done(_breport[0]))
+_bfree = [(500, 1000)]
+_bm.usage = lambda mount: shutil._ntuple_diskusage(_bfree[0][1], _bfree[0][1] - _bfree[0][0], _bfree[0][0])
+_bejected: list = []
+_bm.eject_disk = lambda volume, disk: (_bejected.append(volume.mount), "")[1]
+_bnotes: list = []
+_bm.notify = lambda title, body: _bnotes.append((title, body))
+
+
+def _bplug(*volumes) -> None:
+    _bsys.present = list(volumes)
+    _bm.apply(_bsys.volumes())
+
+
+def _bidle() -> bool:
+    return not _bm.running and not window.transfers.busy and not window.transfers.queue
+
+
+def _bitem():
+    return _bm.items()[0]
+
+
+window.fill_jobs_menu()
+check(rc.T("Zálohy na disk…") in [a.text() for a in window.jobs_menu.actions()], "zálohy: položka v ponuke Úlohy")
+
+# Nový disk
+_bplug()   # štart appky bez diskov
+_bplug(_bvol)
+_q = _bm.questions.get("TEST-UUID-1")
+check(_q is not None and _q.isVisible() and not _q.isModal() and QApplication.activeModalWidget() is None, "nový disk: nemodálna otázka")
+check(_q.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating) and not _q.yes_button.autoDefault() and not _q.no_button.isDefault()
+      and not _q.yes_button.isDefault(), "nový disk: neberie klávesnicu a nemá predvolené tlačidlo")
+_bplug(_bvol)
+check(list(_bm.questions) == ["TEST-UUID-1"] and _bm.questions["TEST-UUID-1"] is _q, "nový disk: na jeden disk jedna otázka")
+_bplug()
+check(not _bm.questions and not _q.isVisible(), "nový disk: po odpojení sa otázka zavrie")
+_bplug(_bvol)
+_bm.questions["TEST-UUID-1"].no_button.click()
+check(not _bm.questions and not _bm.ignored(), "nový disk: „Teraz nie“ bez zaškrtnutia nič neukladá")
+_bplug()
+_bplug(_bvol)
+_q = _bm.questions.get("TEST-UUID-1")
+check(_q is not None, "nový disk: po ďalšom pripojení sa opýta znova")
+_q.never.setChecked(True)
+_q.no_button.click()
+_bplug()
+_bplug(_bvol)
+check(not _bm.questions and _bm.ignored() == {"TEST-UUID-1"}, "nový disk: „už sa nepýtať“")
+_bsettings.remove("ignoredDisks")
+_bplug()
+rc.Prefs.set("askNewDisks", False)
+_bplug(_bvol)
+check(not _bm.questions, "nový disk: otázka vypnutá v Nastaveniach")
+rc.Prefs.set("askNewDisks", True)
+_bplug()
+_bplug(_bvol)
+_bm.questions["TEST-UUID-1"].yes_button.click()
+_win = _bm.dialog
+check(_win is not None and _win.isVisible() and not _win.isModal() and _win.draft is not None and _win.original is None
+      and _win.draft.volume == "TEST-UUID-1" and _win.draft.sources == [] and _win.draft.folder.startswith("Rsync Commander/"),
+      "okno: „Nastaviť zálohu…“ založí nový neuložený disk")
+
+# Okno
+check(not _win.save() and _win.problem.text() == rc.T("Pridajte aspoň jeden priečinok, ktorý sa má zálohovať.") and not _bm.items(),
+      "okno: bez priečinka sa neuloží")
+_pick = [str(_bdocs)]
+_win.choose_folder = lambda: _pick[0]
+_win.add_folder_button.click()
+_pick[0] = str(_bother)
+_win.add_folder_button.click()
+check(_win.draft.sources == [str(_bdocs)] and "Documents" in _win.problem.text(), f"okno: rovnaké meno sa odmietne ({_win.problem.text()})")
+_pick[0] = str(_bdisk)
+_win.add_folder_button.click()
+check(_win.draft.sources == [str(_bdocs)] and _win.problem.text() == rc.T("Priečinok leží na disku, na ktorý sa zálohuje."),
+      "okno: priečinok na disku zálohy sa odmietne")
+_pick[0] = str(_bpics)
+_win.add_folder_button.click()
+check(_win.draft.sources == [str(_bdocs), str(_bpics)] and not _win.problem.isVisible(), "okno: priečinok pridaný")
+check(_win.table.item(1, 1).text() == rc.human_size(1000), f"okno: veľkosť priečinka ({_win.table.item(1, 1).text()})")
+_win.table.selectRow(1)
+_win.remove_button.click()
+check(_win.draft.sources == [str(_bdocs)], "okno: Odobrať")
+_pick[0] = str(_bpics)
+_win.add_folder_button.click()
+check(_win.save() and _bitem().sources == [str(_bdocs), str(_bpics)] and _bitem().trigger == "auto" and _bitem().keep is None
+      and not _win.dirty, "okno: uloženie")
+check(rc.human_size(500) in _win.subtitle.full, f"okno: voľné miesto ({_win.subtitle.full})")
+
+# Beh: skutočný prenos cez okno Prenosy
+_shown = len(answers.get("shown", []))
+_target = _bdisk / _bitem().folder
+_win.run_button.click()
+check(_bitem().unfinished and len(_bm.running) == 1, "beh: kým beží, je záloha nedokončená")
+_job = window.transfers.jobs[-1]
+check(_job.title == rc.T("Záloha: %s") % "Záloha doma" and _job.mode == "copy" and "--no-verify" in _job.flags
+      and not {"mirror", "move"} & {_job.mode}, f"beh: úloha v Prenosoch ({_job.title}, {_job.flags})")
+check(not _bm.run(_bitem().id), "beh: tá istá záloha nebeží dvakrát")
+check(wait(_bidle, 60), "beh: skončil")
+check((_target / "Documents" / "list.txt").read_text() == "prvá verzia\n" and (_target / "Pictures" / "obraz.jpg").exists()
+      and (_bdocs / "list.txt").exists(), "beh: súbory sú na disku, zdroj ostal")
+check(_bitem().lastSuccess and not _bitem().unfinished and _job.state == "succeeded" and _bnotes[-1][0] == rc.T("Záloha: %s") % "Záloha doma"
+      and not _bengine and len(answers.get("shown", [])) == _shown, f"beh: úspech bez okien a bez upratovania ({_bitem().lastResult})")
+
+# Verzie, upratovanie, málo miesta
+_win.keep.combo.setCurrentIndex(_win.keep.combo.findData(2))
+_win.keep.combo.activated.emit(_win.keep.combo.currentIndex())
+_asked_keep: list = []
+_win.confirm = lambda *a: (_asked_keep.append(a), False)[1]
+check(not _win.save() and len(_asked_keep) == 1 and _bitem().keep is None, "verzie: zníženie počtu sa potvrdzuje, „Zrušiť“ neuloží")
+_win.confirm = lambda *a: True
+check(_win.save() and _bitem().keep == 2, "verzie: po potvrdení uložené")
+(_bdocs / "list.txt").write_text("druhá verzia je dlhšia\n")
+_bfree[0] = (10, 1000)
+_bm.run(_bitem().id)
+wait(_bidle, 60)
+_old = list((_target / "_verzie").glob("*/Documents/list.txt"))
+check(len(_old) == 1 and _old[0].read_text() == "prvá verzia\n", f"verzie: stará verzia je v _verzie ({_old})")
+check(_bengine == [["--prune-versions", str(_target).replace("\\", "/"), "2"]], f"upratovanie: volá jadro ({_bengine})")
+check(rc.T("Na disku ostáva málo miesta (menej ako 5 %).") in _bitem().lastResult, "málo miesta: upozornenie")
+_bfree[0] = (500, 1000)
+_breport[0] = None
+_bm.run(_bitem().id)
+wait(_bidle, 60)
+check(rc.T("Staršie verzie sa nepodarilo zmazať.") in _bitem().lastResult and not _bitem().unfinished, "upratovanie: chyba sa povie")
+_breport[0] = {"removed": 0, "bytes": 0, "failed": 0}
+
+# Chýbajúce zdroje
+_bm.update(_bitem().id, sources=[str(_bdocs), str(_bdir / "preč")])
+_bm.run(_bitem().id)
+wait(_bidle, 60)
+check(rc.T("Vynechané (nenašli sa): %s") % (_bdir / "preč") in _bitem().lastResult and not _bitem().unfinished, f"chýbajúci zdroj: pomenovaný ({_bitem().lastResult})")
+_bm.update(_bitem().id, sources=[str(_bdir / "preč")])
+_jobs = len(window.transfers.jobs)
+_bm.run(_bitem().id)
+check(_bidle() and _bitem().unfinished and len(window.transfers.jobs) == _jobs, "žiadny zdroj: beh zlyhá bez prenosu")
+_bm.update(_bitem().id, sources=[str(_bdocs)], keep=None)
+
+# Disk zmizne tesne pred štartom, čakajúci prenos sa zruší, disk zmizne počas čakania
+rc.Prefs.set("whenBusy", "queue")
+_bwarned: list = []
+_real_warn = window.warn
+window.warn = lambda *a: _bwarned.append(a)   # záloha nesmie otvoriť žiadne okno s chybou
+_dummy = rc.Job("copy", str(base / "inde"), [str(_bpics)], [], "iný prenos")
+_dummy.state = "running"
+for _case in ("zrušenie", "odpojenie", "pred štartom"):
+    _bplug()
+    _bm.watcher.observe([_bvol], [], False, set())   # pripojený, ale bez automatického spustenia
+    _bsys.present, _bm.volumes = [_bvol], [_bvol]
+    window.transfers.active.append(_dummy)
+    _bm.run(_bitem().id)
+    _job = window.transfers.jobs[-1]
+    check(_job in window.transfers.queue, f"{_case}: záloha čaká vo fronte")
+    if _case == "zrušenie":
+        window.transfers.cancel(_job)
+        window.transfers.active.remove(_dummy)
+        _want = rc.T("Nedokončená: záloha bola zrušená.")
+    elif _case == "odpojenie":
+        _bplug()
+        window.transfers.active.remove(_dummy)
+        _want = rc.T("Nedokončená: disk bol odpojený. Dokončí sa pri ďalšom pripojení.")
+    else:
+        _bsys.present = []
+        window.transfers.active.remove(_dummy)
+        window.transfers.start_next()
+        _want = rc.T("Nedokončená: disk bol odpojený. Dokončí sa pri ďalšom pripojení.")
+    wait(_bidle, 20)
+    check(_bidle() and _bitem().unfinished and _bitem().lastResult == _want and _job.state in ("failed", "cancelled"),
+          f"{_case}: nedokončená s jasným textom ({_bitem().lastResult}, {_job.state})")
+QApplication.processEvents()
+check(not _bwarned, f"záloha: zlyhanie ani zrušenie neotvorí okno s chybou ({_bwarned})")
+window.warn = _real_warn
+rc.Prefs.set("whenBusy", "ask")
+
+# Po pripojení: automaticky, opýtať sa, ručne; dva rovnaké disky
+_bplug()
+_jobs = len(window.transfers.jobs)
+_bplug(_bvol)
+check(wait(_bidle, 60) and len(window.transfers.jobs) == _jobs + 1 and not _bitem().unfinished, "pripojenie: automatická záloha")
+_bm.update(_bitem().id, trigger="ask")
+_bplug()
+_bplug(_bvol)
+check("TEST-UUID-1" in _bm.questions and len(window.transfers.jobs) == _jobs + 1, "pripojenie: najprv sa opýta")
+_bm.questions["TEST-UUID-1"].yes_button.click()
+check(wait(_bidle, 60) and len(window.transfers.jobs) == _jobs + 2, "pripojenie: po „Zálohovať“ beží")
+_bm.update(_bitem().id, trigger="manual")
+_bplug()
+_bplug(_bvol)
+check(not _bm.questions and len(window.transfers.jobs) == _jobs + 2, "pripojenie: ručná záloha nerobí nič")
+_bm.update(_bitem().id, trigger="auto")
+_bplug()
+_bplug(_bvol, rc.rsc_backup.Volume("TEST-UUID-1", str(_bother), "Kópia", "usb", "2"))
+check(len(window.transfers.jobs) == _jobs + 2 and _bitem().lastResult == rc.T(rc.rsc_backup.DUPLICATE_TEXT), "dva rovnaké disky: nespustí sa")
+
+# Vysunutie po zálohe
+_bplug(_bvol)
+_bm.update(_bitem().id, ejectAfter=True)
+_bm.run(_bitem().id)
+check(wait(lambda: _bidle() and _bejected, 60) and _bejected == [str(_bdisk)], f"vysunutie po zálohe ({_bejected})")
+_busy = rc.Job("copy", str(_bdisk / "x"), [str(_bpics)], [], "iný na disk")
+window.transfers.active.append(_busy)
+_bm.eject(_bvol)
+window.transfers.active.remove(_busy)
+check(len(_bejected) == 1 and _bnotes[-1][1] == rc.T("Disk ostal pripojený, lebo ho používa iná úloha."), "vysunutie: nie, keď disk používa iný prenos")
+_bm.update(_bitem().id, ejectAfter=False)
+
+# Okno: neuložené zmeny, dlhé mená, odstránenie
+_win.reload()
+_second = rc.rsc_backup.Backup("TEST-UUID-2", "Archív " + "veľmi dlhé meno " * 20, "Rsync Commander/pc",
+                               sources=["/nie/je/" + "x" * 300 + "/y%d" % i for i in range(60)])
+_bm.store(_bm.items() + [_second])
+_width = _win.width()
+_win.select(_second.id)
+QApplication.processEvents()
+check(_win.draft.id == _second.id and _win.width() == _width and _win.table.rowCount() == 60
+      and _win.minimumSizeHint().width() <= 900 and _win.minimumSizeHint().height() <= 700,
+      f"okno: dlhé mená a veľa priečinkov ho neroztiahnu ({_win.width()}, {_win.minimumSizeHint()})")
+_win.triggers["ask"].click()
+_win.ask_unsaved = lambda: "cancel"
+_win.select(_bitem().id)
+check(_win.draft.id == _second.id and _win.dirty, "okno: neuložené zmeny, „Zrušiť“ ostane na disku")
+_win.close()
+check(_win.isVisible(), "okno: „Zrušiť“ pri zatváraní okno nezavrie")
+_win.ask_unsaved = lambda: "discard"
+_win.select(_bitem().id)
+check(_win.draft.id == _bitem().id and _bm.items()[1].trigger == "auto", "okno: „Zahodiť“ zmeny neuloží")
+_win.select(_second.id)
+_win.confirm = lambda *a: False
+_win.stop_button.click()
+check(len(_bm.items()) == 2, "okno: prestať zálohovať sa potvrdzuje")
+_win.confirm = lambda *a: True
+_win.stop_button.click()
+check([i.volume for i in _bm.items()] == ["TEST-UUID-1"] and (_target / "Documents" / "list.txt").exists(), "okno: záloha odstránená, súbory ostali")
+_win.fill_add_menu()
+check([a.isEnabled() for a in _win.add_menu.actions()] == [False], "okno: nastavený disk sa v „Pridať disk…“ neponúka")
+_win.close()
+QApplication.processEvents()
+check(_bm.dialog is None, "okno: zatvorené")
+
+
+# Nastavenia → Zálohy a spustenie po prihlásení (systém sa nemení)
+class _FakeStart:
+    on, fail = False, False
+
+    def enabled(self):
+        return self.on
+
+    def set(self, value):
+        if self.fail:
+            raise OSError(1, "zakázané")
+        self.on = value
+
+
+_real_start = rc.backup_autostart
+check(all(os.path.exists(p) for p in rc.autostart_command()), f"autostart: príkaz ukazuje na skutočné súbory ({rc.autostart_command()})")
+_fake_start = _FakeStart()
+rc.backup_autostart = lambda: _fake_start
+_sd = rc.SettingsDialog(window, "backups")
+_tab = _sd.backup_tab
+check(_sd.tabs.currentWidget() is _tab and _tab.ask_box.isChecked() and not _tab.start_box.isChecked(), "nastavenia: karta Zálohy")
+_tab.start_box.click()
+check(_fake_start.on and _tab.start_box.isChecked(), "nastavenia: spúšťať po prihlásení")
+_fake_start.fail = True
+_tab.start_box.click()
+check(_tab.start_box.isChecked() and not _tab.problem.isHidden(), "nastavenia: chyba zápisu – zaškrtnutie ukazuje skutočný stav")
+_tab.keep.combo.setCurrentIndex(_tab.keep.combo.findData(rc.KeepChooser.CUSTOM))
+_tab.keep.combo.activated.emit(_tab.keep.combo.currentIndex())
+_tab.keep.spin.setValue(42)
+check(rc.Backups.default_keep() == 42 and not _tab.keep.spin.isHidden(), "nastavenia: vlastný počet verzií")
+rc.backup_autostart = lambda: None
+check(rc.SettingsDialog(window, "backups").backup_tab.start_box is None, "nastavenia: prenosná verzia spustenie po prihlásení neponúka")
+rc.backup_autostart = _real_start
+
+
+class _Stub:
+    def __init__(self):
+        self.done = []
+
+    def isVisible(self):  # noqa: N802
+        return False
+
+    def showMinimized(self):  # noqa: N802
+        self.done.append("min")
+
+    def apply_tray(self):
+        self.done.append("tray")
+
+
+_stub, _quit = _Stub(), app.quitOnLastWindowClosed()
+rc.start_in_background(_stub, 0)
+check(_stub.done == (["tray"] if rc.QSystemTrayIcon.isSystemTrayAvailable() else ["min"]), f"po prihlásení: ikona alebo zmenšené okno ({_stub.done})")
+app.setQuitOnLastWindowClosed(_quit)
+for _k, _v in _bsaved.items():
+    _bsettings.remove(_k) if _v is None else _bsettings.setValue(_k, _v)
+_bm.watcher, _bm.volumes = rc.rsc_backup.Watcher(), []
+# <<< zálohy na disk
 
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“

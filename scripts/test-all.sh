@@ -147,13 +147,13 @@ windows_sync() {
 }
 WIN_ENV='$env:RSYNCCOMMANDER_ENGINE="$env:LOCALAPPDATA\Programs\Rsync Commander\engine\RsyncCommander.exe"; $env:PYTHONIOENCODING="utf-8"; $env:PYTHONUTF8="1"'
 windows_engine() {
-    win "$WIN_ENV; & \$env:RSYNCCOMMANDER_ENGINE --schedule-selftest; if (\$LASTEXITCODE -ne 0) { exit 1 }; & \$env:RSYNCCOMMANDER_ENGINE --tools-selftest; exit \$LASTEXITCODE"
+    win "$WIN_ENV; & \$env:RSYNCCOMMANDER_ENGINE --schedule-selftest; if (\$LASTEXITCODE -ne 0) { exit 1 }; & \$env:RSYNCCOMMANDER_ENGINE --disk-backup-selftest; if (\$LASTEXITCODE -ne 0) { exit 1 }; & \$env:RSYNCCOMMANDER_ENGINE --tools-selftest; exit \$LASTEXITCODE"
 }
 windows_python() {   # windows_python <skript v tui\linux>
     win "$WIN_ENV; cd '$RSC_TEST_WINDOWS_DIR\\tui'; & '$RSC_TEST_WINDOWS_PYTHON' linux\\$1 2>&1 | ForEach-Object { \"\$_\" }; exit \$LASTEXITCODE"
 }
 windows_wipe_shred() {   # skutočné Windows API (GetSystemWindowsDirectoryW, ShellExecute…) – mimo Windowsu sa len predstierajú
-    windows_python wipe_selftest.py && windows_python label_selftest.py && windows_python info_selftest.py && windows_python cast_selftest.py && windows_python shred_selftest.py
+    windows_python wipe_selftest.py && windows_python label_selftest.py && windows_python backup_selftest.py && windows_python info_selftest.py && windows_python cast_selftest.py && windows_python shred_selftest.py
 }
 windows_features() {   # funkcie 3.5 a ich čisté testy: falošné programy a servery, nič nejde do siete ani na skutočné disky
     local t bad=0

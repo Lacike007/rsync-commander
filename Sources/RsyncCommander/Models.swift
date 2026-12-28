@@ -146,6 +146,8 @@ struct JobOptions: Codable, Equatable {
     var networkRoots: [String]?
     /// Server a zdieľanie každého koreňa („server|zdielanie“), aby na jeho mieste nebol pripojený iný server.
     var networkSources: [String: String]?
+    /// Vlastný názov prenosu v okne Prenosy (záloha na disk: „Záloha: <disk>“).
+    var title: String?
 
     /// Priečinok verzií: len bezpečná relatívna cesta (písmená, číslice, . _ -, bez „..“) – hodnota môže prísť
     /// z uložených nastavení alebo z iného programu a ide rovno do príkazu rsyncu.
@@ -174,6 +176,7 @@ struct JobOptions: Codable, Equatable {
     }
 
     var shortTitle: String {
+        if let title { return title }
         let first = sources.first.map { ($0 as NSString).lastPathComponent } ?? "?"
         let more = sources.count > 1 ? " +\(sources.count - 1)" : ""
         let trimmed = destination.hasSuffix("/") && destination.count > 1 ? String(destination.dropLast()) : destination

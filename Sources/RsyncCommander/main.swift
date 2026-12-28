@@ -113,6 +113,20 @@ if let flag = modeFlag("--status-icon-preview"), flag + 1 < CommandLine.argument
     exit(0)
 }
 
+// Okná záloh na disk do PNG, svetlé aj tmavé: --disk-backup-preview <priečinok>
+if let flag = modeFlag("--disk-backup-preview"), flag + 1 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --disk-backup-preview chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
+if let flag = modeFlag("--disk-backup-preview"), flag + 1 < CommandLine.arguments.count {
+    DiskBackupWindowController.writePreviews(to: CommandLine.arguments[flag + 1])
+    exit(0)
+}
+// Disky, ktoré by appka ponúkla na zálohu (len číta): --disk-backup-volumes
+if modeFlag("--disk-backup-volumes") != nil {
+    for v in DiskBackupVolumes.all() { print("\(v.mount)\t\(v.identity)\t\(v.kindTitle)\t\(v.free)/\(v.total)") }
+    exit(0)
+}
+
 // Všetky dialógy do PNG (kontrola rozloženia bez obrazovky): --dialog-snapshots <priečinok>
 if let flag = modeFlag("--dialog-snapshots"), flag + 1 >= CommandLine.arguments.count {
     FileHandle.standardError.write(Data("použitie: --dialog-snapshots chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
@@ -7096,6 +7110,31 @@ if let flag = modeFlag("--eject-all") {
     exit(outcome.ok ? 0 : 1)
 }
 #endif
+// Zálohy na disk (DiskBackup.swift): --disk-backup-selftest; --prune-versions <priečinok zálohy> <počet> volá aj okno
+// pre Linux a Windows a vypíše JSON {removed, bytes, failed}.
+if modeFlag("--disk-backup-selftest") != nil {
+    let failures = DiskBackup.selfTest()
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
+// Rozhodovanie záloh (pripojenie, štart, koniec behu) s vymyslenými diskami: --disk-backup-run-selftest
+if modeFlag("--disk-backup-run-selftest") != nil {
+    pinSlovakForSelfTest()
+    let failures = DiskBackupManager.selfTest()
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
+if let flag = modeFlag("--prune-versions") {
+    let rest = Array(CommandLine.arguments[(flag + 1)...])
+    guard rest.count == 2, let keep = Int(rest[1]), (1...DiskBackup.maxKeep).contains(keep) else {
+        FileHandle.standardError.write(Data("použitie: --prune-versions <priečinok zálohy> <1–\(DiskBackup.maxKeep)>\n".utf8)); exit(2)
+    }
+    let result = DiskBackup.prune(backup: rest[0].replacingOccurrences(of: "\\", with: "/"), keep: keep)
+    if let data = try? JSONEncoder().encode(result) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
+    exit(result.failed == 0 ? 0 : 1)
+}
 if modeFlag("--label-selftest") != nil {
     let failures = DeviceLabel.selfTest()
     for failure in failures { print("FAIL \(failure)") }
