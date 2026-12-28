@@ -11330,7 +11330,11 @@ check(_q is not None and len(window.transfers.jobs) == _jobs
       and any(rc.T("Na tomto disku zatiaľ nie je záloha z tejto appky.") in w.text() for w in _q.findChildren(rc.QLabel)),
       "bez značky: nespustí sa, opýta sa")
 _q.yes_button.click()
-check(wait(_bidle, 60) and len(window.transfers.jobs) == _jobs + 1 and _marker.read_text().strip() == _bitem().id, "bez značky: po potvrdení beží a značku zapíše")
+_bold = _marker.parent.relative_to(_bdisk).as_posix()
+check(wait(_bidle, 60) and len(window.transfers.jobs) == _jobs + 1 and _marker.read_text().startswith("00000000") and _bitem().folder == _bold + " (2)"
+      and rc.rsc_backup.has_marker(str(_bdisk), _bitem().folder, _bitem().id), "cudzia značka: po potvrdení beží do vlastného priečinka")
+_marker.unlink()
+_bm.update(_bitem().id, folder=_bold)
 
 # Spiaci disk (Windows): kontrola beží mimo okna; neodpovedajúci disk nepokazí dobrú zálohu
 _pending: list = []
@@ -11393,6 +11397,7 @@ _old_items = _bm.items()
 _bm.store([])
 _win.reload()
 (_bdisk / rc.rsc_backup.default_folder(rc.socket.gethostname().split(".")[0]) / "_verzie" / "2026-01-01_1000").mkdir(parents=True, exist_ok=True)
+(_bdisk / rc.rsc_backup.default_folder(rc.socket.gethostname().split(".")[0]) / ".rsync-commander-backup").unlink(missing_ok=True)
 _win.add_disk(_bvol)
 _win.draft.sources, _win.draft.keep = [str(_bdocs)], 3
 _asked_keep = []
