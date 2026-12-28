@@ -3048,7 +3048,8 @@
 "disk nemá identifikátor, nedá sa pridať": "le disque n’a pas d’identifiant, ajout impossible",
 "Sú pripojené dva disky s rovnakým identifikátorom, záloha sa nespustila. Jeden z nich odpojte.": "Deux disques avec le même identifiant sont connectés, la sauvegarde n’a pas démarré. Débranchez l’un d’eux.",
 "Zálohy na disk…": "Sauvegarder sur un disque…",
-"Zálohy": "Sauvegardes"
+"Zálohy": "Sauvegardes",
+"Priečinok „%s“ na disku patrí inej zálohe.": "Le dossier « %s » sur le disque appartient à une autre sauvegarde."
 },
 "es": {
 "Čaká na vašu odpoveď": "Esperando su respuesta",
@@ -6099,7 +6100,8 @@
 "disk nemá identifikátor, nedá sa pridať": "el disco no tiene identificador; no se puede añadir",
 "Sú pripojené dva disky s rovnakým identifikátorom, záloha sa nespustila. Jeden z nich odpojte.": "Hay dos discos conectados con el mismo identificador; la copia no se ha iniciado. Desconecte uno de ellos.",
 "Zálohy na disk…": "Copiar en un disco…",
-"Zálohy": "Copias de seguridad"
+"Zálohy": "Copias de seguridad",
+"Priečinok „%s“ na disku patrí inej zálohe.": "La carpeta «%s» del disco pertenece a otra copia de seguridad."
 },
 "cs": {
 "Čaká na vašu odpoveď": "Čeká na vaši odpověď",
@@ -9150,7 +9152,8 @@
 "disk nemá identifikátor, nedá sa pridať": "disk nemá identifikátor, nelze ho přidat",
 "Sú pripojené dva disky s rovnakým identifikátorom, záloha sa nespustila. Jeden z nich odpojte.": "Jsou připojeny dva disky se stejným identifikátorem, záloha se nespustila. Jeden z nich odpojte.",
 "Zálohy na disk…": "Zálohy na disk…",
-"Zálohy": "Zálohy"
+"Zálohy": "Zálohy",
+"Priečinok „%s“ na disku patrí inej zálohe.": "Složka „%s“ na disku patří jiné záloze."
 },
 "pl": {
 "Čaká na vašu odpoveď": "Czeka na Twoją odpowiedź",
@@ -12201,6 +12204,7 @@
 "disk nemá identifikátor, nedá sa pridať": "dysk nie ma identyfikatora, nie można go dodać",
 "Sú pripojené dva disky s rovnakým identifikátorom, záloha sa nespustila. Jeden z nich odpojte.": "Podłączone są dwa dyski o tym samym identyfikatorze, kopia nie została uruchomiona. Odłącz jeden z nich.",
 "Zálohy na disk…": "Kopie na dysk…",
-"Zálohy": "Kopie zapasowe"
+"Zálohy": "Kopie zapasowe",
+"Priečinok „%s“ na disku patrí inej zálohe.": "Folder „%s” na dysku należy do innej kopii zapasowej."
 }
 }

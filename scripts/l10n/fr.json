@@ -3234,5 +3234,6 @@
  "Nové disky": "Nouveaux disques",
  "Predvolené pre nové zálohy": "Valeurs par défaut des nouvelles sauvegardes",
  "Beh na pozadí": "Exécution en arrière-plan",
- "Spúšťanie po prihlásení sa nepodarilo zmeniť": "Impossible de modifier le lancement à l’ouverture de session"
+ "Spúšťanie po prihlásení sa nepodarilo zmeniť": "Impossible de modifier le lancement à l’ouverture de session",
+ "Priečinok „%@“ na disku patrí inej zálohe.": "Le dossier « %@ » sur le disque appartient à une autre sauvegarde."
 }

@@ -106,6 +106,22 @@ os.makedirs(mount + "/Rsync Commander/pc/_verzie/" + stamp)
 item = b.Backup("U1", "Test", "Rsync Commander/pc", sources=["/a/b"])
 check(b.options(item, mount, when)["backup_dir"] == "_verzie/" + stamp + "-01", "druhý beh v tej istej minúte")
 check(b.has_versions(mount, "Rsync Commander/pc"), "na disku už sú verzie")
+os.makedirs(mount + "/iba/_verzie")
+Path(mount + "/iba/_verzie/.poradie").write_text("x")
+check(not b.has_versions(mount, "iba"), "zápis poradia sám nie je verzia")
+check(b.ask(lambda: b.has_versions(mount + "/nie-je", "x")) is None, "chýbajúci disk: nevie sa")
+
+# Priečinok inej zálohy (iný počítač s rovnakým menom) sa nikdy neprepíše
+OTHER = ID.replace("1", "4")
+check(b.prepare(mount, "Rsync Commander/pc", ID) is None and b.place(mount, "Rsync Commander/pc", ID) == ("Rsync Commander/pc", ID), "vlastný priečinok ostáva")
+check(b.prepare(mount, "Rsync Commander/pc", OTHER) is not None and b.has_marker(mount, "Rsync Commander/pc", ID), "značka inej zálohy sa neprepíše")
+check(b.place(mount, "Rsync Commander/pc", OTHER) == ("Rsync Commander/pc (2)", OTHER), "iná záloha dostane vlastný priečinok")
+check(b.place(mount, "Rsync Commander/pc", OTHER, [ID]) == ("Rsync Commander/pc", ID), "v predošlej zálohe sa pokračuje")
+check(b.flush(mount) is None, "dáta sa zapíšu na disk")
+if sys.platform.startswith("linux"):
+    check(b.flush(mount + "/nie-je") is not None, "chýbajúci disk: zápis zlyhá")
+check(b.readable("[]") and b.readable(None) and not b.readable("{}") and not b.readable("{"), "nečitateľné nastavenie sa spozná")
+check(json.loads(b.dump(b.load('["x", {"volume": "U"}]'))) == ["x", {"volume": "U"}], "nezrozumiteľné záznamy prežijú uloženie")
 
 # --- plán behu --------------------------------------------------------------------------------------------
 disk = base / "disk"

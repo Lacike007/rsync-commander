@@ -811,7 +811,7 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
             then(false)
             return
         }
-        let store: () -> Void = { [weak self] in
+        let store: (DiskBackup) -> Void = { [weak self] draft in
             guard let self else { return }
             self.isNew = false
             // Značku dostane len disk, ktorý si používateľ práve vybral. Pri úprave staršej zálohy môže byť pripojený
@@ -823,28 +823,31 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
             then(true)
         }
         let old = manager.items.first { $0.id == draft.id }
-        // Verzie, ktoré na disku už sú, sa zisťujú mimo hlavného vlákna (len pri novej zálohe).
-        if old == nil, (draft.keep ?? 0) >= 1, let mount = manager.volume(for: draft)?.mount {
+        // Nová záloha: priečinok (môže patriť inému počítaču) a verzie na disku sa zisťujú mimo hlavného vlákna.
+        if old == nil {
+            let mount = manager.volume(for: draft)?.mount, former = manager.store.former
             guard !saving else { then(false); return }
             saving = true
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let found = DiskBackupManager.hasVersions(mount: mount, folder: draft.folder)
+                let (fresh, found) = DiskBackupManager.resolve(draft, mount: mount, former: former)
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.saving = false
-                    if DiskBackupManager.mustConfirm(old: nil, new: draft, versionsOnDisk: found) {
-                        self.confirmFewer(draft, store: store, then: then)
+                    self.draft?.id = fresh.id
+                    self.draft?.folder = fresh.folder
+                    if DiskBackupManager.mustConfirm(old: nil, new: fresh, versionsOnDisk: found) {
+                        self.confirmFewer(fresh, store: { store(fresh) }, then: then)
                     } else {
-                        store()
+                        store(fresh)
                     }
                 }
             }
             return
         }
         if DiskBackupManager.mustConfirm(old: old, new: draft, versionsOnDisk: false) {
-            confirmFewer(draft, store: store, then: then)
+            confirmFewer(draft, store: { store(draft) }, then: then)
         } else {
-            store()
+            store(draft)
         }
     }
 

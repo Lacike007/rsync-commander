@@ -834,6 +834,8 @@ Pri štarte appky sa na už pripojený disk automatická záloha spustí, len ak
 
 **Kde sú súbory:** na disku v `Rsync Commander/<názov počítača>/`, napr.
 `Rsync Commander/<počítač>/Dokumenty/`. Sú to obyčajné súbory – otvoríte a skopírujete ich aj bez appky.
+Ak na disku už je záloha iného počítača s rovnakým názvom, appka ju neprepíše a použije priečinok `<názov počítača> (2)`.
+Disk odpojte až po oznámení „Záloha je hotová“.
 
 - **Obnova:** skopírujte súbor alebo priečinok z disku späť do počítača.
 - **Zmazané súbory:** čo zmažete v počítači, v zálohe ostane.

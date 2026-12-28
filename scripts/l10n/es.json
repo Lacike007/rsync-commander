@@ -3234,5 +3234,6 @@
  "Nové disky": "Discos nuevos",
  "Predvolené pre nové zálohy": "Valores para las copias nuevas",
  "Beh na pozadí": "Ejecución en segundo plano",
- "Spúšťanie po prihlásení sa nepodarilo zmeniť": "No se ha podido cambiar el inicio al iniciar sesión"
+ "Spúšťanie po prihlásení sa nepodarilo zmeniť": "No se ha podido cambiar el inicio al iniciar sesión",
+ "Priečinok „%@“ na disku patrí inej zálohe.": "La carpeta «%@» del disco pertenece a otra copia de seguridad."
 }

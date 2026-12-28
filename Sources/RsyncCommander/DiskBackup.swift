@@ -110,7 +110,11 @@ struct DiskBackup: Codable, Equatable {
 
     /// Druh položky bez nasledovania odkazu; nil = nie je tam.
     static func type(_ path: String) -> FileAttributeType? {
-        (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType
+        #if os(Windows)
+        // Aj prípojný bod priečinka (junction) vedie inam, hoci vyzerá ako priečinok.
+        if FileManager.default.fileExists(atPath: path), WindowsFiles.isReparsePoint(path) { return .typeSymbolicLink }
+        #endif
+        return (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType
     }
 
     static func isLink(_ path: String) -> Bool { type(path) == .typeSymbolicLink }
@@ -151,6 +155,29 @@ struct DiskBackup: Codable, Equatable {
         return markerText(target(mount: mount, folder: folder) + "/" + markerFile) == id.uuidString.uppercased()
     }
 
+    /// Kam smie záloha zapisovať: priečinok so značkou inej zálohy (napr. iný počítač s rovnakým menom) sa vynechá a skúsi
+    /// sa „meno (2)“. `former` = zálohy, ktoré tento počítač predtým prestal používať: v takej sa pokračuje s jej id.
+    static func place(mount: String, folder: String, id: UUID, former: [String] = []) -> (folder: String, id: UUID) {
+        for n in 1...99 {
+            let candidate = n == 1 ? folder : folder + " (\(n))"
+            guard let text = markerText(target(mount: mount, folder: candidate) + "/" + markerFile), !text.isEmpty,
+                  text != id.uuidString.uppercased() else { return (candidate, id) }
+            if former.contains(text), let old = UUID(uuidString: text) { return (candidate, old) }
+        }
+        return (folder + " " + id.uuidString.prefix(8), id)
+    }
+
+    /// Počká, kým sú dáta naozaj na disku (rsync skončí skôr, než ich systém zapíše). nil = v poriadku, inak dôvod.
+    static func flush(mount: String) -> String? {
+        #if os(macOS)
+        let status = sync_volume_np(mount, SYNC_VOLUME_FULLSYNC | SYNC_VOLUME_WAIT)
+        if status == 0 { return nil }
+        return String(cString: strerror(status > 0 ? status : errno))
+        #else
+        return nil
+        #endif
+    }
+
     /// Pripraví priečinok záloh. Odkaz na ceste by zálohu presmeroval inam (aj na tento počítač), preto sa odmietne.
     /// `clean` false: dočasného priečinka sa nedotkne (môže doň práve zapisovať bežiaca záloha).
     static func prepare(mount: String, folder: String, id: UUID, clean: Bool = true) -> String? {
@@ -159,8 +186,8 @@ struct DiskBackup: Codable, Equatable {
         while path.hasSuffix("/") { path.removeLast() }
         for part in folder.split(separator: "/") {
             path += "/" + part
-            if let type = (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType {
-                if type != .typeDirectory { return L("„\(path)“ nie je obyčajný priečinok, záloha sa nespustila.") }
+            if let found = type(path) {
+                if found != .typeDirectory { return L("„\(path)“ nie je obyčajný priečinok, záloha sa nespustila.") }
             } else {
                 do { try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false) } catch {
                     return error.localizedDescription
@@ -175,7 +202,10 @@ struct DiskBackup: Codable, Equatable {
         if let found = type(marker), found != .typeRegular {
             return L("„\(marker)“ nie je obyčajný súbor, záloha sa nespustila.")
         }
-        if markerText(marker) != id.uuidString.uppercased() {
+        let written = markerText(marker) ?? ""
+        if written != id.uuidString.uppercased() {
+            // Cudzia záloha (iný počítač s rovnakým menom) sa nikdy neprepíše; miesto vyberá place().
+            if !written.isEmpty { return L("Priečinok „\(folder)“ na disku patrí inej zálohe.") }
             do { try Data((id.uuidString.uppercased() + "\n").utf8).write(to: URL(fileURLWithPath: marker)) } catch { return error.localizedDescription }
         }
         return clean ? cleanTemp(backup: path) : nil
@@ -203,24 +233,33 @@ struct DiskBackup: Codable, Equatable {
     /// priečinkov s menom, aké dáva appka (dátum a čas), a nikdy nejde cez odkazy. keep < 1 = nič nemazať.
     /// `newest` je verzia práve skončeného behu: je najnovšia, aj keby sa hodiny počítača vrátili dozadu.
     static func prune(backup: String, keep: Int, newest: String? = nil) -> Pruned {
+        #if os(macOS)
+        typealias Key = String
+        func rawKey(_ text: String) -> Key { text }
+        #else
+        // Linux a Windows rozlíšia mená, ktoré sa líšia len zápisom diakritiky; String by ich spojil do jedného.
+        typealias Key = [UInt8]
+        func rawKey(_ text: String) -> Key { Array(text.utf8) }
+        #endif
         var result = Pruned()
         guard keep >= 1 else { return result }
         let fm = FileManager.default
         let root = backup + "/" + BackupSettings.versionsFolder
         guard type(backup) == .typeDirectory, type(root) == .typeDirectory else { return result }
-        var stamps = ((try? fm.contentsOfDirectory(atPath: root)) ?? [])
-            .filter { BackupSettings.isSnapshotName($0) && type(root + "/" + $0) == .typeDirectory }.sorted(by: >)
-        if let newest, let index = stamps.firstIndex(of: newest) { stamps.insert(stamps.remove(at: index), at: 0) }
-        var seen: [String: Int] = [:]
+        let stamps = Array(order(versions: root, newest: newest).reversed())
+        var seen: [Key: Int] = [:]
         /// Vráti true, ak priečinok ostal prázdny.
         func walk(_ folder: String, _ relative: String, depth: Int) -> Bool {
             guard depth < 200, let names = try? fm.contentsOfDirectory(atPath: folder) else { return false }
             var left = names.count
             for name in names {
-                let path = folder + "/" + name, key = relative + "/" + name
+                let path = folder + "/" + name, key = rawKey(relative + "/" + name)
                 guard let attributes = try? fm.attributesOfItem(atPath: path) else { continue }
+                #if os(Windows)
+                if WindowsFiles.isReparsePoint(path) { continue }   // vedie inam: nepočíta sa a nemaže
+                #endif
                 if attributes[.type] as? FileAttributeType == .typeDirectory {
-                    if walk(path, key, depth: depth + 1), rmdir(path) { left -= 1 }
+                    if walk(path, relative + "/" + name, depth: depth + 1), rmdir(path) { left -= 1 }
                     continue
                 }
                 let count = seen[key, default: 0] + 1
@@ -236,6 +275,32 @@ struct DiskBackup: Codable, Equatable {
         }
         for stamp in stamps where walk(root + "/" + stamp, "", depth: 0) { _ = rmdir(root + "/" + stamp) }
         return result
+    }
+
+    /// Poradie behov od najstaršieho. Podľa mien (dátumov) sa nedá, ak hodiny počítača niekedy išli zle, preto si ho
+    /// appka po každej zálohe zapíše. Behy, ktoré v zápise nie sú, prišli až po ňom (napr. zrušené).
+    static let orderFile = ".poradie"
+
+    static func order(versions root: String, newest: String?) -> [String] {
+        let there = ((try? FileManager.default.contentsOfDirectory(atPath: root)) ?? [])
+            .filter { BackupSettings.isSnapshotName($0) && type(root + "/" + $0) == .typeDirectory }
+        var left = Set(there), list: [String] = []
+        if let newest { left.remove(newest) }
+        let file = root + "/" + orderFile
+        if type(file) == .typeRegular, let data = FileManager.default.contents(atPath: file) {
+            for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).map(String.init) where left.remove(line) != nil {
+                list.append(line)
+            }
+        }
+        list += left.sorted()
+        if let newest, there.contains(newest) { list.append(newest) }
+        return list
+    }
+
+    private static func writeOrder(versions root: String, newest: String) {
+        let list = order(versions: root, newest: newest), file = root + "/" + orderFile
+        guard !list.isEmpty, [nil, .typeRegular].contains(type(file)) else { return }
+        try? Data((list.joined(separator: "\n") + "\n").utf8).write(to: URL(fileURLWithPath: file), options: .atomic)
     }
 
     /// Jeden súbor alebo odkaz, nikdy priečinok s obsahom.
@@ -298,6 +363,7 @@ struct DiskBackup: Codable, Equatable {
             return left == 0
         }
         if type(backup) == .typeDirectory, type(versions) == .typeDirectory, type(root) == .typeDirectory, walk(root, backup, depth: 0) { _ = rmdir(root) }
+        if type(backup) == .typeDirectory, type(versions) == .typeDirectory { writeOrder(versions: versions, newest: stamp) }
         let pruned = prune(backup: backup, keep: keep, newest: stamp)
         return Pruned(removed: result.removed + pruned.removed, bytes: result.bytes + pruned.bytes, failed: pruned.failed)
     }
@@ -382,6 +448,22 @@ struct DiskBackup: Codable, Equatable {
         expect(has("2020-01-01_1000/b/a.txt") && !has("2026-12-04_1000/b/a.txt") && !has("2020-01-01_1000/b/zhodny.txt"),
                "verzia tohto behu ostane, zhodná sa zahodí: \(tidied)")
         expect(fm.fileExists(atPath: backup + "/b/zhodny.txt") && has("2026-12-01_1000/b/len-raz.txt"), "aktuálna kópia a jediné verzie ostali")
+        // Beh s dátumom v budúcnosti (zlé hodiny) nie je najnovší, ak po ňom prišli ďalšie.
+        let clock = mount + "/hodiny"
+        for (stamp, keep) in [("2030-01-01_1000", 0), ("2026-12-27_1000", 0), ("2026-12-28_1000", 2)] {
+            put(clock + "/_verzie/" + stamp + "/a.txt")
+            _ = tidy(backup: clock, keep: keep, stamp: stamp)
+        }
+        expect(!fm.fileExists(atPath: clock + "/_verzie/2030-01-01_1000") && fm.fileExists(atPath: clock + "/_verzie/2026-12-27_1000/a.txt")
+               && fm.fileExists(atPath: clock + "/_verzie/2026-12-28_1000/a.txt"), "verzie sa mažú podľa poradia behov, nie podľa hodín")
+
+        // Priečinok inej zálohy sa neprepíše; vlastná predošlá záloha pokračuje.
+        let pc = "Rsync Commander/pc", stranger = UUID()
+        expect(prepare(mount: mount, folder: pc, id: stranger) != nil && hasMarker(mount: mount, folder: pc, id: item.id), "značka inej zálohy sa neprepíše")
+        expect(place(mount: mount, folder: pc, id: stranger) == (pc + " (2)", stranger), "iná záloha dostane vlastný priečinok")
+        expect(place(mount: mount, folder: pc, id: stranger, former: [item.id.uuidString]) == (pc, item.id), "v predošlej zálohe sa pokračuje")
+        expect(place(mount: mount, folder: pc, id: item.id) == (pc, item.id), "vlastný priečinok ostáva")
+
         #if !os(Windows)
         try? fm.removeItem(atPath: backup + "/_verzie")
         try? fm.createSymbolicLink(atPath: backup + "/_verzie", withDestinationPath: mount + "/vonku")

@@ -857,6 +857,8 @@ backup did not finish or is older than 12 hours.
 
 **Where the files are:** on the disk in `Rsync Commander/<computer name>/`, e.g.
 `Rsync Commander/<computer>/Documents/`. They are ordinary files – you can open and copy them without the app.
+If the disk already holds a backup of another computer with the same name, the app does not overwrite it and uses the folder `<computer name> (2)`.
+Disconnect the disk only after the notification “The backup is done.”
 
 - **Restore:** copy the file or folder from the disk back to the computer.
 - **Deleted files:** what you delete on the computer stays in the backup.

@@ -30,6 +30,8 @@ extension DiskBackupManager {
             var tidied: [String] = []
             var unmarked: [Bool] = []
             var finishAtStart = false
+            var flushed: [String] = []
+            var flushProblem: String?
         }
         func make(_ world: World, _ store: DiskBackupStore) -> DiskBackupManager {
             let m = DiskBackupManager(store: store)
@@ -60,6 +62,7 @@ extension DiskBackupManager {
                 return DiskBackup.Pruned()
             }
             m.clock = { world.now }
+            m.flush = { world.flushed.append($0); return world.flushProblem }
             return m
         }
         let disk = DiskBackupVolume(identity: "U1", mount: mount, name: "Test", total: 100, free: 50)
@@ -270,6 +273,29 @@ extension DiskBackupManager {
         m.unmounted(mount); m.mounted(disk)
         _ = m.jobFinished(w.started[0].0, .succeeded)
         expect(w.ejected.isEmpty && w.started.count == 2, "znova pripojený disk sa nevysunie a zálohuje sa")
+
+        // Úspech prenosu nestačí: disk mohol byť odpojený alebo dáta ešte nie sú zapísané
+        w = World(); m = make(w, .memory()); let pulled = item(); m.save(pulled); w.disks = [disk]; m.mounted(disk)
+        m.unmounted(mount); w.disks = []
+        _ = m.jobFinished(w.started[0].0, .succeeded)
+        expect(m.items[0].lastSuccess == nil && m.items[0].unfinished && w.pruned.isEmpty, "odpojený disk: úspech prenosu nie je hotová záloha")
+        w = World(); m = make(w, .memory()); let cached = item(); m.save(cached); w.disks = [disk]; w.flushProblem = "zápis zlyhal"; m.mounted(disk)
+        _ = m.jobFinished(w.started[0].0, .succeeded)
+        expect(w.flushed == [mount] && m.items[0].unfinished && m.items[0].lastSuccess == nil && m.items[0].lastResult?.contains("zápis zlyhal") == true,
+               "nezapísané dáta: záloha nie je hotová")
+
+        // Priečinok na disku patrí zálohe iného počítača
+        w = World(); m = make(w, .memory()); let theirs = item(.manual); var mine = item(.manual, marked: false); mine.folder = theirs.folder
+        m.save(mine); w.disks = [disk]; m.run(mine.id)
+        expect(m.items[0].folder == theirs.folder + " (2)" && w.started.first?.1.destination == mount + "/" + theirs.folder + " (2)"
+               && DiskBackup.hasMarker(mount: mount, folder: theirs.folder, id: theirs.id), "záloha iného počítača sa neprepíše")
+        let fresh = DiskBackup(volume: "U1", name: "Test", folder: theirs.folder)
+        expect(resolve(fresh, mount: mount, former: []).draft.folder == theirs.folder + " (3)", "nová záloha dostane voľný priečinok")
+        expect(resolve(fresh, mount: mount, former: [theirs.id.uuidString]).draft.id == theirs.id, "po „Prestať zálohovať“ sa v starej pokračuje")
+        expect(resolve(fresh, mount: nil, former: []).versions && resolve(fresh, mount: root + "/nie-je", former: []).versions,
+               "nepripojený disk: verzie tam môžu byť")
+        m.remove(mine.id)
+        expect(m.store.former == [mine.id.uuidString], "zrušená záloha sa zapamätá")
 
         // Disk odpojený počas zisťovania pri štarte
         w = World(); m = make(w, .memory()); let early = item(); m.save(early); w.disks = [disk]

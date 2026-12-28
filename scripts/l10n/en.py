@@ -2302,4 +2302,5 @@ EN = {
 "Predvolené pre nové zálohy": "Defaults for new backups",
 "Beh na pozadí": "Running in the background",
 "Spúšťanie po prihlásení sa nepodarilo zmeniť": "Could not change starting after login",
+"Priečinok „%@“ na disku patrí inej zálohe.": "The folder “%@” on the disk belongs to another backup.",
 }

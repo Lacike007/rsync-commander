@@ -4083,6 +4083,7 @@ enum Translations {
         "Predvolené pre nové zálohy": "Defaults for new backups",
         "Beh na pozadí": "Running in the background",
         "Spúšťanie po prihlásení sa nepodarilo zmeniť": "Could not change starting after login",
+        "Priečinok „%@“ na disku patrí inej zálohe.": "The folder “%@” on the disk belongs to another backup.",
     ]
     static let fr: [String: String] = [
         "Čaká na vašu odpoveď": "En attente de votre réponse",
@@ -6656,6 +6657,7 @@ enum Translations {
         "Predvolené pre nové zálohy": "Valeurs par défaut des nouvelles sauvegardes",
         "Beh na pozadí": "Exécution en arrière-plan",
         "Spúšťanie po prihlásení sa nepodarilo zmeniť": "Impossible de modifier le lancement à l’ouverture de session",
+        "Priečinok „%@“ na disku patrí inej zálohe.": "Le dossier « %@ » sur le disque appartient à une autre sauvegarde.",
     ]
     static let es: [String: String] = [
         "Čaká na vašu odpoveď": "Esperando su respuesta",
@@ -9229,6 +9231,7 @@ enum Translations {
         "Predvolené pre nové zálohy": "Valores para las copias nuevas",
         "Beh na pozadí": "Ejecución en segundo plano",
         "Spúšťanie po prihlásení sa nepodarilo zmeniť": "No se ha podido cambiar el inicio al iniciar sesión",
+        "Priečinok „%@“ na disku patrí inej zálohe.": "La carpeta «%@» del disco pertenece a otra copia de seguridad.",
     ]
     static let cs: [String: String] = [
         "Čaká na vašu odpoveď": "Čeká na vaši odpověď",
@@ -11802,6 +11805,7 @@ enum Translations {
         "Predvolené pre nové zálohy": "Výchozí pro nové zálohy",
         "Beh na pozadí": "Běh na pozadí",
         "Spúšťanie po prihlásení sa nepodarilo zmeniť": "Spouštění po přihlášení se nepodařilo změnit",
+        "Priečinok „%@“ na disku patrí inej zálohe.": "Složka „%@“ na disku patří jiné záloze.",
     ]
     static let pl: [String: String] = [
         "Čaká na vašu odpoveď": "Czeka na Twoją odpowiedź",
@@ -14375,6 +14379,7 @@ enum Translations {
         "Predvolené pre nové zálohy": "Domyślne dla nowych kopii",
         "Beh na pozadí": "Działanie w tle",
         "Spúšťanie po prihlásení sa nepodarilo zmeniť": "Nie udało się zmienić uruchamiania po zalogowaniu",
+        "Priečinok „%@“ na disku patrí inej zálohe.": "Folder „%@” na dysku należy do innej kopii zapasowej.",
     ]
 
     static func table(_ language: String) -> [String: String] {

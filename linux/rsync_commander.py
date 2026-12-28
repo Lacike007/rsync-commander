@@ -2795,6 +2795,7 @@ EN = {
     "Sú pripojené dva disky s rovnakým identifikátorom, záloha sa nespustila. Jeden z nich odpojte.": "Two disks with the same identifier are connected, the backup did not start. Disconnect one of them.",
     "Zálohy na disk…": "Back up to a disk…",
     "Zálohy": "Backups",
+    "Priečinok „%s“ na disku patrí inej zálohe.": "The folder “%s” on the disk belongs to another backup.",
 }
 
 
@@ -30111,6 +30112,7 @@ class Backups(QObject):
         # Testy ich vymenia: jadro, voľné miesto, vysunutie, oznámenie.
         self.engine = run_engine_json
         self.usage = shutil.disk_usage
+        self.flush = rsc_backup.flush
 
     def attach(self, window: "MainWindow") -> None:
         """Nové hlavné okno (aj po zmene jazyka)."""
@@ -30138,6 +30140,9 @@ class Backups(QObject):
         return rsc_backup.load(Favorites.settings().value(rsc_backup.KEY, "[]"))
 
     def store(self, items: list) -> None:
+        old = Favorites.settings().value(rsc_backup.KEY)
+        if not rsc_backup.readable(old):   # nečitateľný zápis sa pred prepísaním odloží
+            Favorites.settings().setValue(rsc_backup.KEY + ".unreadable", old)
         Favorites.settings().setValue(rsc_backup.KEY, rsc_backup.dump(items))
         Favorites.settings().sync()
         self.changed.emit()
@@ -30158,7 +30163,17 @@ class Backups(QObject):
         state = self.running.pop(item_id, None)
         if state and state.get("job") is not None and self.window_ is not None:
             self.window_.transfers.cancel(state["job"])
+        Favorites.settings().setValue("formerDiskBackups", json.dumps(([i for i in self.former() if i != item_id.upper()] + [item_id.upper()])[-200:]))
         self.store([i for i in self.items() if i.id != item_id])
+
+    @staticmethod
+    def former() -> list:
+        """Id záloh, ktoré sa tu prestali používať: ich priečinok na disku je náš a nová záloha v ňom môže pokračovať."""
+        try:
+            values = json.loads(Favorites.settings().value("formerDiskBackups", "[]"))
+        except (TypeError, ValueError):
+            return []
+        return [v for v in values if isinstance(v, str)] if isinstance(values, list) else []
 
     @staticmethod
     def ignored() -> set:
@@ -30422,13 +30437,18 @@ class Backups(QObject):
                 if there is not True:
                     then(T("Disk nie je pripojený."))
                     return
-                self.run_async(lambda: rsc_backup.ask(lambda: rsc_backup.has_marker(volume.mount, item.folder, item.id)),
-                               lambda marked: then(None if marked is True else T("Na tomto disku zatiaľ nie je záloha z tejto appky.")))
+
+                def ready() -> str:   # po čakaní vo fronte: aj odkaz namiesto priečinka sa odmietne
+                    if not rsc_backup.has_marker(volume.mount, plan["folder"], item.id):
+                        return T("Na tomto disku zatiaľ nie je záloha z tejto appky.")
+                    return rsc_backup.prepare(volume.mount, plan["folder"], item.id) or ""
+                self.run_async(lambda: rsc_backup.ask(ready),
+                               lambda problem: then(T("Disk nie je pripojený.") if problem is None else problem or None))
             self.check_present(volume, present)
         job.precheck = precheck
         state.update(state="running", job=job, volume=volume, missing=plan["missing"], empty=plan["empty"], stamp=plan["stamp"])
         # Nedokončená, kým sa nepotvrdí opak (aj keď appku medzitým niekto vypne).
-        self.update(item_id, lastRun=time.time(), unfinished=True)
+        self.update(item_id, folder=plan["folder"], lastRun=time.time(), unfinished=True)
         self.window_.transfers.add(job, "queue" if Prefs.when_busy() == "queue" else "now")
 
     def failed(self, item_id: str, text: str) -> None:
@@ -30465,7 +30485,17 @@ class Backups(QObject):
             self.release(item_id)
             return
         state["state"] = "finishing"   # kým sa beh končí a upratuje, ďalší tej istej zálohy nezačne
-        self.check_present(state["volume"], lambda there: self.finished(item_id, state, result, there))
+        volume = state["volume"]
+
+        def flushed(problem) -> None:
+            if problem:
+                result.update(ok=False, state="failed", error=problem, text=problem)
+            self.check_present(volume, lambda there: self.finished(item_id, state, result, there))
+        # Hotová je záloha, až keď sú dáta naozaj na disku: inak by ju používateľ mohol po oznámení vytiahnuť priskoro.
+        if result.get("ok") and not state.get("gone"):
+            self.run_async(lambda: self.flush(volume.mount), flushed)
+        else:
+            flushed(None)
 
     def finished(self, item_id: str, state: dict, result: dict, there: bool | None) -> None:
         item = self.item(item_id)
@@ -30622,13 +30652,16 @@ class BackupQuestion(QDialog):
         self.setModal(False)
         icon = QLabel()
         icon.setPixmap(disk_icon().pixmap(40, 40))
+        # Názov disku je cudzí text: nikdy sa nesmie vykresliť ako formátovaný (obrázok by siahol na sieť).
         head = QLabel(heading)
+        head.setTextFormat(Qt.TextFormat.PlainText)
         head.setWordWrap(True)
         font = head.font()
         font.setBold(True)
         font.setPointSizeF(font.pointSizeF() * 1.2)
         head.setFont(font)
         body = QLabel(text)
+        body.setTextFormat(Qt.TextFormat.PlainText)
         body.setWordWrap(True)
         column = QVBoxLayout()
         column.addWidget(head)
@@ -30678,6 +30711,7 @@ class MiddleElidedLabel(QLabel):
     def __init__(self) -> None:
         super().__init__()
         self.full = ""
+        self.setTextFormat(Qt.TextFormat.PlainText)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
 
     def set_full(self, text: str) -> None:
@@ -30740,6 +30774,7 @@ class BackupsDialog(QDialog):
 
         def note(text: str = "") -> QLabel:
             label = QLabel(text)
+            label.setTextFormat(Qt.TextFormat.PlainText)   # názvy diskov a chyby sú cudzí text
             label.setWordWrap(True)
             label.setStyleSheet("color: palette(placeholder-text)")
             return label
@@ -30871,6 +30906,7 @@ class BackupsDialog(QDialog):
     def ask_unsaved(self) -> str:
         """"save", "discard" alebo "cancel"."""
         box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Uložiť zmeny zálohy „%s“?") % self.draft.name, parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
         save = box.addButton(T("Uložiť"), QMessageBox.ButtonRole.AcceptRole)
         discard = box.addButton(T("Zahodiť"), QMessageBox.ButtonRole.DestructiveRole)
         cancel = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
@@ -30881,6 +30917,7 @@ class BackupsDialog(QDialog):
 
     def confirm(self, title: str, text: str, yes: str) -> bool:
         box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", title, parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
         box.setInformativeText(text)
         go = box.addButton(yes, QMessageBox.ButtonRole.DestructiveRole)
         back = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
@@ -31138,11 +31175,22 @@ class BackupsDialog(QDialog):
         self._show_state()
 
     def _versions_there(self, draft) -> bool | None:
-        """Sú v priečinku nového disku už staršie verzie? None = nevie sa (disk neodpovedá či nie je pripojený)."""
+        """Nová záloha: vyberie priečinok, ktorý nepatrí inej zálohe, a zistí, či v ňom už sú staršie verzie.
+        None = nevie sa (disk neodpovedá či nie je pripojený)."""
         volume = self.manager.volume_of(draft.volume)
         if volume is None:
             return None
-        return rsc_backup.ask(lambda: rsc_backup.has_versions(volume.mount, draft.folder), 3.0)
+        used = {i.id for i in self.manager.items()}
+        former = [i for i in self.manager.former() if i not in used]
+
+        def look():
+            place = rsc_backup.place(volume.mount, draft.folder, draft.id, former)
+            return place, rsc_backup.has_versions(volume.mount, place[0])
+        found = rsc_backup.ask(look, 3.0)
+        if found is None:
+            return None
+        draft.folder, draft.id = found[0]
+        return found[1]
 
     def save(self) -> bool:
         draft, stored = self.draft, self.original
@@ -31157,7 +31205,8 @@ class BackupsDialog(QDialog):
                                 T("Po ďalšej zálohe appka z disku „%s“ natrvalo zmaže verzie nad %s pri každom súbore.") % (draft.name, keep),
                                 T("Uložiť")):
                 return False
-        if stored is None and keep is not None and keep >= 1 and self._versions_there(draft) is not False:
+        there = self._versions_there(draft) if stored is None else False
+        if keep is not None and keep >= 1 and there is not False:
             if not self.confirm(T("Ponechať menej starších verzií?"),
                                 T("Po ďalšej zálohe appka z disku „%s“ natrvalo zmaže verzie nad %s pri každom súbore.") % (draft.name, keep),
                                 T("Uložiť")):

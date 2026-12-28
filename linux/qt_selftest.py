@@ -11423,6 +11423,26 @@ wait(lambda: bool(_bm.questions), 20)
 check(len(_bm.questions) == 1 and any(rc.T("Na tomto disku zatiaľ nie je záloha z tejto appky.") in l.text()
       for l in next(iter(_bm.questions.values())).findChildren(rc.QLabel)), "režim „opýtať sa“: otázka povie, že na disku záloha nie je")
 _bplug()
+_html = rc.BackupQuestion(window, "t", "<img src=//h/a>", "<b>x</b>", "nie", "áno")
+check(all(l.textFormat() == rc.Qt.TextFormat.PlainText for l in _html.findChildren(rc.QLabel) if l.text())
+      and _win.title.textFormat() == _win.status_line.textFormat() == _win.problem.textFormat() == rc.Qt.TextFormat.PlainText,
+      "názov disku sa nikdy nevykreslí ako formátovaný text")
+_html.deleteLater()
+# Priečinok na disku patrí zálohe iného počítača: beh si vezme vlastný a zapamätá si ho
+_mark.write_text("99999999-AAAA-BBBB-CCCC-222222222222\n")
+_bplug(_bvol)
+_bm.run(_saved.id)
+wait(_bidle, 60)
+check(_bm.items()[0].folder == _saved.folder + " (2)" and _mark.read_text().startswith("99999999") and not _bm.items()[0].unfinished,
+      f"záloha iného počítača sa neprepíše ({_bm.items()[0].folder}, {_bm.items()[0].lastResult})")
+_real_flush, _bm.flush = _bm.flush, lambda mount: "zápis zlyhal"
+_bm.run(_saved.id)
+wait(_bidle, 60)
+check(_bm.items()[0].unfinished and "zápis zlyhal" in _bm.items()[0].lastResult, f"nezapísané dáta: záloha nie je hotová ({_bm.items()[0].lastResult})")
+_bm.flush = _real_flush
+_bm.update(_saved.id, folder=_saved.folder, unfinished=False)
+_mark.unlink()
+_bplug()
 _plan = rc.rsc_backup.plan(_bm.items()[0], [_bvol], auto=True)
 check(_plan == {"unmarked": True} and not _mark.exists(), "automatický plán na disk bez značky nič nezapíše")
 _win.ask_unsaved = lambda: "discard"

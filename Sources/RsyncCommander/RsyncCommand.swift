@@ -283,6 +283,10 @@ enum RsyncCommand {
             if options.ownTempDir == true, !Self.isRemote(options.destination) {
                 // FAT ukladá čas s presnosťou na 2 s: bez tolerancie by sa nezmenené súbory kopírovali pri každej zálohe.
                 args += ["--temp-dir=" + DiskBackup.tempFolder, "--modify-window=1"]
+                #if os(Windows)
+                // Zväzok sa tu bez správcu naraz vyprázdniť nedá, preto rsync čaká na zápis každého súboru.
+                args.append("--fsync")
+                #endif
             }
             if let link = options.linkDest, JobOptions.isSafeLinkDest(link) {
                 args.append("--link-dest=\(link)")

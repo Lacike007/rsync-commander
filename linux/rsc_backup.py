@@ -7,6 +7,7 @@ nikdy podľa mena ani cesty. Texty pre používateľa idú cez T(); volajúci si
 """
 from __future__ import annotations
 
+import ctypes
 import datetime
 import json
 import math
@@ -131,16 +132,27 @@ def load(raw) -> list:
         return []
     result, seen = [], set()
     for index, data in enumerate(items):
-        if not isinstance(data, dict):
+        if data is None:
             continue
         item = Backup.from_json(data)
         if item is None or item.id in seen:
-            text = {k: data[k] for k in ("volume", "name", "id") if isinstance(data.get(k), str)}
+            fields = data if isinstance(data, dict) else {}
+            text = {k: fields[k] for k in ("volume", "name", "id") if isinstance(fields.get(k), str)}
             ident = text.get("id") if text.get("id") and text["id"] not in seen else "raw-%d" % index
             item = Backup(text.get("volume", ""), text.get("name") or "?", "", id=ident, trigger="manual", raw=data)
         seen.add(item.id)
         result.append(item)
     return result
+
+
+def readable(raw) -> bool:
+    """False = uložené je niečo, čo nie je zoznam záloh; pred prepísaním sa to má odložiť."""
+    if raw is None or raw == "":
+        return True
+    try:
+        return isinstance(raw, str) and isinstance(json.loads(raw), list)
+    except (ValueError, RecursionError):
+        return False
 
 
 def dump(items: list) -> str:
@@ -271,9 +283,42 @@ def has_versions(mount: str, folder: str) -> bool:
     """Sú na disku v priečinku zálohy už nejaké staršie verzie? Disk, ktorý sa prečítať nedá, vyhodí OSError."""
     try:
         with os.scandir(target(mount, folder) + "/" + VERSIONS_FOLDER) as entries:
-            return next(entries, None) is not None
+            return any(not e.name.startswith(".") for e in entries)
     except (FileNotFoundError, NotADirectoryError):
+        os.lstat(mount)   # chýba celý disk = nevie sa
         return False
+
+
+def place(mount: str, folder: str, item_id: str, former: list | None = None) -> tuple:
+    """(priečinok, id), kam smie záloha zapisovať. Priečinok so značkou inej zálohy (napr. iný počítač s rovnakým menom)
+    sa vynechá a skúsi sa „meno (2)“. `former` = zálohy, ktoré sa tu prestali používať: v takej sa pokračuje s jej id."""
+    for number in range(1, 100):
+        candidate = folder if number == 1 else "%s (%d)" % (folder, number)
+        text = _marker_text(target(mount, candidate) + "/" + MARKER_FILE)
+        if not text or text == item_id.upper():
+            return candidate, item_id
+        if text in (former or []):
+            return candidate, text
+    return folder + " " + item_id[:8], item_id
+
+
+def flush(mount: str) -> str | None:
+    """Počká, kým sú dáta naozaj na disku (rsync skončí skôr, než ich systém zapíše). None = v poriadku, inak dôvod.
+    Windows: na zápis každého súboru čaká už rsync (--fsync)."""
+    if ON_WINDOWS or not sys.platform.startswith("linux"):
+        return None
+    handle = None
+    try:
+        handle = os.open(mount, os.O_RDONLY | os.O_DIRECTORY)
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.syncfs(handle) != 0:
+            return os.strerror(ctypes.get_errno())
+    except (OSError, AttributeError) as error:
+        return getattr(error, "strerror", None) or str(error)
+    finally:
+        if handle is not None:
+            os.close(handle)
+    return None
 
 
 def prepare(mount: str, folder: str, item_id: str) -> str | None:
@@ -297,7 +342,10 @@ def prepare(mount: str, folder: str, item_id: str) -> str | None:
         info = _lstat(marker)
         if info is not None and (_is_link(info) or not stat.S_ISREG(info.st_mode)):
             return T("„%s“ nie je obyčajný súbor, záloha sa nespustila.") % marker
-        if _marker_text(marker) != item_id.upper():
+        written = _marker_text(marker)
+        if written != item_id.upper():
+            if written:   # cudzia záloha sa nikdy neprepíše; miesto vyberá place()
+                return T("Priečinok „%s“ na disku patrí inej zálohe.") % folder
             flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
             with os.fdopen(os.open(marker, flags, 0o644), "wb") as handle:
                 handle.write((item_id.upper() + "\n").encode("utf-8"))
@@ -715,7 +763,8 @@ def plan(item: Backup, volumes: list, when: datetime.datetime | None = None, aut
         return {"error": problem}
     if auto and not has_marker(volume.mount, item.folder, item.id):
         return {"unmarked": True}
-    problem = prepare(volume.mount, item.folder, item.id)
+    folder = place(volume.mount, item.folder, item.id)[0]
+    problem = prepare(volume.mount, folder, item.id)
     if problem:
         return {"error": problem}
     present, missing, empty = [], [], []
@@ -733,11 +782,11 @@ def plan(item: Backup, volumes: list, when: datetime.datetime | None = None, aut
     if not present:
         return {"error": T("Zdrojové priečinky sú prázdne, nič sa nezálohovalo.") if empty
                 else T("Žiadny zo zálohovaných priečinkov sa nenašiel.")}
-    chosen = options(Backup(item.volume, item.name, item.folder, sources=present, keep=item.keep), volume.mount, when)
+    chosen = options(Backup(item.volume, item.name, folder, sources=present, keep=item.keep), volume.mount, when)
     if chosen is None:
         return {"error": T("Neplatný priečinok zálohy.")}
     stamp_ = chosen["backup_dir"].rsplit("/", 1)[-1] if chosen["backup_dir"] else None
-    return {"volume": volume, "sources": present, "missing": missing, "empty": empty,
+    return {"volume": volume, "folder": folder, "sources": present, "missing": missing, "empty": empty,
             "destination": chosen["destination"], "flags": chosen["flags"], "stamp": stamp_}
 
 
