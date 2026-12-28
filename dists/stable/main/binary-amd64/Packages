@@ -1,22 +1,22 @@
 Package: rsync-commander-cli
 Architecture: amd64
-Version: 3.5.0
+Version: 3.5.1
 Priority: optional
 Section: utils
 Maintainer: Lacike007 <noreply@users.noreply.github.com>
-Installed-Size: 74616
+Installed-Size: 74652
 Depends: python3 (>= 3.9), rsync, openssh-client, libc6 (>= 2.38), libcurl4t64 | libcurl4, libstdc++6
 Recommends: libsecret-tools
 Suggests: udisks2, exfatprogs, dosfstools, ntfs-3g, btrfs-progs, xfsprogs
 Conflicts: rs-commander
 Breaks: rsync-commander (<< 3.0.2~)
 Replaces: rsync-commander (<< 3.0.2~), rs-commander
-Filename: pool/main/r/rsync-commander/rsync-commander-cli_3.5.0_amd64.deb
-Size: 19844942
-MD5sum: 54317f1c9636a025170a5fd82cc961f7
-SHA1: 77b9ca99bf5643f6990207ca02ae5d764c718bb0
-SHA256: 0c9e6c760f5275e37e960f393fba8b1cbea0adf19cf933d986bca3c54d5c162f
-SHA512: ef9284549335afc278c1cee0407be115fe80dbd6e0413dd9dc071b090800bc5414993ea9ba6b3ecff23f4691b69ba127125672b18831269a7486320806cf496a
+Filename: pool/main/r/rsync-commander/rsync-commander-cli_3.5.1_amd64.deb
+Size: 19889250
+MD5sum: 53a855fe22941aa4b7320253e14513e8
+SHA1: f982af3c83c6f88668ef7b59676c70fc930a4574
+SHA256: 785eb07d02692ce098433b95d27d65667ecdfdbe8a80804b1b050ee653d0155d
+SHA512: f2b3a65275fad1ecc5e0f74938fb987c9625e1375705871a468f69db952d8ab5851d94a09a70e6330f6cb931561b044f107f1593446b05c25fa7972c7ddf48ee
 Homepage: https://github.com/Lacike007/rsync-commander
 Description: Rsync Commander in the terminal (rscc)
  The rscc command copies, moves, mirrors and verifies files with rsync,
@@ -27,22 +27,22 @@ Description: Rsync Commander in the terminal (rscc)
 
 Package: rsync-commander
 Architecture: all
-Version: 3.5.0
+Version: 3.5.1
 Priority: optional
 Section: utils
 Maintainer: Lacike007 <noreply@users.noreply.github.com>
-Installed-Size: 2188
-Depends: rsync-commander-cli (= 3.5.0), python3, python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtwidgets, python3-cryptography
+Installed-Size: 2196
+Depends: rsync-commander-cli (= 3.5.1), python3, python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtwidgets, python3-cryptography
 Recommends: libarchive-tools, libsecret-tools, 7zip | p7zip-full, gvfs-backends, gvfs-fuse, libheif-examples, poppler-utils, udisks2, exfatprogs, dosfstools, ntfs-3g
 Suggests: tesseract-ocr, tesseract-ocr-slk, ffmpeg, btrfs-progs, xfsprogs
 Conflicts: rs-commander
 Replaces: rs-commander
-Filename: pool/main/r/rsync-commander/rsync-commander_3.5.0_all.deb
-Size: 624980
-MD5sum: 0d2c185d69cf61bb46e0bfe235217728
-SHA1: 0ca2d671b8710b9b91562919c72a0ffde55c06ca
-SHA256: 9d81f1d0422bcd1f456b16029cfd3ba427699364eeb3b9d1e8719d75d9ab2e34
-SHA512: bc02f2766990f87579b4ad703d13a2cc56f44c273bea1484904a51f316d0d3a964d45862af1f5ced1c84b12108a91c0658d1cfef53f8d509ecdf8988fd03b6e9
+Filename: pool/main/r/rsync-commander/rsync-commander_3.5.1_all.deb
+Size: 626280
+MD5sum: 5d8e3eb814b9bcf93e27b9d6fb991e57
+SHA1: 819b543e2bfe18c9de405fa13fd33cc780fe9f25
+SHA256: 0280135a4a183aa45b62e35b9d7b410c565882ad230b8bd64962cc165fc02ed8
+SHA512: 8e8924eb50af26a535a5bf0485770c3690d54ba1a781496765123d1a85280b5693a0c9c75c288f564921355014ffb3dca7b81b52f7ab4c510d131b51fd5539d8
 Homepage: https://github.com/Lacike007/rsync-commander
 Description: Two-pane file manager over rsync
  Rsync Commander copies, moves, mirrors and verifies files with rsync, locally
