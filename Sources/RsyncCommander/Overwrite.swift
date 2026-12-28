@@ -20,8 +20,11 @@ enum OverwriteCheck {
         /// Nové priečinky, odkazy a podobne – čokoľvek ďalšie, čo by prenos v cieli vytvoril.
         var otherChanges = 0
 
+        /// Kontrola nevidela všetko (napr. nečitateľný priečinok) – konfliktov môže byť viac.
+        var incomplete = false
+
         /// V cieli už je všetko a zhoduje sa – prenos by nič neurobil.
-        var nothingToDo: Bool { conflicts.isEmpty && newFiles == 0 && otherChanges == 0 }
+        var nothingToDo: Bool { conflicts.isEmpty && newFiles == 0 && otherChanges == 0 && !incomplete }
     }
 
     enum Decision {
@@ -34,35 +37,55 @@ enum OverwriteCheck {
     /// Má zmysel len pri bežnom kopírovaní a presune; zrkadlenie má vlastné varovanie.
     static func applies(to options: JobOptions) -> Bool {
         Preferences.askBeforeOverwrite && (options.mode == .copy || options.mode == .move)
-            && !options.dryRun && options.filesFromPath == nil
+            && !options.dryRun && options.filesFromPath == nil && options.viaSSH != true   // tar prepíše, ponuka to povie
             && options.ignoreExisting != true && options.updateOnly != true && options.skipListPath == nil
     }
 
-    static func arguments(_ options: JobOptions, tool: RsyncTool) -> [String] {
-        var args = [options.archive ? "-a" : "-rlt", "--dry-run", "--itemize-changes"]
+    /// `pair`: rsync beží na serveri A (server → server).
+    static func arguments(_ options: JobOptions, tool: RsyncTool, pair: RemotePair.Plan? = nil) -> [String] {
+        // %n bez „ -> cieľ odkazu“, ktorý by sa nedal odlíšiť od názvu.
+        var args = [options.archive ? "-a" : "-rlt", "--dry-run", "--out-format=%i %n"]
         if options.checksumCompare { args.append("--checksum") }
         if tool.isModern { args.append("-8") }
         for pattern in options.excludePatterns { args.append("--exclude=\(pattern)") }
-        if let host = (options.sources + [options.destination]).compactMap({ RemoteLocation($0)?.host }).first {
+        if pair == nil, let host = (options.sources + [options.destination]).compactMap({ RemoteLocation($0)?.host }).first {
             args += SSH.shellArguments(for: host) + RsyncCommand.protectionArguments(tool: tool)
         }
         args += RsyncCommand.splitArguments(options.extraArgs)
         if options.safeLinks == true { args.append("--safe-links") }
+        if let pair {
+            args += ["-e", pair.remoteShell] + RsyncCommand.protectionArguments(tool: tool)
+            return args + ["--"] + pair.sourceArguments(options) + [pair.destinationArgument(options)]
+        }
         return args + ["--"] + RsyncCommand.sourceArguments(options) + [RsyncCommand.destinationArgument(options.destination)]
     }
 
-    static func parse(_ output: String) -> Result {
+    /// `kept`: výpis toho istého behu s --ignore-existing. Čo sa v `output` tvári ako nové, ale tam chýba, v cieli
+    /// už je (súbor, ktorý nahradí odkaz či priečinok, a opačne) a prenosom sa stratí.
+    static func parse(_ output: String, kept: String? = nil) -> Result {
         var result = Result()
+        let others = kept.map { Set($0.split(separator: "\n").map(String.init)) }
+        var replacedFolders: [String] = []
         for raw in output.split(separator: "\n") {
             let line = String(raw)
             let ns = line as NSString
             guard let m = lineRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
             let action = ns.substring(with: m.range(at: 1))
-            guard action == "<" || action == ">", ns.substring(with: m.range(at: 2)) == "f" else {
+            let kind = ns.substring(with: m.range(at: 2))
+            let flags = ns.substring(with: m.range(at: 3))
+            var path = ns.substring(with: m.range(at: 4))
+            // Obsah priečinka, ktorý nahradí súbor, je naozaj nový.
+            if let others, action != ".", flags.allSatisfy({ $0 == "+" }), !others.contains(line),
+               !replacedFolders.contains(where: { path.hasPrefix($0) }) {
+                if kind == "d" { replacedFolders.append(path.hasSuffix("/") ? path : path + "/") }
+                while path.hasSuffix("/") { path.removeLast() }
+                result.conflicts.append(Conflict(path: path, reason: L("nahradí položku iného druhu")))
+                continue
+            }
+            guard action == "<" || action == ">", kind == "f" else {
                 if action != "." { result.otherChanges += 1 }
                 continue
             }
-            let flags = ns.substring(with: m.range(at: 3))
             if flags.hasPrefix("+") {
                 result.newFiles += 1
                 continue
@@ -71,19 +94,53 @@ enum OverwriteCheck {
             if flags.contains("s") { reasons.append(L("iná veľkosť")) }
             if flags.contains("t") || flags.contains("T") { reasons.append(L("iný čas zmeny")) }
             if flags.hasPrefix("c") { reasons.append(L("iný obsah")) }
-            result.conflicts.append(Conflict(path: ns.substring(with: m.range(at: 4)),
-                                             reason: reasons.isEmpty ? L("líši sa") : reasons.joined(separator: ", ")))
+            result.conflicts.append(Conflict(path: path, reason: reasons.isEmpty ? L("líši sa") : reasons.joined(separator: ", ")))
         }
         return result
     }
 
-    /// `completion(výsledok)` na hlavnom vlákne; nil, ak sa kontrola nepodarila (prenos to potom ohlási sám).
+    /// Kontrola mimo hlavného vlákna. nil = nedá sa zistiť nič; `incomplete` = rsync skončil 23 (niečo nevidel).
+    private static func check(_ options: JobOptions, tool: RsyncTool) -> Result? {
+        let execute: ([String]) -> (Int32, String)
+        if options.viaMac != true, case .pair(let sources, let destination) = RemotePair.layout(options) {
+            // Server → server: rsync skúšobne beží na serveri A tým istým spojením ako prenos.
+            let prepared = RemotePair.prepare(a: sources[0], b: destination)
+            guard prepared.check.result == .ok, let plan = prepared.plan,
+                  RsyncCommand.unsafeRemotePath(in: [destination.full], tool: plan.tool) == nil else { return nil }
+            execute = { extra in
+                let args = extra + arguments(options, tool: plan.tool, pair: plan)
+                let output = RemotePair.runOnServer(plan.sourceHost, script: plan.script(arguments: args, options: options, control: false),
+                                                    timeout: 1800)
+                return (output.status, RsyncCommand.decodeOutput(Data(output.out.utf8)))
+            }
+        } else {
+            let host = (options.sources + [options.destination]).compactMap { RemoteLocation($0)?.host }.first
+            execute = { extra in
+                let (status, output, _) = FolderCompare.rsync(extra + arguments(options, tool: tool), host: host, tool: tool,
+                                                              run: FolderCompare.Run())
+                return (status, output)
+            }
+        }
+        let (status, output) = execute([])
+        guard status == 0 || status == 23 || status == 24 else { return nil }
+        var result = parse(output)
+        if result.newFiles > 0 || result.otherChanges > 0 {
+            let (second, kept) = execute(["--ignore-existing"])
+            // 23 tu býva aj preto, že pod súborom v cieli sa nedá nič vypísať.
+            if second == 0 || second == 23 || second == 24 {
+                result = parse(output, kept: kept)
+            } else {
+                result.incomplete = true
+            }
+        }
+        if status == 23 { result.incomplete = true }
+        return result
+    }
+
+    /// `completion(výsledok)` na hlavnom vlákne; nil, ak sa kontrola nepodarila – vtedy sa treba opýtať.
     static func run(_ options: JobOptions, tool: RsyncTool = .current, completion: @escaping (Result?) -> Void) {
-        let host = (options.sources + [options.destination]).compactMap { RemoteLocation($0)?.host }.first
-        let args = arguments(options, tool: tool)
         DispatchQueue.global(qos: .userInitiated).async {
-            let (status, output, _) = FolderCompare.rsync(args, host: host, tool: tool, run: FolderCompare.Run())
-            let result = status == 0 || status == 24 ? parse(output) : nil
+            let result = check(options, tool: tool)
             DispatchQueue.main.async { completion(result) }
         }
     }

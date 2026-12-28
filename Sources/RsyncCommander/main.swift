@@ -6840,21 +6840,31 @@ if modeFlag("--guard-selftest") != nil {
         mkfifo(top + "/fifo", 0o600)
         #endif
         let log = ArchiveLog()
-        var shrunk = false
+        var grown = false
         let writer = TarWriter(excludes: [], write: { data in
-            // Hlavička súboru „s“: skrátiť ho skôr, než sa začne čítať (veľkosť v hlavičke už platí).
-            if data.count == 512, !shrunk, String(decoding: data.prefix(5), as: UTF8.self) == "top/s" {
-                shrunk = true
-                try? Data("kratky".utf8).write(to: URL(fileURLWithPath: top + "/s"))
+            // Hlavička súboru „s“: predĺžiť ho skôr, než sa začne čítať (veľkosť v hlavičke už platí).
+            if data.count == 512, !grown, String(decoding: data.prefix(5), as: UTF8.self) == "top/s" {
+                grown = true
+                if let h = FileHandle(forWritingAtPath: top + "/s") { h.seekToEndOfFile(); h.write(Data("viac".utf8)); try? h.close() }
             }
         }, log: log)
         try? writer.archive(TarWriter.roots([top], contentsOnly: false))
-        check(shrunk && log.entries.contains { $0.path == top + "/s" && !$0.stable }, "súbor skrátený počas čítania je nestabilný")
+        check(grown && log.entries.contains { $0.path == top + "/s" && !$0.stable }, "súbor meniaci sa počas čítania je nestabilný")
+        // Súbor, ktorý sa počas čítania skráti: chyba s jeho menom, nie doplnenie nulami.
+        let short = root + "/skratit/s"
+        put(short, String(repeating: "s", count: 3 << 20))
+        var message = ""
+        do {
+            try TarWriter(excludes: [], write: { data in
+                if data.count == 512, let h = FileHandle(forWritingAtPath: short) { try? h.truncate(atOffset: 10); try? h.close() }
+            }).archive([(short, "s")])
+        } catch { message = error.localizedDescription }
+        check(message.contains(short), "súbor skrátený počas čítania zastaví prenos a menuje sa (\(message))")
         // Po archivovaní: b narástol, vznikol nový súbor.
         if let h = FileHandle(forWritingAtPath: top + "/b") { h.seekToEndOfFile(); h.write(Data("viac".utf8)); try? h.close() }
         put(top + "/novy.txt")
-        let message = SSHCopy.removeLocal([top], contentsOnly: false, log: log, dropJunk: false)
-        check(message != nil, "presun s kýmsi zmeneným skončí chybou")
+        let removal = SSHCopy.removeLocal([top], contentsOnly: false, log: log, dropJunk: false)
+        check(removal != nil, "presun s kýmsi zmeneným skončí chybou")
         check(!fm.fileExists(atPath: top + "/a"), "nezmenený súbor sa zmazal")
         check(!fm.fileExists(atPath: top + "/n") && !fm.fileExists(atPath: top + "/sub"), "prázdne priečinky po zmazaní zmizli")
         check(fm.fileExists(atPath: top + "/b"), "zmenený súbor ostal")
@@ -7333,6 +7343,8 @@ if let flag = modeFlag("--overwrite-check"), flag + 2 < CommandLine.arguments.co
     options.sources = Array(rest[1...]) + listed
     OverwriteCheck.run(options) { result in
         guard let result else { print("chyba"); exit(1) }
+        // Prvý riadok navyše len pri neúplnej kontrole; „chyba“ (kód 1) = nedá sa zistiť nič.
+        if result.incomplete { print("incomplete") }
         print("new=\(result.newFiles) conflicts=\(result.conflicts.count) other=\(result.otherChanges)")
         OverwriteCheck.details(result, options: options) { target, source in
             for (index, conflict) in result.conflicts.enumerated() {

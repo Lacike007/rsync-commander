@@ -217,6 +217,7 @@ check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest
 [[ $MAC == 1 ]] && check "pomocné nástroje: vlastné cesty k programom (--toolpaths-selftest)" "$BIN" --toolpaths-selftest
 check "podpísaný manifest vydania s najnižšími verziami nástrojov (scripts/testing/update_manifest_test.sh)" sh "$ROOT/scripts/testing/update_manifest_test.sh"
 check "týždenná kontrola pribalených súčastí (check_bundled.py --selftest)" python3 -I "$ROOT/scripts/security/check_bundled.py" --selftest
+check "proti strate dát s falošným ssh: kontrola prepísania, tar+ssh, zrkadlenie zo servera (scripts/testing/ssh_copy_test.py)" python3 -I "$ROOT/scripts/testing/ssh_copy_test.py" "$BIN"
 check "výpis servera bez rsyncu (--shell-list-selftest)" "$BIN" --shell-list-selftest
 if (( MAC )); then
     python3 "$ROOT/scripts/testing/fake_ai_server.py" "$WORK/ai-port" &
@@ -607,6 +608,10 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
     pairjob copy "pB:$PT/b/dir" "pA:$PT/a/src/dir with space" "pA:$PT/a/src/-dash.txt" > "$WORK/pair-out.txt" 2>&1
     [[ -f "$PT/b/dir/dir with space/f.txt" && -f "$PT/b/dir/-dash.txt" ]] && pass "priamo A → B: dva zdroje, priečinok aj súbor s pomlčkou" \
         || { fail "priamo A → B: dva zdroje"; sed 's/^/        /' "$WORK/pair-out.txt" }
+    mkdir -p "$PT/b/chk/dir with space"; print iné > "$PT/b/chk/a b.txt"
+    (cd "$PT/cwd" && "$BIN" --overwrite-check "pB:$PT/b/chk" "pA:$PT/a/src" --contents) > "$WORK/pair-out.txt" 2>&1
+    grep -q "^new=[0-9]* conflicts=1 " "$WORK/pair-out.txt" && pass "priamo A → B: kontrola pred prepísaním beží na A" \
+        || { fail "priamo A → B: kontrola pred prepísaním beží na A"; sed 's/^/        /' "$WORK/pair-out.txt" }
     pairjob copy "pB:$PT/b/x" "pA:-x" > /dev/null 2>&1 && fail "priamo A → B: cesta s pomlčkou na začiatku sa odmietne" || pass "priamo A → B: cesta s pomlčkou na začiatku sa odmietne"
     pairjob copy "pA:$PT/b/x" "pA:$PT/a/src" > /dev/null 2>&1 && fail "priamo A → B: ten istý server sa odmietne" || pass "priamo A → B: ten istý server sa odmietne"
     pairjob copy "pB:$PT/b/dry" "pA:$PT/a/src" --contents --dry-run > /dev/null 2>&1
