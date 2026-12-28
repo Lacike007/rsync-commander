@@ -608,6 +608,12 @@ if let flag = modeFlag("--tidy-versions") {
     exit(result.failed == 0 ? 0 : 1)
 }
 #if os(macOS)
+// Čisté časti zrkadlenia na FAT/exFAT (bez diskov a rsyncu): --fatmirror-selftest
+if modeFlag("--fatmirror-selftest") != nil {
+    let failures = FATMirror.selfTest()
+    print(failures.isEmpty ? "ok" : failures.map { "FAIL  " + $0 }.joined(separator: "\n"))
+    exit(failures.isEmpty ? 0 : 1)
+}
 // Mazanie zvyškov po presune: --leftover-selftest <priečinok na disku FAT/exFAT> <prázdny priečinok inde>
 if let flag = modeFlag("--leftover-selftest"), flag + 2 < CommandLine.arguments.count {
     let failures = RsyncJob.leftoverSelfTest(disk: CommandLine.arguments[flag + 1], other: CommandLine.arguments[flag + 2])

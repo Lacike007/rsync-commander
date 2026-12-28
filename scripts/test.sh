@@ -181,6 +181,7 @@ if [[ $MAC == 1 ]]; then
     done
     for part in ExFAT MS-DOS; do
         check "presun súborov s diakritikou z disku $part" python3 -I scripts/testing/exfat_move_test.py $part "$BIN"
+        check "zrkadlenie na disk $part s diakritikou a presun z neho" python3 -I scripts/testing/fat_mirror_test.py $part "$BIN"
     done
 fi
 check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
@@ -212,6 +213,7 @@ check "funkcie a doplnky: skupiny, stav, príkazy, skrývanie ponúk (linux/feat
 [[ $MAC == 1 ]] && check "okno Pomocné nástroje: karty, riadky, veľkosť, obnova (--toolswindow-selftest)" "$BIN" --toolswindow-selftest
 check "panel po zmiznutí disku, východzie priečinky (--panehome-selftest)" "$BIN" --panehome-selftest
 check "poistky proti strate dát: cieľ je zdroj, prázdny zdroj, presun cez ssh, zoznam z porovnania (--guard-selftest)" "$BIN" --guard-selftest
+[[ $MAC == 1 ]] && check "zrkadlenie na FAT a exFAT: mená, filtre, výpis rsyncu (--fatmirror-selftest)" "$BIN" --fatmirror-selftest
 check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest
 [[ $MAC == 1 ]] && check "pomocné nástroje: verzie, minimá, správca balíkov (--toolupdates-selftest)" "$BIN" --toolupdates-selftest
 [[ $MAC == 1 ]] && check "pomocné nástroje: vlastné cesty k programom (--toolpaths-selftest)" "$BIN" --toolpaths-selftest

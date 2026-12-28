@@ -126,9 +126,17 @@ final class RsyncJob {
     /// Odhad zostávajúceho času z bajtov a percent (čas z riadku rsyncu nie je spoľahlivý, pozri TransferEstimate).
     private var estimate = TransferEstimate()
     private var phaseStarted = Date()
-    /// Presun: súbory, o ktorých rsync tvrdí, že v zdroji už nie sú (pozri `removeLeftovers`), a začiatok mazacieho prechodu.
+    /// Presun: súbory, o ktorých rsync tvrdí, že v zdroji už nie sú (pozri `removeLeftovers`).
     private var alreadyRemoved: [String] = []
-    private var removalStarted = Date()
+    #if os(macOS)
+    /// Zrkadlenie na FAT/exFAT (FATMirror): rsync beží bez --delete a položky navyše maže appka. Rozhodne sa raz pri štarte.
+    private var fatMirror = false
+    private var fatStep: FATMirror.Step?
+    /// Tento beh fázy už má krok pred (resp. po) rsyncu za sebou.
+    private var fatReady = false
+    private var fatDone = false
+    private var fatDeleted = 0
+    #endif
 
     /// Riadky, ktoré rsync píše okrem názvov súborov (súhrn --stats, hlásenia, chyby) – nie sú „práve prenášaný súbor“.
     private static let noiseRegex = try! NSRegularExpression(
@@ -270,12 +278,28 @@ final class RsyncJob {
             let dest = RsyncCommand.normalizedDestination(options.destination)
             try? FileManager.default.createDirectory(atPath: dest, withIntermediateDirectories: true)
         }
+        #if os(macOS)
+        if let obstacle = FATMirror.obstacle(options) {
+            if !obstacle.isEmpty { log(L("Disk FAT/exFAT: s touto voľbou (\(obstacle)) sa zrkadlí pôvodným spôsobom rsyncu.\n")) }
+        } else {
+            fatMirror = true
+        }
+        #endif
         runCurrentPhase()
     }
 
     func cancel() {
         guard state.isActive else { return }
         cancelled = true
+        #if os(macOS)
+        if let step = fatStep {
+            step.cancel()
+            fatStep = nil
+            log(L("\nZrušené – v cieli sa už nič ďalšie nezmazalo.\n"))
+            finish(.cancelled)
+            return
+        }
+        #endif
         if options.viaMac == true {
             // Čiastková úloha skončí a `relayStageFinished` upratá dočasný priečinok.
             if let child = relayChild { child.cancel() } else { finish(.cancelled) }
@@ -306,6 +330,16 @@ final class RsyncJob {
             onUpdate?(self)
             return
         }
+        #if os(macOS)
+        if let step = fatStep, state == .running || state == .paused {
+            let pause = state == .running
+            step.setPaused(pause)
+            state = pause ? .paused : .running
+            log(pause ? L("\n[pozastavené]\n") : L("\n[pokračujem]\n"))
+            onUpdate?(self)
+            return
+        }
+        #endif
         // Prenos, ktorý sa práve prerušuje a hneď naviaže, sa pozastaviť nedá: zastavil by sa končiaci rsync, nie nový.
         guard let process, process.isRunning, stopping !== process else { return }
         if state == .running {
@@ -344,7 +378,7 @@ final class RsyncJob {
     /// Vyradí jeden zo zdrojov (prenos viacerých súborov naraz). Čakajúci prenos ho len odoberie; bežiaci sa
     /// preruší a hneď naviaže bez neho – už prenesené súbory rsync preskočí, rozrobený dokončí (--partial).
     func skip(source: String) {
-        guard state.isActive, options.viaMac != true, options.sources.count > 1, options.sources.contains(source) else { return }
+        guard canSkipNow, state.isActive, options.viaMac != true, options.sources.count > 1, options.sources.contains(source) else { return }
         options.sources.removeAll { $0 == source }
         log(L("\n[vynechané z prenosu: \((source as NSString).lastPathComponent)]\n"))
         onUpdate?(self)
@@ -359,10 +393,19 @@ final class RsyncJob {
 
     /// Dá sa ešte vyradiť? (prenos viacerých položiek, pred overením)
     var canSkipSources: Bool {
-        guard options.sources.count > 1, options.viaSSH != true, options.viaMac != true else { return false }
+        guard canSkipNow, options.sources.count > 1, options.viaSSH != true, options.viaMac != true else { return false }
         if state == .queued { return true }
         if case .transfer = phase, state.isActive { return true }
         return false
+    }
+
+    /// Počas kroku FATMirror sa zdroj vyradiť nedá: zoznam na mazanie vznikol s ním.
+    private var canSkipNow: Bool {
+        #if os(macOS)
+        return fatStep == nil
+        #else
+        return true
+        #endif
     }
 
     /// Zdroj sa už preniesol? rsync berie položky podľa mena – všetky pred práve prenášanou sú hotové.
@@ -420,7 +463,7 @@ final class RsyncJob {
         eta = ""
         estimate.reset()
         phaseStarted = Date()
-        if case .transfer(removeSources: true) = phase { removalStarted = phaseStarted; alreadyRemoved = [] }
+        if case .transfer(removeSources: true) = phase { alreadyRemoved = [] }
         phasePausedBase = pausedTotal
         sshWindow.reset()
         currentFile = ""
@@ -452,6 +495,17 @@ final class RsyncJob {
             return
         }
 
+        #if os(macOS)
+        if fatMirror, case .transfer = phase, !options.dryRun, !fatReady {
+            runFATStep(.beforeCopy) { [weak self] in
+                self?.fatReady = true
+                self?.runCurrentPhase()
+            }
+            return
+        }
+        fatReady = false
+        #endif
+
         var launchTool = tool.path
         var args: [String]
         var environment: [String: String]
@@ -473,7 +527,15 @@ final class RsyncJob {
             environment = SSH.environment(host: plan.sourceHost)
         } else {
             args = RsyncCommand.arguments(phase: phase, options: phaseOptions, tool: tool)
-            log("\n=== \(phase.title) ===\n$ \(RsyncCommand.display(phase: phase, options: phaseOptions, tool: tool))\n")
+            #if os(macOS)
+            if fatMirror {
+                args = FATMirror.withoutDelete(args)
+                // Bez --delete by skúšobný beh skončil chybou na priečinku, ktorý stojí na mieste súboru (pred kopírovaním ho
+                // zmaže appka). --force mu ho dovolí „vymeniť“; iba nanečisto, nič sa tým nezmení.
+                if options.dryRun, args.contains("--dry-run") { args.insert("--force", at: 0) }
+            }
+            #endif
+            log("\n=== \(phase.title) ===\n$ \(([tool.path] + args).map(RsyncCommand.shellQuote).joined(separator: " "))\n")
             environment = SSH.environment(host: (options.sources + [options.destination]).compactMap { RemoteLocation($0)?.host }.first)
         }
 
@@ -797,10 +859,28 @@ final class RsyncJob {
                 let kind = RemotePair.classify(error: errorLines.joined(separator: "\n"))
                 if kind == .hostKey || kind == .auth { pairResult = kind.rawValue }
             }
+            #if os(macOS)
+            if fatMirror, case .transfer = phase { log(L("\nPrenos neprebehol celý – položky navyše sa v cieli nezmazali.\n")) }
+            #endif
             let detail = errorDetail.map { " – \($0)" } ?? ""
             finish(.failed(L("rsync skončil s kódom \(status)\(detail)")))
             return
         }
+        #if os(macOS)
+        if fatMirror, !fatDone {
+            if case .transfer = phase, status != 0 {
+                finish(.failed(L("Niektoré zdrojové súbory počas prenosu zmizli – v cieli sa nič nezmazalo.")))
+                return
+            }
+            let purpose: FATMirror.Purpose = phase == .verify || options.dryRun ? .list : .afterCopy
+            runFATStep(purpose) { [weak self] in
+                self?.fatDone = true
+                self?.phaseEnded(status: 0)
+            }
+            return
+        }
+        fatDone = false
+        #endif
         if phase == .verify {
             if differenceCount == 0 {
                 verified = true
@@ -830,6 +910,53 @@ final class RsyncJob {
             finish(.succeeded)
         }
     }
+
+    #if os(macOS)
+    private func runFATStep(_ purpose: FATMirror.Purpose, then: @escaping () -> Void) {
+        // Medzi rsyncom a mazaním mohol sieťový disk so zdrojom zmiznúť.
+        guard NetworkVolumes.rootProblem(options) == nil else {
+            finish(.failed(L("Disk sa počas prenosu zmenil – v cieli sa už nič ďalšie nezmazalo.")))
+            return
+        }
+        let limit = FATMirror.maxDelete(options.extraArgs)
+        let step = FATMirror.Step(options: options, tool: tool,
+                                  arguments: RsyncCommand.arguments(phase: .verify, options: options, tool: tool),
+                                  purpose: purpose, budget: limit.map { max(0, $0 - (phase == .verify ? 0 : fatDeleted)) })
+        fatStep = step
+        let checking = phase == .verify
+        step.run(report: { [weak self] name in
+            guard let self, self.state.isActive else { return }
+            self.currentFile = name
+            self.log("deleting \(name)\n")
+            self.onUpdate?(self)
+        }, done: { [weak self] outcome in
+            guard let self, self.state.isActive, self.fatStep === step else { return }
+            self.fatStep = nil
+            if purpose == .list {
+                for name in outcome.items {
+                    self.log(checking ? "*deleting   \(name)\n" : "deleting \(name)\n")
+                    guard checking else { continue }
+                    self.differenceCount += 1
+                    if self.differences.count < Self.maxDifferences { self.differences.append("*deleting   \(name)") }
+                }
+            } else {
+                self.fatDeleted += outcome.items.count
+            }
+            if purpose == .afterCopy { self.log(L("Zmazané v cieli: \(self.fatDeleted)\n")) }
+            if let failure = outcome.failure {
+                self.finish(.failed(failure))
+                return
+            }
+            // Ako rsync pri --max-delete: kód 25.
+            if outcome.limited && !checking && purpose != .beforeCopy {
+                self.failedStatus = 25
+                self.finish(.failed(L("rsync skončil s kódom \(Int32(25))\(" – --max-delete")")))
+                return
+            }
+            then()
+        })
+    }
+    #endif
 
     /// Voľby pre práve bežiacu fázu. Mazací prechod presunu po úspešnom overení ide bez preskakovania existujúcich:
     /// s ním by rsync všetky (už skopírované) súbory vynechal a zo zdroja by nezmazal nič. Overenie práve potvrdilo,
@@ -1061,9 +1188,11 @@ final class RsyncJob {
 
     /// Presun z disku FAT alebo exFAT na macOS: súbor s diakritikou v mene systém nedovolí zmazať pod menom, aké sám vypísal,
     /// rsync to považuje za „už zmazané“ a súbor by v zdroji ostal. `names` sú z výpisu rsyncu, a tomu sa pri mazaní
-    /// neverí: zmaže sa len jednoznačný obyčajný súbor vnútri zdroja (nie cez odkaz), ktorý sa od začiatku mazania nezmenil
-    /// a ktorého kópia v miestnom cieli má presne ten istý obsah. Vráti súbory, ktoré ostali (pri cieli na serveri všetky).
-    static func removeLeftovers(_ names: [String], sources: [String], destination: String, contentsOnly: Bool, before: Date) -> [String] {
+    /// neverí: zmaže sa len jednoznačný obyčajný súbor alebo odkaz vnútri zdroja (nie cez odkaz), ktorého kópia v miestnom
+    /// cieli má presne ten istý obsah (odkaz ten istý cieľ) a ktorý sa počas porovnania nezmenil. Čas zmeny sa neporovnáva
+    /// s hodinami: súbor s dátumom v budúcnosti by inak v zdroji ostal navždy. Vráti položky, ktoré ostali (pri cieli na
+    /// serveri všetky).
+    static func removeLeftovers(_ names: [String], sources: [String], destination: String, contentsOnly: Bool) -> [String] {
         #if os(macOS)
         var left: [String] = []
         let local = RemoteLocation(destination) == nil
@@ -1072,10 +1201,20 @@ final class RsyncJob {
             let top = DiskBackup.realFolder(RsyncCommand.isDirectory(root) ? root : (root as NSString).deletingLastPathComponent)
             let folder = DiskBackup.realFolder((path as NSString).deletingLastPathComponent)
             guard local, folder == top || folder.hasPrefix(top + "/"), !DiskBackup.isLink(root),
-                  DiskBackup.type(path) == .typeRegular, DiskBackup.type(copy) == .typeRegular else { return false }
-            var a = stat(), b = stat()
-            guard lstat(path, &a) == 0, lstat(copy, &b) == 0, a.st_size == b.st_size, a.st_dev != b.st_dev || a.st_ino != b.st_ino else { return false }
-            return FileManager.default.contentsEqual(atPath: path, andPath: copy)
+                  let kind = DiskBackup.type(path), kind == .typeRegular || kind == .typeSymbolicLink, DiskBackup.type(copy) == kind else { return false }
+            var a = stat(), b = stat(), after = stat()
+            guard lstat(path, &a) == 0, lstat(copy, &b) == 0, a.st_dev != b.st_dev || a.st_ino != b.st_ino else { return false }
+            if kind == .typeSymbolicLink {
+                guard let one = try? FileManager.default.destinationOfSymbolicLink(atPath: path),
+                      let two = try? FileManager.default.destinationOfSymbolicLink(atPath: copy),
+                      FATMirror.key(one) == FATMirror.key(two) else { return false }
+            } else {
+                guard a.st_size == b.st_size, FileManager.default.contentsEqual(atPath: path, andPath: copy) else { return false }
+            }
+            // Ten istý súbor ako pred porovnaním.
+            return lstat(path, &after) == 0 && after.st_ino == a.st_ino && after.st_mode == a.st_mode && after.st_size == a.st_size
+                && after.st_mtimespec.tv_sec == a.st_mtimespec.tv_sec && after.st_mtimespec.tv_nsec == a.st_mtimespec.tv_nsec
+                && after.st_ctimespec.tv_sec == a.st_ctimespec.tv_sec && after.st_ctimespec.tv_nsec == a.st_ctimespec.tv_nsec
         }
         // Zdroj a priečinky, voči ktorým môže rsync mená uvádzať: rodič, samotný zdroj (len obsah), a pri -R koreň alebo časť pred „/./“.
         let places: [(root: String, bases: [String])] = sources.filter { RemoteLocation($0) == nil }.map { source in
@@ -1104,8 +1243,8 @@ final class RsyncJob {
                 if !gone { left.append(name) }   // nedá sa určiť, o ktorý súbor ide: radšej ohlásiť ako tvrdiť „hotovo“
                 continue
             }
-            let changed = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
-            if found.count == 1, let changed, changed < before, DiskBackup.isFAT(path), copied(path, item.relative, root: item.root),
+            // Disk sa zisťuje z priečinka: statfs by pri odkaze šiel za jeho cieľom, a ten už býva preč.
+            if found.count == 1, DiskBackup.isFAT((path as NSString).deletingLastPathComponent), copied(path, item.relative, root: item.root),
                DiskBackup.remove(path, unlink) { continue }
             if DiskBackup.type(path) != nil { left.append(path) }
         }
@@ -1126,16 +1265,28 @@ final class RsyncJob {
             try? fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
             fm.createFile(atPath: path, contents: Data(text.utf8))
         }
-        let later = Date().addingTimeInterval(60)
-        func run(_ names: [String], to destination: String? = nil, before: Date? = nil, sources: [String]? = nil) -> [String] {
-            removeLeftovers(names, sources: sources ?? [root], destination: destination ?? other, contentsOnly: false, before: before ?? later)
+        func run(_ names: [String], to destination: String? = nil, sources: [String]? = nil) -> [String] {
+            removeLeftovers(names, sources: sources ?? [root], destination: destination ?? other, contentsOnly: false)
         }
         for file in ["rovnaký.txt", "iný.txt", "neskopírovaný.txt"] { put(root + "/" + file, "obsah") }
         put(other + "/" + name + "/rovnaký.txt", "obsah")
         put(other + "/" + name + "/iný.txt", "OBSAH")
         let same = name + "/rovnaký.txt"
         expect(run([same], to: "server:/cesta") == [root + "/rovnaký.txt"], "cieľ na serveri: nemaže sa")
-        expect(run([same], before: Date(timeIntervalSince1970: 0)) == [root + "/rovnaký.txt"], "súbor zmenený počas mazania ostane")
+        put(root + "/zmenený.txt", "nový obsah po kopírovaní")
+        put(other + "/" + name + "/zmenený.txt", "obsah")
+        expect(run([name + "/zmenený.txt"]) == [root + "/zmenený.txt"], "súbor zmenený po kopírovaní ostane")
+        _ = DiskBackup.remove(root + "/zmenený.txt", unlink)
+        put(root + "/budúci.txt", "obsah")
+        put(other + "/" + name + "/budúci.txt", "obsah")
+        try? fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 4_070_908_800)], ofItemAtPath: root + "/budúci.txt")
+        expect(run([name + "/budúci.txt"]).isEmpty && !fm.fileExists(atPath: root + "/budúci.txt"), "súbor s dátumom v budúcnosti sa zmaže")
+        symlink("rovnaký.txt", root + "/odkaz č")
+        symlink("rovnaký.txt", other + "/" + name + "/odkaz č")
+        expect(run([name + "/odkaz č"]).isEmpty && DiskBackup.type(root + "/odkaz č") == nil, "skopírovaný odkaz sa zmaže")
+        symlink("nikde", root + "/odkaz do prázdna č")
+        symlink("nikde", other + "/" + name + "/odkaz do prázdna č")
+        expect(run([name + "/odkaz do prázdna č"]).isEmpty && DiskBackup.type(root + "/odkaz do prázdna č") == nil, "skopírovaný odkaz bez cieľa sa zmaže")
         expect(run([same], to: disk) == [root + "/rovnaký.txt"], "ten istý súbor nie je kópia")
         expect(run([same]).isEmpty && !fm.fileExists(atPath: root + "/rovnaký.txt"), "skopírovaný súbor sa zmaže")
         for relative in [root, disk + "/./" + name] {   // -R: cesta od koreňa alebo od „/./“
@@ -1170,9 +1321,9 @@ final class RsyncJob {
         let dropDSStore = options.excludeDSStore
         let dirs = options.sources.filter { RsyncCommand.isDirectory($0) }
         let remotes = options.viaSSH == true ? [] : options.sources.compactMap { RemoteLocation($0) }
-        let names = alreadyRemoved, sources = options.sources, target = options.destination, began = removalStarted
+        let names = alreadyRemoved, sources = options.sources, target = options.destination
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let left = RsyncJob.removeLeftovers(names, sources: sources, destination: target, contentsOnly: contentsOnly, before: began)
+            let left = RsyncJob.removeLeftovers(names, sources: sources, destination: target, contentsOnly: contentsOnly)
             for dir in dirs { RsyncJob.pruneEmpty(dir, removeSelf: !contentsOnly, dropJunk: dropDSStore) }
             // Na serveri to isté jedným príkazom find; čo nie je priečinok alebo už neexistuje, find len preskočí.
             let group = DispatchGroup()
