@@ -424,6 +424,48 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
         check(bool(w) == expect_warning and rsc_shred.unreliable(rsc_shred.DiskInfo(kind=kind, cow=cow)) == expect_warning,
               f"rada pre {kind}{' cow' if cow else ''}")
 
+    # Zmazanie vybranej položky bez dir_fd (Windows): priečinok vymenený za odkaz počas mazania cudzie nezmaže.
+    if sys.platform != "win32":
+        import contextlib
+        import types
+        victim, tree = base / "cudzie-f8", base / "strom-f8"
+        victim.mkdir()
+        (victim / "vzacne").write_text("x")
+        (tree / "d").mkdir(parents=True)
+        (tree / "d" / "vzacne").write_text("moje")
+        swapped, scandir, safe = str(tree / "d"), os.scandir, rsc_shred.SAFE_RMTREE
+
+        def swap(path="."):
+            if str(path) == swapped:
+                os.rename(swapped, str(base / "odlozene-f8"))
+                os.symlink(victim, swapped)
+            return scandir(path)
+        os.scandir, rsc_shred.SAFE_RMTREE = swap, False
+        try:
+            with contextlib.suppress(OSError):
+                rsc_shred.delete_tree(str(tree))
+        finally:
+            os.scandir = scandir
+        check((victim / "vzacne").read_text() == "x", "zmazanie bez dir_fd: vymenený priečinok cudzie nezmaže")
+        os.symlink(victim, tree / "odkaz")
+        rsc_shred.delete_tree(str(tree))
+        check(not tree.exists() and (victim / "vzacne").exists(), "zmazanie bez dir_fd: odkaz sa zmaže len sám")
+        rsc_shred.SAFE_RMTREE = safe
+
+        def fake(tag):
+            return types.SimpleNamespace(st_mode=0o040755, st_file_attributes=0x400, st_reparse_tag=tag)
+        check(rsc_shred._redirects(fake(0xA0000003)) and rsc_shred._redirects(fake(0xA000000C))
+              and not rsc_shred._redirects(fake(0x9000001A)),
+              "Windows: junction a odkaz sa nesledujú, priečinok OneDrive sa maže ako priečinok")
+
+# Cesta od domovského priečinka na serveri sa nikdy nesmie stať absolútnou ani viesť domov či nad neho.
+_want = {"~//etc/x": ("etc/x", True), "~///": (".", False), "~/": (".", False), "~": (".", False), "": (".", False),
+         "~/..": ("..", False), "~/../x": ("../x", False), "~/a/../..": ("a/../..", False), "~/a//b": ("a//b", True),
+         "~/.": (".", False), "~/./": ("./", False), "~user/x": ("~user/x", True), "/": ("/", False), "/srv/x": ("/srv/x", True),
+         "..": ("..", False), ".": (".", False)}
+_got = {p: (rsc_shred.remote_path(p), rsc_shred.remote_deletable(p)) for p in _want}
+check(_got == _want, f"cesty od domova na serveri: {({p: v for p, v in _got.items() if v != _want[p]})}")
+
 print()
 print("Všetko prešlo." if failed == 0 else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

@@ -4427,7 +4427,7 @@ class Commander(App):
                     command = "sh -c " + shlex.quote(command)
                 else:
                     import rsc_shred
-                    if any(rsc_shred.remote_path(p).rstrip("/") in ("", ".", "..") for p in inner):
+                    if not all(rsc_shred.remote_deletable(p) for p in inner):
                         return   # domovský priečinok ani koreň sa takto nemažú
                     command = "sh -c " + shlex.quote(rsc_shred.remote_delete_script([remote_arg(p) for p in inner]))
                 code, output = run_ssh(host, command, self.ssh_env)
@@ -4440,11 +4440,9 @@ class Commander(App):
                     raise FileExistsError(17, os.strerror(17), paths[1])
                 os.rename(paths[0], paths[1])
             else:
+                import rsc_shred
                 for path in paths:
-                    if os.path.isdir(path) and not os.path.islink(path):
-                        shutil.rmtree(path)
-                    else:
-                        os.remove(path)
+                    rsc_shred.delete_tree(path)   # Windows: ani za odkaz či junction, vymenený počas mazania
         except OSError as problem:
             error = str(problem)
         if error:

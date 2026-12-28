@@ -1055,6 +1055,14 @@ EN = {
     "Staré snímky sa nemažú: pri presune sú v nich jediné kópie súborov.": "Old snapshots are not deleted: with Move they hold the only copies of the files.",
     "Snímky sa pri presune použiť nedajú: v starších by boli jediné kópie presunutých súborov.": "Snapshots cannot be used with Move: the older ones would hold the only copies of the moved files.",
     "Do cieľa sa nedá zapisovať: %s": "Cannot write to the destination: %s",
+    "Nepodarilo sa skontrolovať, čo sa v cieli prepíše": "Could not check what will be overwritten at the destination",
+    "Kontrola zlyhala alebo nevidela všetko (napríklad nečitateľný priečinok alebo nedostupný server). Prenos by mohol prepísať súbory v cieli bez opýtania.\n\n%s": "The check failed or did not see everything (for example an unreadable folder or an unreachable server). The transfer could overwrite files at the destination without asking.\n\n%s",
+    "Vopred sa nedá zistiť, čo sa v cieli prepíše": "What will be overwritten cannot be found out in advance",
+    "Prenos medzi servermi cez tento počítač sa vopred skontrolovať nedá. Súbory, ktoré v cieli už sú, by sa mohli prepísať bez opýtania.\n\n%s": "A transfer between servers through this computer cannot be checked in advance. Files that already exist at the destination could be overwritten without asking.\n\n%s",
+    "V cieli už sú a líšia sa:": "Already at the destination and different:",
+    "Neprepisovať existujúce": "Do not overwrite existing",
+    "Preniesť aj tak": "Transfer anyway",
+    "nahradí položku iného druhu": "will replace an item of a different kind",
     "Nenahratá úprava súboru zo servera": "Edited server file not uploaded",
     "Upravený súbor sa minule na server nenahral:": "An edited file was not uploaded to the server last time:",
     "Nahrať znova": "Upload again", "Uložiť inam…": "Save elsewhere…", "Zahodiť úpravu": "Discard changes",
@@ -3123,10 +3131,7 @@ _DF_LINE = re.compile(r"^\s*(\S.*?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(?:\d+%|-)\s+\S.*$
 
 def df_command(path: str) -> str:
     """Príkaz pre shell na serveri; cesta ide ako jediný argument v úvodzovkách (aj s medzerami, $() či novým riadkom)."""
-    if path in ("", "~"):
-        path = "."
-    elif path.startswith("~/"):
-        path = path[2:] or "."
+    path = rsc_shred.remote_path(path)   # cesta od domova sa nikdy nesmie stať absolútnou („~//x“)
     return "df -Pk -- " + shlex.quote(path) + " 2>/dev/null"
 
 
@@ -6707,6 +6712,31 @@ rsc_cloudui.set_factory(make_cloud)
 HOME_PREFIX = re.compile(r"^(?:/Users/[^/]+|/home/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)(?=$|[\\/])(.*)$")
 
 
+def network_form(path: str) -> bool:
+    """Tvar sieťovej či zariadeniovej cesty Windowsu: dva oddeľovače na začiatku v ľubovoľnej kombinácii
+    (\\\\server, \\/server, \\\\?\\…) alebo \\??\\."""
+    text = path.replace("\\", "/")
+    return text.startswith(("//", "/??/"))
+
+
+def safe_foreign_path(raw: str, final: str, relative: bool = False, windows: bool | None = None) -> bool:
+    """Smie appka sama siahnuť (existuje? je to priečinok?) na cestu z cudzieho súboru? `raw` = ako je v súbore,
+    `final` = po preklade domovského priečinka a „~“. Vo Windowse by už taký dotaz na cudzí server poslal odtlačok
+    hesla, preto len cesta s písmenom disku (`relative`: aj relatívna bez dvojbodky) alebo v našom domovskom priečinku."""
+    windows = ON_WINDOWS if windows is None else windows
+    if not raw or not final or any(ord(c) < 32 for c in raw + final) or network_form(raw):
+        return False
+    text = final.replace("\\", "/")
+    home = os.path.expanduser("~").replace("\\", "/").rstrip("/")
+    if home and (text.lower() if windows else text).startswith((home.lower() if windows else home) + "/"):
+        return True   # náš vlastný domovský priečinok (aj presmerovaný na server, ktorý už používame)
+    if network_form(final):
+        return False
+    if not windows or re.match(r"[A-Za-z]:(/|$)", text):
+        return True
+    return relative and not text.startswith("/") and ":" not in text
+
+
 def local_home_path(path: str, home: str) -> str:
     """Cesta v domovskom priečinku na inom počítači (`/Users/meno/…` na macOS, `/home/meno/…` na Linuxe,
     `C:\\Users\\meno\\…` na Windowse) preložená na domovský priečinok `home` tu. Iné cesty ostanú."""
@@ -7249,7 +7279,8 @@ class FileZilla:
         for site in sites:
             if site["key"]:
                 expanded = os.path.expanduser(site["key"])
-                keys[site["key"]] = ("missing" if not os.path.isfile(expanded)   # ui-ok: len z vlákna (off_window)
+                keys[site["key"]] = ("missing" if not safe_foreign_path(site["key"], expanded, relative=True)
+                                     or not os.path.isfile(expanded)   # ui-ok: len z vlákna (off_window)
                                      else "putty" if is_putty_key(expanded) else "")
         return sites, keys, None
 
@@ -11343,16 +11374,16 @@ class Favorites:
             folders, keys = set(), set()
             for item in payload.get("items", [])[:2000]:
                 raw = item.get("path") if isinstance(item, dict) else None
-                if not isinstance(raw, str) or not raw or any(ord(c) < 32 for c in raw) or raw.startswith(("\\\\", "//")) \
+                if not isinstance(raw, str) or not raw or any(ord(c) < 32 for c in raw) or network_form(raw) \
                         or (is_windows_local(raw) and not ON_WINDOWS and local_home_path(raw, home) == raw):
                     continue
                 if not is_remote(raw) or (is_windows_local(raw) and not ON_WINDOWS):
                     local = local_home_path(raw, home)
-                    if os.path.isabs(local) and os.path.isdir(local):
+                    if safe_foreign_path(raw, local) and os.path.isabs(local) and os.path.isdir(local):
                         folders.add(local)
-                elif isinstance(item.get("key"), str) and not item["key"].startswith(("\\\\", "//")):
+                elif isinstance(item.get("key"), str):
                     key = local_home_path(item["key"], home)
-                    if os.path.isfile(os.path.expanduser(key)):
+                    if safe_foreign_path(item["key"], os.path.expanduser(key)) and os.path.isfile(os.path.expanduser(key)):
                         keys.add(key)
             return folders, keys
 
@@ -11376,7 +11407,7 @@ class Favorites:
             # Sieťová cesta Windowsu (\\\\server\\share) sa z cudzieho súboru nepridáva: už len overenie, či existuje,
             # by sa hlásilo cudziemu serveru. Cesta z Windowsu („C:\\…“) inde nie je server „C“.
             foreign = is_windows_local(raw) and not ON_WINDOWS and local_home_path(raw, home) == raw
-            if raw.startswith(("\\\\", "//")) or foreign:
+            if network_form(raw) or foreign:
                 skipped += 1
                 continue
             windows_path = is_windows_local(raw) and not ON_WINDOWS
@@ -11397,7 +11428,7 @@ class Favorites:
             if is_remote(raw) and not windows_path:
                 # Port a kľúč patria k serveru; čo už je nastavené tu, sa neprepíše.
                 port, key = item.get("port"), item.get("key")
-                if isinstance(key, str) and key.startswith(("\\\\", "//")):
+                if isinstance(key, str) and network_form(key):
                     key = None
                 if isinstance(key, str):
                     # Kľúč z iného počítača (…/.ssh/…) platí len vtedy, ak je ten istý súbor aj tu.
@@ -14496,18 +14527,24 @@ class OverwriteCheck:
 
     @staticmethod
     def parse(lines: list[str]) -> dict | None:
-        """{"new", "other", "conflicts": [(cesta, čo sa líši, v cieli, v zdroji)]}; None, keď kontrola zlyhala."""
+        """{"new", "other", "conflicts": [(cesta, čo sa líši, v cieli, v zdroji)]}; None, keď kontrola zlyhala.
+        "incomplete": kontrola nevidela všetko, konfliktov môže byť viac."""
         result = None
+        incomplete = bool(lines) and lines[0] == "incomplete"
         for line in lines:
             match = re.match(r"^new=(\d+) conflicts=(\d+)(?: other=(\d+))?$", line)
             if match:
                 result = {"new": int(match.group(1)), "other": int(match.group(3) or 0), "conflicts": []}
+                if incomplete:
+                    result["incomplete"] = True
             elif result is not None and line.startswith("  "):
                 # „  cesta | čo sa líši | veľkosť, čas v cieli -> veľkosť, čas v zdroji“; cesta môže obsahovať „ | “.
                 parts = line[2:].rsplit(" | ", 2)
                 if len(parts) == 3:
                     target, _, source = parts[2].rpartition(" -> ")
-                    result["conflicts"].append((parts[0], parts[1], target or "?", source or "?"))
+                    # Jadro tento dôvod zatiaľ nemusí mať preložený – okno ho pozná.
+                    reason = T("nahradí položku iného druhu") if parts[1] == "nahradí položku iného druhu" else parts[1]
+                    result["conflicts"].append((parts[0], reason, target or "?", source or "?"))
                 else:
                     result["conflicts"].append((line[2:], T("líši sa"), "?", "?"))
         return result
@@ -15376,6 +15413,11 @@ BACKUP_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 SNAPSHOT_NAME_RE = re.compile(r"\d{4}-\d{2}-\d{2}_\d{4}(-\d{1,2})?")
 
 
+# Práva nového súboru: umask sa dá len prečítať prepísaním, preto raz pri štarte, kým beží jediné vlákno.
+_UMASK = os.umask(0o077)
+os.umask(_UMASK)
+
+
 def write_atomic(path, data: bytes, mode: int | None = None) -> None:
     """Zápis cez dočasný súbor v tom istom priečinku a výmenu: chyba uprostred nenechá polovičný súbor ani nezničí
     pôvodný. Odkaz sa nasleduje a práva ostávajú ako doteraz (`mode` ich určí); zariadenie či rúra sa píše priamo."""
@@ -15391,13 +15433,17 @@ def write_atomic(path, data: bytes, mode: int | None = None) -> None:
     if found is not None and not os.access(target, os.W_OK):   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
         raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), target)
     temporary = os.path.join(os.path.dirname(target), f".rsc-write-{uuid.uuid4().hex}")
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666)   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
+    final = mode if mode is not None else stat.S_IMODE(found.st_mode) if found is not None else 0o666 & ~_UMASK
+    # Kým sa píše, súbor smie čítať len vlastník; konečné práva dostane tesne pred výmenou.
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
     try:
         with os.fdopen(descriptor, "wb") as out:
             out.write(data)
             out.flush()
             os.fsync(out.fileno())
-        if mode is not None or found is not None:
+            if hasattr(os, "fchmod"):
+                os.fchmod(out.fileno(), final)
+        if not hasattr(os, "fchmod"):
             os.chmod(temporary, mode if mode is not None else stat.S_IMODE(found.st_mode))   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
         os.replace(temporary, target)   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
     except BaseException:
@@ -23380,6 +23426,9 @@ class FileList:
                 missing += 1
                 continue
             path = os.path.expanduser(line)
+            if not safe_foreign_path(line, path, relative=True):
+                missing += 1
+                continue
             if not os.path.isabs(path):
                 path = os.path.join(base, path)
             path = os.path.normpath(path)
@@ -34496,8 +34545,9 @@ class MainWindow(QMainWindow):
             if host:
                 self.offer_ssh(job, host)
                 return
-            # Medzi servermi sa cieľ nekontroluje vopred (jadro by sa pýtalo na oboch koncoch); prepisovanie rieši rsync.
-            if mode in ("copy", "move") and Prefs.flag("askBeforeOverwrite") and not between_servers:
+            # Ako na macOS: s voľbou, ktorá existujúce necháva (alebo nič nezapisuje), sa nekontroluje.
+            if mode in ("copy", "move") and Prefs.flag("askBeforeOverwrite") \
+                    and not {"--dry-run", "--skip-existing", "--update-only"} & set(job.flags):
                 self.check_overwrite(job)
             else:
                 self.transfers.add(job)
@@ -34629,13 +34679,17 @@ class MainWindow(QMainWindow):
 
     def query_overwrite(self, job: Job, done) -> str | None:
         """Spustí kontrolu cieľa; `done(výsledok alebo None)` po skončení. Vráti chybu, keď sa nedá ani spustiť."""
+        if "--via-mac" in job.flags:   # medzi servermi cez tento počítač sa vopred skontrolovať nedá
+            QTimer.singleShot(0, lambda: done(None))
+            return None
         process = QProcess(self)
         process.setProcessEnvironment(engine_environment())
 
         def finished(*_):
             output = bytes(process.readAllStandardOutput()).decode("utf-8", "replace").splitlines()
+            failed = process.exitStatus() != QProcess.ExitStatus.NormalExit or process.exitCode() != 0
             process.deleteLater()
-            done(OverwriteCheck.parse(output))
+            done(None if failed else OverwriteCheck.parse(output))
 
         process.finished.connect(finished)
         process.errorOccurred.connect(lambda error: finished() if error == QProcess.ProcessError.FailedToStart else None)
@@ -34664,10 +34718,15 @@ class MainWindow(QMainWindow):
         def waiting() -> bool:
             return job.asking and job in self.transfers.queue
 
+        accepted = bool(job.check.get("unknown"))   # používateľ už súhlasil s neznámym výsledkom
+
+        def record(since: float, shown: dict, skipped: list) -> dict:
+            return {"since": since, "shown": shown, "skipped": skipped, **({"unknown": True} if accepted else {})}
+
         def round_(shown: dict, skipped: list, since: float, ended_only: bool) -> None:
             changed = self.transfers.ended if ended_only else self.transfers.touched
             if not changed(job.destination, since):
-                job.check = {"since": since, "shown": shown, "skipped": skipped}
+                job.check = record(since, shown, skipped)
                 reply(skipped, False)
                 return
             started = time.time()
@@ -34675,8 +34734,12 @@ class MainWindow(QMainWindow):
             def checked(check: "dict | None") -> None:
                 if not waiting():
                     return
-                if check is None:
+                if (check is None or check.get("incomplete")) and not accepted:
                     reply(None, True)
+                    return
+                if check is None:
+                    job.check = record(started, shown, skipped)
+                    reply(skipped, False)
                     return
                 ended = self.transfers.ended(job.destination, since)
 
@@ -34722,10 +34785,21 @@ class MainWindow(QMainWindow):
         round_(check["shown"], check["skipped"], check["since"], False)
 
     def overwrite_answered(self, job: Job, check: "dict | None", since: float | None = None) -> None:
-        """Ako na macOS: všetko už v cieli je → povie to; súbory, čo sa líšia → otázka pri každom zvlášť."""
-        if check is None:
-            # Kontrola zlyhala: prenos to ohlási sám. Ak má najprv čakať vo fronte, cieľ sa pred spustením skontroluje znova.
-            self.transfers.add(job, None, {"since": time.time() if since is None else since, "shown": {}, "skipped": []})
+        """Ako na macOS: všetko už v cieli je → povie to; súbory, čo sa líšia → otázka pri každom zvlášť; keď sa to
+        nedá zistiť (celé), bez odpovede sa nič nespustí."""
+        since = time.time() if since is None else since
+        if check is None or check.get("incomplete"):
+            conflicts = check["conflicts"] if check else []
+            choice = self.ask_unknown_overwrite(job, conflicts)
+            if choice == "keep":
+                job.flags = [*job.flags, "--skip-existing"]
+                self.transfers.add(job)
+            elif choice != "go":
+                self.status(T("Prenos zrušený – nič sa nezmenilo."))
+            elif conflicts:
+                self.overwrite_conflicts(job, conflicts, since, unknown=True)
+            else:
+                self.start_checked(job, {}, [], None, since, unknown=True)
             return
         if job.mode == "copy" and check["new"] == 0 and check["other"] == 0 and not check["conflicts"]:
             self.status(T("V cieli už všetko je – nebolo čo kopírovať."))
@@ -34741,19 +34815,44 @@ class MainWindow(QMainWindow):
                 self.transfers.add(Job("verify", job.destination, list(job.sources), flags,
                                        job.title.replace(job.title.split(":")[0], T("Overiť →").split(" ")[0], 1)))
             return
-        since = time.time() if since is None else since
         if not check["conflicts"]:
             self.start_checked(job, {}, [], None, since)
             return
+        self.overwrite_conflicts(job, check["conflicts"], since)
+
+    def overwrite_conflicts(self, job: Job, conflicts: list, since: float, unknown: bool = False) -> None:
         def asked(seen: dict) -> None:
-            skipped = OverwriteDialog.ask_each(self, check["conflicts"], job.destination)
+            skipped = OverwriteDialog.ask_each(self, conflicts, job.destination)
             if skipped is None:
                 self.status(T("Prenos zrušený – nič sa nezmenilo."))
                 return
-            self.start_checked(job, seen, skipped, None, since)
+            self.start_checked(job, seen, skipped, None, since, unknown=unknown)
 
         # Pred otázkou: stav, ktorý otázka ukazuje.
-        self._with_target(job, lambda: OverwriteCheck.seen(job.destination, check["conflicts"]), asked)
+        self._with_target(job, lambda: OverwriteCheck.seen(job.destination, conflicts), asked)
+
+    def ask_unknown_overwrite(self, job: Job, conflicts: list) -> str | None:
+        """„keep“ = neprepisovať existujúce, „go“ = preniesť aj tak, None = zrušiť (predvolené)."""
+        if "--via-mac" in job.flags:
+            title = T("Vopred sa nedá zistiť, čo sa v cieli prepíše")
+            text = T("Prenos medzi servermi cez tento počítač sa vopred skontrolovať nedá. Súbory, ktoré v cieli už sú, by sa "
+                     "mohli prepísať bez opýtania.\n\n%s") % job.title
+        else:
+            title = T("Nepodarilo sa skontrolovať, čo sa v cieli prepíše")
+            text = T("Kontrola zlyhala alebo nevidela všetko (napríklad nečitateľný priečinok alebo nedostupný server). Prenos "
+                     "by mohol prepísať súbory v cieli bez opýtania.\n\n%s") % job.title
+        if conflicts:
+            text += "\n\n" + T("V cieli už sú a líšia sa:") + "\n" + "\n".join("• " + shown_name(c[0]) for c in conflicts[:8]) \
+                    + ("\n…" if len(conflicts) > 8 else "")
+        box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", title, parent=self)
+        box.setInformativeText(text)
+        keep = box.addButton(T("Neprepisovať existujúce"), QMessageBox.ButtonRole.AcceptRole)
+        go = box.addButton(T("Preniesť aj tak"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return "keep" if box.clickedButton() is keep else "go" if box.clickedButton() is go else None
 
     def _with_target(self, job: Job, work, then, failed=None) -> None:
         """`work()` číta stav súborov v cieli (lstat) mimo vlákna okna, `then(výsledok)` v ňom. Kým disk neodpovie, prenos
@@ -34776,9 +34875,12 @@ class MainWindow(QMainWindow):
         off_window(self, work, done, say=self.status, give_up=silent, limit=TARGET_STATE_LIMIT)
 
     def overwrite_rechecked(self, job: Job, check: "dict | None", started: float, shown: dict, skipped: list,
-                            how: str | None, since: float) -> None:
-        if check is None:
+                            how: str | None, since: float, unknown: bool = False) -> None:
+        if (check is None or check.get("incomplete")) and not unknown:
             self.status(T("Prenos zrušený – nič sa nezmenilo."))   # bez novej kontroly sa nič neprepíše
+            return
+        if check is None:
+            self.start_checked(job, shown, skipped, how, started, ended_only=True, unknown=True)
             return
         ended = self.transfers.ended(job.destination, since)
 
@@ -34790,18 +34892,18 @@ class MainWindow(QMainWindow):
             fresh, seen = result
             if not fresh:
                 # Zápis, ktorý počas tejto kontroly skončil, mohla minúť: ešte raz. Stále bežiace sa tu nerátajú.
-                self.start_checked(job, shown, skipped, how, started, ended_only=True)
+                self.start_checked(job, shown, skipped, how, started, ended_only=True, unknown=unknown)
                 return
             answer = OverwriteDialog.ask_each(self, fresh, job.destination)
             if answer is None:
                 self.status(T("Prenos zrušený – nič sa nezmenilo."))
                 return
-            self.start_checked(job, {**shown, **seen}, skipped + answer, how, started)
+            self.start_checked(job, {**shown, **seen}, skipped + answer, how, started, unknown=unknown)
 
         self._with_target(job, compare, compared)
 
     def start_checked(self, job: Job, shown: dict, skipped: list, how: str | None, since: float,
-                      ended_only: bool = False) -> None:
+                      ended_only: bool = False, unknown: bool = False) -> None:
         """Po kontrole prepísania: ak od nej do cieľa písal iný prenos (fronta beží aj počas otázok), skontroluje sa
         znova. Otázka „hneď alebo do fronty“ ide ešte pred tým, aj počas nej sa zapisuje."""
         if how is None and (self.transfers.active or self.transfers.queue):
@@ -34812,9 +34914,9 @@ class MainWindow(QMainWindow):
             ended_only = False   # otázka trvala: posledná kontrola až po nej
         changed = self.transfers.ended if ended_only else self.transfers.touched
         if changed(job.destination, since):
-            self.check_overwrite(job, (shown, skipped, how, since))
+            self.check_overwrite(job, (shown, skipped, how, since, unknown))
             return
-        self.add_checked(job, {"since": since, "shown": shown, "skipped": skipped}, how)
+        self.add_checked(job, {"since": since, "shown": shown, "skipped": skipped, **({"unknown": True} if unknown else {})}, how)
 
     def add_checked(self, job: Job, check: dict, how: str | None) -> None:
         # Bez zoznamu by sa preskočené súbory prepísali – vtedy radšej prenos nespustiť.
@@ -35305,7 +35407,7 @@ class MainWindow(QMainWindow):
         if pane.remote:
             host = split_remote(pane.path)[0]
             paths = [split_remote(e.path)[1] for e in entries]
-            if any(rsc_shred.remote_path(p).rstrip("/") in ("", ".", "..") for p in paths):
+            if not all(rsc_shred.remote_deletable(p) for p in paths):
                 return
 
             def deleted(code: int, message: str) -> None:

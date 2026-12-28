@@ -730,7 +730,9 @@ check(all(rc.parse_df_available(g) is None for g in ["", "\n", "df: command not 
                                                   "/dev/x a b c d /", "1 2 3", "\x00\x01", "x 1 2 99999999999999999999999 5% /", "x 1 2 9223372036854775807 5% /"]),
       "df: nezmysel → None")
 check(rc.df_command("/srv/data") == "df -Pk -- /srv/data 2>/dev/null" and rc.df_command("") == "df -Pk -- . 2>/dev/null"
-      and rc.df_command("~/x y") == "df -Pk -- 'x y' 2>/dev/null", "df príkaz: bežné cesty")
+      and rc.df_command("~/x y") == "df -Pk -- 'x y' 2>/dev/null"
+      and rc.df_command("~//etc/x") == "df -Pk -- etc/x 2>/dev/null" and rc.df_command("~///") == "df -Pk -- . 2>/dev/null"
+      and rc.MainWindow._remote_arg("~//etc/x") == "./etc/x", "df príkaz: bežné cesty")
 nasty = "/a b/it's $(touch pwn) `id`;\n\"x\" -oProxyCommand=y"
 check(rc.df_command(nasty) == "df -Pk -- " + shlex.quote(nasty) + " 2>/dev/null"
       and shlex.split(rc.df_command(nasty)) == ["df", "-Pk", "--", nasty, "2>/dev/null"],
@@ -6302,6 +6304,7 @@ printf '%s\\n' "$*" >> "$RSC_FAKE_LOG"
 case "$*" in
   *--pair-check*) printf '{"result":"%s","detail":"podrobnosť %s","rsyncVersion":"3.2","appKey":false}\\n' "$RSC_FAKE_PAIR" "$RSC_FAKE_PAIR" ;;
   *--pair-setup*) printf '{"result":"%s","detail":"po nastavení","rsyncVersion":"3.2","appKey":true}\\n' "${RSC_FAKE_SETUP:-ok}" ;;
+  *--overwrite-check*) printf 'new=1 conflicts=0 other=0\\n' ;;
   *--pair-forget*) if [ "$RSC_FAKE_PAIR" = nothing ]; then printf '{"ok":false,"problems":[],"nothing":true}\\n'; else printf '{"ok":true,"problems":[]}\\n'; fi ;;
 esac
 """)
@@ -6318,7 +6321,10 @@ esac
     rc.ENGINE, rc.engine_environment = str(pair_engine), fake_environment
     added, boxes = [], []
     real_add, real_warn = window.transfers.add, window.warn
-    window.transfers.add = lambda job, how=None: added.append(job) or True
+    window.transfers.add = lambda job, how=None, check=None: added.append(job) or True
+    unknown_asked, real_ask_unknown = [], window.ask_unknown_overwrite
+    window.ask_unknown_overwrite = lambda job, conflicts: unknown_asked.append(job) or "go"
+    checked_at = []
     warned = []
     window.warn = lambda title, text="": warned.append((title, text))
     wrapped_exec = QMessageBox.exec
@@ -6332,22 +6338,27 @@ esac
 
     def pair_transfer(pair_result, box=None, setup="ok", flags=None, sources=("srvA:/x",), destination="srvB:/y", mode="copy"):
         pair_log.write_text("")
-        added.clear(), boxes.clear(), warned.clear()
+        added.clear(), boxes.clear(), warned.clear(), unknown_asked.clear(), checked_at.clear()
         pair_state.update(pair=pair_result, setup=setup)
         answers["box"] = box
         window.transfer(mode, sources=list(sources), destination=destination, option_flags=flags if flags is not None else [])
         wait(lambda: window.pending == 0 and (added or boxes or warned) and idle(window), 15)
-        return pair_log.read_text().splitlines()
+        lines = pair_log.read_text().splitlines()
+        checked_at.extend(line for line in lines if "--overwrite-check" in line)
+        return [line for line in lines if "--overwrite-check" not in line]
 
     log = pair_transfer("ok")
     check(len(added) == 1 and "--via-mac" not in added[0].flags and len(log) == 1 and log[0].endswith("--pair-check srvA:/x srvB:/y"),
           f"server→server: ok → prenos bez --via-mac {[j.flags for j in added]} {log}")
+    check(len(checked_at) == 1 and checked_at[0].endswith("srvB:/y srvA:/x") and not unknown_asked,
+          f"server→server: cieľ sa pred prenosom skontroluje {checked_at}")
     log = pair_transfer("auth", box="Nastaviť prístup")
     check(len(added) == 1 and "--via-mac" not in added[0].flags and len(log) == 2 and log[1].endswith("--pair-setup srvA:/x srvB:/y")
           and any("Nastaviť prístup" in b[2] and "Preniesť cez tento počítač" in b[2] for b in boxes)
           and "authorized_keys" in boxes[0][1], f"server→server: auth → nastavenie → prenos priamo {log} {boxes}")
     log = pair_transfer("auth", box="Preniesť cez tento počítač")
     check(len(added) == 1 and "--via-mac" in added[0].flags and len(log) == 1, f"server→server: auth → cez tento počítač {log}")
+    check(len(unknown_asked) == 1 and not checked_at, "server→server: cez tento počítač sa pýta ako pri neznámom výsledku")
     log = pair_transfer("auth", box=None)
     check(not added and len(log) == 1, "server→server: auth → Zrušiť = nič sa nespustí")
     log = pair_transfer("auth", box="Nastaviť prístup", setup="auth")
@@ -6375,7 +6386,7 @@ esac
     added.clear()
     answers["box"] = "Spustiť"
     window.run_saved(next(j for j in rc.SavedJobs.load() if j["id"] == saved["id"]))
-    wait(lambda: added or boxes, 10)
+    wait(lambda: added, 10)
     check(len(added) == 1 and "--via-mac" in added[0].flags and not pair_log.read_text(), "server→server: spustenie uloženej úlohy cez počítač")
     rc.SavedJobs.save([j for j in rc.SavedJobs.load() if j["id"] != saved["id"]])
     # Zrušenie prístupu: potvrdenie, potom --pair-forget s oboma cestami.
@@ -6407,6 +6418,7 @@ esac
     finally:
         window.left, window.right, window.active = real_panes
     QMessageBox.exec = wrapped_exec
+    window.ask_unknown_overwrite = real_ask_unknown
     window.transfers.add, window.warn = real_add, real_warn
     rc.ENGINE, rc.engine_environment = real_engine, real_environment
     answers["box"] = None
@@ -7666,7 +7678,7 @@ if not rc.ON_WINDOWS and sys.platform != "darwin":
 rc.cast_mirror_command = _real_cmd
 # Otvoriť smie len obyčajný súbor druhu, ktorý TV pozná: skript sa neotvorí, video áno, odkaz nie
 _opened: list = []
-_real_info = rc.QMessageBox.information
+_real_open_info = rc.QMessageBox.information
 rc.QMessageBox.information = staticmethod(lambda *a, **k: _opened.append("info"))
 rc.open_external = lambda path: _opened.append(path)
 (_tv / "run.sh").write_text("#!/bin/sh\n")
@@ -7683,7 +7695,7 @@ if hasattr(os, "symlink") and not rc.ON_WINDOWS:
     (_tv / "link.mp4").symlink_to(_tv / "b.mp4")
     _real_open_file(str(_tv / "link.mp4"))
     check(_opened == ["info"], "TV: Otvoriť neotvorí symbolický odkaz")
-rc.QMessageBox.information = _real_info
+rc.QMessageBox.information = _real_open_info
 rc.cast_mirror_launch, rc.cast_open_file, rc.open_external = _real_launch, _real_open_file, _real_open_external
 _mdlg.close()
 _mdlg.deleteLater()
@@ -11960,7 +11972,7 @@ if not WIN:
         os.scandir = _swap
         try:
             with contextlib.suppress(OSError):
-                _shred.remove_snapshot_tree(str(_z / _A))
+                _shred.remove_tree_checked(str(_z / _A))
         finally:
             os.scandir = _scandir
         check((_victim / "vzacne").read_text() == "x", f"mazanie snímok bez dir_fd: vymenený priečinok ({len(_where)}) cudzie nezmaže")
@@ -12128,7 +12140,7 @@ def _dl_isdir(path):
 
 
 os.path.isdir = _dl_isdir
-_information = rc.QMessageBox.__dict__.get("information")
+_information = rc.QMessageBox.__dict__["information"]
 rc.QMessageBox.information = staticmethod(lambda *a, **k: None)   # výsledné hlásenia importov tu netreba
 answers["box"], answers["text"] = "Importovať", ("tajne", True)
 rc.Favorites.import_file(window)
@@ -12155,7 +12167,139 @@ check(_slow_from == [False], f"import z FileZilly: kľúčové súbory sa zisťu
 rc.Servers.remember("k.rsc-selftest.invalid", None, None)
 rc.QMessageBox.information = _information
 rc.Favorites.save([])
+# Cesty z cudzieho súboru: na sieťovú sa appka sama neopýta (ani so zmiešanými oddeľovačmi)
+_bad = [r"\\server\share", "//server/share", r"\/server/share", r"/\server\share", r"\\?\UNC\server\share",
+        r"\??\UNC\server\share", r"\\.\pipe\x"]
+check(all(rc.network_form(p) and not rc.safe_foreign_path(p, p, windows=True) and not rc.safe_foreign_path(p, p, relative=True) for p in _bad),
+      "cudzie cesty: sieťové a zariadeniové tvary sa odmietnu")
+check(rc.safe_foreign_path(r"C:\data", r"C:\data", windows=True) and not rc.safe_foreign_path(r"\data", r"\data", windows=True)
+      and not rc.safe_foreign_path("/Users/x/k", r"\\cudzi\k", windows=True)
+      and rc.safe_foreign_path("x/y.txt", "x/y.txt", relative=True, windows=True),
+      "cudzie cesty vo Windowse: len písmeno disku (v zozname aj relatívne)")
+_asked_paths = []
+_is_dir, _is_file = os.path.isdir, os.path.isfile
+os.path.isdir = lambda p: _asked_paths.append(str(p)) or _is_dir(p)
+os.path.isfile = lambda p: _asked_paths.append(str(p)) or _is_file(p)
+export.write_bytes(rc.Favorites.encrypt({"items": [{"path": p, "name": "z"} for p in _bad]
+                                                  + [{"path": "srv.invalid:x", "key": p} for p in _bad]}, "tajne"))
+_information = rc.QMessageBox.__dict__["information"]
+rc.QMessageBox.information = staticmethod(lambda *a, **k: None)
+answers["box"], answers["text"] = "Importovať", ("tajne", True)
+rc.Favorites.import_file(window)
+answers["box"], answers["text"] = None, ("", False)
+wait(lambda: bool(rc.Favorites.load()), 10)
+rc.QMessageBox.information = _information
+_fz.write_text("<FileZilla3><Servers>" + "".join(
+    f"<Server><Host>k.rsc-selftest.invalid</Host><Protocol>1</Protocol><Keyfile>{p}</Keyfile></Server>" for p in _bad) + "</Servers></FileZilla3>")
+_read = rc.FileZilla.read(_fz)
+_listed = rc.FileList.paths("\n".join(_bad), str(_dl), exists=lambda p: _asked_paths.append(str(p)) or False)
+os.path.isdir, os.path.isfile = _is_dir, _is_file
+_touched = [p for p in _asked_paths if "server" in p or "pipe" in p]
+check(not _touched and set(_read[1].values()) == {"missing"} and _listed[0] == [],
+      f"import a zoznam súborov: na sieťové cesty sa nesiaha {_touched[:3]}")
+rc.Servers.remember("srv.invalid", None, None)
+rc.Favorites.save([])
+
+# Dočasný súbor atómového zápisu číta len vlastník; konečné práva dostane až pred výmenou
+if not WIN:
+    _modes = []
+    _fsync = os.fsync
+    os.fsync = lambda fd: _modes.append(os.fstat(fd).st_mode & 0o777) or _fsync(fd)
+    _new = _dl / "novy.txt"
+    rc.write_atomic(_new, b"1")
+    os.chmod(_new, 0o600)
+    rc.write_atomic(_new, b"2")
+    rc.write_atomic(_new, b"3", mode=0o640)
+    os.fsync = _fsync
+    check(_modes == [0o600] * 3 and os.stat(_new).st_mode & 0o777 == 0o640, f"zápis: počas zápisu len pre vlastníka {_modes}")
+    rc.write_atomic(_dl / "novy2.txt", b"1")
+    check(os.stat(_dl / "novy2.txt").st_mode & 0o777 == 0o666 & ~rc._UMASK, "zápis: nový súbor dostane práva podľa umask")
 # <<< strata dát a falošné „hotovo“
+# >>> neznámy výsledok kontroly prepísania (jadro: „incomplete“ / „chyba“)
+_P = rc.OverwriteCheck.parse
+_lines = ["new=1 conflicts=1 other=0", "  a.txt | nahradí položku iného druhu | 1 kB -> 2 kB"]
+check("incomplete" not in _P(_lines) and _P(["incomplete", *_lines]) == {**_P(_lines), "incomplete": True} and _P(["chyba"]) is None
+      and _P(_lines)["conflicts"][0][1] == "nahradí položku iného druhu", "kontrola prepísania: tri podoby výstupu jadra")
+_u = _dl / "nezname"
+(_u / "src").mkdir(parents=True)
+(_u / "dst").mkdir()
+(_u / "src" / "a.txt").write_text("nové")
+_added, _checked, _perfile, _choice = [], [], [], []
+_saved = window.transfers.add, window.start_checked, window.ask_unknown_overwrite, window.overwrite_conflicts
+window.transfers.add = lambda job, how=None, check=None: _added.append((list(job.flags), check)) or True
+window.start_checked = lambda job, shown, skipped, how, since, ended_only=False, unknown=False: _checked.append(unknown)
+window.ask_unknown_overwrite = lambda job, conflicts: _choice[0]
+window.overwrite_conflicts = lambda job, conflicts, since, unknown=False: _perfile.append((len(conflicts), unknown))
+
+
+def _ask(check_, choice):
+    _added.clear(), _checked.clear(), _perfile.clear()
+    _choice[:] = [choice]
+    window.overwrite_answered(rc.Job("copy", str(_u / "dst"), [str(_u / "src")], [], "u"), check_)
+    return _added[:], _checked[:], _perfile[:]
+
+
+_partial = {"new": 0, "other": 0, "conflicts": [("a.txt", "r", "?", "?")], "incomplete": True}
+for _result in (None, _partial):
+    check(_ask(_result, None) == ([], [], []), "neznámy výsledok: Zrušiť nič nespustí")
+    _keep = _ask(_result, "keep")
+    check(_keep[0] == [(["--skip-existing"], None)] and not _keep[1] and not _keep[2], f"neznámy výsledok: neprepisovať existujúce {_keep}")
+check(_ask(None, "go") == ([], [True], []), "neznámy výsledok: preniesť aj tak")
+check(_ask(_partial, "go") == ([], [], [(1, True)]), "neznámy výsledok: po súhlase sa pýta na známe konflikty")
+window.transfers.add, window.start_checked, window.ask_unknown_overwrite, window.overwrite_conflicts = _saved
+
+# Otázka sama: predvolené je Zrušiť a vypíše známe konflikty
+_box: dict = {}
+_exec = rc.QMessageBox.__dict__.get("exec")
+
+
+def _see(box):
+    _box.update(text=box.informativeText(), default=box.defaultButton().text(), buttons=[b.text() for b in box.buttons()])
+    return 0
+
+
+rc.QMessageBox.exec = _see
+_job = rc.Job("copy", str(_u / "dst"), [str(_u / "src")], [], "úloha-u")
+check(window.ask_unknown_overwrite(_job, _partial["conflicts"]) is None and _box["default"] == rc.T("Zrušiť")
+      and "a.txt" in _box["text"] and "úloha-u" in _box["text"]
+      and {rc.T("Neprepisovať existujúce"), rc.T("Preniesť aj tak")} <= set(_box["buttons"]), f"neznámy výsledok: otázka {_box}")
+_job.flags = ["--via-mac"]
+window.ask_unknown_overwrite(_job, [])
+check("cez tento počítač" in _box["text"], "neznámy výsledok: pri prenose cez tento počítač iné vysvetlenie")
+if _exec is None:
+    del rc.QMessageBox.exec
+else:
+    rc.QMessageBox.exec = _exec
+_got: list = []
+window.query_overwrite(_job, _got.append)
+check(wait(lambda: _got, 5) and _got == [None], "cez tento počítač: kontrola je neznáma bez spúšťania jadra")
+
+# Opakovaná kontrola čakajúceho prenosu: neznámy výsledok prejde len s predošlým súhlasom
+_saved = window.query_overwrite, window.transfers.touched, window.transfers.ended, list(window.transfers.queue)
+_replies: list = []
+window.transfers.touched = window.transfers.ended = lambda d, s: True
+for _result in (None, _partial):
+    for _accepted in (False, True):
+        _job = rc.Job("copy", str(_u / "dst"), [str(_u / "src")], [], "q")
+        _job.check = {"since": 1.0, "shown": {"a.txt": ("?", rc.OverwriteCheck.stamp(str(_u / "dst"), "a.txt"))},
+                      "skipped": ["a.txt"], **({"unknown": True} if _accepted else {})}
+        _job.asking = True
+        window.transfers.queue[:] = [_job]
+
+        def _query_once(job, done, _r=_result):
+            window.transfers.touched = window.transfers.ended = lambda d, s: False
+            done(_r)
+
+        window.transfers.touched = window.transfers.ended = lambda d, s: True
+        window.query_overwrite = _query_once
+        _replies.clear()
+        window.recheck_queued(_job, lambda skipped, failed: _replies.append((skipped, failed)))
+        wait(lambda: _replies, 10)
+        check(_replies == ([(["a.txt"], False)] if _accepted else [(None, True)]),
+              f"fronta, neznámy výsledok ({'neúplný' if _result else 'chyba'}, súhlas {_accepted}): {_replies}")
+window.query_overwrite, window.transfers.touched, window.transfers.ended = _saved[:3]
+window.transfers.queue[:] = _saved[3]
+# <<< neznámy výsledok kontroly prepísania
 
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“

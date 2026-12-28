@@ -121,6 +121,13 @@ def remote_path(path: str) -> str:
     return path
 
 
+def remote_deletable(path: str) -> bool:
+    """Smie sa táto cesta na serveri mazať? Nie, keď z nej neostane nič (domovský priečinok, koreň) alebo obsahuje
+    „..“ – takou sa dá dostať domov či nad neho (meno domovského priečinka na serveri nepoznáme, odkazy tiež nie)."""
+    parts = [part for part in remote_path(path).split("/") if part not in ("", ".")]
+    return bool(parts) and ".." not in parts
+
+
 def remote_delete_script(quoted: list[str]) -> str:
     """Skript pre sh na serveri: zmaže položky a úspech hlási, len keď naozaj zmizli (a predtým tam boli)."""
     return ("rc=0; for p in " + " ".join(quoted) + "; do if [ -e \"$p\" ] || [ -L \"$p\" ]; then rm -rf -- \"$p\"; "
@@ -139,13 +146,30 @@ DISCARD_PREFIX = "_mazanie_"   # rovnako ako na macOS (Schedule.swift): pod tým
 SAFE_RMTREE = not ON_WINDOWS and shutil.rmtree.avoids_symlink_attacks and sys.version_info >= (3, 11)
 
 
-def remove_snapshot_tree(path: str) -> None:
+def _redirects(info) -> bool:
+    """Odkaz alebo bod, ktorý vedie inam (junction, symlink, neznámy). Iné body opätovného analyzovania (priečinok
+    OneDrive, deduplikácia) nikam nevedú a mažú sa ako obyčajné položky."""
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    tag = getattr(info, "st_reparse_tag", 0)
+    return _is_reparse(info) and (not tag or bool(tag & 0x20000000))   # IsReparseTagNameSurrogate
+
+
+def delete_tree(path: str) -> None:
+    """Zmazanie položky, ktorú vybral používateľ: priečinok aj s obsahom, odkaz len sám."""
+    if SAFE_RMTREE and os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    elif SAFE_RMTREE:
+        os.remove(path)
+    else:
+        remove_tree_checked(path)
+
+
+def remove_tree_checked(path: str) -> None:
     """Zmaže strom bez dir_fd (Windows): tesne pred každou položkou sa overí, že priečinok je stále ten istý a nie je to
     odkaz ani spojenie. Odkaz či spojenie vnútri sa zmaže len samo."""
     info = os.lstat(path)   # ui-ok: len z vlákna mazania snímok
-    if stat.S_ISLNK(info.st_mode) or _is_reparse(info):
-        if _other_reparse(info):
-            raise OSError(errno.EPERM, "reparse point", path)
+    if _redirects(info):
         try:
             os.unlink(path)   # ui-ok: len z vlákna mazania snímok
         except OSError:
@@ -161,13 +185,13 @@ def remove_snapshot_tree(path: str) -> None:
 
     def unchanged() -> None:
         now = os.lstat(path)   # ui-ok: len z vlákna mazania snímok
-        if not stat.S_ISDIR(now.st_mode) or _is_reparse(now) or (now.st_dev, now.st_ino) != (info.st_dev, info.st_ino):
+        if not stat.S_ISDIR(now.st_mode) or _redirects(now) or (now.st_dev, now.st_ino) != (info.st_dev, info.st_ino):
             raise OSError(errno.ESTALE, "folder was replaced", path)
     with os.scandir(path) as scan:   # ui-ok: len z vlákna mazania snímok
         names = [entry.name for entry in scan]
     for name in names:
         unchanged()
-        remove_snapshot_tree(os.path.join(path, name))
+        remove_tree_checked(os.path.join(path, name))
     unchanged()
     os.rmdir(path)   # ui-ok: len z vlákna mazania snímok
 
@@ -198,7 +222,7 @@ def discard_snapshots(base: str, names: list[str], is_snapshot) -> None:
             return
         with contextlib.suppress(OSError):
             if descriptor is None:
-                remove_snapshot_tree(place(name))
+                remove_tree_checked(place(name))
             elif stat.S_ISDIR(found.st_mode):
                 shutil.rmtree(name, ignore_errors=True, dir_fd=descriptor)   # ui-ok: len z vlákna mazania snímok
             else:
