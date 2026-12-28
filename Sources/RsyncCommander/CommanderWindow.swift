@@ -2118,12 +2118,23 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Zmazanie na serveri. Úspech len vtedy, keď každá položka predtým bola a potom už nie je („rm -f“ o chybnej
-    /// ceste mlčí). „~/x“ sa berie ako „x“ od domovského priečinka. nil = medzi cestami je domovský či nadradený priečinok.
+    /// ceste mlčí). „~/x“ sa berie ako „x“ od domovského priečinka. nil = niektorá cesta je koreň, domovský priečinok,
+    /// obsahuje „..“ alebo je za „~/“ absolútna. Či absolútna cesta nie je domovský priečinok či nad ním, overí server.
     static func remoteDeleteCommand(_ paths: [String]) -> String? {
-        let real = paths.map { SSHCopy.remotePath($0) }
-        guard !real.isEmpty, !real.contains(where: { ["", ".", "..", "/", "~"].contains(($0 as NSString).standardizingPath) }) else { return nil }
+        var real: [String] = []
+        for path in paths {
+            let atHome = path == "~" || path.hasPrefix("~/")
+            let rest = atHome ? String(path.dropFirst(2)) : path
+            let absolute = rest.hasPrefix("/")
+            let parts = rest.split(separator: "/").filter { $0 != "." }
+            guard !parts.isEmpty, !parts.contains(".."), !(atHome && absolute), !(!absolute && parts == ["~"]) else { return nil }
+            real.append((absolute ? "/" : "") + parts.joined(separator: "/"))
+        }
+        guard !real.isEmpty else { return nil }
         let list = real.map { SSH.quote($0) }.joined(separator: " ")
-        return "m=0; for p in \(list); do [ -e \"$p\" ] || [ -L \"$p\" ] || { printf '%s: not found\\n' \"$p\" >&2; m=1; }; done; "
+        return "CDPATH=; h=$(cd -P -- \"$HOME\" && pwd -P); for p in \(list); do [ -d \"$p\" ] && [ ! -L \"$p\" ] || continue; "
+            + "r=$(cd -P -- \"$p\" 2>/dev/null && pwd -P) || continue; case \"$h/\" in \"${r%/}/\"*) printf '%s: home folder\\n' \"$p\" >&2; exit 1;; esac; done; "
+            + "m=0; for p in \(list); do [ -e \"$p\" ] || [ -L \"$p\" ] || { printf '%s: not found\\n' \"$p\" >&2; m=1; }; done; "
             + "rm -rf -- \(list) || m=1; "
             + "for p in \(list); do if [ -e \"$p\" ] || [ -L \"$p\" ]; then printf '%s\\n' \"$p\" >&2; m=1; fi; done; [ $m = 0 ]"
     }

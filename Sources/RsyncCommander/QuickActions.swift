@@ -512,54 +512,87 @@ enum QuickActions {
             guard access(real, W_OK) == 0 else {
                 throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť.") + "\n\n" + String(cString: strerror(errno)))
             }
-            // Výmena by prerušila pevné odkazy, zmenila vlastníka cudzieho súboru a v priečinku bez práva zápisu by neprešla:
-            // tam sa otáča priamo v súbore.
-            var original = stat()
-            guard lstat(real, &original) == 0 else {
-                throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť.") + "\n\n" + String(cString: strerror(errno)))
+            func failure() -> Failure {
+                Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť."))
             }
+            // Priečinok aj pôvodný súbor sa otvoria pred zásahom: na zdieľanom disku môže niekto súbor medzitým vymeniť
+            // za odkaz, a nič sa nesmie zapísať (ani zmeniť práva) cez takú cestu.
+            let name = (real as NSString).lastPathComponent
+            let parent = open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            guard parent >= 0 else { throw failure() }
+            defer { close(parent) }
+            var original = stat()
+            guard let source = openRegular(parent, name, &original) else { throw failure() }
+            defer { close(source) }
             // sips uloží len prvú stranu (snímku): viacstranový TIFF či animovaný GIF by o ostatné prišiel.
-            if let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: real) as CFURL, nil), CGImageSourceGetCount(source) > 1 {
+            if let images = CGImageSourceCreateWithURL(URL(fileURLWithPath: real) as CFURL, nil), CGImageSourceGetCount(images) > 1 {
                 throw Failure(message: L("„\((path as NSString).lastPathComponent)“ má viac strán alebo snímok. Otočenie by zachovalo len prvú, preto ostal nezmenený."))
             }
+            // Výmena by prerušila pevné odkazy, zmenila vlastníka cudzieho súboru a v priečinku bez práva zápisu by neprešla:
+            // tam sa otáča priamo v súbore.
             if original.st_nlink > 1 || original.st_uid != geteuid() || access(folder, W_OK) != 0 {
-                // sips aj tu súbor nahradí novým: čo má okrem obsahu, sa odloží a vráti.
-                let holder = (NSTemporaryDirectory() as NSString).appendingPathComponent("rsc-meta-" + UUID().uuidString)
-                defer { unlink(holder) }
-                let held = FileManager.default.createFile(atPath: holder, contents: nil)
-                    && copyfile(real, holder, nil, copyfile_flags_t(COPYFILE_XATTR | COPYFILE_ACL)) == 0
                 try sips(["-r", String(rotation.rawValue), real], killable: false)
-                restoreMetadata(from: held ? holder : nil, to: real, original: original)
+                // sips aj tu súbor nahradí novým: čo má okrem obsahu, sa vráti z pôvodného (stále otvoreného).
+                var info = stat()
+                guard let result = openRegular(parent, name, &info) else { throw failure() }
+                defer { close(result) }
+                restoreMetadata(from: source, to: result, original: original, result: info)
                 continue
             }
             let work = try PDFTools.makeWork(in: folder)
             defer { try? FileManager.default.removeItem(atPath: work) }
-            let copy = (work as NSString).appendingPathComponent("copy." + (real as NSString).pathExtension)
-            guard copyfile(real, copy, nil, copyfile_flags_t(COPYFILE_ALL)) == 0 else {
-                throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť.") + "\n\n" + String(cString: strerror(errno)))
+            let workFolder = openat(parent, (work as NSString).lastPathComponent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard workFolder >= 0 else { throw failure() }
+            defer { close(workFolder) }
+            let copyName = "copy." + (real as NSString).pathExtension
+            let copy = (work as NSString).appendingPathComponent(copyName)
+            let target = openat(workFolder, copyName, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard target >= 0 else { throw failure() }
+            let copied = fcopyfile(source, target, nil, copyfile_flags_t(COPYFILE_DATA)) == 0
+            let problem = errno
+            close(target)
+            guard copied else {
+                throw Failure(message: failure().message + "\n\n" + String(cString: strerror(problem)))
             }
             try sips(["-r", String(rotation.rawValue), copy])
             var info = stat()
-            guard lstat(copy, &info) == 0, info.st_size > 0 else {
-                throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť."))
-            }
+            guard let result = openRegular(workFolder, copyName, &info) else { throw failure() }
+            defer { close(result) }
+            guard info.st_size > 0 else { throw failure() }
             try QuickWork.checkCancelled()
             // sips kópiu nahradí novým súborom bez práv a rozšírených atribútov (napr. štítkov Findera).
-            restoreMetadata(from: real, to: copy, original: original)
-            guard rename(copy, real) == 0 else {
+            restoreMetadata(from: source, to: result, original: original, result: info)
+            guard renameat(workFolder, copyName, parent, name) == 0 else {
                 throw Failure(message: L("Súbor sa nepodarilo uložiť do „\(folder)“.") + "\n\n" + String(cString: strerror(errno)))
             }
         }
     }
 
-    /// Rozšírené atribúty a ACL zo súboru `source`, práva, príznaky a dátum vytvorenia z `original`.
-    private static func restoreMetadata(from source: String?, to target: String, original: stat) {
-        if let source { _ = copyfile(source, target, nil, copyfile_flags_t(COPYFILE_XATTR | COPYFILE_ACL)) }
-        _ = chmod(target, original.st_mode & 0o7777)
-        let born = original.st_birthtimespec
-        try? FileManager.default.setAttributes(
-            [.creationDate: Date(timeIntervalSince1970: Double(born.tv_sec) + Double(born.tv_nsec) / 1e9)], ofItemAtPath: target)
-        _ = chflags(target, original.st_flags & UInt32(UF_HIDDEN | UF_NODUMP))
+    /// Obyčajný súbor `name` v otvorenom priečinku; odkaz ani zvláštny súbor sa neotvorí.
+    private static func openRegular(_ folder: Int32, _ name: String, _ info: inout stat) -> Int32? {
+        let fd = openat(folder, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
+            close(fd)
+            return nil
+        }
+        return fd
+    }
+
+    /// Rozšírené atribúty, ACL, práva, príznaky a dátum vytvorenia – len cez popisovače. Keď výsledok patrí inému
+    /// vlastníkovi než pôvodný, práva a ACL sa neprenášajú; bity setuid a setgid sa neobnovujú nikdy.
+    private static func restoreMetadata(from source: Int32, to target: Int32, original: stat, result: stat) {
+        let sameOwner = result.st_uid == original.st_uid
+        if result.st_ino != original.st_ino || result.st_dev != original.st_dev {
+            _ = fcopyfile(source, target, nil, copyfile_flags_t(sameOwner ? COPYFILE_XATTR | COPYFILE_ACL : COPYFILE_XATTR))
+        }
+        if sameOwner { _ = fchmod(target, original.st_mode & 0o777) }
+        var list = attrlist()
+        list.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        list.commonattr = attrgroup_t(ATTR_CMN_CRTIME)
+        var born = original.st_birthtimespec
+        _ = fsetattrlist(target, &list, &born, MemoryLayout<timespec>.size, 0)
+        _ = fchflags(target, original.st_flags & UInt32(UF_HIDDEN | UF_NODUMP))
     }
 
     /// Formáty rýchlej akcie Zbaliť; ZIP je prvý, lebo ho rozbalí každý systém bez ďalších programov.

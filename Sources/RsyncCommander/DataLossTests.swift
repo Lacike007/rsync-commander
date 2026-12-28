@@ -250,7 +250,13 @@ private func remoteDeleteSelftest(_ check: (Bool, String) -> Void) {
     guard let command = CommanderWindowController.remoteDeleteCommand(["~/a b"]) else { return check(false, "server: príkaz na zmazanie") }
     check(run(command) == 0 && !fm.fileExists(atPath: home + "/a b"), "server: ~/ sa naozaj zmaže")
     check(run(command) != 0, "server: čo tam nie je, sa neohlási ako zmazané")
-    check(["~", "~/", "/", "..", ""].allSatisfy { CommanderWindowController.remoteDeleteCommand([$0]) == nil }, "server: domovský priečinok sa nemaže")
+    check(["~", "~/", "~/.", "/", "..", "", "~//etc/x", "~/a/../..", "x/..", "//", "./"].allSatisfy { CommanderWindowController.remoteDeleteCommand([$0]) == nil },
+          "server: domovský priečinok ani absolútna cesta za ~/ sa nemaže")
+    // Domovský priečinok a nadradený zapísaný celou cestou: zastaví ho až server.
+    put(home + "/sub/x")
+    let script = { (path: String) in "HOME=\(SSH.quote(home + "/sub")); " + (CommanderWindowController.remoteDeleteCommand([path]) ?? "exit 9") }
+    check(run(script(home + "/sub")) == 1 && run(script(home)) == 1 && fm.fileExists(atPath: home + "/sub/x"),
+          "server: domovský priečinok celou cestou ani priečinok nad ním sa nemaže")
     check(!SpaceUsage.command("~/x").contains("~/"), "server: ~/ aj pri veľkosti priečinkov")
 }
 
@@ -295,5 +301,35 @@ func rotationDataSelftest(_ check: (Bool, String) -> Void) {
         let turned = NSBitmapImageRep(data: fm.contents(atPath: path) ?? Data())?.pixelsWide == 20
         check(ok && turned, "otočenie: práva a atribúty ostanú\(linked ? " (súbor s pevným odkazom)" : "")")
     }
+
+    // Súbor vymenený počas otáčania za odkaz: cez odkaz sa nič nemení.
+    let outside = dir + "/cudzi"
+    put(outside, "nedotknuteľné")
+    chmod(outside, 0o600)
+    let saved = QuickActions.sipsTool
+    defer { QuickActions.sipsTool = saved }
+    let fake = dir + "/sips-swap"
+    put(fake, "#!/bin/sh\nfor a; do last=$a; done\nrm -f \"$last\"; ln -s '\(outside)' \"$last\"\n")
+    chmod(fake, 0o755)
+    QuickActions.sipsTool = fake
+    for (name, linked) in [("c.png", false), ("d.png", true)] {
+        let path = dir + "/" + name
+        try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        _ = setxattr(path, "com.example.swap", "x", 1, 0, 0)
+        chmod(path, 0o4755)
+        if linked { link(path, dir + "/odkaz-" + name) }
+        var failed = false
+        do { try QuickActions.rotate([path], .right) } catch { failed = true }
+        var info = stat()
+        let untouched = stat(outside, &info) == 0 && info.st_mode & 0o7777 == 0o600 && getxattr(outside, "com.example.swap", nil, 0, 0, 0) < 0
+        check(failed && untouched && read(outside) == "nedotknuteľné", "otočenie: podstrčený odkaz nikam nezavedie\(linked ? " (priamo v súbore)" : "")")
+    }
+    QuickActions.sipsTool = saved
+    let suid = dir + "/e.png"
+    try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: suid))
+    chmod(suid, 0o4755)
+    var bits = stat()
+    try? QuickActions.rotate([suid], .right)
+    check(stat(suid, &bits) == 0 && bits.st_mode & 0o7777 == 0o755, "otočenie: setuid sa neobnoví")
 }
 #endif
