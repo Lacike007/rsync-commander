@@ -11415,7 +11415,7 @@ check(not _mark.exists() and _bm.items()[0].lastResult is None, "značka: na in�
 _bsys.present = _present
 _mark.mkdir()
 _bm.mark(_saved.id)
-check(_bm.items()[0].lastResult == rc.T("„%s“ nie je obyčajný súbor, záloha sa nespustila.") % (str(_bdisk) + "/" + _saved.folder + "/.rsync-commander-backup"),
+check(_bm.items()[0].lastResult == rc.T("„%s“ nie je obyčajný súbor, záloha sa nespustila.") % (rc.rsc_backup.target(str(_bdisk), _saved.folder) + "/.rsync-commander-backup"),
       f"značka: chyba je posledný výsledok, záloha ostane uložená ({_bm.items()[0].lastResult})")
 _mark.rmdir()
 _win.reload()
