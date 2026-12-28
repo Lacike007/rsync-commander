@@ -7192,6 +7192,72 @@ with tempfile.TemporaryDirectory() as _t:
         _pane._check_gone()
         check(wait(lambda: idle(window) and _pane.watched == str(_mute / "a" / "b"), 10) and not rc.DISK_ANSWERS.waiting,
               f"USB disk sa ozval: panel sa načíta znova a sleduje {_pane.watched!r}")
+        # Výsledky hľadania so súbormi na nemom disku: ostatné sa ukážu hneď, tieto po odpovedi; vlákna nepribúdajú
+        setattr(os, _name, _real_ask)
+        (_mute / "s.txt").write_text("x")
+        _quick = _base / "rychly.txt"
+        _quick.write_text("x")
+        _real_lstat, _late, _lstats = os.lstat, threading.Event(), []
+
+        def _slow_lstat(path, *args, **kwargs):
+            if str(path).startswith(str(_mute) + os.sep) and not _late.is_set():
+                _lstats.append(threading.current_thread() is threading.main_thread())
+                if not _lstats[-1]:
+                    _late.wait(60)
+            return _real_lstat(path, *args, **kwargs)
+        _shown = lambda: sorted(os.path.basename(e.path) for e in _pane.model.rows if not e.is_parent)  # noqa: E731
+        os.lstat = _slow_lstat
+        try:
+            _pane.navigate(str(_base))
+            wait(lambda: idle(window))
+            _lstats.clear()
+            _began = time.monotonic()
+            _pane.show_virtual("test", str(_base), [str(_mute / "s.txt"), str(_quick), str(_mute / "nie-je")])
+            _pane.reload()
+            _pane.reload()
+            _took = time.monotonic() - _began
+            # Vo Windowse je „USB diskom“ celý disk s testom, preto sa tam hneď neukáže ani druhý súbor.
+            check(_took < 3 and _shown() == ([] if WIN else ["rychly.txt"]) and rc.T("Disk neodpovedá") in _pane.footer.text() and _lstats == [False],
+                  f"výsledky hľadania na nemom disku nezastavia okno {_took:.2f} s {_shown()} {_pane.footer.text()!r} {_lstats}")
+            check(rc.WhisperSettingsTab._free_space(str(_mute / "modely")) is None, "miesto pre model na nemom disku: okno nečaká")
+            _late.set()
+            check(wait(lambda: _shown() == ["rychly.txt", "s.txt"], 10) and rc.T("Disk neodpovedá") not in _pane.footer.text(),
+                  f"výsledky hľadania sa po odpovedi disku doplnia {_shown()} {_pane.footer.text()!r}")
+            # Obnovenie, kým disk zase mlčí: známe položky ostanú aj s označením; druhý disk, ktorý sa ozve, sa doplní bez neho
+            _late.clear()
+            _pane._select({e.name for e in _pane.model.rows if not e.is_parent})
+            _pane.reload()
+            _kept = (_shown(), len(_pane.selected_entries()))
+            _pane.reload()
+            check(_kept == (["rychly.txt", "s.txt"], 2) and len(_pane.selected_entries()) == 2,
+                  f"nemý disk: obnovenie nestratí položky ani označenie {_kept} {len(_pane.selected_entries())}")
+            if not WIN:
+                _other = _base / "druhy"
+                _other.mkdir()
+                (_other / "o.txt").write_text("x")
+                (_base / "cez").symlink_to(_mute)
+                rc.system_mounts = lambda: [("/", "ext4", "/dev/sda1"), (str(_mute), "vfat", "/dev/sdb1"), (str(_other), "vfat", "/dev/sdc1")]
+                _began = time.monotonic()
+                _pane.show_virtual("test", str(_base), [str(_other / "o.txt"), str(_base / "cez" / "s.txt")])
+                check(time.monotonic() - _began < 3 and not any(_lstats), f"nemý disk cez odkaz: okno sa ho nepýta {_lstats}")
+                _held = threading.Event()
+                _pane.virtual_threads[str(_other)] = threading.Thread(target=_held.wait, args=(60,), daemon=True)
+                _pane.virtual_threads[str(_other)].start()
+                _pane.reload()
+                _held.set()
+                check(wait(lambda: not _pane.virtual_again or str(_other) not in _pane.virtual_again, 5)
+                      and wait(lambda: str(_other) not in [p[2] for p in _pane.virtual_pending], 5) and _shown() == ["o.txt"],
+                      f"druhý disk sa doplní, aj keď prvý ostáva nemý {_shown()} {_pane.virtual_again}")
+                (_base / "cez").unlink()
+            _late.set()
+            check(wait(lambda: not _pane.virtual_late, 10), "nemý disk sa ozval: výsledky sú úplné")
+            check(wait(lambda: not rc.DISK_ANSWERS.silent(str(_mute)), 5) and rc.WhisperSettingsTab._free_space(str(_mute / "modely")) > 0,
+                  "miesto pre model: disk, ktorý odpovedá, ho ukáže")
+        finally:
+            _late.set()
+            os.lstat = _real_lstat
+        _pane.navigate(str(_mute / "a" / "b"))
+        wait(lambda: idle(window))
     finally:
         _answer.set()
         setattr(os, _name, _real_ask)

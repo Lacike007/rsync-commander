@@ -1763,6 +1763,35 @@ func slowDiskSelftest(base: String, _ check: (Bool, String) -> Void) {
     for _ in 0..<10 { gate.signal() }
     spin(2) { pane.isVirtual }
     check(pane.isVirtual && pane.path == here && pane.selftestBack == back, "pomalý disk: vrátia sa aj výsledky hľadania a história")
+    // výsledky hľadania so súbormi na pomalom disku: ostatné sa ukážu hneď, tieto po odpovedi; ďalšie vlákna nepribúdajú
+    for file in ["/pomaly/s.txt", "/ine/rychly.txt"] { FileManager.default.createFile(atPath: base + file, contents: Data("x".utf8)) }
+    spin(0.3) { false }
+    while gate.wait(timeout: .now()) == .success {}
+    started = Date()
+    let mixed = [slow + "/s.txt", base + "/ine/rychly.txt", base + "/odkaz"]
+    pane.showVirtual(title: "test", folder: here, paths: mixed)
+    pane.reload()
+    pane.reload()
+    func shownPaths() -> [String] { pane.selftestEntries.filter { !$0.isParent }.map { ($0.path as NSString).lastPathComponent }.sorted() }
+    check(Date().timeIntervalSince(started) < 3 && shownPaths() == ["rychly.txt"] && pane.selftestFooter.contains(L("Disk neodpovedá")),
+          "pomalý disk: výsledky hľadania nezastavia okno \(shownPaths()) \(pane.selftestFooter)")
+    for _ in 0..<10 { gate.signal() }
+    spin(3) { shownPaths().count == 3 }
+    check(shownPaths() == ["odkaz", "rychly.txt", "s.txt"] && !pane.selftestFooter.contains(L("Disk neodpovedá"))
+          && pane.selftestEntries.contains { $0.path.hasSuffix("/odkaz") && $0.isDirectory },
+          "pomalý disk: po odpovedi sa výsledky hľadania doplnia \(shownPaths()) \(pane.selftestFooter)")
+    // obnovenie, kým disk zase mlčí: známe položky ostanú aj s označením
+    spin(0.3) { false }
+    while gate.wait(timeout: .now()) == .success {}
+    pane.selftestSelectAll()
+    pane.reload()
+    check(shownPaths().count == 3 && pane.selectedEntries.count == 3 && pane.selftestFooter.contains(L("Disk neodpovedá")),
+          "pomalý disk: obnovenie nestratí položky ani označenie \(shownPaths()) \(pane.selectedEntries.count)")
+    try? FileManager.default.removeItem(atPath: slow + "/s.txt")
+    for _ in 0..<10 { gate.signal() }
+    spin(3) { shownPaths().count == 2 }
+    check(shownPaths() == ["odkaz", "rychly.txt"] && pane.selectedEntries.count == 2 && !pane.selftestFooter.contains(L("Disk neodpovedá")),
+          "pomalý disk: zmazaná položka po odpovedi zmizne, označenie ostane \(shownPaths()) \(pane.selectedEntries.count)")
     pane.navigate(to: here)
     // priečinok s medzerou na konci: po neskorej odpovedi sa otvorí správny
     try? FileManager.default.createDirectory(atPath: slow + "/medzera ", withIntermediateDirectories: true)
@@ -6711,6 +6740,49 @@ if modeFlag("--guard-selftest") != nil {
         check(RsyncCommand.withoutSkippedSources(o).nothingLeft, "preskočenie: všetko označené je preskočené")
     }
 
+    // Skutočný prenos prerušený uprostred súboru: v cieli neostane dočasný súbor rsyncu (Windows ho nechával) a s „preskočiť
+    // existujúce“ ani odseknutý súbor, ktorý by pokračovanie preskočilo.
+    do {
+        let tool = RsyncTool.detect()
+        let source = root + "/prerusenie"
+        put(source + "/a.bin", String(repeating: "0123456789abcdef", count: 1 << 18))   // 4 MB
+        put(source + "/b.bin", String(repeating: "fedcba9876543210", count: 1 << 18))
+        for (label, skipExisting, cancel) in [("vynechanie zdroja", false, false), ("preskočiť existujúce", true, false), ("zrušenie", false, true)] {
+            let target = root + "/prerusenie-ciel"
+            try? fm.removeItem(atPath: target)
+            try? fm.createDirectory(atPath: target, withIntermediateDirectories: true)
+            var options = job(.copy, [source + "/a.bin", source + "/b.bin"], target)
+            options.verifyAfter = false
+            options.bwlimitMB = 1
+            if skipExisting { options.ignoreExisting = true }
+            let j = RsyncJob(options: options, tool: tool)
+            func names() -> [String] { ((try? fm.contentsOfDirectory(atPath: target)) ?? []).sorted() }
+            func hidden() -> [String] { names().filter { $0.hasPrefix(".") } }
+            j.start()
+            var limit = Date().addingTimeInterval(20)
+            while j.state.isActive, Date() < limit {   // kým rsync nepíše do dočasného súboru
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                let size = hidden().first.flatMap { (try? fm.attributesOfItem(atPath: target + "/" + $0))?[.size] as? NSNumber }?.intValue ?? 0
+                if size > 0 { break }
+            }
+            check(j.state.isActive && !hidden().isEmpty, "prerušenie (\(label)): prenos beží a píše dočasný súbor – \(names()) \(j.statusText)")
+            if cancel { j.cancel(); j.cancel() } else { j.setSpeedLimit(0); j.skip(source: source + "/b.bin") }
+            limit = Date().addingTimeInterval(20)
+            while j.state.isActive, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            check(hidden().isEmpty, "prerušenie (\(label)): v cieli neostal dočasný súbor – \(names())")
+            if cancel {
+                if case .cancelled = j.state {} else { check(false, "prerušenie (\(label)): \(j.statusText)") }
+            } else {
+                var ok = false
+                if case .succeeded = j.state { ok = true }
+                check(ok && names() == ["a.bin"] && fm.contentsEqual(atPath: source + "/a.bin", andPath: target + "/a.bin"),
+                      "prerušenie (\(label)): súbor je celý – \(names()) \(j.statusText)")
+            }
+            try? fm.removeItem(at: j.logURL)
+            try? fm.removeItem(at: j.doneURL)
+        }
+    }
+
     // Presun cez ssh+tar maže len to, čo sa archivovalo a nezmenilo.
     do {
         let top = root + "/top"
@@ -7432,6 +7504,9 @@ if let flag = modeFlag("--headless") {
             for d in j.differences.prefix(20) { print("  rozdiel: \(d)") }
             print("log: \(j.logURL.path)")
         }
+        #if os(Windows)
+        _ = ProcessTree.stopping.wait(timeout: .now() + 4)
+        #endif
         exit(j.state == .succeeded ? 0 : 1)
     }
     #if !os(Windows)

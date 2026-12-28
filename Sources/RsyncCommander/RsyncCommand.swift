@@ -263,7 +263,11 @@ enum RsyncCommand {
             } else {
                 args += ["-v", "--progress", "--stats"]
             }
-            if options.partial { args.append("--partial") }
+            // S „preskočiť existujúce“ nie: rozrobený súbor by po prerušení ostal v cieli pod svojím menom a pokračovanie
+            // by ho ako existujúci preskočilo – ostal by odseknutý. Bez --partial ho rsync pri prerušení zmaže.
+            // (Platí aj pre prepínač dopísaný medzi vlastné argumenty.)
+            if options.partial, options.ignoreExisting != true,
+               !splitArguments(options.extraArgs).contains("--ignore-existing") { args.append("--partial") }
             if options.compress { args.append("-z") }
             if options.checksumCompare { args.append("--checksum") }
             if options.dryRun { args.append("--dry-run") }

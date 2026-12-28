@@ -613,6 +613,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     private var openingWatch = ""
     var selftestWatchedPath: String { watchedPath }
+    var selftestEntries: [FileEntry] { entries }
+    var selftestFooter: String { footer.stringValue }
+    func selftestSelectAll() { table.selectRowIndexes(IndexSet(entries.indices.filter { !entries[$0].isParent }), byExtendingSelection: false) }
     var selftestBack: [String] { tabs[tabIndex].back }
 
     private func attachWatch(_ target: String, _ descriptor: Int32) {
@@ -931,6 +934,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     func showVirtual(title: String, folder: String, paths: [String]) {
         navigate(to: folder)
         virtualList = (title, paths)
+        virtualKnown = [:]
         pathField.stringValue = "🔍 " + title
         loadEntries()
         table.reloadData()
@@ -949,12 +953,119 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         reload()
     }
 
+    /// Otázka na položky jedného pripojeného disku; `finished` sa volá v hlavnom vlákne až po odpovedi.
+    private final class VirtualQuestion {
+        let done = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var answer: [FileEntry]?
+        var entries: [FileEntry]? {
+            get { lock.lock(); defer { lock.unlock() }; return answer }
+            set { lock.lock(); answer = newValue; lock.unlock() }
+        }
+        var finished: [([FileEntry]) -> Void] = []   // len hlavné vlákno
+        private var count = 0
+        /// Počet položiek, na ktoré už disk odpovedal: 0 = mlčí, inak len nestíha.
+        var answered: Int { lock.lock(); defer { lock.unlock() }; return count }
+        func step() { lock.lock(); count += 1; lock.unlock() }
+    }
+    /// Disky, ktoré ešte neodpovedali: kým mlčia, ďalšie vlákna sa na ne nepúšťajú.
+    private static var virtualQuestions: [String: VirtualQuestion] = [:]
+    /// Disky, na ktorých odpoveď výsledky hľadania ešte čakajú.
+    private var virtualWaiting: Set<String> = []
+    /// Disk neodpovedal ani na jednu položku (inak len nestíha a stačí „Načítavam…“).
+    private var virtualSilent = false
+    /// Naposledy známe položky podľa cesty: pri obnovení ostanú na mieste aj s označením, kým sa pomalý disk ozve.
+    private var virtualKnown: [String: FileEntry] = [:]
+
+    /// Výsledky hľadania môžu ležať na viacerých diskoch. Systémový disk sa číta hneď, každý iný vo vlastnom vlákne
+    /// a okno čaká spolu najviac `PathProbe.wait`; položky disku, ktorý sa ozve neskôr, sa doplnia.
+    private func loadVirtual(_ paths: [String]) {
+        let base = path, token = loadToken
+        let mounts = PathProbe.mounts()
+        var inside: [String] = []
+        var groups: [String: [String]] = [:]
+        var folders: [String: String] = [:]
+        for item in paths {
+            // Priečinok sa zisťuje raz pre všetky súbory v ňom; samotná položka môže byť odkaz na iný disk.
+            let parent = (item as NSString).deletingLastPathComponent
+            let root = folders[parent] ?? PathProbe.outsideRoot(parent, mounts: mounts) ?? ""
+            folders[parent] = root
+            if let found = root.isEmpty ? PathProbe.outsideRoot(item, mounts: mounts, parentInside: true) : root {
+                groups[found, default: []].append(item)
+            } else {
+                inside.append(item)
+            }
+        }
+        allEntries = Self.virtualEntries(inside, base: base)
+        virtualWaiting = []
+        virtualSilent = false
+        let limit = DispatchTime.now() + PathProbe.wait
+        let asked = groups.map { root, items in (root, items, Self.askVirtual(root, items, base: base)) }
+        for (root, items, (question, own)) in asked {
+            if own, question.done.wait(timeout: limit) == .success, let entries = question.entries {
+                allEntries += entries
+                continue
+            }
+            allEntries += items.compactMap { virtualKnown[$0] }
+            if question.answered == 0 { virtualSilent = true }
+            awaitVirtual(root, items, base: base, token: token, question: question, own: own)
+        }
+        rememberVirtual()
+        sortEntries()
+    }
+
+    /// Spýta sa disku vo vlastnom vlákne; kým na ňom visí staršia otázka, vráti ju (`own` = false) a ďalšie vlákno nepustí.
+    private static func askVirtual(_ root: String, _ items: [String], base: String) -> (question: VirtualQuestion, own: Bool) {
+        if let waiting = virtualQuestions[root], waiting.entries == nil { return (waiting, false) }
+        let question = VirtualQuestion()
+        virtualQuestions[root] = question
+        Thread.detachNewThread {
+            PathProbe.beforeAnswer?(items[0])
+            let entries = virtualEntries(items, base: base) { question.step() }
+            question.entries = entries
+            question.done.signal()
+            DispatchQueue.main.async {
+                if virtualQuestions[root] === question { virtualQuestions[root] = nil }
+                question.finished.forEach { $0(entries) }
+                question.finished = []
+            }
+        }
+        return (question, true)
+    }
+
+    /// Doplní položky disku, keď sa ozve. Odpoveď na staršiu otázku patrila inému zoznamu: spýta sa znova, ale len tohto disku.
+    private func awaitVirtual(_ root: String, _ items: [String], base: String, token: Int, question: VirtualQuestion, own: Bool) {
+        virtualWaiting.insert(root)
+        question.finished.append { [weak self] entries in
+            guard let self, self.loadToken == token, self.isVirtual else { return }
+            guard own else {
+                let (next, mine) = Self.askVirtual(root, items, base: base)
+                self.awaitVirtual(root, items, base: base, token: token, question: next, own: mine)
+                return
+            }
+            let names = Set(self.selectedEntries.map(\.name)), asked = Set(items)
+            self.virtualWaiting.remove(root)
+            self.allEntries = self.allEntries.filter { !asked.contains($0.path) } + entries
+            self.rememberVirtual()
+            self.sortEntries()
+            self.table.reloadData()
+            self.select(names: names, scroll: false)
+            self.updateFooter()
+            self.onSelectionChange?()
+        }
+    }
+
+    private func rememberVirtual() {
+        virtualKnown = Dictionary(allEntries.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// Položky virtuálneho panela, ktoré ešte existujú (po zmazaní či presune zmiznú).
-    private static func virtualEntries(_ paths: [String], base: String) -> [FileEntry] {
+    nonisolated private static func virtualEntries(_ paths: [String], base: String, step: () -> Void = {}) -> [FileEntry] {
         let prefix = base.hasSuffix("/") ? base : base + "/"
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey]
         var seen = Set<String>()
         return paths.compactMap { path in
+            defer { step() }
             guard seen.insert(path).inserted, (try? FileManager.default.attributesOfItem(atPath: path)) != nil else { return nil }
             let url = URL(fileURLWithPath: path)
             let values = try? url.resourceValues(forKeys: keys)
@@ -1434,9 +1545,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         cloudFreeRequest?.cancel()
         cloudFreeRequest = nil
         cloudNote = ""
+        virtualWaiting = []
         if let list = virtualList {
-            allEntries = Self.virtualEntries(list.paths, base: path)
-            sortEntries()
+            loadVirtual(list.paths)
             return
         }
         if isCloud {
@@ -1664,7 +1775,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         let shown = needle.isEmpty ? allEntries : allEntries.filter { Self.folded($0.name).contains(needle) }
         // Riadok „..“ je vždy prvý, bez ohľadu na radenie a filter.
         if let parentPath {
-            entries = [FileEntry(url: URL(fileURLWithPath: isRemote ? "/" : parentPath), path: parentPath, name: "..",
+            entries = [FileEntry(url: URL(fileURLWithPath: isRemote ? "/" : parentPath, isDirectory: true), path: parentPath, name: "..",
                                  isDirectory: true, size: nil, modified: nil, isParent: true)] + shown
         } else {
             entries = shown
@@ -1898,6 +2009,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         }
         if isCloud, !cloudNote.isEmpty { parts.append(cloudNote) }
         if isArchive { parts.append(L("archív – len na čítanie")) }
+        if isVirtual, !virtualWaiting.isEmpty { parts.append(virtualSilent ? L("Disk neodpovedá") : L("Načítavam…")) }
         if isVirtual { parts.append(L("výsledky – ⌫ späť do priečinka")) }
         footer.stringValue = parts.joined(separator: " · ")
     }

@@ -282,7 +282,17 @@ final class RsyncJob {
         // Koniec vstupu skript na A chápe ako zrušenie (aj keby sa ssh ukončiť nepodarilo).
         pairControl?.close()
         if let h = helper, h.isRunning { h.terminateTree() }
-        if let p = process, p.isRunning { p.terminateTree() } else if helper?.isRunning != true { finish(.cancelled) }
+        if let p = process, p.isRunning { stop(p) } else if helper?.isRunning != true { finish(.cancelled) }
+    }
+
+    /// Proces, ktorý už dostal žiadosť o koniec (okno zrušenie opakuje, kým prenos beží).
+    private weak var stopping: Process?
+
+    private func stop(_ p: Process) {
+        guard stopping !== p else { return }
+        stopping = p
+        // Kopírovanie cez ssh+tar nemá čo upratovať signálom: ostáva pri okamžitom ukončení.
+        if options.viaSSH == true { p.terminateTree() } else { p.stopTree() }
     }
 
     func togglePause() {
@@ -293,7 +303,8 @@ final class RsyncJob {
             onUpdate?(self)
             return
         }
-        guard process?.isRunning == true else { return }
+        // Prenos, ktorý sa práve prerušuje a hneď naviaže, sa pozastaviť nedá: zastavil by sa končiaci rsync, nie nový.
+        guard let process, process.isRunning, stopping !== process else { return }
         if state == .running {
             setFrozen(true)
             state = .paused
@@ -324,7 +335,7 @@ final class RsyncJob {
             setFrozen(false)
             state = .running
         }
-        p.terminateTree()
+        stop(p)
     }
 
     /// Vyradí jeden zo zdrojov (prenos viacerých súborov naraz). Čakajúci prenos ho len odoberie; bežiaci sa
@@ -340,7 +351,7 @@ final class RsyncJob {
             setFrozen(false)
             state = .running
         }
-        p.terminateTree()
+        stop(p)
     }
 
     /// Dá sa ešte vyradiť? (prenos viacerých položiek, pred overením)

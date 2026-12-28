@@ -7826,6 +7826,15 @@ class Pane(QWidget):
         self.watcher.directoryChanged.connect(self._folder_changed)
         self.watched = ""
         self.watch_late = False   # disk neodpovedal, keď sa mal začať sledovať: keď odpovie, panel sa načíta znova
+        # Výsledky hľadania z disku, ktorý neodpovedal hneď (_load_virtual).
+        self.virtual_found: dict[str, tuple[bool, int, int]] = {}
+        self.virtual_pending: list[tuple] = []
+        self.virtual_threads: dict[str, threading.Thread] = {}
+        self.virtual_groups: dict[str, list[str]] = {}
+        self.virtual_again: list[str] = []   # disky, na ktorých ešte čaká staršia otázka
+        self.virtual_timer = QTimer(self)
+        self.virtual_timer.setSingleShot(True)
+        self.virtual_timer.timeout.connect(self._virtual_answered)
         self.watch_timer = QTimer(self)
         self.watch_timer.setSingleShot(True)
         self.watch_timer.timeout.connect(self._auto_refresh)
@@ -7914,6 +7923,7 @@ class Pane(QWidget):
     def show_virtual(self, title: str, folder: str, paths: list[str]) -> None:
         self.navigate(folder)
         self.virtual = (title, list(paths))
+        self.virtual_found = {}
         self.path_field.setText("🔍 " + title)
         self.update_watch()
         self.load()
@@ -7925,24 +7935,34 @@ class Pane(QWidget):
             self.reload()
 
     def _load_virtual(self) -> None:
-        """Položky virtuálneho panela, ktoré ešte existujú (po zmazaní či presune zmiznú)."""
-        base = self.path.rstrip(os.sep) + os.sep
-        entries, seen = [], set()
-        for path in self.virtual[1]:
-            if path in seen:
+        """Položky virtuálneho panela, ktoré ešte existujú (po zmazaní či presune zmiznú). Môžu ležať na viacerých diskoch:
+        systémový sa číta hneď, každý iný vo vlastnom vlákne a okno čaká spolu najviac DiskAnswers.WAIT. Položky disku,
+        ktorý sa ozve neskôr, sa doplnia (_virtual_answered)."""
+        mounts = None if ON_WINDOWS else system_mounts()
+        found: dict[str, tuple[bool, int, int]] = {}
+        groups: dict[str, list[str]] = {}
+        roots: dict[str, tuple[str, str]] = {}   # priečinky sa rozbaľujú raz pre všetky položky v nich
+        for path in dict.fromkeys(self.virtual[1]):
+            root = outside_root(path, mounts, roots)
+            if root:
+                groups.setdefault(root, []).append(path)
+                if path in self.virtual_found:
+                    found[path] = self.virtual_found[path]   # kým sa disk ozve, ostane posledný známy stav aj označenie
                 continue
-            seen.add(path)
-            try:
+            with contextlib.suppress(OSError, ValueError):
                 info = os.lstat(path)
-            except OSError:
-                continue
-            name = path[len(base):] if path.startswith(base) else path
-            is_dir = os.path.isdir(path)
-            entries.append(Entry(name, path, is_dir, None if is_dir else info.st_size, int(info.st_mtime)))
+                found[path] = (os.path.isdir(path), info.st_size, int(info.st_mtime))
+        limit = time.monotonic() + DISK_ANSWERS.WAIT
+        self.virtual_found, self.virtual_groups, self.virtual_pending, self.virtual_again = found, groups, [], []
+        for root in groups:
+            self._ask_virtual(root)
+        for item in self.virtual_pending:
+            item[0].join(max(0.0, limit - time.monotonic()))
+        self._mark_silent(self.virtual_pending)
+        self._merge_virtual()
         keep = self.pending_select or {e.name for e in self.selected_entries()}
         self.loading, self.error, self.quiet = False, None, None
-        self.model.set_entries(entries, self.path, False)
-        self.table.sortByColumn(self.model.sort_column, self.model.sort_order)
+        self._show_virtual_entries()
         self._select(keep)
         if not keep and len(self.model.rows) > 1:
             selection = self.table.selectionModel()
@@ -7950,6 +7970,81 @@ class Pane(QWidget):
         self.pending_select = set()
         self.update_footer()
         self.loadFinished.emit()
+
+    def _ask_virtual(self, root: str) -> None:
+        """Spýta sa disku na jeho položky vo vlastnom vlákne; kým na ňom visí staršia otázka, ďalšie vlákno sa nepustí."""
+        old = self.virtual_threads.get(root)
+        if (old is not None and old.is_alive()) or DISK_ANSWERS.silent(root):
+            self.virtual_again.append(root)
+            return
+        paths, box, progress = self.virtual_groups[root], {}, [0, 0]   # koľko položiek je hotových teraz a pri poslednej kontrole
+
+        def look() -> None:
+            for path in paths:
+                with contextlib.suppress(OSError, ValueError):
+                    info = os.lstat(path)
+                    box[path] = (os.path.isdir(path), info.st_size, int(info.st_mtime))
+                progress[0] += 1
+        thread = self.virtual_threads[root] = threading.Thread(target=look, daemon=True)
+        thread.start()
+        self.virtual_pending.append((thread, box, root, paths, progress))
+
+    @staticmethod
+    def _mark_silent(pending: list) -> None:
+        """Disk, ktorý od poslednej kontroly neodpovedal ani na jednu položku, platí za nemý; ak len nestíha, nie."""
+        for thread, _box, root, _paths, progress in pending:
+            if thread.is_alive() and progress[0] == progress[1]:
+                DISK_ANSWERS.waiting[root] = (thread, root)
+            elif DISK_ANSWERS.waiting.get(root, (None,))[0] is thread:
+                DISK_ANSWERS.waiting.pop(root, None)   # disk sa rozbehol (roztočenie, zaťažená sieť): už nie je nemý
+            progress[1] = progress[0]
+
+    @property
+    def virtual_late(self) -> bool:
+        """Chýbajú vo výsledkoch údaje z disku, ktorý práve neodpovedá?"""
+        return self.virtual is not None and bool(self.virtual_pending or self.virtual_again)
+
+    def _merge_virtual(self) -> bool:
+        """Prevezme odpovede vlákien, ktoré skončili; True, ak nejaké pribudli."""
+        done = [item for item in self.virtual_pending if not item[0].is_alive()]
+        for _thread, box, _root, paths, _progress in done:
+            for path in paths:
+                self.virtual_found.pop(path, None)   # čo medzitým zmizlo, v odpovedi nie je
+            self.virtual_found.update(box)
+        self.virtual_pending = [item for item in self.virtual_pending if item not in done]
+        if self.virtual_late:
+            self.virtual_timer.start(300)
+        return bool(done)
+
+    def _show_virtual_entries(self) -> None:
+        base = self.path.rstrip(os.sep) + os.sep
+        entries = []
+        for path in dict.fromkeys(self.virtual[1]):
+            if path in self.virtual_found:
+                is_dir, size, modified = self.virtual_found[path]
+                entries.append(Entry(path[len(base):] if path.startswith(base) else path, path, is_dir, None if is_dir else size, modified))
+        self.model.set_entries(entries, self.path, False)
+        self.table.sortByColumn(self.model.sort_column, self.model.sort_order)
+
+    def _virtual_answered(self) -> None:
+        """Disk, na ktorý výsledky čakali, sa možno ozval: doplnia sa a označenie, kurzor aj posun zoznamu ostanú."""
+        if self.virtual is None:
+            return
+        if self.table.state() == QAbstractItemView.State.EditingState or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self.virtual_timer.start(300)
+            return
+        current = self.current_entry()
+        view = (current.name if current else None, self.table.currentIndex().row(), self.table.verticalScrollBar().value())
+        keep = {e.name for e in self.selected_entries()}
+        self._mark_silent(self.virtual_pending)
+        if self._merge_virtual():
+            self._show_virtual_entries()
+            self._restore_view(keep, *view)
+        self.update_footer()
+        # Každý disk sa posudzuje sám: jeden mŕtvy nesmie zdržať položky z iného, ktorý sa už ozval.
+        again, self.virtual_again = self.virtual_again, []
+        for root in again:
+            self._ask_virtual(root)
 
     def selected_entries(self) -> list[Entry]:
         rows = sorted({index.row() for index in self.table.selectionModel().selectedRows()})
@@ -9535,6 +9630,9 @@ class Pane(QWidget):
             parts.append(T("voľné %s") % human_size(self.free_remote[1]))
         if self.archive:
             parts.append(T("archív – len na čítanie"))
+        if self.virtual_late:
+            silent = any(DISK_ANSWERS.silent(r) for r in [*self.virtual_again, *(p[2] for p in self.virtual_pending)])
+            parts.append(T("Disk neodpovedá") if silent else T("Načítavam…"))
         if self.virtual is not None:
             parts.append(T("výsledky – Backspace späť do priečinka"))
         if self.cloud:
@@ -11716,6 +11814,42 @@ def link_resolved(path: str, mounts: list, hops: int = 0, at: list | None = None
     return current or "/"
 
 
+def outside_root(path: str, mounts: list | None, known: dict[str, tuple[str, str]]) -> str:
+    """Disk mimo systémového, na ktorom cesta (aj cez odkazy) leží; "" = systémový. Na iné disky sa pritom nesiaha: odkazy
+    sa čítajú len na systémovom. `known` si pamätá priečinky: cesta -> (skutočná cesta, disk). Ako PathProbe na macOS."""
+    def outside(item: str) -> str:
+        drive = os.path.splitdrive(item)[0]
+        if ON_WINDOWS and drive.startswith(("\\\\", "//")):
+            return drive
+        root = pane_mount_of(item, mounts)
+        return "" if ON_WINDOWS and root[:2].lower() == os.environ.get("SystemDrive", "C:").lower() else root
+
+    def resolve(item: str, left: int) -> tuple[str, str]:
+        if item in known:
+            return known[item]
+        parent, name = os.path.split(item)
+        if not name or parent == item:
+            result = (item, outside(item))
+        else:
+            real, root = resolve(parent, left)
+            here = os.path.join(real, name)
+            root = root or outside(here)
+            result = (here, root)
+            if not root and left > 0:
+                with contextlib.suppress(OSError, ValueError):
+                    if os.path.islink(here) or getattr(os.path, "isjunction", lambda _p: False)(here):
+                        target = os.readlink(here)
+                        if target.startswith("\\\\?\\") and target[5:6] == ":":
+                            target = target[4:]
+                        result = resolve(os.path.normpath(os.path.join(real, target)), left - 1)
+        known[item] = result
+        return result
+    try:
+        return resolve(os.path.normpath(path), 40)[1]
+    except RecursionError:
+        return ""
+
+
 def touch_unsafe(path: str, mounts: list | None = None) -> bool:
     """Visí stat tejto lokálnej cesty, ak je server či zariadenie preč (sieťový disk, autofs, MTP…)? Rozhoduje len reťazec,
     tabuľka diskov a odkazy po jednom (link_resolved) – na sieťovú cestu sa nesiaha. Lokálnych diskov sa pýta vedľajšie
@@ -13294,6 +13428,22 @@ class Transfers(QWidget):
                 if not item.get("nextRun") and not SCHEDULER.is_running(item["id"]):
                     SCHEDULER.remove(item["id"])
         self.changed.emit()
+
+    def wait_cancelled(self, seconds: float = 4.0) -> None:
+        """Windows: zrušenie je príkaz na vstupe jadra a koniec okna jadro zabije. Kým rsync neskončí, chvíľu sa počká,
+        inak by bežal ďalej bez dozoru alebo nechal v cieli dočasný súbor. (Inde stačí signál, ktorý jadro už dostalo.)"""
+        if not ON_WINDOWS:
+            return
+        deadline = time.monotonic() + seconds
+        # Koniec prenosu sa už nehlási: okno sa zatvára a hlásenie (chyba, rozdiely) by čakalo na odpoveď.
+        blocked = self.blockSignals(True)
+        try:
+            for process in [job.process for job in list(self.active) if job.process is not None]:
+                with contextlib.suppress(RuntimeError):   # proces medzitým zrušila obsluha jeho konca
+                    process.waitForBytesWritten(500)
+                    process.waitForFinished(max(1, int((deadline - time.monotonic()) * 1000)))
+        finally:
+            self.blockSignals(blocked)
 
     def cancel_all(self) -> None:
         for job in self.queue:
@@ -17046,13 +17196,19 @@ class WhisperSettingsTab(QWidget):
     def refresh(self) -> None:
         cli = whisper_tool("whisper-cli") or whisper_tool("whisper-cpp")
         ffmpeg = whisper_tool("ffmpeg")
-        current = whisper_model() if cli else None
+        # Vlastný predvolený model môže ležať na USB disku, ktorý prestal odpovedať: potom sa naň okno nepýta.
+        chosen = app_settings().value("whisperModel", "")
+        mute = (isinstance(chosen, str) and os.path.isabs(chosen)
+                and DISK_ANSWERS.ask(chosen, None if ON_WINDOWS else system_mounts(), lambda _at: is_regular_file(chosen)) is None)
+        current = whisper_model() if cli and not mute else None
         missing_text = (T("whisper.cpp nie je nainštalovaný – nainštalujte ho tlačidlom nižšie") if ON_WINDOWS else
                         T("whisper.cpp nie je nainštalovaný – nainštalujte ho z balíka distribúcie alebo z https://github.com/ggml-org/whisper.cpp"))
         lines = [T("whisper.cpp: %s") % cli if cli else missing_text,
                  T("ffmpeg: %s") % ffmpeg if ffmpeg else T("ffmpeg chýba – súbory okrem WAV sa neprevedú (Linux: sudo apt install ffmpeg, Windows: winget install Gyan.FFmpeg)")]
         if current:
             lines.append(T("Použije sa: %s") % os.path.basename(current))
+        if mute:
+            lines.append(T("Disk neodpovedá") + ": " + chosen)
         self.status.setText("\n".join(lines))
         self.status.setStyleSheet("" if cli else "color: #c0392b")
         if ON_WINDOWS:
@@ -17085,7 +17241,7 @@ class WhisperSettingsTab(QWidget):
             self.rows.addWidget(self._row(file, path, size, T("všetky jazyky") if multilingual else T("len angličtina"),
                                           T(note), not multilingual, current))
         others = [p for p in installed if p not in shown]
-        chosen = whisper_default_model()
+        chosen = None if mute else whisper_default_model()
         if chosen and os.path.isfile(chosen) and chosen not in installed:
             others.append(chosen)
         for path in others:
@@ -17184,21 +17340,30 @@ class WhisperSettingsTab(QWidget):
 
     # Sťahovanie ---------------------------------------------------------------------------------------------
 
+    @staticmethod
+    def _free_space(folder: str) -> int | None:
+        """Voľné miesto na disku priečinka modelov (aj keď ešte neexistuje); 0 = nedá sa zistiť, None = disk neodpovedá.
+        Prenosná verzia môže bežať z USB kľúča, preto sa pýta vedľajšie vlákno."""
+        def ask(_at: list) -> int:
+            probe = folder
+            while probe and not os.path.exists(probe):
+                parent = os.path.dirname(probe)
+                if parent == probe:
+                    break
+                probe = parent
+            return shutil.disk_usage(probe or str(Path.home())).free
+        answer = DISK_ANSWERS.ask(folder, None if ON_WINDOWS else system_mounts(), ask)
+        return None if answer is None else int(answer)
+
     def start_download(self, file: str) -> bool:
         entry = next((m for m in WHISPER_CATALOG if m[0] == file), None)
         if self.downloading is not None or entry is None:
             return False
         folder = whisper_model_folder()
-        probe = folder
-        while probe and not os.path.exists(probe):
-            parent = os.path.dirname(probe)
-            if parent == probe:
-                break
-            probe = parent
-        try:
-            free = shutil.disk_usage(probe or str(Path.home())).free
-        except OSError:
-            free = 0
+        free = self._free_space(folder)
+        if free is None:
+            self._say(T("Disk neodpovedá"), True)
+            return False
         if free <= entry[1] + 200_000_000:
             self._say(T("Na disku nie je dosť miesta – treba %s.") % human_size(entry[1]), True)
             return False
@@ -17224,16 +17389,10 @@ class WhisperSettingsTab(QWidget):
         if self.downloading is not None or build is None:
             return False
         root = whisper_model_folder()
-        probe = root
-        while probe and not os.path.exists(probe):
-            parent = os.path.dirname(probe)
-            if parent == probe:
-                break
-            probe = parent
-        try:
-            free = shutil.disk_usage(probe or str(Path.home())).free
-        except OSError:
-            free = 0
+        free = self._free_space(root)
+        if free is None:
+            self._say(T("Disk neodpovedá"), True)
+            return False
         if free <= build[1] + 500_000_000:
             self._say(T("Na disku nie je dosť miesta – treba %s.") % human_size(build[1] + 500_000_000), True)
             return False
@@ -31385,6 +31544,7 @@ class MainWindow(QMainWindow):
             SCHEDULER.guard.hold(False)
         if (self.transfers.busy or self.transfers.queue) and not self.rebuilding:
             self.transfers.cancel_all()   # aj čakajúci na odpoveď: po zavretí sa už nič nespýta ani nespustí
+            self.transfers.wait_cancelled()
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("splitter", self.splitter.saveState())
         self.settings.setValue("logHeight", int(self.log_height))

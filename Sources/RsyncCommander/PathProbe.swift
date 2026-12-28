@@ -22,15 +22,22 @@ enum PathProbe {
     /// Leží cesta (aj cez odkazy) inde než na systémovom disku? Na taký disk sa pritom nesiaha: odkazy sa čítajú
     /// len na systémovom disku.
     static func isOutside(_ path: String, mounts list: [NetworkVolumes.Mount]? = nil) -> Bool {
+        outsideRoot(path, mounts: list) != nil
+    }
+
+    /// Prípojný bod disku mimo systémového, na ktorom cesta (aj cez odkazy) leží; nil = systémový disk.
+    /// `parentInside`: o priečinku položky sa už vie, že je na systémovom disku – skúma sa len ona sama.
+    static func outsideRoot(_ path: String, mounts list: [NetworkVolumes.Mount]? = nil, parentInside: Bool = false) -> String? {
         let list = list ?? mounts()
-        func outside(_ item: String) -> Bool {
+        func outside(_ item: String) -> String? {
             var best: NetworkVolumes.Mount?
             for mount in list where NetworkVolumes.contains(mount.point.lowercased(), item.lowercased()) {
                 if best == nil || mount.point.count >= best!.point.count { best = mount }
             }
-            guard let best else { return false }
-            return best.point != "/" && best.point != "/System/Volumes/Data"
+            guard let best, best.point != "/", best.point != "/System/Volumes/Data" else { return nil }
+            return best.point
         }
+        if parentInside, (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) == nil { return outside(path) }
         var parts = path.split(separator: "/").map(String.init)
         var current = ""
         var hops = 0
@@ -39,7 +46,7 @@ enum PathProbe {
             if part == "." { continue }
             if part == ".." { current = (current as NSString).deletingLastPathComponent; if current == "/" { current = "" }; continue }
             let next = current + "/" + part
-            if outside(next) { return true }
+            if let root = outside(next) { return root }
             if hops < 40, let target = try? FileManager.default.destinationOfSymbolicLink(atPath: next) {
                 hops += 1
                 let targetParts = target.split(separator: "/").map(String.init)
@@ -49,7 +56,7 @@ enum PathProbe {
             }
             current = next
         }
-        return false
+        return nil
     }
 
     private final class Question {
