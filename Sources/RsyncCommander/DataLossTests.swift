@@ -331,5 +331,46 @@ func rotationDataSelftest(_ check: (Bool, String) -> Void) {
     var bits = stat()
     try? QuickActions.rotate([suid], .right)
     check(stat(suid, &bits) == 0 && bits.st_mode & 0o7777 == 0o755, "otočenie: setuid sa neobnoví")
+
+    // Skupina a ACL ostávajú aj na novom súbore.
+    var groups = [gid_t](repeating: 0, count: 64)
+    let count = getgroups(64, &groups)
+    let grouped = dir + "/f.png"
+    try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: grouped))
+    var made = stat()
+    _ = stat(grouped, &made)
+    if let other = groups.prefix(Int(max(0, count))).first(where: { $0 != made.st_gid }), chown(grouped, uid_t.max, other) == 0 {
+        chmod(grouped, 0o660)
+        let acl = Process()
+        acl.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        acl.arguments = ["+a", "everyone deny delete", grouped]
+        try? acl.run()
+        acl.waitUntilExit()
+        try? QuickActions.rotate([grouped], .right)
+        var after = stat()
+        let list = acl_get_file(grouped, ACL_TYPE_EXTENDED)
+        defer { if let list { acl_free(UnsafeMutableRawPointer(list)) } }
+        check(stat(grouped, &after) == 0 && after.st_gid == other && after.st_mode & 0o777 == 0o660 && list != nil, "otočenie: skupina a ACL ostanú")
+    }
+
+    // Prevod nespraví zo súkromnej fotky verejnú.
+    let secret = dir + "/g.png"
+    try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: secret))
+    chmod(secret, 0o600)
+    var converted = stat()
+    let new = (try? QuickActions.convert([secret], to: .jpeg))?.first
+    check(new.map { stat($0, &converted) == 0 && converted.st_mode & 0o777 == 0o600 } == true, "prevod: súkromný súbor ostane súkromný")
+
+    // Originál zmenený počas otáčania: novší obsah ostane.
+    let newer = dir + "/h.png"
+    try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: newer))
+    let edit = dir + "/sips-edit"
+    put(edit, "#!/bin/sh\nfor a; do last=$a; done\nprintf 'novsie' > '\(newer)'\nprintf x >> \"$last\"\n")
+    chmod(edit, 0o755)
+    QuickActions.sipsTool = edit
+    var kept = false
+    do { try QuickActions.rotate([newer], .right) } catch { kept = true }
+    QuickActions.sipsTool = saved
+    check(kept && read(newer) == "novsie", "otočenie: medzitým zmenený súbor sa neprepíše")
 }
 #endif

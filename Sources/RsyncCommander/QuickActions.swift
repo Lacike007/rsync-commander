@@ -424,9 +424,23 @@ enum QuickActions {
                 throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť."))
             }
             try QuickWork.checkCancelled()
+            limitPermissions(of: temp, to: path)
             made.append(try placeFree(temp, folder: folder, base: base, ext: options.format.fileExtension))
         }
         return made
+    }
+
+    /// Prevedený súbor nesmie byť prístupnejší než originál (súkromná fotka ostane súkromná). Práva sa menia cez
+    /// popisovač; `made` leží v našom pracovnom priečinku.
+    private static func limitPermissions(of made: String, to original: String) {
+        var source = stat()
+        guard stat(original, &source) == 0 else { return }
+        let fd = open(made, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return }
+        _ = fchmod(fd, info.st_mode & (source.st_mode | 0o600) & 0o777)
     }
 
     /// Okno ako „Konvertovať obrázok“ vo Finderi: formát, kvalita, veľkosť.
@@ -562,6 +576,11 @@ enum QuickActions {
             try QuickWork.checkCancelled()
             // sips kópiu nahradí novým súborom bez práv a rozšírených atribútov (napr. štítkov Findera).
             restoreMetadata(from: source, to: result, original: original, result: info)
+            // Keď sa originál medzitým zmenil (synchronizácia, iný program), novší obsah sa neprepíše.
+            var now = stat()
+            guard fstatat(parent, name, &now, AT_SYMLINK_NOFOLLOW) == 0, now.st_dev == original.st_dev, now.st_ino == original.st_ino,
+                  now.st_size == original.st_size, now.st_mtimespec.tv_sec == original.st_mtimespec.tv_sec,
+                  now.st_mtimespec.tv_nsec == original.st_mtimespec.tv_nsec else { throw failure() }
             guard renameat(workFolder, copyName, parent, name) == 0 else {
                 throw Failure(message: L("Súbor sa nepodarilo uložiť do „\(folder)“.") + "\n\n" + String(cString: strerror(errno)))
             }
@@ -579,14 +598,20 @@ enum QuickActions {
         return fd
     }
 
-    /// Rozšírené atribúty, ACL, práva, príznaky a dátum vytvorenia – len cez popisovače. Keď výsledok patrí inému
-    /// vlastníkovi než pôvodný, práva a ACL sa neprenášajú; bity setuid a setgid sa neobnovujú nikdy.
+    /// Rozšírené atribúty, ACL, práva, príznaky a dátum vytvorenia – len cez popisovače. Bity setuid a setgid sa
+    /// neobnovujú nikdy.
     private static func restoreMetadata(from source: Int32, to target: Int32, original: stat, result: stat) {
-        let sameOwner = result.st_uid == original.st_uid
         if result.st_ino != original.st_ino || result.st_dev != original.st_dev {
-            _ = fcopyfile(source, target, nil, copyfile_flags_t(sameOwner ? COPYFILE_XATTR | COPYFILE_ACL : COPYFILE_XATTR))
+            _ = fcopyfile(source, target, nil, copyfile_flags_t(COPYFILE_XATTR | COPYFILE_ACL))
         }
-        if sameOwner { _ = fchmod(target, original.st_mode & 0o777) }
+        var mode = original.st_mode & 0o777
+        // Nový súbor môže dostať inú skupinu: keď sa pôvodná nedá vrátiť, skupina nedostane viac než ostatní.
+        if result.st_gid != original.st_gid, fchown(target, uid_t.max, original.st_gid) != 0 {
+            mode &= 0o707 | ((mode & 0o007) << 3)
+        }
+        // Nový súbor po cudzom patrí nám: musíme ho vedieť čítať aj meniť.
+        if result.st_uid != original.st_uid { mode |= 0o600 }
+        _ = fchmod(target, mode)
         var list = attrlist()
         list.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
         list.commonattr = attrgroup_t(ATTR_CMN_CRTIME)
