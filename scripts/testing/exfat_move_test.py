@@ -50,7 +50,7 @@ try:
                 handle.write(name)
             os.utime(path, (1_700_000_000, 1_700_000_000))
             want[name if flags == ["--contents"] else "Číslo/" + name] = name
-        done = sh(ENGINE, "--headless", "move", target, source, "--json", *flags, *system)
+        done = sh(ENGINE, *system, "--headless", "move", target, source, "--json", *flags)
         left = files(source) if os.path.isdir(source) else {}
         check(done.returncode == 0 and not left, f"{FS} {flags + system}: v zdroji nič neostalo", (done.returncode, left, done.stdout[-400:], done.stderr[-300:]))
         check(files(target) == want, f"{FS} {flags + system}: obsah v cieli sedí", files(target))
