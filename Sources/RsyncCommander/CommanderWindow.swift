@@ -1619,7 +1619,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         if let port = SSH.port(for: remote.host) { arguments += ["-p", "\(port)"] }
         if let key = SSH.keyFile(for: remote.host) { arguments += ["-i", (key as NSString).expandingTildeInPath] }
         let shell = "exec \"$SHELL\" -l"
-        arguments += ["--", remote.host, remote.path.isEmpty ? shell : "cd -- \(SSH.quote(remote.path)) && \(shell)"]
+        arguments += ["--", remote.host, remote.path.isEmpty ? shell : "cd -- \(SSH.quote(SSHCopy.remotePath(remote.path))) && \(shell)"]
         let script = "#!/bin/zsh\nrm -f -- \"$0\"\nclear\nexec " + arguments.map(RsyncCommand.shellQuote).joined(separator: " ") + "\n"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-ssh-\(UUID().uuidString.prefix(8)).command")
         do {
@@ -1832,7 +1832,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             if let remote {
                 let first = name.split(separator: "/").first.map(String.init) ?? name
                 let path = RemoteLocation(remote.child(name))?.path ?? name
-                SSH.run(host: remote.host, command: "mkdir -p -- \(SSH.quote(path))") { status, output in
+                SSH.run(host: remote.host, command: "mkdir -p -- \(SSH.quote(SSHCopy.remotePath(path)))") { status, output in
                     if status == 0 {
                         pane.navigate(to: pane.path, select: [first])
                         pane.focus()
@@ -1950,7 +1950,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             }
             if let remoteItem, let folder = RemoteLocation(pane.path) {
                 let newPath = RemoteLocation(folder.child(name))?.path ?? name
-                let command = "{ [ -e \(SSH.quote(newPath)) ] || [ -L \(SSH.quote(newPath)) ]; } && exit 17; mv -- \(SSH.quote(remoteItem.path)) \(SSH.quote(newPath))"
+                let new = SSH.quote(SSHCopy.remotePath(newPath))
+                let command = "{ [ -e \(new) ] || [ -L \(new) ]; } && exit 17; mv -- \(SSH.quote(SSHCopy.remotePath(remoteItem.path))) \(new)"
                 SSH.run(host: folder.host, command: command) { status, output in
                     if status == 0 {
                         pane.navigate(to: pane.path, select: [name])
@@ -2100,7 +2101,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         alert.beginKeyedSheet(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
             self.statusLabel.stringValue = L("Mažem \(paths.count == 1 ? names[0] : L("položky (\(paths.count))"))…")
-            let command = "rm -rf -- " + remotePaths.map { SSH.quote($0) }.joined(separator: " ")
+            guard let command = Self.remoteDeleteCommand(remotePaths) else {
+                self.warn(L("Niektoré položky sa nepodarilo zmazať"), remotePaths.joined(separator: "\n"))
+                return
+            }
             SSH.run(host: folder.host, command: command) { status, output in
                 pane.reload()
                 if status == 0 {
@@ -2111,6 +2115,17 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 pane.focus()
             }
         }
+    }
+
+    /// Zmazanie na serveri. Úspech len vtedy, keď každá položka predtým bola a potom už nie je („rm -f“ o chybnej
+    /// ceste mlčí). „~/x“ sa berie ako „x“ od domovského priečinka. nil = medzi cestami je domovský či nadradený priečinok.
+    static func remoteDeleteCommand(_ paths: [String]) -> String? {
+        let real = paths.map { SSHCopy.remotePath($0) }
+        guard !real.isEmpty, !real.contains(where: { ["", ".", "..", "/", "~"].contains(($0 as NSString).standardizingPath) }) else { return nil }
+        let list = real.map { SSH.quote($0) }.joined(separator: " ")
+        return "m=0; for p in \(list); do [ -e \"$p\" ] || [ -L \"$p\" ] || { printf '%s: not found\\n' \"$p\" >&2; m=1; }; done; "
+            + "rm -rf -- \(list) || m=1; "
+            + "for p in \(list); do if [ -e \"$p\" ] || [ -L \"$p\" ]; then printf '%s\\n' \"$p\" >&2; m=1; fi; done; [ $m = 0 ]"
     }
 
     // MARK: - Pripojenie k serveru

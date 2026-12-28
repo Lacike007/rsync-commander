@@ -210,7 +210,7 @@ enum AI {
     /// keď nie je nainštalovaný, napíše kde ho zohnať. Potom ostane shell v tom priečinku.
     static func agentScript(_ agent: Agent, folder: String) -> String {
         let missing = L("\(agent.title) nie je nainštalovaný. Návod: \(agent.installURL)")
-        let inner = "cd -- \(SSH.quote(folder)) || exit 1; if command -v \(agent.command) >/dev/null 2>&1; then "
+        let inner = "cd -- \(SSH.quote(SSHCopy.remotePath(folder))) || exit 1; if command -v \(agent.command) >/dev/null 2>&1; then "
             + "\(agent.command); else printf '%s\\n' \(SSH.quote(missing)); fi; exec \"$SHELL\" -l"
         return "#!/bin/zsh\nrm -f -- \"$0\"\nclear\nexec \"$SHELL\" -l -c \(SSH.quote(inner))\n"
     }

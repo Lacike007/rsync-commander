@@ -518,8 +518,18 @@ enum QuickActions {
             guard lstat(real, &original) == 0 else {
                 throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť.") + "\n\n" + String(cString: strerror(errno)))
             }
+            // sips uloží len prvú stranu (snímku): viacstranový TIFF či animovaný GIF by o ostatné prišiel.
+            if let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: real) as CFURL, nil), CGImageSourceGetCount(source) > 1 {
+                throw Failure(message: L("„\((path as NSString).lastPathComponent)“ má viac strán alebo snímok. Otočenie by zachovalo len prvú, preto ostal nezmenený."))
+            }
             if original.st_nlink > 1 || original.st_uid != geteuid() || access(folder, W_OK) != 0 {
+                // sips aj tu súbor nahradí novým: čo má okrem obsahu, sa odloží a vráti.
+                let holder = (NSTemporaryDirectory() as NSString).appendingPathComponent("rsc-meta-" + UUID().uuidString)
+                defer { unlink(holder) }
+                let held = FileManager.default.createFile(atPath: holder, contents: nil)
+                    && copyfile(real, holder, nil, copyfile_flags_t(COPYFILE_XATTR | COPYFILE_ACL)) == 0
                 try sips(["-r", String(rotation.rawValue), real], killable: false)
+                restoreMetadata(from: held ? holder : nil, to: real, original: original)
                 continue
             }
             let work = try PDFTools.makeWork(in: folder)
@@ -534,10 +544,22 @@ enum QuickActions {
                 throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť."))
             }
             try QuickWork.checkCancelled()
+            // sips kópiu nahradí novým súborom bez práv a rozšírených atribútov (napr. štítkov Findera).
+            restoreMetadata(from: real, to: copy, original: original)
             guard rename(copy, real) == 0 else {
                 throw Failure(message: L("Súbor sa nepodarilo uložiť do „\(folder)“.") + "\n\n" + String(cString: strerror(errno)))
             }
         }
+    }
+
+    /// Rozšírené atribúty a ACL zo súboru `source`, práva, príznaky a dátum vytvorenia z `original`.
+    private static func restoreMetadata(from source: String?, to target: String, original: stat) {
+        if let source { _ = copyfile(source, target, nil, copyfile_flags_t(COPYFILE_XATTR | COPYFILE_ACL)) }
+        _ = chmod(target, original.st_mode & 0o7777)
+        let born = original.st_birthtimespec
+        try? FileManager.default.setAttributes(
+            [.creationDate: Date(timeIntervalSince1970: Double(born.tv_sec) + Double(born.tv_nsec) / 1e9)], ofItemAtPath: target)
+        _ = chflags(target, original.st_flags & UInt32(UF_HIDDEN | UF_NODUMP))
     }
 
     /// Formáty rýchlej akcie Zbaliť; ZIP je prvý, lebo ho rozbalí každý systém bez ďalších programov.

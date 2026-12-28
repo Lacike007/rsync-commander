@@ -1,0 +1,299 @@
+// Testy poistiek proti strate súborov (súčasť --pane-selftest a --image-selftest).
+#if canImport(AppKit)
+import AppKit
+import ImageIO
+
+private func spin(_ seconds: Double, until: () -> Bool = { false }) {
+    let end = Date().addingTimeInterval(seconds)
+    while !until() && Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+}
+
+private func scratch(_ name: String) -> String {
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-\(name)-\(UUID().uuidString)").path
+    try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+    return realpath(path, nil).map { pointer -> String in defer { free(pointer) }; return String(cString: pointer) } ?? path
+}
+
+private func put(_ path: String, _ text: String = "1") {
+    try? FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    FileManager.default.createFile(atPath: path, contents: Data(text.utf8))
+}
+
+private func read(_ path: String) -> String? { try? String(contentsOfFile: path, encoding: .utf8) }
+
+func dataLossSelftest(_ check: (Bool, String) -> Void) {
+    snapshotSelftest(check)
+    safeTreeSelftest(check)
+    editingSelftest(check)
+    remoteDeleteSelftest(check)
+    outsideDiskSelftest(check)
+}
+
+private func snapshotSelftest(_ check: (Bool, String) -> Void) {
+    let fm = FileManager.default
+    let dir = scratch("snap")
+    let saved = ScheduledTransfers.all
+    defer { ScheduledTransfers.all = saved; try? fm.removeItem(atPath: dir) }
+    let first = "2025-01-01_0000", second = "2025-01-02_0000"
+
+    func item(_ name: String, mode: JobMode, keep: Int) -> ScheduledTransfer {
+        let base = dir + "/" + name
+        put(base + "/" + first + "/a"); put(base + "/" + second + "/a")
+        put(dir + "/" + name + "-zdroj/f.txt", "obsah")
+        var made = ScheduledTransfer(name: name, options: JobOptions(sources: [dir + "/" + name + "-zdroj/"], destination: base),
+                                     schedule: TransferSchedule(kind: .daily, date: Date().addingTimeInterval(3600)))
+        made.options.mode = mode
+        made.nextRun = Date().addingTimeInterval(3600)
+        made.backup = BackupSettings()
+        made.backup?.style = .snapshots
+        made.backup?.keep = keep
+        made.backup?.snapshots = [first, second]
+        made.backup?.lastGood = second
+        return made
+    }
+    /// Jeden beh; `works` = false: prenos sa nespustí (neúspešný beh).
+    func run(_ made: ScheduledTransfer, works: Bool) -> ScheduledTransfer? {
+        ScheduledTransfers.all = [made]
+        let scheduler = TransferScheduler()
+        var job: RsyncJob?
+        scheduler.start = { options in
+            guard works else { return nil }
+            let new = RsyncJob(options: options, tool: .current)
+            new.start()
+            job = new
+            return new
+        }
+        scheduler.run(made.id)
+        if works {
+            spin(30) { if let job, case .running = job.state { return false }; return job != nil }
+            if let job { scheduler.jobFinished(job) }
+        }
+        spin(10) { ScheduledTransfers.all.first?.lastResult != nil && TransferScheduler.cleaningPaths.isEmpty }
+        spin(0.3)
+        return ScheduledTransfers.all.first
+    }
+    func folders(_ made: ScheduledTransfer) -> [String] {
+        ((try? fm.contentsOfDirectory(atPath: made.options.destination)) ?? []).sorted()
+    }
+
+    let failing = item("neuspech", mode: .copy, keep: 2)
+    let afterFailure = run(failing, works: false)
+    check(folders(failing).count == 3 && folders(failing).prefix(2) == [first, second],
+          "snímky: neúspešný beh nevytlačí dobrú snímku \(folders(failing))")
+    check(afterFailure?.backup?.unfinished?.count == 1 && afterFailure?.backup?.lastGood == second, "snímky: nedokončená sa zapíše zvlášť")
+
+    let copying = item("kopia", mode: .copy, keep: 2)
+    let afterCopy = run(copying, works: true)
+    let kept = folders(copying)
+    check(afterCopy?.lastSucceeded == true && kept.count == 2 && kept.first == second, "snímky: po úspechu sa zmaže najstaršia \(kept)")
+    check(!fm.fileExists(atPath: copying.options.destination + "/" + (kept.last ?? "") + "/" + BackupSettings.unfinishedMarker),
+          "snímky: dokončená je bez značky")
+
+    let moving = item("presun", mode: .move, keep: 1)
+    let afterMove = run(moving, works: true)
+    check(folders(moving).count == 3, "snímky pri presune: staré sa nikdy nezmažú \(folders(moving))")
+    check(afterMove?.lastSucceeded == true && afterMove?.lastResult?.contains(L("Staré snímky sa nemažú: pri presune sú v nich jediné kópie súborov.")) == true,
+          "snímky pri presune: plán to povie")
+
+    var options = JobOptions(sources: [dir + "/kopia-zdroj/"], destination: dir + "/kopia")
+    options.mode = .move
+    let editor = ScheduleEditor()
+    let fresh = editor.build(options: options, name: "n")
+    editor.select(kind: 2, style: 2)
+    check(!editor.selftestSnapshots.offered && editor.selftestSnapshots.selected != .snapshots, "editor: pri presune sa snímky nedajú zapnúť")
+    var old = item("ulozeny", mode: .move, keep: 2)
+    old.options.mode = .move
+    let second_ = ScheduleEditor()
+    let existing = second_.build(options: old.options, name: "n", existing: old)
+    second_.select(kind: 2, style: 2)
+    check(second_.selftestSnapshots.selected == .snapshots && !second_.selftestSnapshots.keepShown
+          && !second_.selftestSnapshots.note.isEmpty, "editor: uložený presun so snímkami povie, že staré sa nemažú")
+    _ = (fresh, existing)
+}
+
+private func safeTreeSelftest(_ check: (Bool, String) -> Void) {
+    let fm = FileManager.default
+    let dir = scratch("tree")
+    defer { try? fm.removeItem(atPath: dir); SafeTree.beforeOpen = nil }
+    func remove(_ folder: String, _ name: String) -> Bool {
+        let fd = open(folder, O_RDONLY | O_DIRECTORY)
+        defer { close(fd) }
+        return fd >= 0 && SafeTree.remove(fd, name)
+    }
+
+    put(dir + "/vonku/ostane"); put(dir + "/base/snimka/sub/x")
+    SafeTree.beforeOpen = { name in
+        guard name == "sub" else { return }
+        try? fm.moveItem(atPath: dir + "/base/snimka/sub", toPath: dir + "/bokom")
+        try? fm.createSymbolicLink(atPath: dir + "/base/snimka/sub", withDestinationPath: dir + "/vonku")
+    }
+    let swapped = remove(dir + "/base", "snimka")
+    SafeTree.beforeOpen = nil
+    check(!swapped && fm.fileExists(atPath: dir + "/vonku/ostane"), "mazanie stromu: priečinok vymenený za odkaz nikam nezavedie")
+
+    let limit = SafeTree.maxOpen
+    SafeTree.maxOpen = 3
+    put(dir + "/base/hlboko/" + Array(repeating: "d", count: 12).joined(separator: "/") + "/f")
+    check(remove(dir + "/base", "hlboko") && !fm.fileExists(atPath: dir + "/base/hlboko"), "mazanie stromu: hlboký strom")
+    SafeTree.maxOpen = limit
+
+    // Diakritika na exFAT (malý obraz disku).
+    let image = dir + "/exfat.dmg", mount = dir + "/disk"
+    func tool(_ arguments: [String]) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
+    }
+    try? fm.createDirectory(atPath: mount, withIntermediateDirectories: true)
+    guard tool(["create", "-size", "16m", "-fs", "ExFAT", "-volname", "RSCTSAFE", image]),
+          tool(["attach", "-nobrowse", "-mountpoint", mount, image]) else {
+        return check(false, "mazanie stromu: obraz exFAT sa podarilo vytvoriť a pripojiť")
+    }
+    defer { _ = tool(["detach", "-force", mount]) }
+    for name in ["č ľ š.txt", "príečinok á/žltý ô.txt", "ŕ\u{0301}/ä".decomposedStringWithCanonicalMapping, "zložené é/ú".precomposedStringWithCanonicalMapping] {
+        put(mount + "/snímka/" + name)
+    }
+    let done = remove(mount, "snímka")
+    var info = stat()
+    check(done && lstat(mount + "/snímka", &info) != 0, "mazanie stromu: diakritika na exFAT")
+}
+
+private func editingSelftest(_ check: (Bool, String) -> Void) {
+    let fm = FileManager.default
+    let dir = scratch("edit")
+    var editors: [RemoteEditor] = []   // sledovanie drží len nezadržaný odkaz
+    defer { editors.removeAll(); try? fm.removeItem(atPath: dir) }
+    let root = URL(fileURLWithPath: dir + "/edit", isDirectory: true)
+    let remote = RemoteLocation("user@example.invalid:/srv/pozn.txt")!
+    var server = RemoteEditor.FileState(time: 1_000_000, size: 5)
+    var sendStatus: Int32 = 1, sent = 0, changedAsked = 0, failures = 0
+    var unsentChoice = RemoteEditor.UnsentChoice.later, changedChoice = RemoteEditor.ChangedChoice.keep
+    func make() -> RemoteEditor {
+        let editor = RemoteEditor(root: root)
+        editor.probe = { _, done in done(.file(server)) }
+        editor.send = { local, _, done in
+            sent += 1
+            if sendStatus == 0, let state = RemoteEditor.state(of: local) { server = state }
+            done(sendStatus, "spojenie spadlo")
+        }
+        editor.askUnsent = { _, done in done(unsentChoice) }
+        editor.askChanged = { _, _, done in changedAsked += 1; done(changedChoice) }
+        editor.chooseDestination = { URL(fileURLWithPath: dir + "/inam-" + $0) }
+        editor.onFailure = { _, _ in failures += 1 }
+        editors.append(editor)
+        return editor
+    }
+    func download(_ editor: RemoteEditor) -> URL {
+        let local = root.appendingPathComponent(UUID().uuidString + "/pozn.txt")
+        put(local.path, "stary")
+        try? fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: server.time)], ofItemAtPath: local.path)
+        editor.adopt(remote, local, RemoteEditor.state(of: local)!)
+        return local
+    }
+
+    let editor = make()
+    let clean = download(editor)
+    editor.cleanUpOnQuit()
+    check(!fm.fileExists(atPath: clean.path), "úprava na serveri: nezmenená kópia sa pri ukončení zmaže")
+    let local = download(editor)
+    put(local.path, "nove zmeny")
+    editor.check()
+    editor.cleanUpOnQuit()
+    check(sent == 1 && failures == 1 && read(local.path) == "nove zmeny", "úprava na serveri: neodoslaná kópia ostane")
+
+    var next = make()
+    check(next.unsent().count == 1 && read(local.path) == "nove zmeny", "úprava na serveri: po štarte sa ponúkne")
+    server = .init(time: 2_000_000, size: 9)
+    sendStatus = 0
+    unsentChoice = .send
+    next.offerUnsent()
+    check(changedAsked == 1 && sent == 1 && fm.fileExists(atPath: local.path), "úprava na serveri: zmenený súbor sa bez otázky neprepíše")
+    next = make()
+    changedChoice = .overwrite
+    next.offerUnsent()
+    next.cleanUpOnQuit()
+    check(sent == 2 && !fm.fileExists(atPath: local.path), "úprava na serveri: po odoslaní sa kópia zmaže")
+
+    for choice in [RemoteEditor.UnsentChoice.save, .discard] {
+        sendStatus = 1
+        let editor = make()
+        let copy = download(editor)
+        put(copy.path, "iné zmeny")
+        editor.check()
+        unsentChoice = choice
+        make().offerUnsent()
+        check(!fm.fileExists(atPath: copy.path), "úprava na serveri: \(choice)")
+    }
+    check(read(dir + "/inam-pozn.txt") == "iné zmeny", "úprava na serveri: uloženie inam")
+}
+
+private func remoteDeleteSelftest(_ check: (Bool, String) -> Void) {
+    let fm = FileManager.default
+    let home = scratch("home")
+    defer { try? fm.removeItem(atPath: home) }
+    func run(_ command: String) -> Int32 {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", command]
+        process.currentDirectoryURL = URL(fileURLWithPath: home)   // ssh začína v domovskom priečinku
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return -1 }
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+    put(home + "/a b/č.txt")
+    guard let command = CommanderWindowController.remoteDeleteCommand(["~/a b"]) else { return check(false, "server: príkaz na zmazanie") }
+    check(run(command) == 0 && !fm.fileExists(atPath: home + "/a b"), "server: ~/ sa naozaj zmaže")
+    check(run(command) != 0, "server: čo tam nie je, sa neohlási ako zmazané")
+    check(["~", "~/", "/", "..", ""].allSatisfy { CommanderWindowController.remoteDeleteCommand([$0]) == nil }, "server: domovský priečinok sa nemaže")
+    check(!SpaceUsage.command("~/x").contains("~/"), "server: ~/ aj pri veľkosti priečinkov")
+}
+
+private func outsideDiskSelftest(_ check: (Bool, String) -> Void) {
+    let mounts = PathProbe.mounts, before = PathProbe.beforeAnswer
+    let gate = DispatchSemaphore(value: 0)
+    defer { PathProbe.mounts = mounts; PathProbe.beforeAnswer = before; for _ in 0..<5 { gate.signal() } }
+    PathProbe.mounts = { mounts() + [NetworkVolumes.Mount(point: "/rsc-mlci", type: "smbfs", network: true, source: "t")] }
+    PathProbe.beforeAnswer = { if $0.hasPrefix("/rsc-mlci") { gate.wait() } }
+    let began = Date()
+    let found = (1...20).compactMap { FavoritesTransfer.sanitized(.init(path: "/rsc-mlci/p\($0)")) }
+    check(found.count == 20 && Date().timeIntervalSince(began) < 3, "import obľúbených: mlčiaci disk zdrží len raz")
+    check(!FilePane.applications(for: URL(fileURLWithPath: "/rsc-mlci/a.txt")).isEmpty, "Otvoriť pomocou: na inom disku podľa prípony")
+}
+
+func rotationDataSelftest(_ check: (Bool, String) -> Void) {
+    let fm = FileManager.default
+    let dir = scratch("rotate")
+    defer { try? fm.removeItem(atPath: dir) }
+    let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 20, bitsPerSample: 8, samplesPerPixel: 4,
+                                 hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    let tiff = dir + "/strany.tiff"
+    if let destination = CGImageDestinationCreateWithURL(URL(fileURLWithPath: tiff) as CFURL, "public.tiff" as CFString, 3, nil),
+       let page = image.cgImage {
+        for _ in 0..<3 { CGImageDestinationAddImage(destination, page, nil) }
+        _ = CGImageDestinationFinalize(destination)
+    }
+    let bytes = fm.contents(atPath: tiff)
+    var refused = false
+    do { try QuickActions.rotate([tiff], .right) } catch { refused = true }
+    check(refused && bytes != nil && fm.contents(atPath: tiff) == bytes, "otočenie: viacstranový TIFF ostane celý")
+
+    for (name, linked) in [("a.png", false), ("b.png", true)] {
+        let path = dir + "/" + name
+        try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        _ = setxattr(path, "com.example.note", "note", 4, 0, 0)
+        chmod(path, 0o640)
+        if linked { link(path, dir + "/odkaz-" + name) }
+        do { try QuickActions.rotate([path], .right) } catch { check(false, "otočenie: \(error)") }
+        var info = stat()
+        let ok = stat(path, &info) == 0 && info.st_mode & 0o777 == 0o640 && getxattr(path, "com.example.note", nil, 0, 0, 0) == 4
+        let turned = NSBitmapImageRep(data: fm.contents(atPath: path) ?? Data())?.pixelsWide == 20
+        check(ok && turned, "otočenie: práva a atribúty ostanú\(linked ? " (súbor s pevným odkazom)" : "")")
+    }
+}
+#endif

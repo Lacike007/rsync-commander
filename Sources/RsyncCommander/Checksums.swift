@@ -45,7 +45,7 @@ enum Checksum {
         func remoteCommand(directory: String, quotedNames: String) -> String? {
             guard let tools = remoteTools else { return nil }
             // Cez „sh -c“: prihlasovací shell na serveri nemusí byť sh (fish, csh).
-            return "sh -c " + SSH.quote("cd -- \(SSH.quote(directory)) || exit 1; if command -v \(tools.gnu) >/dev/null 2>&1; then "
+            return "sh -c " + SSH.quote("cd -- \(SSH.quote(SSHCopy.remotePath(directory))) || exit 1; if command -v \(tools.gnu) >/dev/null 2>&1; then "
                 + "\(tools.gnu) -- \(quotedNames); else \(tools.bsd) -- \(quotedNames); fi")
         }
 
@@ -636,7 +636,7 @@ final class ChecksumController: NSObject, NSTableViewDataSource, NSTableViewDele
         }
         if let remote {
             let directory = remote.path.isEmpty ? "." : remote.path
-            SSH.run(host: remote.host, command: "cd -- \(SSH.quote(directory)) && head -c 1048576 -- \(SSH.quote(name))") { _, output in
+            SSH.run(host: remote.host, command: "cd -- \(SSH.quote(SSHCopy.remotePath(directory))) && head -c 1048576 -- \(SSH.quote(name))") { _, output in
                 apply(output)
             }
         } else {

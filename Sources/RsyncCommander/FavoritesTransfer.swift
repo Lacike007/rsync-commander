@@ -199,9 +199,9 @@ enum FavoritesTransfer {
         guard plain(item.path, limit: 2048) != nil, RsyncCommand.isSafeExternalPath(item.path) else { return nil }
         let remote = RsyncCommand.isRemote(item.path)
         var clean = Item(path: remote ? (RemoteLocation(item.path)?.full ?? item.path)
-                                      : URL(fileURLWithPath: item.path).standardizedFileURL.path)
+                                      : URL(fileURLWithPath: item.path, isDirectory: true).standardizedFileURL.path)
         // Priečinok, ktorý na tomto počítači nie je (napr. z iného systému), sa nepridá.
-        if !remote, !RsyncCommand.isDirectory(clean.path) { return nil }
+        if !remote, !answer(clean.path, { RsyncCommand.isDirectory($0) }) { return nil }
         clean.name = plain(item.name, limit: 200)
         clean.color = item.color.flatMap { (1...FavoriteMark.colors.count).contains($0) ? $0 : nil }
         clean.icon = plain(item.icon, limit: 16).map { FavoriteMark.icon(from: $0) }.flatMap { $0.isEmpty ? nil : $0 }
@@ -211,12 +211,28 @@ enum FavoritesTransfer {
             // Kľúč platí, len ak ten súbor na tomto počítači naozaj je.
             clean.key = plain(item.key, limit: 1024).flatMap {
                 ($0.hasPrefix("/") || $0.hasPrefix("~/")) && SSH.isSafeKeyPath($0)
-                    && FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) ? $0 : nil
+                    && answer(($0 as NSString).expandingTildeInPath, { FileManager.default.fileExists(atPath: $0) }) ? $0 : nil
             }
             clean.password = item.password.flatMap { $0.isEmpty || $0.count > 1024 || $0.contains("\n") || $0.contains("\0") ? nil : $0 }
         }
         return clean
     }
+
+    /// Otázka na disk pri importe. Disk mimo systémového, ktorý neodpovie, sa berie ako „áno“ (položka sa
+    /// pridá) a ďalšie cesty na ňom sa už neskúšajú, aby okno nestálo pri každej.
+    private static func answer(_ path: String, _ question: @escaping (String) -> Bool) -> Bool {
+        #if canImport(AppKit)
+        guard let root = PathProbe.outsideRoot(path) else { return question(path) }
+        if let asked = silentDisks[root], Date().timeIntervalSince(asked) < 60 { return true }
+        if let value = PathProbe.ask(path, { question(path) }) { return value }
+        silentDisks[root] = Date()
+        return true
+        #else
+        return question(path)
+        #endif
+    }
+
+    private static var silentDisks: [String: Date] = [:]
 
     struct Outcome {
         var added = 0, existing = 0, skipped = 0, passwords = 0

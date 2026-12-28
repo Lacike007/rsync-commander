@@ -1472,6 +1472,7 @@ if (modeFlag("--pane-selftest") != nil) {
     }
     volumeMenuSelftest(check)
     fileWorkSelftest(check)
+    dataLossSelftest(check)
     // Zoradenie a filter: označenie ostáva na tých istých súboroch (aj s riadkom „..“ navrchu).
     do {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-sort-\(Platform.pid)").path
@@ -5575,6 +5576,8 @@ if let flag = modeFlag("--archive-extract"), flag + 1 < CommandLine.arguments.co
 #if canImport(AppKit)
 #if canImport(AppKit)
 func imageSelfTest() -> Bool {
+    var rotationOK = true
+    rotationDataSelftest { ok, what in if !ok { rotationOK = false }; print(ok ? "ok  " : "FAIL", what) }
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-image-\(UUID().uuidString)").path
     try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: folder) }
@@ -5713,7 +5716,7 @@ func imageSelfTest() -> Bool {
     } catch {
         check(false, "chyba: \(error.localizedDescription)")
     }
-    return failed == 0
+    return failed == 0 && rotationOK
 }
 
 // Rýchle akcie nad PDF (PDFKit, Ghostscript): --pdf-selftest

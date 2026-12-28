@@ -314,7 +314,7 @@ final class ScheduledRow: NSView {
         if item.schedule.kind != .once { parts.append(item.schedule.summary) }
         switch item.backup?.style {
         case .versions?: parts.append(L("staré verzie v _verzie"))
-        case .snapshots?: parts.append(L("snímky \(item.backup?.snapshots.count ?? 0)/\(item.backup?.keep ?? 0)"))
+        case .snapshots?: parts.append(L("snímky \((item.backup?.snapshots.count ?? 0) - (item.backup?.unfinished?.count ?? 0))/\(item.backup?.keep ?? 0)"))
         default: break
         }
         if let result = item.lastResult, !result.isEmpty {

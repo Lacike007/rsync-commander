@@ -209,6 +209,8 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
                     outcome.failed.append(AIPlan.describe(step, items: items) + " – " + error.localizedDescription)
                 }
             }
+            // Kopíruje sa len to, čo po miestnych krokoch ešte existuje (zisťuje sa tu, mimo hlavného vlákna).
+            outcome.present = copies.filter { FileManager.default.fileExists(atPath: $0) }
             return []
         }) { [weak self] _, wasCancelled in
             guard let self else { return }
@@ -220,8 +222,7 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
             var failed = outcome.failed
             var copiesToDo = copies
             if wasCancelled { copiesToDo = [] }
-            // Kopíruje sa len to, čo po miestnych krokoch ešte existuje (presunuté položky nie).
-            let present = copiesToDo.filter { FileManager.default.fileExists(atPath: $0) }
+            let present = wasCancelled ? [] : outcome.present
             if !present.isEmpty { self.onCopy?(present) }
             if present.count < copiesToDo.count {
                 failed.append(L("Skopírovať do druhého panela: položky sa medzitým presunuli (\(copiesToDo.count - present.count))."))
@@ -245,6 +246,7 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
 
     /// Výsledky krokov návrhu zbierané na pozadí (číta ich až hlavné vlákno po skončení úlohy).
     private final class PlanOutcome {
+    var present: [String] = []
         var done: [String] = []
         var failed: [String] = []
     }

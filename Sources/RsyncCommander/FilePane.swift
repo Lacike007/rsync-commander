@@ -1161,12 +1161,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     private func openWithMenu(_ files: [URL]) -> NSMenu? {
         guard let first = files.first else { return nil }
         let workspace = NSWorkspace.shared
-        var apps = workspace.urlsForApplications(toOpen: first)
+        var apps = Self.applications(for: first)
         for url in files.dropFirst() {
-            let other = Set(workspace.urlsForApplications(toOpen: url))
+            let other = Set(Self.applications(for: url))
             apps = apps.filter { other.contains($0) }
         }
-        let preferred = workspace.urlForApplication(toOpen: first)
+        let preferred = Self.preferredApplication(for: first)
         if let preferred, let index = apps.firstIndex(of: preferred) { apps.insert(apps.remove(at: index), at: 0) }
         let menu = NSMenu()
         var seen = Set<String>()
@@ -1190,6 +1190,20 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         menu.addItem(other)
         return menu
     }
+
+    /// Na disku mimo systémového sa aplikácie hľadajú len podľa prípony: čítanie súboru by pri mlčiacom disku
+    /// zastavilo okno ešte pred otvorením ponuky.
+    static func applications(for url: URL) -> [URL] {
+        guard PathProbe.isOutside(url.path) else { return NSWorkspace.shared.urlsForApplications(toOpen: url) }
+        return NSWorkspace.shared.urlsForApplications(toOpen: typeByName(url))
+    }
+
+    private static func preferredApplication(for url: URL) -> URL? {
+        guard PathProbe.isOutside(url.path) else { return NSWorkspace.shared.urlForApplication(toOpen: url) }
+        return NSWorkspace.shared.urlForApplication(toOpen: typeByName(url))
+    }
+
+    private static func typeByName(_ url: URL) -> UTType { UTType(filenameExtension: url.pathExtension) ?? .data }
 
     @objc private func openWithChosen(_ sender: NSMenuItem) {
         guard let (app, files) = sender.representedObject as? (URL, [URL]) else { return }
@@ -1868,9 +1882,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         if let location = RemoteLocation(path) {
             let paths = targets.compactMap { RemoteLocation($0.path)?.path }
             let byRemotePath = Dictionary(targets.compactMap { entry in
-                RemoteLocation(entry.path).map { ($0.path, entry.path) }
+                RemoteLocation(entry.path).map { (SSHCopy.remotePath($0.path), entry.path) }
             }, uniquingKeysWith: { first, _ in first })
-            let command = "du -sk -- " + paths.map { SSH.quote($0) }.joined(separator: " ")
+            let command = "du -sk -- " + paths.map { SSH.quote(SSHCopy.remotePath($0)) }.joined(separator: " ")
             SSH.run(host: location.host, command: command) { [weak self] status, output in
                 guard let self, !run.isCancelled else { return }
                 var found = 0
