@@ -316,7 +316,7 @@ struct DiskBackup: Codable, Equatable {
     #if !os(Windows)
     /// macOS na exFAT vypíše meno s diakritikou v inom zápise (rozloženom), než pod akým ho dovolí zmazať: súbor existuje,
     /// ale unlink aj rmdir hlásia ENOENT (zlyhá na tom aj `rm -rf`). Premenovanie funguje, preto sa najprv premenuje.
-    private static func remove(_ path: String, _ call: (UnsafePointer<CChar>) -> Int32) -> Bool {
+    static func remove(_ path: String, _ call: (UnsafePointer<CChar>) -> Int32) -> Bool {
         if call(path) == 0 { return true }
         guard errno == ENOENT else { return false }
         if type(path) == nil { return true }   // už tam nie je
@@ -328,8 +328,20 @@ struct DiskBackup: Codable, Equatable {
     }
     #endif
 
+    /// Je cesta na disku FAT alebo exFAT (macOS)?
+    static func isFAT(_ path: String) -> Bool {
+        #if os(macOS)
+        var info = statfs()
+        guard statfs(path, &info) == 0 else { return false }
+        let name = withUnsafeBytes(of: info.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return ["exfat", "msdos"].contains(name.lowercased())
+        #else
+        return false
+        #endif
+    }
+
     /// Len naozaj prázdny priečinok (removeItem by zmazal aj obsah, ktorý medzitým pribudol).
-    private static func rmdir(_ path: String) -> Bool {
+    static func rmdir(_ path: String) -> Bool {
         guard (try? FileManager.default.contentsOfDirectory(atPath: path))?.isEmpty == true else { return false }
         #if os(Windows)
         return (try? FileManager.default.removeItem(atPath: path)) != nil

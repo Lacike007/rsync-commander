@@ -126,6 +126,9 @@ final class RsyncJob {
     /// Odhad zostávajúceho času z bajtov a percent (čas z riadku rsyncu nie je spoľahlivý, pozri TransferEstimate).
     private var estimate = TransferEstimate()
     private var phaseStarted = Date()
+    /// Presun: súbory, o ktorých rsync tvrdí, že v zdroji už nie sú (pozri `removeLeftovers`), a začiatok mazacieho prechodu.
+    private var alreadyRemoved: [String] = []
+    private var removalStarted = Date()
 
     /// Riadky, ktoré rsync píše okrem názvov súborov (súhrn --stats, hlásenia, chyby) – nie sú „práve prenášaný súbor“.
     private static let noiseRegex = try! NSRegularExpression(
@@ -417,6 +420,7 @@ final class RsyncJob {
         eta = ""
         estimate.reset()
         phaseStarted = Date()
+        if case .transfer(removeSources: true) = phase { removalStarted = phaseStarted; alreadyRemoved = [] }
         phasePausedBase = pausedTotal
         sshWindow.reset()
         currentFile = ""
@@ -1033,7 +1037,35 @@ final class RsyncJob {
         #if os(Windows)
         return WindowsFiles.removeEmptyDirectory(path)
         #else
-        return rmdir(path) == 0
+        return DiskBackup.rmdir(path)
+        #endif
+    }
+
+    static let alreadyRemovedPrefix = "sender file already removed: "
+
+    /// Presun z disku FAT alebo exFAT na macOS: súbor s diakritikou v mene systém nedovolí zmazať pod menom, aké sám vypísal,
+    /// rsync to považuje za „už zmazané“ a súbor by v zdroji ostal. `names` sú len súbory, ktoré rsync preniesol a chcel zmazať.
+    /// Zmaže sa len jednoznačný súbor vnútri zdroja, ktorý sa od začiatku mazania nezmenil. Vráti súbory, ktoré ostali.
+    static func removeLeftovers(_ names: [String], sources: [String], contentsOnly: Bool, before: Date) -> [String] {
+        #if os(macOS)
+        var left: [String] = []
+        for name in names where !name.isEmpty && !name.hasPrefix("/") && !name.split(separator: "/").contains("..") {
+            var found: [String] = []
+            for source in sources where RemoteLocation(source) == nil {
+                var root = source
+                while root.count > 1, root.hasSuffix("/") { root.removeLast() }
+                let base = contentsOnly && RsyncCommand.isDirectory(root) ? root : (root as NSString).deletingLastPathComponent
+                let path = (base as NSString).appendingPathComponent(name)
+                if path == root || path.hasPrefix(root + "/"), let kind = DiskBackup.type(path), kind != .typeDirectory { found.append(path) }
+            }
+            guard let path = found.first else { continue }   // naozaj už nie je
+            let changed = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+            if found.count == 1, let changed, changed < before, DiskBackup.isFAT(path), DiskBackup.remove(path, unlink) { continue }
+            if DiskBackup.type(path) != nil { left.append(path) }
+        }
+        return left
+        #else
+        return []
         #endif
     }
 
@@ -1044,7 +1076,9 @@ final class RsyncJob {
         let dropDSStore = options.excludeDSStore
         let dirs = options.sources.filter { RsyncCommand.isDirectory($0) }
         let remotes = options.viaSSH == true ? [] : options.sources.compactMap { RemoteLocation($0) }
+        let names = alreadyRemoved, sources = options.sources, began = removalStarted
         DispatchQueue.global(qos: .utility).async { [weak self] in
+            let left = RsyncJob.removeLeftovers(names, sources: sources, contentsOnly: contentsOnly, before: began)
             for dir in dirs { RsyncJob.pruneEmpty(dir, removeSelf: !contentsOnly, dropJunk: dropDSStore) }
             // Na serveri to isté jedným príkazom find; čo nie je priečinok alebo už neexistuje, find len preskočí.
             let group = DispatchGroup()
@@ -1060,6 +1094,12 @@ final class RsyncJob {
                     guard let self else { return }
                     for dir in dirs where FileManager.default.fileExists(atPath: dir) && !contentsOnly {
                         self.log(L("Priečinok nie je prázdny, ostáva v zdroji: \(dir)\n"))
+                    }
+                    if let first = left.first {
+                        self.log(left.joined(separator: "\n") + "\n")
+                        let which = left.count > 1 ? first + " (+\(left.count - 1))" : first
+                        self.finish(.failed(L("Skopírované, ale zdroj sa nepodarilo zmazať: \(which)")))
+                        return
                     }
                     self.phaseEnded(status: 0)
                 }
@@ -1161,6 +1201,9 @@ final class RsyncJob {
     private func handleLine(_ raw: String) -> Bool {
         var line = raw.trimmingCharacters(in: .whitespaces)
         guard !line.isEmpty else { return false }
+        if case .transfer(removeSources: true) = phase, pairPlan == nil, raw.hasPrefix(Self.alreadyRemovedPrefix), alreadyRemoved.count < 1_000_000 {
+            alreadyRemoved.append(String(raw.dropFirst(Self.alreadyRemovedPrefix.count)))
+        }
         // Veľmi dlhý riadok (nepriateľský server) nie je riadok priebehu: nič sa na ňom nehľadá regulárnym výrazom
         // a ďalej sa nenesie celý.
         let long = line.utf16.count > Self.maxLineLength

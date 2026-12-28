@@ -179,6 +179,9 @@ if [[ $MAC == 1 ]]; then
     for part in APFS ExFAT MS-DOS FULL; do
         check "zálohy na disk: vytiahnutý disk ($part)" python3 -I scripts/testing/disk_fault_test.py $part "$BIN"
     done
+    for part in ExFAT MS-DOS; do
+        check "presun súborov s diakritikou z disku $part" python3 -I scripts/testing/exfat_move_test.py $part "$BIN"
+    done
 fi
 check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
 [[ $MAC == 1 ]] && check "vysunutie disku so všetkými zväzkami (--eject-selftest)" "$BIN" --eject-selftest
