@@ -223,7 +223,7 @@ final class DiskBackupManager {
         changed()
     }
 
-    /// Po uložení v okne: disk si používateľ vybral sám, preto dostane značku hneď a ďalšie pripojenie sa nepýta.
+    /// Po prvom uložení novej zálohy: disk si používateľ vybral sám, preto dostane značku hneď a ďalšie pripojenie sa nepýta.
     func mark(_ id: UUID) {
         guard let item = store.items.first(where: { $0.id == id }) else { return }
         background { [weak self] in
@@ -325,8 +325,22 @@ final class DiskBackupManager {
     private func connectAction(_ item: DiskBackup, _ volume: DiskBackupVolume) {
         switch item.trigger {
         case .auto: run(item.id, auto: true)
-        case .ask: askRun(item, volume, false)
+        case .ask: askMarked(item, volume)
         case .manual: break
+        }
+    }
+
+    /// Otázka po pripojení; ak na disku nie je značka tejto zálohy, povie to (disk sa číta mimo hlavného vlákna).
+    private func askMarked(_ item: DiskBackup, _ volume: DiskBackupVolume) {
+        let before = removals[volume.mount, default: 0]
+        background { [weak self] in
+            let marked = DiskBackup.hasMarker(mount: volume.mount, folder: item.folder, id: item.id)
+            guard let self else { return }
+            self.main {
+                guard self.removals[volume.mount, default: 0] == before,
+                      let current = self.store.items.first(where: { $0.id == item.id }) else { return }
+                self.askRun(current, volume, !marked)
+            }
         }
     }
 
@@ -484,6 +498,9 @@ final class DiskBackupManager {
                 problem = Self.duplicateText
             } else if found.first?.mount != run.volume.mount {
                 problem = L("Disk nie je pripojený.")
+            } else if !DiskBackup.hasMarker(mount: run.volume.mount, folder: item.folder, id: item.id) {
+                // Značku zapísala príprava behu; ak chýba, na mieste je medzitým iný disk.
+                problem = L("Na tomto disku zatiaľ nie je záloha z tejto appky.")
             } else {
                 problem = DiskBackup.prepare(mount: run.volume.mount, folder: item.folder, id: item.id)
             }

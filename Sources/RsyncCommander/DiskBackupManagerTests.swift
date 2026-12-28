@@ -251,6 +251,15 @@ extension DiskBackupManager {
         m.run(forged.id)
         expect(w.started.count == 1 && DiskBackup.hasMarker(mount: mount, folder: forged.folder, id: forged.id), "po potvrdení sa spustí a označí")
 
+        w = World(); m = make(w, .memory()); let asking = item(.ask, marked: false); m.save(asking); w.disks = [disk]; m.mounted(disk)
+        expect(w.asked == ["U1"] && w.unmarked == [true], "„najprv sa opýtať“ povie, že na disku záloha nie je")
+        w = World(); m = make(w, .memory()); let swapped = item(); m.save(swapped); w.disks = [disk]; m.mounted(disk)
+        try? fm.removeItem(atPath: mount + "/" + swapped.folder + "/" + DiskBackup.markerFile)
+        var verdict: String?
+        if let job = w.started.first?.0 { m.recheck(job) { verdict = $0 } }
+        expect(verdict != nil && !DiskBackup.hasMarker(mount: mount, folder: swapped.folder, id: swapped.id),
+               "disk vymenený počas čakania vo fronte: beh sa nespustí a značka sa nezapíše")
+
         // Disk pripojený znova, kým predošlý beh ešte končí
         w = World(); m = make(w, .memory()); let again = item(); m.save(again); w.disks = [disk]; m.mounted(disk)
         m.unmounted(mount); m.mounted(disk)

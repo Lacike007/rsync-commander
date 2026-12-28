@@ -11413,6 +11413,18 @@ _bm.mark(_saved.id)
 check(_bm.items()[0].lastResult == rc.T("„%s“ nie je obyčajný súbor, záloha sa nespustila.") % (str(_bdisk) + "/" + _saved.folder + "/.rsync-commander-backup"),
       f"značka: chyba je posledný výsledok, záloha ostane uložená ({_bm.items()[0].lastResult})")
 _mark.rmdir()
+_win.reload()
+_win.draft.sources = [str(_bdocs), str(_bdir / "prázdny")]
+check(_win.save() and not _mark.exists(), "úprava staršej zálohy značku na disk bez nej nezapíše")
+_bm.update(_saved.id, trigger="ask")
+_bplug()
+_bplug(_bvol)
+wait(lambda: bool(_bm.questions), 20)
+check(len(_bm.questions) == 1 and any(rc.T("Na tomto disku zatiaľ nie je záloha z tejto appky.") in l.text()
+      for l in next(iter(_bm.questions.values())).findChildren(rc.QLabel)), "režim „opýtať sa“: otázka povie, že na disku záloha nie je")
+_bplug()
+_plan = rc.rsc_backup.plan(_bm.items()[0], [_bvol], auto=True)
+check(_plan == {"unmarked": True} and not _mark.exists(), "automatický plán na disk bez značky nič nezapíše")
 _win.ask_unsaved = lambda: "discard"
 _win.close()
 _newer = {"id": "N-1", "volume": "TEST-UUID-1", "name": "Šifrovaná", "folder": "f", "sources": [str(_bdocs)], "encrypted": True}

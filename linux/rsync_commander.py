@@ -30227,10 +30227,8 @@ class Backups(QObject):
         for kind, value in self.watcher.observe(volumes, self.items(), Prefs.flag("askNewDisks"), self.ignored()):
             if kind == "gone":
                 self.disk_gone(value)
-            elif kind == "run":
-                self.auto_run(value)
-            elif kind == "ask_run":
-                self.ask_run(value)
+            elif kind in ("run", "ask_run"):
+                self.connected(value)
             elif kind == "new":
                 self.ask_new(value)
             else:
@@ -30339,13 +30337,11 @@ class Backups(QObject):
         item = self.item(item_id)
         if item is None or not item.usable or self.volume_of(item.volume) is None:
             return
-        if item.trigger == "auto":
-            self.auto_run(item)
-        elif item.trigger == "ask":
-            self.ask_run(item)
+        if item.trigger in ("auto", "ask"):
+            self.connected(item)
 
-    def auto_run(self, item) -> None:
-        """Automaticky sa spustí len na disk, na ktorom už je značka tejto zálohy; inak sa appka opýta."""
+    def connected(self, item) -> None:
+        """Automaticky sa spustí len na disk, na ktorom už je značka tejto zálohy; inak sa appka opýta a povie to."""
         if item.id in self.running:
             self.remember(item)
             return
@@ -30358,14 +30354,16 @@ class Backups(QObject):
             now = self.volume_of(item.volume)
             if current is None or now is None or now.key != volume.key:
                 return
-            if marked is True:
-                self.run(item.id)
-            else:
+            if marked is not True:
                 self.ask_run(current, unmarked=True)
+            elif item.trigger == "auto":
+                self.run(item.id, auto=True)
+            else:
+                self.ask_run(current)
         self.run_async(lambda: rsc_backup.ask(lambda: rsc_backup.has_marker(volume.mount, item.folder, item.id)), checked)
 
     def mark(self, item_id: str) -> None:
-        """Disk práve vybral používateľ sám: značka sa zapíše hneď po uložení, aby sa ďalšie pripojenie nepýtalo."""
+        """Nová záloha, disk práve vybral používateľ sám: značka sa zapíše hneď po prvom uložení, aby sa ďalšie pripojenie nepýtalo."""
         item = self.item(item_id)
         if item is None or not item.usable or item_id in self.running:
             return
@@ -30385,7 +30383,7 @@ class Backups(QObject):
                 self.changed.emit()
         self.run_async(lambda: rsc_backup.ask(work), done)
 
-    def run(self, item_id: str) -> bool:
+    def run(self, item_id: str, auto: bool = False) -> bool:
         item = self.item(item_id)
         if item is None or not item.usable or self.window_ is None:
             return False
@@ -30396,7 +30394,7 @@ class Backups(QObject):
         self.running[item_id] = state
         self.changed.emit()
         system = self.system
-        self.run_async(lambda: rsc_backup.plan(item, system.volumes()), lambda plan: self.planned(item_id, state, plan))
+        self.run_async(lambda: rsc_backup.plan(item, system.volumes(), auto=auto), lambda plan: self.planned(item_id, state, plan))
         return True
 
     def planned(self, item_id: str, state: dict, plan: dict | None) -> None:
@@ -30406,14 +30404,28 @@ class Backups(QObject):
         if item is None:
             self.release(item_id)
             return
+        if plan is not None and plan.get("unmarked"):   # disk sa medzi kontrolou a štartom vymenil
+            self.release(item_id)
+            self.changed.emit()
+            if self.volume_of(item.volume) is not None:
+                self.ask_run(item, unmarked=True)
+            return
         if plan is None or "error" in plan:
             self.failed(item_id, plan["error"] if plan else T("Prenos sa nepodarilo spustiť."))
             return
         volume = plan["volume"]
         job = Job("copy", plan["destination"], list(plan["sources"]), list(plan["flags"]), T("Záloha: %s") % volume.name)
         # Tesne pred štartom (aj po čakaní vo fronte): na mieste disku musí byť stále ten istý disk.
-        job.precheck = lambda then: self.check_present(
-            volume, lambda there: then(None if there is True else T("Disk nie je pripojený.")))
+        # Značku zapísala príprava behu; ak chýba, je tam medzitým iný disk s rovnakým identifikátorom.
+        def precheck(then) -> None:
+            def present(there) -> None:
+                if there is not True:
+                    then(T("Disk nie je pripojený."))
+                    return
+                self.run_async(lambda: rsc_backup.ask(lambda: rsc_backup.has_marker(volume.mount, item.folder, item.id)),
+                               lambda marked: then(None if marked is True else T("Na tomto disku zatiaľ nie je záloha z tejto appky.")))
+            self.check_present(volume, present)
+        job.precheck = precheck
         state.update(state="running", job=job, volume=volume, missing=plan["missing"], empty=plan["empty"], stamp=plan["stamp"])
         # Nedokončená, kým sa nepotvrdí opak (aj keď appku medzitým niekto vypne).
         self.update(item_id, lastRun=time.time(), unfinished=True)
@@ -31161,7 +31173,8 @@ class BackupsDialog(QDialog):
         self.original = draft.copy()
         self.say("")
         self.manager.store(items)
-        self.manager.mark(draft.id)
+        if stored is None:   # pri úprave staršej zálohy môže byť pripojený iný disk s rovnakým identifikátorom
+            self.manager.mark(draft.id)
         return True
 
     def run_now(self) -> None:

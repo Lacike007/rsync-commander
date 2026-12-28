@@ -707,12 +707,14 @@ def _empty_folder(path: str) -> bool:
         return False
 
 
-def plan(item: Backup, volumes: list, when: datetime.datetime | None = None) -> dict:
+def plan(item: Backup, volumes: list, when: datetime.datetime | None = None, auto: bool = False) -> dict:
     """Všetko, čo sa pred štartom pýta disku (beží mimo vlákna okna):
-    {"error": text} alebo {"volume", "sources", "missing", "empty", "destination", "flags", "stamp"}."""
+    {"error": text}, {"unmarked": True} (automatický beh na disk bez značky tejto zálohy) alebo {"volume", "sources", "missing", "empty", "destination", "flags", "stamp"}."""
     volume, problem = find(volumes, item.volume)
     if problem:
         return {"error": problem}
+    if auto and not has_marker(volume.mount, item.folder, item.id):
+        return {"unmarked": True}
     problem = prepare(volume.mount, item.folder, item.id)
     if problem:
         return {"error": problem}

@@ -814,8 +814,11 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
         let store: () -> Void = { [weak self] in
             guard let self else { return }
             self.isNew = false
+            // Značku dostane len disk, ktorý si používateľ práve vybral. Pri úprave staršej zálohy môže byť pripojený
+            // iný disk s rovnakým identifikátorom – o ňom rozhodne až otázka.
+            let first = !self.manager.items.contains { $0.id == draft.id }
             self.manager.save(draft)
-            self.manager.mark(draft.id)
+            if first { self.manager.mark(draft.id) }
             self.refresh()
             then(true)
         }
