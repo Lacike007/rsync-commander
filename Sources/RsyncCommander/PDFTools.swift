@@ -98,7 +98,17 @@ enum PDFTools {
         guard mkdtemp(&template) != nil else {
             throw Failure(message: L("Priečinok sa nepodarilo vytvoriť.") + "\n\n" + String(cString: strerror(errno)))
         }
-        return String(cString: template)
+        let path = String(cString: template)
+        // ACL zdedené z cieľového priečinka by pracovný priečinok otvorilo iným; zruší sa skôr, než doň čokoľvek príde.
+        let fd = Darwin.open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        let cleared = fd >= 0 && QuickActions.clearACL(fd)
+        let problem = errno
+        if fd >= 0 { Darwin.close(fd) }
+        guard cleared else {
+            rmdir(path)
+            throw Failure(message: L("Priečinok sa nepodarilo vytvoriť.") + "\n\n" + String(cString: strerror(problem)))
+        }
+        return path
     }
 
     /// Súkromný priečinok pre súbor s heslom v systémovom dočasnom priečinku (nie vedľa PDF: tam môže byť synchronizovaný

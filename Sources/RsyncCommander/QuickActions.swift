@@ -436,17 +436,24 @@ enum QuickActions {
                 throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť."))
             }
             try QuickWork.checkCancelled()
-            guard limitPermissions(of: temp, to: source) else {
+            guard limitPermissions(of: temp, to: source, from: input) else {
                 throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť."))
             }
-            made.append(try placeFree(temp, folder: folder, base: base, ext: options.format.fileExtension))
+            do {
+                made.append(try placeFree(temp, folder: folder, base: base, ext: options.format.fileExtension))
+            } catch {
+                // „deny delete“ by nedovolil zmazať ani pracovný priečinok.
+                let fd = open(temp, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+                if fd >= 0 { clearACL(fd); close(fd) }
+                throw error
+            }
         }
         return made
     }
 
-    /// Prevedený súbor nesmie byť prístupnejší než originál (súkromná fotka ostane súkromná). Práva sa menia cez
-    /// popisovač; `made` leží v našom pracovnom priečinku. false = nepodarilo sa, súbor sa nesmie zverejniť.
-    private static func limitPermissions(of made: String, to original: stat) -> Bool {
+    /// Prevedený súbor nesmie byť prístupnejší než originál (súkromná fotka ostane súkromná): práva nanajvýš ako on
+    /// a jeho ACL, keď niečo zakazuje. Mení sa cez popisovač; `made` leží v našom pracovnom priečinku. false = nepodarilo sa, súbor sa nesmie zverejniť.
+    private static func limitPermissions(of made: String, to original: stat, from source: Int32) -> Bool {
         let fd = open(made, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { return false }
         defer { close(fd) }
@@ -454,7 +461,12 @@ enum QuickActions {
         guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return false }
         var limit = original
         limit.st_mode |= 0o600   // nový súbor je náš
-        return applyMode(fd, original: limit, made: info.st_mode, sameOwner: false)
+        guard applyMode(fd, original: limit, made: info.st_mode, sameOwner: false) else { return false }
+        errno = 0
+        guard let acl = acl_get_fd_np(source, ACL_TYPE_EXTENDED) else { return noACL() && clearACL(fd) }
+        defer { acl_free(UnsafeMutableRawPointer(acl)) }
+        guard aclHasEntries(acl, denyOnly: true) else { return clearACL(fd) }
+        return carryACL(from: source, to: fd, sameOwner: original.st_uid == info.st_uid)
     }
 
     /// Okno ako „Konvertovať obrázok“ vo Finderi: formát, kvalita, veľkosť.
@@ -624,10 +636,14 @@ enum QuickActions {
         return false
     }
 
+    /// `errno` po neúspešnom čítaní ACL: súbor žiadne nemá, alebo ich disk nepozná.
+    private static func noACL() -> Bool { [ENOENT, ENOTSUP, EOPNOTSUPP].contains(errno) }
+
     /// Zruší všetky záznamy ACL; true aj keď žiadne neboli.
     @discardableResult
-    private static func clearACL(_ fd: Int32) -> Bool {
-        guard let made = acl_get_fd_np(fd, ACL_TYPE_EXTENDED) else { return true }
+    static func clearACL(_ fd: Int32) -> Bool {
+        errno = 0
+        guard let made = acl_get_fd_np(fd, ACL_TYPE_EXTENDED) else { return noACL() }
         defer { acl_free(UnsafeMutableRawPointer(made)) }
         guard aclHasEntries(made) else { return true }
         guard let empty = acl_init(0) else { return false }
@@ -640,7 +656,7 @@ enum QuickActions {
     private static func carryACL(from source: Int32, to target: Int32, sameOwner: Bool) -> Bool {
         errno = 0
         let acl = acl_get_fd_np(source, ACL_TYPE_EXTENDED)
-        if acl == nil, errno != ENOENT, errno != ENOTSUP { return false }   // ENOTSUP: disk bez ACL
+        if acl == nil, !noACL() { return false }
         defer { if let acl { acl_free(UnsafeMutableRawPointer(acl)) } }
         if let acl, aclHasEntries(acl) {
             if sameOwner { return acl_set_fd_np(target, acl, ACL_TYPE_EXTENDED) == 0 }

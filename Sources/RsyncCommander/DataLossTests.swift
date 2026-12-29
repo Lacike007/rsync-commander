@@ -457,6 +457,25 @@ func rotationDataSelftest(_ check: (Bool, String) -> Void) {
               && (try? fm.contentsOfDirectory(atPath: folder)) == ["k.png"], "otočenie: ACL (\(name))")
     }
 
+    // Prevod a ACL: zdedené z priečinka nepribudne (ani na pracovnom priečinku), zákaz originálu sa prenesie.
+    for (name, entry, inherited, works) in [("zdedene", "everyone allow read,file_inherit,directory_inherit", true, true),
+                                            ("deny", "everyone deny execute", false, true),
+                                            ("nezmazat", "everyone deny delete", false, false)] {
+        let folder = acls + "/prevod-" + name, path = folder + "/n.png"
+        try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        command("/bin/chmod", ["+a", entry, inherited ? folder : path])
+        let new = (try? QuickActions.convert([path], to: .jpeg))?.first
+        let listed = (try? fm.contentsOfDirectory(atPath: folder).sorted()) ?? []
+        check(works ? new.map { aclText($0) == aclText(path) } == true && listed == ["n.jpg", "n.png"] : new == nil && listed == ["n.png"],
+              "prevod: ACL (\(name))")
+        if inherited {
+            let work = try? PDFTools.makeWork(in: folder)
+            check(work.map { aclText($0).isEmpty } == true, "pracovný priečinok nededí ACL")
+            if let work { try? fm.removeItem(atPath: work) }
+        }
+    }
+
     // Prevod: originál vymenený počas behu sips – obsah aj práva sú z pôvodného; odkaz na obrázok sa prevedie.
     let swapped = dir + "/l.png"
     put(swapped, "povodny obsah")
