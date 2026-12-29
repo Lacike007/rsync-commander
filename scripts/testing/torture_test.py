@@ -26,7 +26,10 @@ MAC = sys.platform == "darwin"
 FILESYSTEMS = {"APFS": "APFS", "APFSx": "Case-sensitive APFS", "ExFAT": "ExFAT", "MSDOS": "MS-DOS"} if MAC else {"local": None}
 OPS = ["copy", "contents", "mirror", "move", "skip", "versions"]
 EVENTS = ["none", "cancel", "killengine", "killrsync", "limit", "change"] + (["detach", "full"] if MAC else [])
-RSYNCS = ["brew", "apple"] if MAC else ["system"]
+RSYNCS = ["brew", "bundled"] if MAC else ["system"]   # brew: predvolený výber (novší z Homebrew a pribaleného)
+# Jadro sa skúša z kópie v dočasnom priečinku, kde pribalený rsync sám nenájde.
+if MAC:
+    os.environ.setdefault("RSC_BUNDLED_RSYNC", os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "build", "mac-rsync", "rsync"))
 ENGINE_LIMIT = 60
 VERSIONS = "_verzie"
 OWN_TEMP = ".rsync-commander-tmp"
@@ -499,7 +502,7 @@ class Run:
 
 
 def engine_args(c, mode_dest, source, stamp, bw):
-    args = [ENGINE] + (["-forceSystemRsync", "YES"] if c["rsync"] == "apple" else [])
+    args = [ENGINE] + (["-forceBundledRsync", "YES"] if c["rsync"] == "bundled" else [])
     mode = {"mirror": "mirror", "move": "move"}.get(c["op"], "copy")
     args += ["--headless", mode, mode_dest, source, "--json"]
     if c["op"] == "contents" or c["contents"]:

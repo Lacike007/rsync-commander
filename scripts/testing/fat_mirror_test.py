@@ -94,13 +94,13 @@ def unescape(text):
     return out.decode("utf-8", "replace")
 
 
-APPLE = []
+FLAGS = []
 # Po prekročení časového limitu (run_limited.py) príde TERM: skončiť cez finally, aby sa obraz disku odpojil.
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(124))
 
 
 def engine(mode, destination, *sources, flags=()):
-    return Result(sh(ENGINE, *APPLE, "--headless", mode, destination, *sources, "--json", *flags))
+    return Result(sh(ENGINE, *FLAGS, "--headless", mode, destination, *sources, "--json", *flags))
 
 
 def remount():
@@ -307,7 +307,7 @@ def scenario_cancel(label):
     put(mirror + "/navyše-š.txt")
     put(mirror + "/navyše-d/vnútri.txt")
     remount()
-    process = subprocess.Popen([ENGINE, *APPLE, "--headless", "mirror", target, source, "--json", "--bw", "1"],
+    process = subprocess.Popen([ENGINE, *FLAGS, "--headless", "mirror", target, source, "--json", "--bw", "1"],
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=ENV, start_new_session=True)
     time.sleep(2.5)
     process.send_signal(signal.SIGTERM)
@@ -345,9 +345,9 @@ if made.returncode:
 assert made.returncode == 0, made.stderr
 try:
     assert sh("hdiutil", "attach", "-nobrowse", image).returncode == 0
-    for number, system in enumerate(([], ["-forceSystemRsync", "YES"])):
-        APPLE = system
-        who = f"{FS} {'rsync od Applu' if system else 'rsync'}"
+    for number, system in enumerate(([], ["-forceBundledRsync", "YES"])):
+        FLAGS = system
+        who = f"{FS} {'pribalený rsync' if system else 'rsync'}"
         scenarios = [("zrkadlo", lambda l: scenario_mirror(l, False, False)), ("zrkadlo po pripojení", lambda l: scenario_mirror(l, False, True)),
                      ("verzie", lambda l: scenario_mirror(l, True, False)), ("verzie po pripojení", lambda l: scenario_mirror(l, True, True)),
                      ("vylúčené", scenario_exclude), ("preskočiť", scenario_skip_existing), ("bodkové", scenario_dot_files), ("zdroje", lambda l: scenario_sources(l, False)),

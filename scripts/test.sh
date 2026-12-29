@@ -44,6 +44,11 @@ trap 'exit 130' INT TERM HUP   # aj prerušený beh po sebe uprace (EXIT)
 swift build -c release 2>&1 | tail -1
 [[ ${pipestatus[1]} == 0 ]] || { print "Zostavenie zlyhalo."; swift build -c release 2>&1 | grep -E "error" | head -20; exit 1 }
 BIN="$ROOT/.build/release/RsyncCommander"
+# Mac: GNU rsync, ktorý sa pribaľuje do appky; jadro z .build si ho nájde v build/mac-rsync.
+if [[ "$OSTYPE" == darwin* ]]; then
+    "$ROOT/scripts/mac-rsync.sh" > /dev/null || { print "Zostavenie pribaleného rsyncu zlyhalo."; exit 1 }
+    export RSC_BUNDLED_RSYNC="$ROOT/build/mac-rsync/rsync"   # testy, ktoré jadro skopírujú inam
+fi
 WORK="$(mktemp -d)"
 
 failed=0
@@ -336,7 +341,7 @@ make_source() {
     head -c 300000 /dev/urandom > "$WORK/src/data.bin"
 }
 
-# Prenosy prejdú s každým rsyncom, ktorý na stroji je: vlastným (3.x) aj systémovým.
+# Prenosy prejdú s predvoleným rsyncom aj s pribaleným (Mac bez Homebrew). openrsync od Applu appka nepoužíva.
 transfers() {
     local label="$1"; shift
     local -a flags=("$@")
@@ -383,7 +388,7 @@ transfers() {
 
 transfers "predvolený rsync"
 if (( MAC )); then
-    if [[ -x /usr/bin/rsync ]]; then transfers "systémový rsync" -forceSystemRsync YES; else skip "prenosy so systémovým rsyncom (chýba /usr/bin/rsync)"; fi
+    transfers "pribalený rsync" -forceBundledRsync YES
 fi
 
 "$BIN" --list "$WORK/dst" > "$WORK/list.txt" 2>&1

@@ -15,7 +15,7 @@ work = os.path.realpath(tempfile.mkdtemp(prefix="rsct-versions-"))
 image, bad = work + "/x.dmg", 0
 ENV = {k: v for k, v in os.environ.items() if k != "LANG" and not k.startswith("LC_")}
 ENV["HOME"] = ENV["CFFIXED_USER_HOME"] = work + "/domov"
-APPLE = []
+FLAGS = []
 
 
 # Po prekročení časového limitu (run_limited.py) príde TERM: skončiť cez finally, aby sa obraz disku odpojil.
@@ -63,7 +63,7 @@ def files(root):
 
 class Job:
     def __init__(self, mode, destination, source, *flags, versions="_verzie/1"):
-        args = [ENGINE, *APPLE, "--headless", mode, destination, source, "--json", "--no-verify", "--backup-dir", versions, *flags]
+        args = [ENGINE, *FLAGS, "--headless", mode, destination, source, "--json", "--no-verify", "--backup-dir", versions, *flags]
         self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=ENV)
         self.out = []
         self.reader = threading.Thread(target=lambda: self.out.extend(self.p.stdout), daemon=True)
@@ -281,9 +281,9 @@ try:
         assert sh("hdiutil", "attach", "-nobrowse", image).returncode == 0
         mount = "/Volumes/" + NAME
     base = mount or work + "/ciele"
-    for number, system in enumerate(([], ["-forceSystemRsync", "YES"]) if sys.platform == "darwin" else ([],)):
-        APPLE = system
-        who = f"{FS} {'rsync od Applu' if system else 'rsync'}"
+    for number, system in enumerate(([], ["-forceBundledRsync", "YES"]) if sys.platform == "darwin" else ([],)):
+        FLAGS = system
+        who = f"{FS} {'pribalený rsync' if system else 'rsync'}"
         for i, run in enumerate([lambda l: scenario_limit(l, base, False), lambda l: scenario_limit(l, base, True),
                                  lambda l: scenario_link_folder(l, base), lambda l: scenario_reuse(l, base),
                                  lambda l: scenario_leftovers(l, base), lambda l: scenario_mirror(l, base),
