@@ -6862,20 +6862,18 @@ if modeFlag("--guard-selftest") != nil {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
         check(atOnce && ends == 1 && j.state == .cancelled && !fm.fileExists(atPath: root + "/zrusene-ciel/f"), "zrušenie počas kontrol pred spustením")
     do {
-        // openrsync: miestny prenos s druhou polovicou z tej istej cesty, presun na server s časovým limitom.
+        // openrsync: miestny prenos s druhou polovicou z tej istej cesty; na server sa žiadna voľba nepridáva.
         let apple = RsyncTool(path: "/usr/bin/rsync", version: "openrsync (2.6.9)", isModern: false)
         let brew = RsyncTool(path: "/opt/homebrew/bin/rsync", version: "3.5.2", isModern: true)
         var o = JobOptions()
         o.sources = ["/a"]
         o.destination = "/b"
-        let move = Phase.transfer(removeSources: true)
-        let local = RsyncCommand.openrsyncArguments(phase: move, options: o, tool: apple)
-        let modern = RsyncCommand.openrsyncArguments(phase: move, options: o, tool: brew)
+        let local = RsyncCommand.openrsyncArguments(options: o, tool: apple)
+        let modern = RsyncCommand.openrsyncArguments(options: o, tool: brew)
         o.destination = "user@server:/b"
         check(local == ["--rsync-path=/usr/bin/rsync"] && modern.isEmpty
-              && RsyncCommand.openrsyncArguments(phase: move, options: o, tool: apple) == ["--timeout=300"]
-              && RsyncCommand.openrsyncArguments(phase: .transfer(removeSources: false), options: o, tool: apple).isEmpty,
-              "openrsync: rovnaký rsync na oboch stranách, limit pri presune na server")
+              && RsyncCommand.openrsyncArguments(options: o, tool: apple).isEmpty,
+              "openrsync: rovnaký rsync na oboch stranách miestneho prenosu")
     }
         try? fm.removeItem(at: j.logURL)
         try? fm.removeItem(at: j.doneURL)
@@ -6995,7 +6993,7 @@ if modeFlag("--guard-selftest") != nil {
             wait(20) { !j.state.isActive }
             var reason = ""
             if case .failed(let message) = j.state { reason = message }
-            check(reason.contains(L("Prenos už 10 minút nič nerobil, preto sa zastavil. Súbory, ktoré sa nestihli preniesť, ostali v zdroji.")),
+            check(reason.contains(L("Prenos už 2 hodiny nič nerobil, preto sa zastavil. Čo sa nestihlo preniesť, ostalo v zdroji alebo v dočasnom priečinku uvedenom v zázname.")),
                   "stráž: bez dozoru skončí chybou \(j.statusText)")
         }
         // SIGTERM ignorovaný: po 10 sekundách natvrdo.

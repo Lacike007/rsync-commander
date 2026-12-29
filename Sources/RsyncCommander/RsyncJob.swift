@@ -1713,7 +1713,8 @@ final class RsyncJob {
         guard host != nil || paths.contains(where: { RsyncCommand.isRemote($0) }) else { return }
         stallMonitor = StallMonitor(root: p.processIdentifier, host: host,
                                     waiting: { [weak self] in self?.state != .running },
-                                    changed: { [weak self] in self?.stallChanged($0) })
+                                    changed: { [weak self] in self?.stallChanged($0) },
+                                    expired: { [weak self] in self?.stallExpired() })
         #endif
     }
 
@@ -1730,15 +1731,19 @@ final class RsyncJob {
         stalled = now
         if now {
             log("\n" + L("Prenos už 10 minút nič nerobí.") + "\n")
-            if unattended, let p = process, p.isRunning {
-                let message = L("Prenos už 10 minút nič nerobil, preto sa zastavil. Súbory, ktoré sa nestihli preniesť, ostali v zdroji.")
-                stallFailure = message
-                log(message + "\n")
-                pairControl?.close()
-                forceStop(p)
-                stop(p)
-            }
         }
+        onUpdate?(self)
+    }
+
+    /// Beh bez obsluhy, ktorý je dlho úplne ticho, sa zastaví a skončí chybou.
+    private func stallExpired() {
+        guard unattended, state.isActive, !cancelled, stallFailure == nil, let p = process, p.isRunning else { return }
+        let message = L("Prenos už 2 hodiny nič nerobil, preto sa zastavil. Čo sa nestihlo preniesť, ostalo v zdroji alebo v dočasnom priečinku uvedenom v zázname.")
+        stallFailure = message
+        log(message + "\n")
+        pairControl?.close()
+        forceStop(p)
+        stop(p)
         onUpdate?(self)
     }
 

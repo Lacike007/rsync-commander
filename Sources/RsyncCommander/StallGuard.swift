@@ -37,6 +37,13 @@ struct StallGuard {
         let own = UserDefaults.standard.double(forKey: "stallLimit")
         return own > 0 ? own : 600
     }
+
+    /// Po akom tichu sa beh bez obsluhy sám zastaví. Server, ktorý dlho potichu ráta kontrolné súčty, vyzerá odtiaľto
+    /// rovnako ako zaseknutý, preto oveľa neskôr než upozornenie v okne.
+    static var configuredKillLimit: TimeInterval {
+        let own = UserDefaults.standard.double(forKey: "stallLimit")
+        return own > 0 ? own : 7200
+    }
 }
 
 #if os(macOS)
@@ -120,16 +127,19 @@ final class StallMonitor {
     private var stopped = false
     private let waiting: () -> Bool
     private let changed: (Bool) -> Void
+    private let expired: () -> Void
     private var stalled = false
 
     /// Hodiny, ktoré idú aj počas spánku: medzera po zobudení sa tak rozpozná.
     private static func now() -> TimeInterval { Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000 }
 
-    init(root: pid_t, host: String?, waiting: @escaping () -> Bool, changed: @escaping (Bool) -> Void) {
+    init(root: pid_t, host: String?, waiting: @escaping () -> Bool, changed: @escaping (Bool) -> Void,
+         expired: @escaping () -> Void) {
         self.root = root
         self.host = host
         self.waiting = waiting
         self.changed = changed
+        self.expired = expired
         guardState = StallGuard(limit: StallGuard.configuredLimit)
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + guardState.interval, repeating: guardState.interval)
@@ -188,6 +198,7 @@ final class StallMonitor {
         last = time
         output = false
         report(stuck)
+        if stuck, !stopped, guardState.quiet >= StallGuard.configuredKillLimit { expired() }
     }
 }
 #endif

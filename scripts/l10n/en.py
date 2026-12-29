@@ -620,7 +620,7 @@ EN = {
 "Terminál sa nepodarilo otvoriť": "Terminal could not be opened",
 "Čaká vo fronte": "Waiting in the queue",
 "Prenos už 10 minút nič nerobí.": "The transfer has done nothing for 10 minutes.",
-"Prenos už 10 minút nič nerobil, preto sa zastavil. Súbory, ktoré sa nestihli preniesť, ostali v zdroji.": "The transfer had done nothing for 10 minutes, so it was stopped. Files that were not transferred yet are still at the source.",
+"Prenos už 2 hodiny nič nerobil, preto sa zastavil. Čo sa nestihlo preniesť, ostalo v zdroji alebo v dočasnom priečinku uvedenom v zázname.": "The transfer had done nothing for 2 hours, so it was stopped. What was not transferred stayed in the source or in the temporary folder named in the log.",
 "Môžete ho nechať čakať alebo zrušiť.": "You can let it wait or cancel it.",
 "Prenosy spúšťať po jednom (fronta)": "Run transfers one at a time (queue)",
 "Nový prenos počká, kým dobehne ten, čo práve beží. Čakajúci sa dá spustiť hneď z okna Prenosy.": "A new transfer waits until the running one finishes. A waiting transfer can be started right away from the Transfers window.",
