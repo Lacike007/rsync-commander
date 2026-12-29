@@ -6399,7 +6399,7 @@ esac
     answers["box"] = "Spustiť"
     window.run_saved(next(j for j in rc.SavedJobs.load() if j["id"] == saved["id"]))
     wait(lambda: added, 10)
-    check(len(added) == 1 and "--via-mac" in added[0].flags and not pair_log.read_text(), "server→server: spustenie uloženej úlohy cez počítač")
+    check(len(added) == 1 and "--via-mac" in added[0].flags and not pair_log.read_text(), f"server→server: spustenie uloženej úlohy cez počítač {[(o.mode, o.flags) for o in added]} {pair_log.read_text()!r} {warned} {boxes[-1:]}")
     rc.SavedJobs.save([j for j in rc.SavedJobs.load() if j["id"] != saved["id"]])
     # Zrušenie prístupu: potvrdenie, potom --pair-forget s oboma cestami.
     real_panes = (window.left, window.right, window.active)
