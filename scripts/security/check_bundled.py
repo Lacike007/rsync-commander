@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Týždenná kontrola pribalených súčastí: programov z MSYS2 vo Windows inštalátore (rsync, ssh, bsdtar a ich knižnice),
+rsyncu pribaleného v macOS appke (verzia pripnutá v scripts/mac-rsync.sh),
 pripnutých Python balíkov (packaging/*/requirements.txt, podľa OSV.dev) a pripnutej zostavy whisper.cpp (GitHub advisories).
 
 Spúšťa ju .github/workflows/security-check.yml (aj ručne):
@@ -251,6 +252,52 @@ def whisper_findings(pin: str, get=fetch) -> tuple[list[dict], list[dict], str |
     return hits, review, latest
 
 
+RSYNC_SRC = "https://download.samba.org/pub/rsync/src/"
+
+
+def mac_rsync_pin(root: str = ROOT) -> str | None:
+    """Verzia rsyncu pribaleného v macOS appke."""
+    try:
+        text = open(os.path.join(root, "scripts", "mac-rsync.sh"), encoding="utf-8", errors="replace").read()
+    except OSError:
+        return None
+    match = re.search(r"(?m)^VERSION=(\d+(?:\.\d+)+)$", text)
+    return match.group(1) if match else None
+
+
+def mac_rsync_section(lines: list[str], days: int = 8, root: str = ROOT, get=fetch, find=None) -> tuple[list, bool]:
+    """CVE rsyncu v macOS appke a novšie vydanie (to issue nezakladá). Vráti (zhody pre issue, zlyhala kontrola)."""
+    pin = mac_rsync_pin(root)
+    lines += ["", "# rsync pribalený v macOS appke (scripts/mac-rsync.sh)", ""]
+    if pin is None:
+        lines.append("Pripnutá verzia sa v zdroji nenašla.")
+        return [], True
+    failed, latest = False, None
+    try:
+        names = re.findall(r'href="rsync-(\d+(?:\.\d+)+)\.tar\.gz"', get(RSYNC_SRC).decode("utf-8", "replace"))
+        latest = max(names, key=version_key)
+    except Exception:  # noqa: BLE001
+        failed = True
+    end = datetime.now(timezone.utc)
+    hits, review = [], []
+    for c in (find or cves)("rsync", end - timedelta(days=days), end):
+        if c["id"] == "?":
+            failed = True
+            continue
+        verdict = affects(c["cve"], "rsync", pin)
+        if verdict:
+            hits.append(("rsync (macOS)", c))
+        elif verdict is None:
+            review.append(c["id"])
+    lines.append(f"Pripnuté: {pin}; najnovšie vydanie: {latest or '?'}"
+                 + (" (je novšie – zvýšte VERSION a SHA256 a vydajte appku)" if latest and latest != pin else ""))
+    if hits:
+        lines.append("CVE, ktoré sa týkajú pripnutej verzie: " + ", ".join(c["id"] for _, c in hits))
+    if review:
+        lines.append("Na ručnú kontrolu (NVD neuvádza rozsah): " + ", ".join(review))
+    return hits, failed
+
+
 def extra_section(lines: list[str], root: str = ROOT, post=post_json, get=fetch) -> tuple[list, bool]:
     """Pripnuté Python balíky a whisper.cpp; pripíše sekcie do `lines`. Vráti (zhody pre issue, zlyhala kontrola)."""
     hits, failed = [], False
@@ -333,6 +380,15 @@ def selftest() -> int:
         lines = []
         hits, failed = extra_section(lines, root, boom, boom)
         check("network failure flagged", failed and not hits)
+
+        os.makedirs(os.path.join(root, "scripts"))
+        open(os.path.join(root, "scripts", "mac-rsync.sh"), "w").write("#!/bin/zsh\nVERSION=3.5.3\n")
+        cve = {"configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": True, "criteria": "cpe:2.3:a:samba:rsync:*:*:*:*:*:*:*:*",
+                                                             "versionEndExcluding": "3.5.4"}]}]}]}
+        lines = []
+        hits, failed = mac_rsync_section(lines, 8, root, lambda url: b'<a href="rsync-3.5.4.tar.gz">', lambda *a: [{"id": "CVE-2099-9", "summary": "x", "score": "", "cve": cve}])
+        check("mac rsync pin and CVE", [c["id"] for _, c in hits] == ["CVE-2099-9"] and not failed and "3.5.4" in "\n".join(lines))
+        check("mac rsync pin in this tree", mac_rsync_pin() is not None)
     hostile = clean("Fix [click](https://evil.example/x) ![i](http://t.example/p.png) see #123 and @octocat `rm -rf` <img src=x onerror=1> <script>x | **b** www.evil.example")
     check("clean: no links, images, html, backticks",
           not re.search(r"\]\(|!\[|<|>|`|\*\*|\||https?://", hostile) and "click" in hostile)
@@ -371,6 +427,8 @@ def main() -> int:
             write(lines)
             return 0
         extra_hits, extra_failed = extra_section(lines)
+        mac_hits, mac_failed = mac_rsync_section(lines, args.days)
+        extra_hits, extra_failed = extra_hits + mac_hits, extra_failed or mac_failed
         if extra_hits:
             lines += ["", "## Zraniteľnosti pripnutých súčastí", ""] + [f"- **{c['id']}** ({n}): {c['summary']}" for n, c in extra_hits]
         write(lines)
@@ -412,8 +470,9 @@ def main() -> int:
         extra_hits, extra_failed = extra_section(lines)
         if extra_hits:
             lines += ["", "## Zraniteľnosti pripnutých súčastí (Python balíky, whisper.cpp)", ""] + [f"- **{c['id']}** ({n}): {c['summary']}" for n, c in extra_hits]
-        hits += extra_hits
-        failed = failed or extra_failed
+        mac_hits, mac_failed = mac_rsync_section(lines, args.days)
+        hits += extra_hits + mac_hits
+        failed = failed or extra_failed or mac_failed
     write(lines)
     return 2 if hits else 3 if failed else 0
 
