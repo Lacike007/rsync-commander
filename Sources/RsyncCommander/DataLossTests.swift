@@ -161,6 +161,19 @@ private func safeTreeSelftest(_ check: (Bool, String) -> Void) {
     let done = remove(mount, "snímka")
     var info = stat()
     check(done && lstat(mount + "/snímka", &info) != 0, "mazanie stromu: diakritika na exFAT")
+
+    // Disk bez práv: otočenie aj prevod obrázka fungujú.
+    let photo = mount + "/foto.png"
+    let pixels = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 20, bitsPerSample: 8, samplesPerPixel: 4,
+                                  hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+    try? pixels?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: photo))
+    var turned = false
+    do {
+        try QuickActions.rotate([photo], .right)
+        turned = NSBitmapImageRep(data: fm.contents(atPath: photo) ?? Data())?.pixelsWide == 20
+    } catch {}
+    let converted = (try? QuickActions.convert([photo], to: .jpeg)) ?? []
+    check(turned && converted.count == 1, "exFAT: otočenie a prevod obrázka fungujú")
 }
 
 private func editingSelftest(_ check: (Bool, String) -> Void) {
@@ -257,6 +270,9 @@ private func remoteDeleteSelftest(_ check: (Bool, String) -> Void) {
     let script = { (path: String) in "HOME=\(SSH.quote(home + "/sub")); " + (CommanderWindowController.remoteDeleteCommand([path]) ?? "exit 9") }
     check(run(script(home + "/sub")) == 1 && run(script(home)) == 1 && fm.fileExists(atPath: home + "/sub/x"),
           "server: domovský priečinok celou cestou ani priečinok nad ním sa nemaže")
+    try? fm.createSymbolicLink(atPath: home + "/odkaz domov", withDestinationPath: home + "/sub")
+    check(run(script(home + "/odkaz domov")) == 0 && (try? fm.destinationOfSymbolicLink(atPath: home + "/odkaz domov")) == nil
+          && fm.fileExists(atPath: home + "/sub/x"), "server: odkaz na domovský priečinok sa zmaže len sám")
     check(!SpaceUsage.command("~/x").contains("~/"), "server: ~/ aj pri veľkosti priečinkov")
 }
 
@@ -312,17 +328,20 @@ func rotationDataSelftest(_ check: (Bool, String) -> Void) {
     put(fake, "#!/bin/sh\nfor a; do last=$a; done\nrm -f \"$last\"; ln -s '\(outside)' \"$last\"\n")
     chmod(fake, 0o755)
     QuickActions.sipsTool = fake
-    for (name, linked) in [("c.png", false), ("d.png", true)] {
+    let swapOriginal = dir + "/sips-swap-original"
+    for (name, script) in [("c.png", fake), ("d.png", swapOriginal)] {
         let path = dir + "/" + name
         try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
         _ = setxattr(path, "com.example.swap", "x", 1, 0, 0)
         chmod(path, 0o4755)
-        if linked { link(path, dir + "/odkaz-" + name) }
+        put(swapOriginal, "#!/bin/sh\nfor a; do last=$a; done\nrm -f '\(path)'; ln -s '\(outside)' '\(path)'\nprintf x >> \"$last\"\n")
+        chmod(swapOriginal, 0o755)
+        QuickActions.sipsTool = script
         var failed = false
         do { try QuickActions.rotate([path], .right) } catch { failed = true }
         var info = stat()
         let untouched = stat(outside, &info) == 0 && info.st_mode & 0o7777 == 0o600 && getxattr(outside, "com.example.swap", nil, 0, 0, 0) < 0
-        check(failed && untouched && read(outside) == "nedotknuteľné", "otočenie: podstrčený odkaz nikam nezavedie\(linked ? " (priamo v súbore)" : "")")
+        check(failed && untouched && read(outside) == "nedotknuteľné", "otočenie: podstrčený odkaz nikam nezavedie (\(name))")
     }
     QuickActions.sipsTool = saved
     let suid = dir + "/e.png"
@@ -372,5 +391,48 @@ func rotationDataSelftest(_ check: (Bool, String) -> Void) {
     do { try QuickActions.rotate([newer], .right) } catch { kept = true }
     QuickActions.sipsTool = saved
     check(kept && read(newer) == "novsie", "otočenie: medzitým zmenený súbor sa neprepíše")
+
+    // Práva sa nikdy nerozšíria.
+    check(QuickActions.keptMode(0o660, made: 0o644, sameOwner: false, sameGroup: true) == 0o640
+          && QuickActions.keptMode(0o600, made: 0o644, sameOwner: false, sameGroup: true) == 0o600
+          && QuickActions.keptMode(0o4755, made: 0o600, sameOwner: true, sameGroup: true) == 0o755,
+          "práva: po cudzom vlastníkovi len prienik, setuid nikdy")
+    check(QuickActions.keptMode(0o660, made: 0o644, sameOwner: true, sameGroup: false) == 0o600
+          && QuickActions.keptMode(0o654, made: 0o644, sameOwner: true, sameGroup: false) == 0o644
+          && QuickActions.keptMode(0o670, made: 0o666, sameOwner: false, sameGroup: false) == 0o600,
+          "práva: iná skupina nedostane viac než ostatní")
+
+    // Práva sa nedajú nastaviť: nič prístupnejšie sa nezverejní; keď sa práva aj tak zhodujú (disk bez práv), prevod ide.
+    let setMode = QuickActions.setMode
+    defer { QuickActions.setMode = setMode }
+    QuickActions.setMode = { _, _ in -1 }
+    for (mode, works) in [(mode_t(0o600), false), (0o644, true)] {
+        let folder = dir + "/bez-prav-\(mode)"
+        let path = folder + "/i.png"
+        try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        chmod(path, mode)
+        let before = fm.contents(atPath: path)
+        let new = (try? QuickActions.convert([path], to: .jpeg)) ?? []
+        let listed = (try? fm.contentsOfDirectory(atPath: folder).count) ?? 0
+        check(works ? new.count == 1 && listed == 2 : new.isEmpty && listed == 1,
+              "prevod: práva sa nedajú nastaviť (\(works ? "rovnaké – prejde" : "voľnejšie – nič nevznikne"))")
+        var failed = false
+        do { try QuickActions.rotate([path], .right) } catch { failed = true }
+        check(failed != works && (fm.contents(atPath: path) == before) != works,
+              "otočenie: práva sa nedajú nastaviť (\(works ? "rovnaké – prejde" : "voľnejšie – originál ostane"))")
+    }
+    QuickActions.setMode = setMode
+
+    // Priečinok bez práva zápisu: súbor ostane a povie sa to.
+    let locked = dir + "/zamknuty-priecinok"
+    try? fm.createDirectory(atPath: locked, withIntermediateDirectories: true)
+    try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: locked + "/j.png"))
+    let whole = fm.contents(atPath: locked + "/j.png")
+    chmod(locked, 0o555)
+    var said = false
+    do { try QuickActions.rotate([locked + "/j.png"], .right) } catch { said = true }
+    chmod(locked, 0o755)
+    check(said && fm.contents(atPath: locked + "/j.png") == whole, "otočenie: v priečinku bez zápisu ostane súbor celý")
 }
 #endif

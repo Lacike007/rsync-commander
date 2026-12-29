@@ -5838,12 +5838,12 @@ func quickKilledSelfTest() -> Bool {
     error = run { try QuickActions.rotate([image], .right) }
     chflags(image, 0)
     check(error != nil && fm.contents(atPath: image) == rotated, "otočenie: zamknutý súbor ostal nezmenený")
-    // pevný odkaz ostane pevným odkazom: otočí sa priamo v súbore, druhé meno vidí to isté
+    // súbor s pevným odkazom: otočí sa kópia; druhé meno ostane s pôvodným obsahom (skutočný sips by ho tiež neprepísal)
     let twin = (NSTemporaryDirectory() as NSString).appendingPathComponent("rsc-twin-" + UUID().uuidString)
     if link(image, twin) == 0 {
         error = run { try QuickActions.rotate([image], .right) }
-        check(error == nil && fm.contents(atPath: twin) == (rotated ?? Data()) + Data("rotated".utf8) && fm.contents(atPath: image) == fm.contents(atPath: twin),
-              "otočenie: súbor s pevným odkazom sa otočí na mieste")
+        check(error == nil && fm.contents(atPath: twin) == rotated && fm.contents(atPath: image) == (rotated ?? Data()) + Data("rotated".utf8),
+              "otočenie: súbor s pevným odkazom sa otočí, druhé meno ostane, ako bolo")
         unlink(twin)
     }
     let left = listing().filter { $0.hasPrefix(".rsc-") }
