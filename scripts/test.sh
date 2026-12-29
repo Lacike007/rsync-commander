@@ -289,6 +289,7 @@ check "podpísaný manifest vydania s najnižšími verziami nástrojov (scripts
 check "týždenná kontrola pribalených súčastí (check_bundled.py --selftest)" python3 -I "$ROOT/scripts/security/check_bundled.py" --selftest
 check "proti strate dát s falošným ssh: kontrola prepísania, tar+ssh, zrkadlenie zo servera (scripts/testing/ssh_copy_test.py)" $DISK_LIMIT python3 -I "$ROOT/scripts/testing/ssh_copy_test.py" "$BIN"
 check "výpis servera bez rsyncu (--shell-list-selftest)" "$BIN" --shell-list-selftest
+check "preklady bez duplikátov (translations_test.py)" python3 -I "$ROOT/scripts/testing/translations_test.py"
 if (( MAC )); then
     python3 "$ROOT/scripts/testing/fake_ai_server.py" "$WORK/ai-port" &
     AI_SERVER=$!
