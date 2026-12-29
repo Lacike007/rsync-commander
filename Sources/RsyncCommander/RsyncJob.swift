@@ -438,11 +438,11 @@ final class RsyncJob {
         }
 
         preparing = true
-        let options = options, launch = launches, current = tool
+        let options = options, launch = launches, current = tool, run = listing
         let stop = VersionRuns.KeepStop()
         keepStop = stop
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let ready = Self.prepare(options, tool: current, stop: stop)
+            let ready = Self.prepare(options, tool: current, stop: stop, run: run)
             DispatchQueue.main.async {
                 // Medzitým zrušený (alebo spustený znova): nič sa nespustí.
                 guard let self, self.preparing, self.launches == launch, self.state.isActive else {
@@ -464,6 +464,8 @@ final class RsyncJob {
 
     private struct Preparation {
         var problem: String?
+        /// Pozri TransferGuard.aliasedNames.
+        var protect: [String] = []
         /// Pozri FATMirror.obstacle; nil = zrkadlí sa cez FATMirror.
         var obstacle: String? = ""
         var leftovers: [VersionRuns.Run] = []
@@ -473,10 +475,12 @@ final class RsyncJob {
     }
 
     /// Kontroly na disku pred spustením; volá sa mimo hlavného vlákna.
-    private static func prepare(_ options: JobOptions, tool: RsyncTool, stop: VersionRuns.KeepStop) -> Preparation {
+    private static func prepare(_ options: JobOptions, tool: RsyncTool, stop: VersionRuns.KeepStop, run: FolderCompare.Run) -> Preparation {
         var ready = Preparation()
         // Cieľ, ktorý je zároveň zdrojom, a zrkadlenie z prázdneho priečinka: nič sa nespustí ani nezmaže.
         ready.problem = TransferGuard.selfProblem(options) ?? TransferGuard.emptySourceProblem(options, tool: tool)
+        if ready.problem != nil { return ready }
+        (ready.problem, ready.protect) = TransferGuard.aliasedNames(options, tool: tool, run: run)
         if ready.problem != nil { return ready }
         if !RsyncCommand.isRemote(options.destination) && !options.dryRun && options.mode != .verify {
             let dest = RsyncCommand.normalizedDestination(options.destination)
@@ -506,6 +510,7 @@ final class RsyncJob {
             finish(.failed(problem))
             return
         }
+        protectedPaths = ready.protect
         #if os(macOS)
         if let obstacle = ready.obstacle {
             if !obstacle.isEmpty { log(L("Disk FAT/exFAT: s touto voľbou (\(obstacle)) sa zrkadlí pôvodným spôsobom rsyncu.\n")) }
@@ -533,6 +538,9 @@ final class RsyncJob {
             }
         }
     }
+
+    /// Pozri TransferGuard.aliasedNames.
+    private var protectedPaths: [String] = []
 
     private func noteKept(_ names: [String]) {
         guard !names.isEmpty else { return }
@@ -814,6 +822,7 @@ final class RsyncJob {
         if let plan = pairPlan {
             // Server → server: rsync beží na A; skript ide ako jediný argument ssh, zoznamy súborov cez jeho vstup.
             var launch = phaseOptions
+            launch.protectedPaths = protectedPaths
             if case .transfer = phase, let dir = remoteBackupDir {
                 if refuseUnusableVersions(dir) { return }
                 launch.backupDir = dir
@@ -833,6 +842,7 @@ final class RsyncJob {
             environment = SSH.environment(host: plan.sourceHost)
         } else {
             var launch = phaseOptions
+            launch.protectedPaths = protectedPaths
             if case .transfer = phase {
                 let run = VersionRuns.next(launch)
                 if let run { versionRuns.append(run) }
@@ -918,10 +928,17 @@ final class RsyncJob {
     private func startPair(source: RemoteLocation, destination: RemoteLocation) {
         log(L("Prenos priamo zo servera \(source.host) na server \(destination.host).\n"))
         let extra = options.extraArgs
+        let checked = options, local = tool, run = listing
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var prepared = RemotePair.prepare(a: source, b: destination)
             // Rsync na B (cieľ): pýtame sa ho odtiaľto, voľby posiela rsync na A.
             prepared.plan?.tool.server = ServerRsync.probe(host: destination.host, extraArgs: extra)
+            // Mená sa overujú výpisom z tohto počítača, ktorý sa na oba servery pripojí zvlášť.
+            var aliased: (problem: String?, protect: [String]) = (nil, [])
+            if prepared.check.result == .ok {
+                let from = ServerRsync.tool(local, paths: [source.full, destination.full], extraArgs: extra)
+                aliased = TransferGuard.aliasedNames(checked, tool: from, run: run)
+            }
             DispatchQueue.main.async {
                 guard let self, self.state.isActive else { return }
                 guard prepared.check.result == .ok, let plan = prepared.plan else {
@@ -944,10 +961,12 @@ final class RsyncJob {
                 }
                 if let problem = self.serverProblem(plan.tool)
                     ?? ServerRsync.pairProblem(self.options, source: plan.tool,
-                                               destinationKnown: ServerRsync.isKnown(host: destination.host, extraArgs: extra)) {
+                                               destinationKnown: ServerRsync.isKnown(host: destination.host, extraArgs: extra))
+                    ?? aliased.problem {
                     self.finish(.failed(problem))
                     return
                 }
+                self.protectedPaths = aliased.protect
                 self.pairPlan = plan
                 self.tool = plan.tool
                 if self.options.xattrs, plan.tool.xattrOption == nil, !self.xattrsDropped, self.options.mode != .verify {

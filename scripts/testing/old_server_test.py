@@ -359,6 +359,32 @@ if os.path.exists(modern):
     code, out = run("--headless", "mirror", "srvb:" + base + "/dst", "srva:" + base + "/src", "--contents", "--via-mac", "--files-from", base + "/list", ssh=NEW)
     check(code != 0 and read(base + "/dst/other") == "MINE", "zrkadlenie cez Mac so zoznamom súborov: odmietnuté", out)
 
+    # cieľ, kde je „é“ zložené aj rozložené a „A“ aj „a“ ten istý súbor: zrkadlenie ho nesmie zmazať ani prepísať
+    import unicodedata
+    composed, split = (unicodedata.normalize(f, "é") for f in ("NFC", "NFD"))
+    probe = fresh("alias-probe")
+    put(probe + "/" + composed, "x")
+    if os.path.exists(probe + "/" + split):
+        routes = (("miestne", NEW, "{b}/dst", "{b}/src", ()), ("na server", NEW, "srvb:{b}/dst", "{b}/src", ()),
+                  ("zo servera", NEW, "{b}/dst", "srva:{b}/src", ()), ("server → server", NEW, "srvb:{b}/dst", "srva:{b}/src", ()),
+                  ("cez Mac", NEW, "srvb:{b}/dst", "srva:{b}/src", ("--via-mac",)))
+        for label, ssh, dst, src, via in routes:
+            for how, kept in ((("--skip-existing",), "OLD"), (("--update-only",), "OLD"), (("--extra-args", "--delete-after"), "SOURCE"),
+                              (("--extra-args", "--existing"), "SOURCE")):
+                if via and "--existing" in how:
+                    continue   # cez tento počítač sa --existing odmieta celé
+                base = fresh("alias")
+                names = ((composed + "/in", split + "/in"), ("x " + composed + "\ny", "x " + split + "\ny"), ("low [1]", "Low [1]"))
+                for new, old in names:
+                    put(base + "/src/" + new, "SOURCE")
+                    put(base + "/dst/src/" + old, "OLD")
+                    os.utime(base + "/src/" + new, (1.6e9, 1.6e9))
+                put(base + "/dst/src/extra", "x")
+                run("--headless", "mirror", dst.format(b=base), src.format(b=base), *via, *how, "--no-verify", ssh=ssh)
+                found = [read(base + "/dst/src/" + old) for _, old in names]
+                check(found == [kept] * 3 and not os.path.exists(base + "/dst/src/extra"), f"mená v inom zápise, {label}, {how[-1]}",
+                      f"{found} {snapshot(base + '/dst')}")
+
     # mená, ktoré sa líšia len veľkosťou písmen (na tomto disku sa nedajú vytvoriť: druhé pridá do výpisu obal okolo rsyncu)
     wrapper = os.path.join(ROOT, "twins", "rsync")
     put(wrapper, f"""#!/bin/sh

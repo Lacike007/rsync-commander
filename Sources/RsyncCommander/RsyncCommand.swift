@@ -405,6 +405,8 @@ enum RsyncCommand {
         }
         if nothingLeft { args.append("--exclude=*") }
         if options.mode == .mirror { args.append("--delete") }
+        // Pred vylúčeniami aj voľbami navyše: rsync berie prvé pravidlo, ktoré sedí.
+        args += (options.protectedPaths ?? []).map { "--filter=P " + OverwriteCheck.excludePattern($0) }
         args += excludeArguments(options)
         if let list = options.filesFromPath {
             args.append("--files-from=" + (pair != nil ? RemotePair.filesFromToken : Platform.toolPath(list)))
@@ -1035,6 +1037,89 @@ enum TransferGuard {
         let known = ["Permission denied", "Operation not permitted", "No such file or directory", "Input/output error", "vanished",
                      "rsync error: some files", "rsync warning: some files", "receiver has empty file list"]
         return !lines.isEmpty && lines.allSatisfy { line in known.contains { line.contains($0) } }
+    }
+
+    // MARK: - Mená líšiace sa len zápisom diakritiky alebo veľkosťou písmen
+
+    /// Na takom disku (APFS, FAT) je „é“ zložené aj rozložené, „A“ aj „a“ ten istý súbor, no rsync ich berie ako dve mená:
+    /// pri mazaní položiek navyše ho v cieli zmaže a nahrá znova, hoci ho mal preskočiť, alebo ho po prenose zmaže a už
+    /// nenahrá. Treba to len tam, kde rsync súbor zmazaný pod starým menom nemusí nahradiť tým istým.
+    static func needsAliasCheck(_ o: JobOptions) -> Bool {
+        guard o.mode != .verify, o.viaSSH != true, o.viaMac != true, deletes(o) else { return false }
+        if o.ignoreExisting == true || o.updateOnly == true { return true }
+        let losing: Set<String> = ["--existing", "--ignore-non-existing", "--max-size", "--min-size", "--delete-after", "--delete-delay"]
+        return RsyncCommand.extraOptions(o.extraArgs).contains { losing.contains($0.long) }
+    }
+
+    /// Položky cieľa (cesty vzhľadom naň), ktoré sú pre disk tým istým súborom ako položka zdroja s iným zápisom mena:
+    /// rsync ich nesmie zmazať. Keď sa to nedá zistiť spoľahlivo, vráti dôvod, prečo sa prenos nespustí.
+    /// Volá sa mimo hlavného vlákna. `probe`: doplní nástroj o to, čo vie server z cesty.
+    static func aliasedNames(_ o: JobOptions, tool: RsyncTool, run: FolderCompare.Run = FolderCompare.Run())
+        -> (problem: String?, protect: [String]) {
+        guard needsAliasCheck(o) else { return (nil, []) }
+        let unsure = (L("Nedá sa spoľahlivo zistiť, či sa niektoré mená v zdroji a v cieli nelíšia len zápisom diakritiky alebo veľkosťou písmen. Zrkadlenie by pri tom mohlo v cieli zmazať alebo prepísať súbory, preto sa nespustilo."), [String]())
+        var there = o
+        there.sources = [o.destination]
+        there.contentsOnly = true
+        there.noLinks = nil
+        there.excludes = ""
+        there.excludeDSStore = false
+        there.filesFromPath = nil
+        there.skipListPath = nil
+        there.extraArgs = RsyncCommand.joinArguments(connectionArguments(o.extraArgs))
+        guard case .items(let existing) = listSource(there, tool: tool, run: run),
+              case .items(let items) = listSource(o, tool: tool, run: run) else { return unsure }
+        // Swift porovnáva reťazce bez ohľadu na zápis diakritiky, preto všade bajty.
+        func plain(_ path: String) -> String {
+            path.replacingOccurrences(of: "\\#012", with: "\n").replacingOccurrences(of: "\\#015", with: "\r")
+        }
+        func last(_ path: String) -> Substring { path.split(separator: "/").last ?? "" }
+        var exact = Set<[UInt8]>(), folded: [String: [String]] = [:]
+        for item in existing {
+            for path in (item.unclear ? item.candidates : [item.path]).map(plain) where !path.isEmpty {
+                exact.insert(Array(path.utf8))
+                folded[SSHCopy.foldedName(path), default: []].append(path)
+            }
+        }
+        let wanted = items.flatMap { $0.unclear ? $0.candidates : [$0.path] }.map(plain).filter { !$0.isEmpty }
+        let named = Set(wanted.map { Array($0.utf8) })
+        var pairs: [(source: String, keep: String)] = []
+        for path in wanted where !exact.contains(Array(path.utf8)) {
+            for other in folded[SSHCopy.foldedName(path)] ?? [] where !last(other).utf8.elementsEqual(last(path).utf8) {
+                let keep = (path.split(separator: "/").dropLast() + [last(other)]).joined(separator: "/")
+                if !named.contains(Array(keep.utf8)) { pairs.append((path, keep)) }
+            }
+        }
+        if pairs.isEmpty { return (nil, []) }
+        guard !pairs.contains(where: { $0.keep.contains("\\#") || $0.keep.contains("\u{FFFD}") || $0.source.contains("\\#") }),
+              let found = existingPaths(pairs.map(\.source), destination: o) else { return unsure }
+        var seen = Set<[UInt8]>()
+        let protect = zip(pairs, found).filter { $0.1 && seen.insert(Array($0.0.keep.utf8)).inserted }.map { $0.0.keep }
+        return protect.count > 2000 ? unsure : (nil, protect)
+    }
+
+    /// Ktoré z ciest (vzhľadom na cieľ) v cieli sú; nil = nedá sa zistiť.
+    private static func existingPaths(_ paths: [String], destination o: JobOptions) -> [Bool]? {
+        guard let remote = RemoteLocation(o.destination) else {
+            guard !RsyncCommand.isRemote(o.destination) else { return nil }
+            let base = RsyncCommand.normalizedDestination(o.destination)
+            return paths.map { path in
+                var info = stat()
+                return lstat(base + "/" + path, &info) == 0
+            }
+        }
+        // Vlastné ssh či port: náš príkaz by mohol pozerať inam než prenos.
+        let words = connectionArguments(o.extraArgs)
+        guard !words.contains(where: { $0 == "-e" || $0.hasPrefix("--rsh") || $0.hasPrefix("--port") }), SSH.isValidHost(remote.host) else { return nil }
+        let path = SSHCopy.remotePath(remote.path)
+        guard !path.hasPrefix("~") else { return nil }
+        let script = "cd -- \(SSH.quote(path.isEmpty ? "." : path)) || exit 3\n"
+            + "xargs -0 sh -c 'for f; do if [ -e \"./$f\" ] || [ -L \"./$f\" ]; then echo RSC:1; else echo RSC:0; fi; done' sh\necho RSC:done\n"
+        let input = Data(paths.map { $0 + "\0" }.joined().utf8)
+        let output = RemotePair.runOnServer(remote.host, script: script, input: input, timeout: 600)
+        let lines = output.out.split(separator: "\n").filter { $0.hasPrefix("RSC:") }
+        guard output.status == 0, lines.last == "RSC:done", lines.count == paths.count + 1 else { return nil }
+        return lines.dropLast().map { $0 == "RSC:1" }
     }
 
     // MARK: - Prenos cez tento počítač
