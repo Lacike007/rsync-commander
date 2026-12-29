@@ -582,6 +582,66 @@ def upload():
           and not os.path.exists(base + "/lokal/a.txt"), out)
 
 
+# MARK: odkaz na priečinok, ktorý už v cieli je
+
+def links():
+    base = folder("links")
+    # `mv` bez -T aj -h (ani GNU, ani BSD): skript musí vystačiť so zmazaním samotného odkazu.
+    put(base + "/bin/mv", '#!/bin/sh\ncase $1 in -*[Th]*) echo "mv: invalid option" >&2; exit 1;; esac\nexec /bin/mv "$@"\n')
+    os.chmod(base + "/bin/mv", 0o755)
+    plain = fake_ssh("ssh-plain-mv", f"PATH='{base}/bin':$PATH; export PATH")
+    for n, (label, up, ssh) in enumerate((("sťahovanie", False, SSH), ("nahrávanie", True, SSH),
+                                          ("nahrávanie, mv bez -T a -h", True, plain))):
+        here = f"{base}/{n}"
+        src, dst, outside = here + "/src/data", here + "/ciel", here + "/mimo"
+        put(src + "/priecinok/f", "f")
+        put(outside + "/poklad", "poklad")
+        os.symlink("priecinok", src + "/odkaz")
+        os.symlink("priecinok", src + "/priecinok/vnoreny-von")
+        os.symlink("priecinok", src + "/von")
+        os.makedirs(dst + "/data/priecinok")
+        os.symlink(outside, dst + "/data/von")
+        os.symlink(outside, dst + "/data/priecinok/vnoreny-von")
+
+        def copy(*flags):
+            target, source = ("srv:" + dst, src) if up else (dst, "srv:" + src)
+            return run("--headless", "copy", target, source, "--via-ssh", *flags, ssh=ssh)
+
+        def untouched():
+            return os.listdir(outside) == ["poklad"] and read(outside + "/poklad") == "poklad"
+
+        def replaced():
+            return all(os.path.islink(p) and os.readlink(p) == "priecinok"
+                       for p in (dst + "/data/odkaz", dst + "/data/von", dst + "/data/priecinok/vnoreny-von"))
+
+        code, out = copy("--skip-existing")
+        check(f"{label}: preskočiť existujúce nechá odkaz na priečinok", code == 0 and untouched()
+              and os.readlink(dst + "/data/von") == outside, out)
+        for turn in ("prvý", "druhý"):
+            code, out = copy()
+            check(f"{label}: {turn} prenos odkazu na priečinok prejde, odkaz von sa nahradí a priečinok mimo ostane",
+                  code == 0 and replaced() and untouched() and not leftovers(dst)
+                  and sorted(os.listdir(dst + "/data/priecinok")) == ["f", "vnoreny-von"], f"{code}\n{out}")
+
+        # Súbor ani priečinok sa cez odkaz v cieli nezapíšu.
+        for kind, path in (("súbor", "/subor"), ("priečinok", "/zlozka/g")):
+            put(src + path, "nové")
+            name = path.split("/")[1]
+            os.symlink(outside, dst + "/data/" + name)
+            code, out = copy()
+            check(f"{label}: {kind} na mieste odkazu na priečinok sa nezapíše", code != 0 and "rovnakým názvom" in out
+                  and untouched() and os.path.islink(dst + "/data/" + name), f"{code}\n{out}")
+            os.remove(dst + "/data/" + name)
+            shutil.rmtree(f"{src}/{name}") if os.path.isdir(f"{src}/{name}") else os.remove(f"{src}/{name}")
+
+        # Skutočný priečinok v cieli sa odkazom nenahradí.
+        os.remove(dst + "/data/odkaz")
+        put(dst + "/data/odkaz/zostane", "z")
+        code, out = copy()
+        check(f"{label}: odkaz nenahradí skutočný priečinok", code != 0 and read(dst + "/data/odkaz/zostane") == "z"
+              and os.listdir(dst + "/data/odkaz") == ["zostane"], f"{code}\n{out}")
+
+
 # MARK: „~//“ ostáva v domovskom priečinku
 
 def tilde():
@@ -711,7 +771,7 @@ def fat():
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(124))
 
 GROUPS = [overwrite, removal, truncation, rules, mirror, relay, duplicates, batches, partial, hostile, extremes, modes, folding,
-          messages, cancel_removal, language, fat, tilde, upload]
+          messages, cancel_removal, language, fat, tilde, upload, links]
 try:
     for group in GROUPS:
         if len(sys.argv) > 2 and group.__name__ not in sys.argv[2:]:
