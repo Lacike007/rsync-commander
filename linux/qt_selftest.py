@@ -11602,7 +11602,8 @@ answers["text"] = ("", False)
 # Staré snímky po naplánovanej zálohe
 _off_snap = _off / "snimky"
 (_off_snap / "2026-01-01_0000" / "x").mkdir(parents=True)
-with _off_slow(shutil, "rmtree", "2026-01-01_0000"):
+# Windows maže vlastnou funkciou (bez dir_fd), inde shutil.rmtree.
+with _off_slow(*((shutil, "rmtree") if rc.rsc_shred.SAFE_RMTREE else (rc.rsc_shred, "remove_tree_checked")), "2026-01-01_0000"):
     check(_off_quick(lambda: scheduler.remove_snapshots(str(_off_snap), ["2026-01-01_0000"])) and scheduler.removing == 1
           and scheduler.awake_wanted(), "snímky: mazanie beží mimo okna a počítač pri ňom nezaspí")
 check(wait(lambda: not (_off_snap / "2026-01-01_0000").exists() and scheduler.removing == 0, 10), "snímky: po odpovedi disku zmazané")
