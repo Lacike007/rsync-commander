@@ -302,6 +302,18 @@ final class ToolsWindowController: NSObject, NSWindowDelegate, NSTabViewDelegate
         _ = CloudController.shared.statusPeek()       // rclone sa zistí na pozadí
         let base = Dependencies.baseTools()
         let mine = begin(base)
+        // Medzitým doinštalovaný alebo aktualizovaný rsync z Homebrew: zisťuje sa (spúšťa `rsync --version`) mimo
+        // hlavného vlákna a zoznam sa dopočíta s novým.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            RsyncTool.refresh()
+            DispatchQueue.main.async {
+                guard let self, !self.closed, mine == self.generation else { return }
+                self.readDetails(Dependencies.baseTools(), generation: mine)
+            }
+        }
+    }
+
+    private func readDetails(_ base: [Dependencies.Tool], generation mine: Int) {
         Dependencies.toolsInBackground(base: base) { [weak self] list in
             guard let self, self.finish(list, generation: mine) else { return }
             // Kým stav Ollamy alebo rclone nebol známy, riadok hovorí „zisťujem…“: po zistení sa zoznam doplní.
@@ -503,7 +515,10 @@ final class ToolsWindowController: NSObject, NSWindowDelegate, NSTabViewDelegate
             if !tool.hint.isEmpty { views.append(label(tool.hint, small: true, selectable: true)) }
         }
         var link: NSTextField?
-        if !pending, tool.found != nil, !tool.version.isEmpty, latest.checked != nil, let spec = ToolUpdates.spec(named: tool.name) {
+        if let note = tool.note { views.append(label(note, small: true, secondary: true)) }
+        // Pribalený rsync sa nehľadá v Homebrew ani na stránke: mení sa s appkou.
+        let bundled = tool.name == "rsync" && tool.path != nil && tool.path == RsyncTool.bundledPath
+        if !bundled, !pending, tool.found != nil, !tool.version.isEmpty, latest.checked != nil, let spec = ToolUpdates.spec(named: tool.name) {
             // Tichý riadok po kontrole novších verzií: nič sa nevyskakuje, len sa pripíše pod nástroj.
             let found = ToolLatest.visible(latest.results, installedThen: latest.installed, name: tool.name, installedNow: ToolUpdates.format(tool.version, tool.name))
             switch found.kind {
@@ -536,7 +551,23 @@ final class ToolsWindowController: NSObject, NSWindowDelegate, NSTabViewDelegate
             }
         }
         var buttons: [NSView] = []
-        if !pending, tool.found != nil, tool.custom.path == nil, let spec = ToolUpdates.spec(named: tool.name) {
+        if !pending, bundled {
+            if RsyncInstaller.brewRsyncPresent {
+                buttons.append(button("update", L("Aktualizovať")) { [weak self] in
+                    self?.whileAsking { done in
+                        ToolUpdates.confirmAndUpdate(tool: "rsync", manager: .homebrewFormula("rsync"))
+                        done()
+                    }
+                })
+            } else {
+                buttons.append(button("install", L("Nainštalovať cez Homebrew")) { [weak self] in
+                    self?.whileAsking { done in
+                        RsyncInstaller.prompt()
+                        done()
+                    }
+                })
+            }
+        } else if !pending, tool.found != nil, tool.custom.path == nil, let spec = ToolUpdates.spec(named: tool.name) {
             if tool.manager == .manual {
                 buttons.append(button("update", L("Otvoriť stránku")) { ToolUpdates.openDownloadPage(spec) })
             } else {

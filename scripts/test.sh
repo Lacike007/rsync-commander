@@ -44,6 +44,11 @@ trap 'exit 130' INT TERM HUP   # aj prerušený beh po sebe uprace (EXIT)
 swift build -c release 2>&1 | tail -1
 [[ ${pipestatus[1]} == 0 ]] || { print "Zostavenie zlyhalo."; swift build -c release 2>&1 | grep -E "error" | head -20; exit 1 }
 BIN="$ROOT/.build/release/RsyncCommander"
+# Mac: GNU rsync, ktorý sa pribaľuje do appky; jadro z .build si ho nájde v build/mac-rsync.
+if [[ "$OSTYPE" == darwin* ]]; then
+    "$ROOT/scripts/mac-rsync.sh" > /dev/null || { print "Zostavenie pribaleného rsyncu zlyhalo."; exit 1 }
+    export RSC_BUNDLED_RSYNC="$ROOT/build/mac-rsync/rsync"   # testy, ktoré jadro skopírujú inam
+fi
 WORK="$(mktemp -d)"
 
 failed=0
@@ -288,6 +293,7 @@ check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest
 check "podpísaný manifest vydania s najnižšími verziami nástrojov (scripts/testing/update_manifest_test.sh)" sh "$ROOT/scripts/testing/update_manifest_test.sh"
 check "týždenná kontrola pribalených súčastí (check_bundled.py --selftest)" python3 -I "$ROOT/scripts/security/check_bundled.py" --selftest
 check "proti strate dát s falošným ssh: kontrola prepísania, tar+ssh, zrkadlenie zo servera (scripts/testing/ssh_copy_test.py)" $DISK_LIMIT python3 -I "$ROOT/scripts/testing/ssh_copy_test.py" "$BIN"
+check "server so starým rsyncom (openrsync): voľby, odmietnutia, nič sa nevykoná (scripts/testing/old_server_test.py)" python3 -I "$ROOT/scripts/testing/old_server_test.py" "$BIN"
 check "výpis servera bez rsyncu (--shell-list-selftest)" "$BIN" --shell-list-selftest
 if (( MAC )); then
     python3 "$ROOT/scripts/testing/fake_ai_server.py" "$WORK/ai-port" &
@@ -336,7 +342,7 @@ make_source() {
     head -c 300000 /dev/urandom > "$WORK/src/data.bin"
 }
 
-# Prenosy prejdú s každým rsyncom, ktorý na stroji je: vlastným (3.x) aj systémovým.
+# Prenosy prejdú s predvoleným rsyncom aj s pribaleným (Mac bez Homebrew). openrsync od Applu appka nepoužíva.
 transfers() {
     local label="$1"; shift
     local -a flags=("$@")
@@ -383,7 +389,7 @@ transfers() {
 
 transfers "predvolený rsync"
 if (( MAC )); then
-    if [[ -x /usr/bin/rsync ]]; then transfers "systémový rsync" -forceSystemRsync YES; else skip "prenosy so systémovým rsyncom (chýba /usr/bin/rsync)"; fi
+    transfers "pribalený rsync" -forceBundledRsync YES
 fi
 
 "$BIN" --list "$WORK/dst" > "$WORK/list.txt" 2>&1

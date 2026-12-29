@@ -90,7 +90,7 @@ def leftovers(path):
 def overwrite():
     tools = [("rsync", [])]
     if sys.platform == "darwin":
-        tools.append(("systémový rsync", ["-forceSystemRsync", "YES"]))
+        tools.append(("pribalený rsync", ["-forceBundledRsync", "YES"]))
     for label, flags in tools:
         base = folder("ow-" + str(len(flags)))
         src, dst = base + "/src", base + "/dst"

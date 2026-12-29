@@ -7,9 +7,8 @@ English · **[Slovensky](INSTALL.sk.md)** · [back to README](../README.md)
 | What | Needed | Note |
 |---|---|---|
 | macOS | 13 or later, Apple Silicon or Intel | |
-| rsync on your Mac | **nothing to install** – the app runs with the `openrsync` built into macOS | limited: progress is only an estimate, and server paths with spaces or special characters are refused |
-| rsync 3.1 or newer | **recommended** (`brew install rsync`) | the app offers to install it on first launch, see [Installing rsync](#installing-rsync) |
-| Homebrew | only to install the newer rsync | the *Install* button sets it up too if it is missing |
+| rsync on your Mac | **nothing to install** – GNU rsync is bundled in the app | see [rsync on the Mac](#installing-rsync) |
+| Homebrew rsync | optional (`brew install rsync`) | used instead of the bundled one when it is at least as new |
 | Archives | **nothing to install** – the `tar` built into macOS reads zip, tar (gz, bz2, xz, zst), 7z, rar, cab, lha, cpio, xar, deb, rpm | `arj`, and the 7z / rar files tar cannot read, need 7-Zip (`brew install sevenzip`) |
 | Optional tools | whisper.cpp and ffmpeg (speech to text; its `ffprobe` also shows video and audio details in the info window; ffmpeg also converts videos a TV or projector cannot play), LibreOffice (documents to PDF), MKVToolNix (audio tracks and subtitles in MKV; GPL, only called), Ghostscript (reducing PDFs; AGPL, only called, not bundled), qpdf (PDF tools on Linux when pypdf is missing), 7-Zip, rclone (cloud storage), Ollama (offline translation) | used only when installed; **Helper Tools…** lists them with the install command |
 | Python 3 | only for *Send to a TV or projector* and the MCP feature | `brew install python` or `xcode-select --install` |
@@ -78,27 +77,22 @@ touches protected folders (Documents, external drives).
 
 ## Installing rsync
 
-macOS only ships `openrsync`, which cannot report overall progress (`--info=progress2`). The
-app works with it, but the percentage is only an estimate based on file count and the time
-remaining is only a rough guess from the elapsed time (shown from 2 %). rsync 3.1 or newer is recommended.
+**Nothing needs to be installed on a Mac.** The app carries its own GNU rsync (`Contents/Helpers/rsync`, universal,
+only system libraries).
 
-**One click:** if the app does not find a modern rsync, it offers an *Install* button when the
-window opens. The same is in the menu bar icon's menu (*Install a Newer rsync…*). A Terminal
-window opens and runs the installation – if Homebrew is missing too, it is installed first
-(it asks for your Mac password).
+**Why not the rsync that macOS has:** macOS ships `openrsync`, a different program. With it a move can hang forever,
+and a mirror that keeps older versions (`--delete --backup`) can delete files without saving them while reporting
+success. The app therefore never uses it for transfers.
 
-**Manually:**
+**Homebrew rsync (optional):** if a modern rsync from Homebrew (or one you set yourself) is at least as new as the
+bundled one, the app uses it. It can be updated without a new version of the app. **Helper Tools…** shows which rsync
+is in use and offers to install or update it through Homebrew; the command is shown first and runs in Terminal only
+after you confirm.
 
-1. Install [Homebrew](https://brew.sh) if you don't have it:
-   ```sh
-   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-   ```
-2. Install rsync:
-   ```sh
-   brew install rsync
-   ```
-3. Go back to the app – it finds the new rsync by itself (it looks in `/opt/homebrew/bin` and
-   `/usr/local/bin`).
+A custom rsync (below) or one from Homebrew that is **older** than the bundled one is ignored; **Helper Tools…** says so.
+
+**Servers:** a server with `openrsync` (another Mac without its own GNU rsync) or with rsync older than 3.1 works with
+limits, see [HOWTO](HOWTO.md) (“The rsync on the server is old…”).
 
 To use an rsync in a custom location:
 

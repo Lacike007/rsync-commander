@@ -858,8 +858,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         // Po doinštalovaní rsyncu si ho všimneme pri návrate do okna.
         if !RsyncTool.current.isModern {
-            RsyncTool.refresh()
-            draft.objectWillChange.send()
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                RsyncTool.refresh()
+                DispatchQueue.main.async { self?.draft.objectWillChange.send() }
+            }
         }
         left.reloadIfLocal()
         right.reloadIfLocal()

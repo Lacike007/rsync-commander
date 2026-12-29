@@ -10,7 +10,7 @@
 # Linux s dnf/yum (Fedora, RHEL…), zypper (openSUSE) alebo pacman (Arch): doinštaluje závislosti týmto správcom
 #   a appku z tar.gz do ~/.local (balík pre tieto systémy zatiaľ nie je).
 # macOS: stiahne appku z posledného vydania, overí SHA-256, uloží ju do /Applications (alebo ~/Applications)
-#   a ponúkne novší rsync cez Homebrew.
+#   (GNU rsync je pribalený v appke).
 # Sťahuje z github.com a lacike007.github.io; cesta s vlastným prostredím Pythonu (install.sh --venv) dopĺňa Qt
 # pre Python cez pip z PyPI (pypi.org, files.pythonhosted.org; pripnuté verzie s kontrolnými súčtami); súbory overuje podpísaným manifestom vydania (Ed25519, kľúč je
 # v tomto skripte; treba OpenSSL 3 alebo python3; bez nich sa skript zastaví, ak nie je RSC_GET_UNVERIFIED=1).
@@ -239,13 +239,7 @@ install_mac() {
     rm -rf "$target/Rsync Commander.app"
     mv "$target/.Rsync Commander.app.new" "$target/Rsync Commander.app"
     say "Nainštalované / Installed: $target/Rsync Commander.app"
-    if have brew; then
-        if ! brew list rsync > /dev/null 2>&1; then
-            say "Novší rsync (odporúča sa) / A newer rsync (recommended):  brew install rsync"
-        fi
-    else
-        say "Tip: novší rsync cez Homebrew (https://brew.sh) / a newer rsync via Homebrew:  brew install rsync"
-    fi
+    say "rsync je pribalený v appke, nič ďalšie netreba / rsync is included in the app, nothing else is needed."
     [ -n "${RSC_APP_DIR:-}" ] || open "$target/Rsync Commander.app" || true
 }
 

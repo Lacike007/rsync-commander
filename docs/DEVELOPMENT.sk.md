@@ -19,6 +19,10 @@ Jadro sa dá vyskúšať bez UI:
 .build/release/RsyncCommander -forceSystemRsync YES --headless verify /cieľ /zdroj
 ```
 
+`-forceSystemRsync YES` (`openrsync` od Applu, na skúšky) platí len pre program mimo balíka `.app`, napríklad z
+`.build`; nainštalovaná appka ho ignoruje. Server s `openrsync` napodobní
+`python3 -I scripts/testing/old_server_test.py .build/release/RsyncCommander` (macOS, bez obrazov diskov).
+
 | Súbor | Obsah |
 | --- | --- |
 | `RsyncCommand.swift` | hľadanie rsyncu a skladanie parametrov |
@@ -44,6 +48,15 @@ Kód sa zámerne vyhýba makrám SwiftUI (`@State` a pod.), ktoré bez plného X
 Jadro pre Linux (deb aj tar.gz) má v sebe zabudovanú knižnicu Swiftu, Foundation a ICU; ich licencie
 (Apache-2.0 s Runtime Library Exception, Unicode License v3) sa inštalujú spolu s appkou
 (`/usr/share/doc/rsync-commander`, v tar.gz priečinok `licenses`).
+
+Appka pre macOS (`Rsync Commander.app`) obsahuje GNU rsync (GPL-3.0 alebo novšia, zostavený s popt – MIT – a s kópiou
+zlib dodávanou s rsyncom) v `Contents/Helpers`, texty licencií v `Contents/Resources/licenses` a zoznam
+v `Contents/Resources/THIRD-PARTY-NOTICES.txt`. Zostavuje ho `scripts/mac-rsync.sh` z pripnutého zdrojového archívu
+(verzia a SHA-256 v skripte, GPG podpis sa overí, keď je nainštalované `gpg`, kľúč je v `packaging/mac-rsync/`).
+**Pri každom vydaní s Mac appkou treba presne tento archív a zostavovací skript zverejniť v
+[rsync-commander-sources](https://github.com/Lacike007/rsync-commander-sources/releases)** – `scripts/release/gpl-sources.sh`
+dá oboje do `<priečinok vydania>/sources/`; spúšťať z commitu s tagom. Týždenná kontrola hľadá CVE aj pre túto verziu.
+Novšia verzia: zmeniť `VERSION` a `SHA256` v `scripts/mac-rsync.sh` a spustiť `./scripts/test.sh`.
 
 Inštalátor pre Windows a prenosný zip pre Windows obsahujú aj samostatné programy a knižnice (zip len pre terminál len to, čo `rscc` potrebuje: bez Qt a bez cryptography; jeho `THIRD-PARTY-NOTICES.txt` uvádza len to, čo v ňom je) s vlastnými licenciami (balíky Windows ARM64 obsahujú tie isté programy MSYS2; sú to zostavy x64, ktoré Windows na ARM spúšťa emulovane, lebo MSYS2 ARM64 verziu nemá; zoznam balíkov zo zostavy ARM64 sa zverejňuje ako `rsync-commander-windows-arm64-packages.txt` a týždenná kontrola ho berie spolu s x64): Python (PSF),
 Qt, PySide6 a Shiboken6 (LGPL-3.0), cryptography s OpenSSL (Apache-2.0), pypdf (BSD), truststore (MIT), zavádzač

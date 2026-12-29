@@ -62,6 +62,9 @@ všetkých zväzkov disku, videá 4K na Chromecaste prevedené na 1080p, natívn
 pre Linux.
 [Poznámky k vydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
 
+**V ďalšej verzii (Mac):** appka má vlastný **GNU rsync** a `openrsync` vstavaný v macOS už nepoužíva. S `openrsync`
+sa presun vie navždy zaseknúť a zrkadlenie so staršími verziami vie zmazať súbory bez ich uloženia, hoci ohlási úspech.
+
 | | |
 |---|---|
 | ![Ponuka po pravom kliku na dokument s Rýchlymi akciami: zbaliť, vytvoriť PDF, preložiť](docs/screenshots/sk/context-menu.png) | ![Rýchle akcie pre tri fotky: zbaliť, konvertovať, PDF, rozpoznať text, otočiť, preložiť](docs/screenshots/sk/context-image.png) |
@@ -137,6 +140,7 @@ Viac: **[docs/INSTALL.sk.md](docs/INSTALL.sk.md)** – požiadavky, iné distrib
 [MIT](LICENSE) – kód môžete voľne používať, upravovať aj šíriť, stačí ponechať text licencie.
 Forky a pull requesty sú vítané.
 
+Appka pre macOS obsahuje GNU rsync (GPL-3.0 alebo novšia, s knižnicami popt a zlib).
 Inštalátor pre Windows obsahuje rsync, OpenSSH a ďalšie programy pod GPL/LGPL z [MSYS2](https://www.msys2.org).
 Ich presné zdrojové archívy sú pri každej verzii zverejnené v
 [rsync-commander-sources](https://github.com/Lacike007/rsync-commander-sources/releases) a úplný zodpovedajúci

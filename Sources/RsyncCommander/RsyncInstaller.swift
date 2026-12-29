@@ -2,7 +2,8 @@
 #if canImport(AppKit)
 import AppKit
 
-/// Ponúkne inštaláciu moderného rsyncu (cez Homebrew), ak je v systéme len vstavaný openrsync.
+/// Ponúkne inštaláciu rsyncu cez Homebrew: keď chýba pribalený (poškodená inštalácia), alebo na požiadanie
+/// z Pomocných nástrojov (rsync z Homebrew sa aktualizuje nezávisle od appky). Nič sa nespustí bez potvrdenia.
 enum RsyncInstaller {
     static var guideURL: URL {
         ["sk", "cs"].contains(Lang.current)
@@ -16,6 +17,10 @@ enum RsyncInstaller {
         ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
+    static var brewRsyncPresent: Bool {
+        ["/opt/homebrew/opt/rsync/bin/rsync", "/usr/local/opt/rsync/bin/rsync"].contains { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
     /// Automatická ponuka pri otvorení okna – najviac raz za spustenie a dá sa vypnúť.
     static func promptIfNeeded() {
         guard !RsyncTool.current.isModern, !askedThisLaunch,
@@ -26,8 +31,11 @@ enum RsyncInstaller {
 
     static func prompt(allowSuppress: Bool = false) {
         let alert = NSAlert()
-        alert.messageText = L("Odporúčame nainštalovať novší rsync")
-        let intro = L("Našiel sa len rsync vstavaný v macOS (\(RsyncTool.current.version)). Appka s ním funguje, ale nevie ukázať celkové percentá ani zostávajúci čas – priebeh je len orientačný.")
+        let current = RsyncTool.current
+        alert.messageText = current.isModern ? L("Nainštalovať rsync z Homebrew?") : L("Odporúčame nainštalovať novší rsync")
+        let intro = current.isModern
+            ? L("Appka teraz používa rsync \(current.version). Rsync z Homebrew sa dá aktualizovať aj bez novej verzie appky; použije sa, keď je aspoň taký nový ako pribalený.")
+            : L("Nenašiel sa rsync, ktorým sa dá bezpečne prenášať. Rsync od Applu (openrsync) appka na prenosy nepoužíva.")
         let how = brewPath != nil
             ? L("Tlačidlo Nainštalovať otvorí Terminál a spustí „brew install rsync“.")
             : L("Tlačidlo Nainštalovať otvorí Terminál, ktorý najprv nainštaluje Homebrew (správca balíkov z brew.sh, vypýta si heslo k Macu) a potom rsync.")

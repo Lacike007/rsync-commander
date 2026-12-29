@@ -26,6 +26,8 @@ enum Dependencies {
         var toolID: String? = nil
         /// Vlastná cesta: použitá cesta a dôvod, prečo nastavená cesta neplatí.
         var custom: (path: String?, reason: String?) = (nil, nil)
+        /// Vysvetlenie pod riadkom (rsync: odkiaľ je a prečo nie ten od Applu).
+        var note: String? = nil
         var id: String { key ?? name }
         var isFine: Bool { found != nil && warning == nil }
     }
@@ -74,6 +76,7 @@ enum Dependencies {
                                hint: tool.hint, path: path, version: version, manager: updated.manager, key: tool.key)
                 updated.toolID = tool.toolID
                 updated.custom = tool.custom
+                updated.note = tool.note
             }
             lock.lock(); result[index] = updated; lock.unlock()
         }
@@ -123,10 +126,7 @@ enum Dependencies {
         let rsync = RsyncTool.current
         let brew = firstExecutable(["brew"])
         return [
-            Tool(name: "rsync", purpose: L("kopírovanie, presun, zrkadlenie a overenie – jadro appky"),
-                 found: "\(rsync.version) – \(rsync.path)",
-                 warning: rsync.isModern ? nil : L("vstavaný v macOS: funguje s obmedzeniami, odporúča sa 3.1 alebo novší"),
-                 hint: "brew install rsync", path: rsync.path),
+            rsyncTool(rsync),
             Tool(name: "ssh", purpose: L("pripojenie na servery (SSH / SFTP)"),
                  found: firstExecutable(["ssh"]), warning: nil, hint: L("súčasť macOS")),
             Tool(name: "tar", purpose: L("archívy ako priečinky: zip, tar, tar.gz / bz2 / xz / zst, 7z, rar, cab, lha, cpio, xar, deb, rpm"),
@@ -158,6 +158,25 @@ enum Dependencies {
             Tool(name: "Homebrew", purpose: L("inštalácia chýbajúcich nástrojov príkazom brew"),
                  found: brew, warning: nil, hint: "https://brew.sh"),
         ]
+    }
+
+    static func rsyncTool(_ rsync: RsyncTool) -> Tool {
+        let origin: String
+        switch rsync.source {
+        case .bundled: origin = L("Používa sa rsync pribalený v appke (GNU rsync, GPL-3.0). Aktualizuje sa s novou verziou appky; novší z Homebrew má prednosť.")
+        case .homebrew: origin = L("Používa sa rsync z Homebrew (je aspoň taký nový ako pribalený). Aktualizuje sa cez Homebrew.")
+        case .other: origin = rsync.isMissing ? "" : L("Používa sa vlastný rsync.")
+        }
+        let why = L("Prečo nie rsync od Applu: macOS má vstavaný openrsync. Pri presune sa vie navždy zaseknúť a pri zrkadlení s verziami zmaže súbory bez uloženia starších verzií, hoci ohlási úspech. Appka ho preto na prenosy nikdy nepoužíva.")
+        var tool = Tool(name: "rsync", purpose: L("kopírovanie, presun, zrkadlenie a overenie – jadro appky"),
+                        found: rsync.isMissing ? nil : "\(rsync.version) – \(rsync.path)",
+                        warning: rsync.isMissing || rsync.isModern ? nil : L("vstavaný v macOS: funguje s obmedzeniami, odporúča sa 3.1 alebo novší"),
+                        hint: "brew install rsync", path: rsync.isMissing ? nil : rsync.path)
+        tool.note = origin.isEmpty ? why : origin + "\n" + why
+        if let custom = rsync.ignoredCustom {
+            tool.note = L("Vlastný rsync \(custom) sa nepoužíva: je starší než tento, alebo sa nedá použiť.") + "\n" + (tool.note ?? "")
+        }
+        return tool
     }
 
     private static func translateOllamaTool(brew: String?) -> Tool {

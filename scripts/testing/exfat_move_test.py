@@ -41,8 +41,8 @@ if made.returncode:
 assert made.returncode == 0, made.stderr
 try:
     assert sh("hdiutil", "attach", "-nobrowse", image).returncode == 0
-    apple = ["-forceSystemRsync", "YES"]   # rsync od Applu
-    for system, flags in ((s, f) for s in ([], apple) for f in ([], ["--no-verify"], ["--contents"])):
+    bundled = ["-forceBundledRsync", "YES"]   # Mac bez Homebrew
+    for system, flags in ((s, f) for s in ([], bundled) for f in ([], ["--no-verify"], ["--contents"])):
         source, target = MOUNT + "/Číslo", tempfile.mkdtemp(dir=work)
         want = {}
         for name in ("súbor.txt", "plain.txt", "pod/ďalší.txt", "pod/ešte/ľahký.txt"):

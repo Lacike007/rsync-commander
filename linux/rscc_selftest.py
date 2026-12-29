@@ -1536,15 +1536,9 @@ try:
         (_mir_src / "innocent").symlink_to(_fh / ".ssh" / "work_key")
         (_mir_dst / "old link").symlink_to(_mir_src / "a.txt")
         _t = _run_transfer(_on, mode="mirror", sources=[str(_mir_src)], destination=str(_mir_dst))
-        # openrsync (systémový rsync v macOS, keď nie je nový z brew) bez -l odkazy v cieli „preskakuje“ a nezmaže ich
-        # (varovanie „skipping symlink“): odkaz navyše v cieli tam ostane (nič sa nestratí, len zrkadlo nie je presné).
-        _open_rs = sys.platform == "darwin" and any(
-            "openrsync" in subprocess.run([r, "--version"], capture_output=True, text=True, errors="replace").stdout
-            for r in next(([d + "/rsync"] for d in ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin")
-                           if os.path.exists(d + "/rsync")), []))
-        check("mcp --allow-changes: zrkadlenie neprenesie zdrojový odkaz a zmaže cudzí odkaz v cieli (openrsync ho nechá)",
+        check("mcp --allow-changes: zrkadlenie neprenesie zdrojový odkaz a zmaže cudzí odkaz v cieli",
               _t.state == "succeeded" and (_mir_dst / "a.txt").exists() and not os.path.lexists(_mir_dst / "innocent")
-              and (_open_rs or not os.path.lexists(_mir_dst / "old link")), str(_t.summary()))
+              and not os.path.lexists(_mir_dst / "old link"), str(_t.summary()))
     # move zdroja, ktorý obsahuje dno alebo je domovom
     _moves = {t: _transfer_error(_on, mode="move", sources=[str(_fh / t) if t else str(_fh)], destination=str(work / "mv"), dry_run=True)
               for t in ("", ".config", ".local", ".local/share", "Library", ".config/fish")}
@@ -1924,6 +1918,11 @@ try:
         _engines = [("rsync z appky", _real_engine)]
         if not rscc.ON_WINDOWS and os.path.exists("/usr/bin/rsync"):
             _engines.append(("systémový rsync", str(_wrapper)))
+        if sys.platform == "darwin":   # Mac bez Homebrew
+            _wrapper_b = work / "engine-bundled-rsync.sh"
+            _wrapper_b.write_text(f'#!/bin/sh\nexec "{_real_engine}" -forceBundledRsync YES "$@"\n')
+            _wrapper_b.chmod(0o755)
+            _engines.append(("pribalený rsync", str(_wrapper_b)))
         _saved_engine = os.environ.get("RSYNCCOMMANDER_ENGINE")
         _saved_check = rscc_mcp._check_mask
         try:
@@ -2277,7 +2276,7 @@ import threading  # noqa: E402
 _saved_home5 = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE")}
 _r5 = work / "r5"
 _r5.mkdir()
-_rsyncs = [r for r in ("/opt/homebrew/bin/rsync", "/usr/bin/rsync") if os.path.exists(r)] or ([shutil.which("rsync")] if shutil.which("rsync") else [])
+_rsyncs = [r for r in ("/opt/homebrew/bin/rsync", os.environ.get("RSC_BUNDLED_RSYNC", ""), "/usr/bin/rsync") if r and os.path.exists(r)] or ([shutil.which("rsync")] if shutil.which("rsync") else [])
 _rscc_core = rscc_mcp.core
 
 
@@ -2668,6 +2667,11 @@ try:
     _wrap6.write_text(f'#!/bin/sh\nexec "{_real_engine}" -forceSystemRsync YES "$@"\n')
     _wrap6.chmod(0o755)
     _engines6 = [("rsync z appky", _real_engine)] + ([("systémový rsync", str(_wrap6))] if not rscc.ON_WINDOWS and os.path.exists("/usr/bin/rsync") else [])
+    if sys.platform == "darwin":   # Mac bez Homebrew
+        _wrap6b = work / "engine-bundled-rsync6.sh"
+        _wrap6b.write_text(f'#!/bin/sh\nexec "{_real_engine}" -forceBundledRsync YES "$@"\n')
+        _wrap6b.chmod(0o755)
+        _engines6.append(("pribalený rsync", str(_wrap6b)))
     _orig_anchored = rscc_mcp.anchored_excludes
     _orig_check = rscc_mcp.TREE_CHECK
     _serial = [0]

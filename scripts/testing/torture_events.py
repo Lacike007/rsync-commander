@@ -41,7 +41,7 @@ def parameters(index):
 
 
 def arguments(c, op, dest, sources, stamp=None, bw=0, contents=True, extra=()):
-    args = [T.ENGINE] + (["-forceSystemRsync", "YES"] if c["rsync"] == "apple" else [])
+    args = [T.ENGINE] + (["-forceBundledRsync", "YES"] if c["rsync"] == "bundled" else [])
     args += ["--headless", op if op in ("mirror", "move") else "copy", dest] + list(sources) + ["--json", "--control"]
     if contents:
         args.append("--contents")

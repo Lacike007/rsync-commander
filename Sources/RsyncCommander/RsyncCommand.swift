@@ -5,31 +5,113 @@ struct RsyncTool {
     let version: String
     /// rsync 3.1+ (vie --info=progress2). Systémový openrsync / 2.6.9 to nevie.
     let isModern: Bool
+    /// rsync na druhej strane, keď sa zistilo, že je starší alebo openrsync (pozri `ServerRsync`); nil = bežný.
+    var server: ServerRsync? = nil
+    /// Vlastný rsync (rsyncPath), ktorý sa nepoužil, lebo je starší alebo nepoužiteľný.
+    var ignoredCustom: String? = nil
+
+    /// Názvy na serveri idú mimo príkazového riadka (-s): musí to vedieť tento aj serverový rsync.
+    var protectsNames: Bool { isModern && server?.protectsNames != false }
+    /// `--info=…,name1` sa posiela aj serveru.
+    var sendsInfo: Bool { isModern && server?.takesInfo != false }
+    /// Voľba pre rozšírené atribúty, alebo nil, keď ich server prijať nevie.
+    var xattrOption: String? { server?.takesXattrs == false ? nil : (isModern ? "-X" : "-E") }
+
+    /// Cesta, keď sa na Macu nenašiel žiadny použiteľný rsync (openrsync sa nikdy nepoužije): prenos sa odmietne.
+    static let missingPath = "/nonexistent/rsync-commander-nema-rsync"
+    var isMissing: Bool { path == Self.missingPath }
+
+    /// Odkiaľ rsync je (ukazuje sa v Pomocných nástrojoch).
+    enum Source { case bundled, homebrew, other }
+    var source: Source {
+        #if os(macOS)
+        if path == Self.bundledPath { return .bundled }
+        let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        if ["/opt/homebrew/", "/usr/local/Cellar/"].contains(where: { real.hasPrefix($0) }) { return .homebrew }
+        #endif
+        return .other
+    }
 
     /// Aktuálne používaný rsync. Po doinštalovaní sa dá obnoviť cez `refresh()`.
-    static var current: RsyncTool = detect()
+    static var current: RsyncTool {
+        get {
+            // Odinštalovaný (brew uninstall) alebo presunutý: nájde sa znova, aby prenosy nezlyhávali na starej ceste.
+            if let tool = stored, tool.isMissing || FileManager.default.isExecutableFile(atPath: tool.path) { return tool }
+            // Zisťuje sa mimo zámku (spúšťa programy); zámok chráni len samotnú premennú.
+            let tool = detect()
+            stored = tool
+            return tool
+        }
+        set { stored = newValue }
+    }
+    private static let cacheLock = NSLock()
+    private static var cached: RsyncTool?
+    private static var stored: RsyncTool? {
+        get { cacheLock.lock(); defer { cacheLock.unlock() }; return cached }
+        set { cacheLock.lock(); defer { cacheLock.unlock() }; cached = newValue }
+    }
 
     static func refresh() {
-        current = detect()
+        stored = detect()
     }
+
+    #if os(macOS)
+    /// GNU rsync pribalený v appke (Contents/Helpers/rsync, zostavuje ho scripts/mac-rsync.sh). Mimo balíka .app
+    /// (testy z .build) sa vezme z premennej RSC_BUNDLED_RSYNC alebo z build/mac-rsync toho istého zdrojového stromu.
+    /// V balíku sa premenná ani iné miesto neberie: inak by sa dal appke s jej právami podstrčiť cudzí program.
+    static let bundledPath: String? = locateBundled(
+        executable: (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath().path,
+        environment: ProcessInfo.processInfo.environment)
+
+    static func locateBundled(executable: String, environment: [String: String],
+                              exists: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> String? {
+        if let app = executable.range(of: ".app/Contents/MacOS/", options: .backwards) {
+            let path = String(executable[..<app.lowerBound]) + ".app/Contents/Helpers/rsync"
+            return exists(path) ? path : nil
+        }
+        if let custom = environment["RSC_BUNDLED_RSYNC"], custom.hasPrefix("/"), exists(custom) { return custom }
+        if let build = executable.range(of: "/.build/", options: .backwards) {
+            let path = String(executable[..<build.lowerBound]) + "/build/mac-rsync/rsync"
+            if exists(path) { return path }
+        }
+        return nil
+    }
+    #endif
 
     static func detect() -> RsyncTool {
         var candidates: [String] = []
-        if let custom = UserDefaults.standard.string(forKey: "rsyncPath"), !custom.isEmpty {
-            candidates.append(custom)
+        let custom = UserDefaults.standard.string(forKey: "rsyncPath").flatMap { $0.isEmpty ? nil : $0 }
+        if let custom { candidates.append(custom) }
+        #if os(macOS)
+        // Na Macu: novší z vlastného / Homebrew a pribaleného. openrsync od Applu sa nikdy nepoužije (presun sa s ním
+        // vie navždy zaseknúť a --delete --backup zmaže bez uloženia a skončí s kódom 0).
+        candidates += ["/opt/homebrew/bin/rsync", "/usr/local/bin/rsync"]
+        if let bundled = bundledPath { candidates.append(bundled) }
+        // Len na testy: -forceBundledRsync YES (Mac bez Homebrew), -forceSystemRsync YES (openrsync od Applu; v balíku .app
+        // sa neberie).
+        if UserDefaults.standard.bool(forKey: "forceBundledRsync") { candidates = bundledPath.map { [$0] } ?? [] }
+        let inApp = (Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? "").contains(".app/Contents/MacOS/")
+        let system = !inApp && UserDefaults.standard.bool(forKey: "forceSystemRsync")
+        if system { candidates = ["/usr/bin/rsync"] }
+
+        var best: RsyncTool?
+        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
+            guard let tool = probe(path), system || tool.isModern else { continue }
+            // Pri rovnakej verzii ostáva skorší (vlastný / Homebrew – aktualizuje sa sám, bez novej appky).
+            if let found = best, found.version.compare(tool.version, options: .numeric) != .orderedAscending { continue }
+            best = tool
         }
+        var chosen = best ?? RsyncTool(path: missingPath, version: "?", isModern: false)
+        if let custom, chosen.path != custom { chosen.ignoredCustom = custom }
+        return chosen
+        #else
         #if os(Windows)
         // Windows: rsync z MSYS2 pribalený vedľa programu (Platform.bundledToolsDir).
         candidates.append(Platform.tool("rsync", unix: "/usr/bin/rsync"))
-        #elseif os(Linux)
+        #else
         // /app/bin: rsync zostavený v balíku Flatpak (mimo Flatpaku tá cesta neexistuje).
         candidates += ["/app/bin/rsync", "/usr/local/bin/rsync", "/usr/bin/rsync"]
-        #else
-        candidates += ["/opt/homebrew/bin/rsync", "/usr/local/bin/rsync", "/usr/bin/rsync"]
         #endif
-        // Na testovanie správania so vstavaným rsyncom: -forceSystemRsync YES
-        if UserDefaults.standard.bool(forKey: "forceSystemRsync") { candidates = ["/usr/bin/rsync"] }
-
         var fallback: RsyncTool?
         for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
             guard let tool = probe(path) else { continue }
@@ -37,6 +119,7 @@ struct RsyncTool {
             if fallback == nil { fallback = tool }
         }
         return fallback ?? RsyncTool(path: Platform.tool("rsync", unix: "/usr/bin/rsync"), version: "?", isModern: false)
+        #endif
     }
 
     private static func probe(_ path: String) -> RsyncTool? {
@@ -182,7 +265,7 @@ enum RsyncCommand {
                     L("„\(bad)“ nie je platná adresa. Server zadajte ako user@server:/cesta – názov smie obsahovať písmená, číslice, bodky a pomlčky a nesmie pomlčkou začínať."))
         }
         if unsafeRemotePath(in: paths, tool: tool) != nil {
-            return (L("Názov so špeciálnymi znakmi"), unsafeRemoteMessage)
+            return (L("Názov so špeciálnymi znakmi"), tool.isModern && tool.server != nil ? oldServerMessage : unsafeRemoteMessage)
         }
         return nil
     }
@@ -226,6 +309,8 @@ enum RsyncCommand {
         let flags = String(itemized.split(separator: " ", maxSplits: 1).first ?? "")
         guard flags.count >= 9, flags.count <= 15, let first = flags.first, !flags.contains("+++") else { return false }
         let kind = flags.dropFirst().first
+        // openrsync na serveri pri neexistujúcom cieli hlási chýbajúci súbor bez „+++“ aj bez rozdielu (`<f.........`).
+        if kind == "f", flags.dropFirst(2).allSatisfy({ $0 == "." }) { return false }
         // Súbor s iným obsahom/atribútmi (`>f.st...`), alebo už existujúci iný odkaz (`cL.......`, `>L`).
         return (kind == "f" && (first == ">" || first == "<")) || (kind == "L" && (first == ">" || first == "<" || first == "c"))
     }
@@ -258,8 +343,11 @@ enum RsyncCommand {
         case .verify:
             args += ["--checksum", "--dry-run", "--itemize-changes"]
         case .transfer(let removeSources):
-            if tool.isModern {
+            if tool.sendsInfo {
                 args += ["-h", "--info=progress2,name1", "--no-inc-recursive", "--stats"]
+            } else if tool.isModern {
+                // Starší server: --info=NAME nepozná. progress2 ostáva len u nás, názvy dá -v.
+                args += ["-h", "--info=progress2", "-v", "--no-inc-recursive", "--stats"]
             } else {
                 args += ["-v", "--progress", "--stats"]
             }
@@ -298,7 +386,7 @@ enum RsyncCommand {
             return []
         }
 
-        if options.xattrs { args.append(tool.isModern ? "-X" : "-E") }
+        if options.xattrs, let option = tool.xattrOption { args.append(option) }
         // Overenie ich nedostane: s nimi by rsync existujúce súbory vôbec neporovnal a „overené“ by nič neznamenalo.
         // Rozdiely v preskočených súboroch potom RsyncJob neberie ako chybu, len neoznačí prenos za overený.
         if phase != .verify {
@@ -320,7 +408,7 @@ enum RsyncCommand {
             args += splitArguments(options.extraArgs)
             if options.safeLinks == true { args.append("--safe-links") }
             args += ["-e", pair.remoteShell]
-            if tool.isModern { args.append("-s") }
+            args += protectionArguments(tool: tool)
             args.append("--")
             args += pair.sourceArguments(options)
             args.append(pair.destinationArgument(options))
@@ -407,13 +495,13 @@ enum RsyncCommand {
 
     /// Ochrana názvov na serveri pred shellom: moderný rsync ich pošle mimo príkazového riadka (-s).
     static func protectionArguments(tool: RsyncTool) -> [String] {
-        tool.isModern ? ["-s"] : []
+        tool.protectsNames ? ["-s"] : []
     }
 
     /// Starý rsync cestu na serveri odovzdá shellu, takže názov so špeciálnymi znakmi by sa mohol
     /// vykonať ako príkaz. Vráti prvú takú cestu; s moderným rsyncom vždy nil.
     static func unsafeRemotePath(in paths: [String], tool: RsyncTool) -> String? {
-        guard !tool.isModern else { return nil }
+        guard !tool.protectsNames else { return nil }
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-/@+,%=~"))
         return paths.first { path in
             guard isRemote(path) else { return false }
@@ -438,6 +526,10 @@ enum RsyncCommand {
 
     static var unsafeRemoteMessage: String {
         L("Vstavaný rsync v macOS nevie bezpečne pracovať s názvami na serveri, ktoré obsahujú medzery alebo špeciálne znaky. Nainštalujte novší rsync: ikona v menu lište → Nainštalovať novší rsync…")
+    }
+
+    static var oldServerMessage: String {
+        L("Rsync na serveri je starý (napríklad openrsync na inom Macu) a nevie bezpečne pracovať s názvami, ktoré obsahujú medzery alebo špeciálne znaky. Nainštalujte na serveri GNU rsync 3.1 alebo novší; na Macu ho potom treba aj určiť voľbou navyše --rsync-path=/opt/homebrew/bin/rsync.")
     }
 
     /// rsync vo výpisoch nahrádza „netlačiteľné“ bajty zápisom \#ooo (osmičkovo) – v prostredí
@@ -824,7 +916,7 @@ enum TransferGuard {
     /// zmazalo všetko v cieli. Prázdny je aj priečinok, z ktorého rsync s filtrami úlohy (.DS_Store, vzory,
     /// zoznam preskočených, voľby navyše) nevidí na prvej úrovni nič; to zistíme jeho vlastným výpisom. Keď výpis
     /// zlyhá, rozhodne vlastné porovnanie a čo sa nedá vyhodnotiť, sa berie ako „neprežije“ (zrkadlenie sa odmietne).
-    static func emptySourceProblem(_ o: JobOptions) -> String? {
+    static func emptySourceProblem(_ o: JobOptions, tool: RsyncTool = .current) -> String? {
         guard o.mode == .mirror, o.filesFromPath == nil else { return nil }
         let patterns = effectiveExcludes(o)
         for source in o.sources where RemoteLocation(source) == nil && !RsyncCommand.isRemote(source) {
@@ -835,7 +927,7 @@ enum TransferGuard {
                 return L("Priečinok sa nedá prečítať: \(src) – nič sa neprenieslo.")
             }
             if !names.isEmpty {
-                if let count = survivingTopLevelCount(o, directory: src) {
+                if let count = survivingTopLevelCount(o, directory: src, tool: tool) {
                     guard count == 0 else { continue }
                 } else {
                     let uncertain = patterns.contains { !isSimpleExclude($0) } || !RsyncCommand.filterArguments(fromExtra: o.extraArgs).isEmpty

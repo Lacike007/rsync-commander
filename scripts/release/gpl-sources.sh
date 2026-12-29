@@ -52,6 +52,20 @@ if [ -n "$FAILED" ]; then
     echo "Starší archív už MSYS2 možno zmazal – hľadajte ho v zrkadlách alebo zostavte inštalátor nanovo s aktuálnymi balíkmi." >&2
     exit 1
 fi
-(cd "$OUT" && $SHA -- *.src.tar.zst > SHA256SUMS-sources.txt)
+# macOS appka: GNU rsync zostavený z nezmeneného archívu + skript, ktorým sa zostavuje (GPL: aj ten patrí k zdrojom).
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+VERSION="$(sed -n 's/^VERSION=//p' "$ROOT/scripts/mac-rsync.sh")"
+WANT="$(sed -n 's/^SHA256=//p' "$ROOT/scripts/mac-rsync.sh")"
+TAR="rsync-$VERSION.tar.gz"
+if [ -f "$ROOT/build/mac-rsync/source/$TAR" ]; then
+    cp "$ROOT/build/mac-rsync/source/$TAR" "$OUT/$TAR"
+else
+    curl -fsSL --proto '=https' --retry 3 --connect-timeout 20 --max-time 600 -o "$OUT/$TAR" "https://download.samba.org/pub/rsync/src/$TAR"
+fi
+[ "$($SHA "$OUT/$TAR" | cut -d' ' -f1)" = "$WANT" ] || { echo "SHA-256 $TAR nesedí s scripts/mac-rsync.sh" >&2; exit 1; }
+cp "$ROOT/scripts/mac-rsync.sh" "$OUT/rsync-macos-build.sh"
+cp "$ROOT/packaging/mac-rsync/rsync-release-key.asc" "$OUT/rsync-release-key.asc"
+echo "ok    $TAR (macOS) + rsync-macos-build.sh"
+(cd "$OUT" && $SHA -- *.src.tar.zst "$TAR" rsync-macos-build.sh rsync-release-key.asc > SHA256SUMS-sources.txt)
 echo "Hotovo: $(echo "$URLS" | wc -l | tr -d ' ') archívov v $OUT, súčty v $OUT/SHA256SUMS-sources.txt"
 echo "Nahrať / upload:  gh release create v<verzia> -R Lacike007/rsync-commander-sources --title \"Sources for Rsync Commander <verzia>\" --notes \"…\" \"$OUT\"/*"

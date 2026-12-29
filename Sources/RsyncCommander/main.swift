@@ -420,6 +420,29 @@ if (modeFlag("--path-selftest") != nil) {
     let globBad = globs.filter { Platform.glob($0.0, $0.1) != $0.2 }
     if !globBad.isEmpty { failed += 1 }
     print(globBad.isEmpty ? "ok  " : "FAIL", "masky", globBad.map { "\($0.0) ~ \($0.1)" })
+    #if os(macOS)
+    // Pribalený rsync: v balíku .app len Contents/Helpers (premenná prostredia sa neberie), mimo neho premenná alebo build/.
+    let inApp = "/A p/Rsync Commander.app/Contents/Helpers/rsync"
+    func located(_ executable: String, _ env: String?, _ present: [String]) -> String? {
+        RsyncTool.locateBundled(executable: executable, environment: env.map { ["RSC_BUNDLED_RSYNC": $0] } ?? [:], exists: present.contains)
+    }
+    let bundledCases: [(String?, String?, String)] = [
+        (located("/A p/Rsync Commander.app/Contents/MacOS/RsyncCommander", "/zly/rsync", [inApp, "/zly/rsync"]), inApp, "v balíku .app"),
+        (located("/A p/Rsync Commander.app/Contents/MacOS/RsyncCommander", "/zly/rsync", ["/zly/rsync"]), nil, "poškodený balík nevezme premennú"),
+        (located("/s/.build/release/RsyncCommander", nil, ["/s/build/mac-rsync/rsync"]), "/s/build/mac-rsync/rsync", "z .build"),
+        (located("/tmp/x/RsyncCommander", nil, ["/tmp/build/mac-rsync/rsync"]), nil, "cudzí build/ pri skopírovanom jadre sa nehľadá"),
+        (located("/tmp/x/RsyncCommander", "/s/rsync", ["/s/rsync"]), "/s/rsync", "premenná pri teste"),
+    ]
+    for (got, want, what) in bundledCases {
+        if got != want { failed += 1 }
+        print(got == want ? "ok  " : "FAIL", "pribalený rsync:", what, got ?? "-")
+    }
+    // openrsync od Applu sa bez testovacieho prepínača nevyberie, ani keď je nastavený ako vlastný rsync.
+    let chosen = RsyncTool.detect()
+    let notApple = !chosen.version.contains("openrsync") && chosen.path != "/usr/bin/rsync" && (chosen.isModern || chosen.isMissing)
+    if !notApple { failed += 1 }
+    print(notApple ? "ok  " : "FAIL", "openrsync sa nevyberie:", chosen.version, chosen.path)
+    #endif
     print(failed == 0 ? "all passed" : "\(failed) failed")
     exit(failed == 0 ? 0 : 1)
 }
@@ -7139,6 +7162,7 @@ if modeFlag("--guard-selftest") != nil {
         var tools = [RsyncTool.current]
         #if os(macOS)
         if tools[0].path != "/usr/bin/rsync" { tools.append(RsyncTool(path: "/usr/bin/rsync", version: "openrsync", isModern: false)) }
+        if let bundled = RsyncTool.bundledPath, bundled != tools[0].path { tools.append(RsyncTool(path: bundled, version: "3", isModern: true)) }
         #endif
         let names: [String] = Platform.isWindows ? ["b.bin"] : ["b.bin", "b*[1] x.bin", "č\\d.bin"]
         for (index, tool) in tools.enumerated() {

@@ -100,13 +100,21 @@ enum OverwriteCheck {
     }
 
     /// Kontrola mimo hlavného vlákna. nil = nedá sa zistiť nič; `incomplete` = rsync skončil 23 (niečo nevidel).
-    private static func check(_ options: JobOptions, tool: RsyncTool) -> Result? {
-        let execute: ([String]) -> (Int32, String)
+    private static func check(_ options: JobOptions, tool client: RsyncTool) -> Result? {
+        var tool = client
+        if options.viaMac != true, case .none = RemotePair.layout(options) {
+            let paths = options.sources + [options.destination]
+            tool = ServerRsync.tool(client, paths: paths, extraArgs: options.extraArgs)
+            if RsyncCommand.unsafeRemotePath(in: paths, tool: tool) != nil { return nil }
+        }
+        var execute: ([String]) -> (Int32, String)
         if options.viaMac != true, case .pair(let sources, let destination) = RemotePair.layout(options) {
             // Server → server: rsync skúšobne beží na serveri A tým istým spojením ako prenos.
-            let prepared = RemotePair.prepare(a: sources[0], b: destination)
+            var prepared = RemotePair.prepare(a: sources[0], b: destination)
+            prepared.plan?.tool.server = ServerRsync.probe(host: destination.host, extraArgs: options.extraArgs)
             guard prepared.check.result == .ok, let plan = prepared.plan,
                   RsyncCommand.unsafeRemotePath(in: [destination.full], tool: plan.tool) == nil else { return nil }
+            tool.server = plan.tool.server
             execute = { extra in
                 let args = extra + arguments(options, tool: plan.tool, pair: plan)
                 let output = RemotePair.runOnServer(plan.sourceHost, script: plan.script(arguments: args, options: options, control: false),
@@ -119,6 +127,16 @@ enum OverwriteCheck {
                 let (status, output, _) = FolderCompare.rsync(extra + arguments(options, tool: tool), host: host, tool: tool,
                                                               run: FolderCompare.Run())
                 return (status, output)
+            }
+        }
+        // openrsync na serveri pri neexistujúcom cieľovom priečinku neoznačí nové súbory „+++“, len `<f.........`
+        // (rovnaký súbor bez -I neprenáša, takže to nie je existujúci).
+        let extra = RsyncCommand.splitArguments(options.extraArgs)
+        if tool.server?.isOpenrsync == true, !extra.contains("-I"), !extra.contains("--ignore-times") {
+            let run = execute
+            execute = { added in
+                let (status, output) = run(added)
+                return (status, output.replacingOccurrences(of: #"(?m)^([<>])f\.{9} "#, with: "$1f+++++++++ ", options: .regularExpression))
             }
         }
         let (status, output) = execute([])

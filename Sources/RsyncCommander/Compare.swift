@@ -161,6 +161,12 @@ enum FolderCompare {
         }
         let host = [left, right].compactMap { RemoteLocation($0)?.host }.first
         DispatchQueue.global(qos: .userInitiated).async {
+            // Čo vie rsync na serveri; so starým sa názvy so špeciálnymi znakmi odmietnu.
+            let tool = ServerRsync.tool(tool, paths: [left, right], extraArgs: "")
+            if let problem = RsyncCommand.remoteProblem(in: [left, right], tool: tool) {
+                DispatchQueue.main.async { if !run.isCancelled { completion(nil, problem.message) } }
+                return
+            }
             var lists: [[(path: String, isNew: Bool)]] = []
             var failure: String?
             for (source, target) in [(left, right), (right, left)] {

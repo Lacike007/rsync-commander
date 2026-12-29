@@ -59,8 +59,8 @@ Postupy pre bežné úlohy, krok za krokom.
 
 1. Spustite `Rsync Commander.app`. Hneď sa otvorí okno s dvoma panelmi a appka je v Docku ako
    každá iná.
-2. Ak appka ponúkne inštaláciu novšieho rsyncu, odporúčame ju potvrdiť – s rsyncom vstavaným
-   v macOS je priebeh len orientačný. Podrobnosti sú v [Inštalácia](INSTALL.sk.md#inštalácia-rsyncu).
+2. Netreba nič ďalšie inštalovať: appka má vlastný GNU rsync. Podrobnosti sú v
+   [Inštalácia](INSTALL.sk.md#inštalácia-rsyncu).
 3. Keď prvýkrát otvoríte Dokumenty, Plochu alebo externý disk, macOS sa opýta na povolenie.
    Potvrďte ho – okno sa potom samo vráti dopredu.
 4. Keď okno zavriete, appka sa stiahne do menu lišty (ikona s dvoma panelmi a šípkou) a z Docku
@@ -1687,17 +1687,15 @@ Rsync Commander.
 **Systém sa na povolenia pýta znova a znova.** Stáva sa to po každom novom zostavení zo
 zdrojového kódu – appka nie je podpísaná, takže ju macOS berie ako novú.
 
-**Percentá sú nepresné alebo je zostávajúci čas len hrubý odhad.** Používa sa rsync vstavaný v macOS: percentá idú podľa počtu súborov a zostávajúci čas sa dopočíta z uplynutého času (ukáže sa od 2 % a pri pár obrovských súboroch môže byť dosť mimo).
-Nainštalujte novší: ikona → **Nainštalovať novší rsync…**
-
 **„rsync skončil s kódom 23".** Niektoré súbory sa nepodarilo preniesť, najčastejšie pre
 chýbajúce práva alebo plný disk. Otvorte log – presný dôvod je v riadkoch začínajúcich
 `rsync:`.
 
-**„Vstavaný rsync v macOS nevie bezpečne pracovať s názvami…".** Používate rsync vstavaný
-v macOS a cesta na serveri obsahuje medzeru alebo špeciálny znak. Je to ochrana: starý rsync
-by taký názov odovzdal shellu na serveri. Nainštalujte novší rsync (ikona →
-**Nainštalovať novší rsync…**), s ním to funguje bez obmedzení.
+**„Rsync na serveri je starý…".** Na serveri beží `openrsync` (iný Mac) alebo starý rsync a cesta na serveri obsahuje
+medzeru alebo špeciálny znak. Je to ochrana: taký rsync odovzdá názov shellu na serveri. Nainštalujte tam GNU rsync
+3.1 alebo novší; na Macu (`brew install rsync`) pridajte do ďalších volieb aj
+`--rsync-path=/opt/homebrew/bin/rsync`. Na takom serveri appka tiež neuchováva staršie verzie a neposiela rozšírené
+atribúty.
 
 **Pripojenie k serveru zlyhá.** Skúste v Termináli `ssh user@server` – ak nejde ani tam,
 problém je v adrese, porte alebo prihlasovacích údajoch. Ak ssh ide, ale panel hlási chybu
