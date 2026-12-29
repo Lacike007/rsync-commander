@@ -207,10 +207,10 @@ enum RemotePair {
             return .invalid(L("Cesta na serveri nesmie začínať pomlčkou."))
         }
         // Voľby, ktoré by zmenili ssh ku B, príkaz na B alebo zoznamy súborov, sa pri prenose medzi servermi nepúšťajú.
-        for arg in RsyncCommand.splitArguments(options.extraArgs) {
-            let lower = arg.lowercased()
+        for option in RsyncCommand.extraOptions(options.extraArgs) {
+            let arg = option.words[0], lower = arg.lowercased()
             // Krátke voľby spolu (-avz…): „e“ = ssh, „M“ = voľba pre druhú stranu; samotné „--“ by z pripnutého -e urobilo cestu.
-            let shortCluster = arg.hasPrefix("-") && !arg.hasPrefix("--") && (arg.dropFirst().contains("e") || arg.dropFirst().contains("M"))
+            let shortCluster = arg.hasPrefix("-") && !arg.hasPrefix("--") && option.flags.contains { $0 == "e" || $0 == "M" }
             if arg == "--" || lower.contains("remote-option") || lower.hasPrefix("--daemon") || lower.hasPrefix("--config")
                 || lower.hasPrefix("--write-batch") || lower.hasPrefix("--read-batch") || lower.hasPrefix("--only-write-batch") {
                 return .invalid(L("Voľba „\(arg)“ sa pri prenose medzi servermi nedá použiť."))

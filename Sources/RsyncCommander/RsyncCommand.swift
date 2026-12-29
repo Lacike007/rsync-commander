@@ -15,7 +15,13 @@ struct RsyncTool {
     /// `--info=…,name1` sa posiela aj serveru.
     var sendsInfo: Bool { isModern && server?.takesInfo != false }
     /// Voľba pre rozšírené atribúty, alebo nil, keď ich server prijať nevie.
-    var xattrOption: String? { server?.takesXattrs == false ? nil : (isModern ? "-X" : "-E") }
+    /// `-E` sú atribúty len v openrsync; v GNU rsync znamená práva na spúšťanie, `-X` pozná od 3.0.
+    var xattrOption: String? {
+        if server?.takesXattrs == false { return nil }
+        if isModern { return "-X" }
+        if version.hasPrefix("openrsync") { return "-E" }
+        return ServerRsync(version: version).takesXattrs ? "-X" : nil
+    }
 
     /// Cesta, keď sa na Macu nenašiel žiadny použiteľný rsync (openrsync sa nikdy nepoužije): prenos sa odmietne.
     static let missingPath = "/nonexistent/rsync-commander-nema-rsync"
@@ -335,6 +341,7 @@ enum RsyncCommand {
     /// `pair`: prenos server → server, rsync beží na serveri A (cesty, `-e` a zoznamy riešia `RemotePair`).
     static func arguments(phase: Phase, options: JobOptions, tool: RsyncTool, pair: RemotePair.Plan? = nil) -> [String] {
         let (options, nothingLeft) = withoutSkippedSources(options)
+        let extra = phase == .verify ? verifyExtraArguments(options) : splitArguments(options.extraArgs)
         // Bez odkazov: -a bez -l (funguje aj starý openrsync, ktorý --no-links nepozná) a bez -D (FIFO zo servera
         // by neskoršie čítanie zaseklo).
         var args: [String] = options.noLinks == true ? [options.archive ? "-rptgo" : "-rt"] : [options.archive ? "-a" : "-rlt"]
@@ -405,7 +412,7 @@ enum RsyncCommand {
         if let pair {
             // Server → server: rsync na A posiela priamo na B; ssh ku B a pripnuté kľúče hostiteľa dá `RemotePair`.
             // Voľby navyše pred `-e`: rsync berie posledné `-e`, takže pripnuté ssh ku B nič neprepíše.
-            args += splitArguments(options.extraArgs)
+            args += extra
             if options.safeLinks == true { args.append("--safe-links") }
             args += ["-e", pair.remoteShell]
             args += protectionArguments(tool: tool)
@@ -420,7 +427,7 @@ enum RsyncCommand {
             args += protectionArguments(tool: tool)
         }
         args += openrsyncArguments(options: options, tool: tool)
-        args += splitArguments(options.extraArgs)
+        args += extra
         if options.safeLinks == true { args.append("--safe-links") }
         // Za "--" už rsync nič neberie ako prepínač, ani cestu začínajúcu pomlčkou.
         args.append("--")
@@ -439,27 +446,131 @@ enum RsyncCommand {
         return remote ? [] : ["--rsync-path=" + tool.path]
     }
 
-    /// Je medzi voľbami navyše `-R` / `--relative`?
+    /// Dlhé voľby, ktorých hodnota smie stáť v ďalšom argumente (rsync 3.5 a openrsync).
+    private static let longWithValue: Set<String> = [
+        "--address", "--backup-dir", "--block-size", "--bwlimit", "--checksum-choice", "--cc", "--checksum-seed", "--chmod", "--chown",
+        "--compare-dest", "--compress-choice", "--zc", "--compress-level", "--zl", "--compress-threads", "--zt", "--confine-root",
+        "--contimeout", "--copy-as", "--copy-dest", "--debug", "--early-input", "--exclude", "--exclude-from", "--files-from", "--filter",
+        "--groupmap", "--iconv", "--include", "--include-from", "--info", "--link-dest", "--log-file", "--log-file-format", "--log-format",
+        "--max-alloc", "--max-delete", "--max-size", "--min-size", "--modify-window", "--nice", "--only-write-batch", "--out-format", "--outbuf",
+        "--partial-dir", "--password-file", "--port", "--protocol", "--read-batch", "--remote-option", "--rsh", "--rsync-path",
+        "--skip-compress", "--sockopts", "--stderr", "--stop-after", "--stop-at", "--suffix", "--temp-dir", "--timeout", "--time-limit",
+        "--usermap", "--write-batch",
+    ]
+    private static let shortWithValue: Set<Character> = ["e", "f", "B", "T", "M", "@"]
+
+    /// Jedna voľba z volieb navyše aj so svojou hodnotou, takže hodnota („-f '- build'“) sa nikdy nečíta ako prepínač.
+    struct ExtraOption {
+        /// Pôvodné argumenty (dva, keď je hodnota zvlášť).
+        var words: [String]
+        /// Dlhá voľba bez „=hodnota“; inak prázdne.
+        var long = ""
+        /// Prepínače spojené v jednom argumente („-aI“ → a, I); ten s hodnotou je posledný.
+        var flags: [Character] = []
+        var value: String?
+    }
+
+    static func options(_ words: [String]) -> [ExtraOption] {
+        var out: [ExtraOption] = [], i = 0
+        while i < words.count {
+            let word = words[i]
+            i += 1
+            var option = ExtraOption(words: [word])
+            if word == "--" {
+                // Za „--“ už voľby nie sú.
+                option.long = word
+                out.append(option)
+                out += words[i...].map { ExtraOption(words: [$0]) }
+                break
+            }
+            var wantsValue = false
+            if word.hasPrefix("--") {
+                let parts = word.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                option.long = String(parts[0])
+                if parts.count == 2 { option.value = String(parts[1]) } else { wantsValue = longWithValue.contains(option.long) }
+            } else if word.hasPrefix("-") {
+                option.flags = shortFlags(word)
+                if let last = option.flags.last, shortWithValue.contains(last) {
+                    let attached = String(word.dropFirst(1 + option.flags.count))
+                    if attached.isEmpty { wantsValue = true } else { option.value = attached }
+                }
+            }
+            if wantsValue, i < words.count {
+                option.value = words[i]
+                option.words.append(words[i])
+                i += 1
+            }
+            out.append(option)
+        }
+        return out
+    }
+
+    static func extraOptions(_ extraArgs: String) -> [ExtraOption] { options(splitArguments(extraArgs)) }
+
     /// Prepínače spojené v jednom argumente („-aI“ → a, I). Za prepínačom s hodnotou („-essh“, „-B1024“) už nie sú.
     static func shortFlags(_ argument: String) -> [Character] {
         guard argument.hasPrefix("-"), !argument.hasPrefix("--") else { return [] }
         var flags: [Character] = []
         for flag in argument.dropFirst() {
             flags.append(flag)
-            if "efBTM@".contains(flag) { break }
+            if shortWithValue.contains(flag) { break }
         }
         return flags
     }
 
-    /// Medzi vlastnými parametrami je uchovávanie starších verzií (`-b`, `--backup`, `--backup-dir`).
-    static func usesBackup(_ extraArgs: String) -> Bool {
-        splitArguments(extraArgs).contains {
-            $0 == "--backup" || $0 == "--backup-dir" || $0.hasPrefix("--backup-dir=") || shortFlags($0).contains("b")
+    /// Argumenty bez daných volieb (aj keď sú v zhluku); ostatné ostanú, ako boli.
+    static func removing(long: Set<String>, short: Set<Character>, from words: [String]) -> [String] {
+        options(words).flatMap { option -> [String] in
+            if long.contains(option.long) { return [] }
+            guard option.flags.contains(where: { short.contains($0) }) else { return option.words }
+            let kept = option.flags.filter { !short.contains($0) }
+            if kept.isEmpty { return [] }
+            let attached = String(option.words[0].dropFirst(1 + option.flags.count))
+            return ["-" + String(kept) + attached] + option.words.dropFirst()
         }
     }
 
+    /// Opak `splitArguments` (tá pozná len úvodzovky a apostrofy, nie spätnú lomku).
+    static func joinArguments(_ words: [String]) -> String {
+        words.map { word in
+            if !word.isEmpty, !word.contains(where: { "\"' \t\n".contains($0) }) { return word }
+            return word.split(separator: "'", omittingEmptySubsequences: false).map { "'" + $0 + "'" }.joined(separator: "\"'\"")
+        }.joined(separator: " ")
+    }
+
+    /// `-u`, `--update` a `--ignore-existing` z vlastných parametrov ako voľby úlohy: overenie ich potom nedostane a presun
+    /// vie, že preskočený súbor do cieľa neprišiel (inak by sa zdroj zmazal alebo by sa ohlásilo „overené“).
+    static func adoptSkipping(_ options: JobOptions) -> JobOptions {
+        let extra = extraOptions(options.extraArgs)
+        let update = extra.contains { $0.long == "--update" || $0.flags.contains("u") }
+        let existing = extra.contains { $0.long == "--ignore-existing" }
+        guard update || existing else { return options }
+        var out = options
+        if update { out.updateOnly = true }
+        if existing { out.ignoreExisting = true }
+        out.extraArgs = joinArguments(removing(long: ["--update", "--ignore-existing"], short: ["u"], from: splitArguments(options.extraArgs)))
+        return out
+    }
+
+    /// Voľby, ktoré menia alebo potlačia výpis zmien, z ktorého sa číta, čo je iné.
+    static let outputOptions: Set<String> = ["--quiet", "--out-format", "--log-format", "--info", "--no-itemize-changes", "--no-i"]
+
+    /// Vlastné parametre pre overenie: bez volieb, s ktorými by rsync rozdiel zamlčal (preskočil by ho alebo nevypísal).
+    static func verifyExtraArguments(_ options: JobOptions) -> [String] {
+        var long = outputOptions.union(["--update", "--ignore-existing", "--append", "--append-verify", "--no-checksum", "--no-c", "--no-dry-run", "--no-n"])
+        // Presun: čo sa v cieli nevytvorilo, do cieľa neprišlo.
+        if options.mode == .move { long.formUnion(["--existing", "--ignore-non-existing"]) }
+        return removing(long: long, short: ["q", "u"], from: splitArguments(options.extraArgs))
+    }
+
+    /// Medzi vlastnými parametrami je uchovávanie starších verzií (`-b`, `--backup`, `--backup-dir`).
+    static func usesBackup(_ extraArgs: String) -> Bool {
+        extraOptions(extraArgs).contains { ["--backup", "--backup-dir"].contains($0.long) || $0.flags.contains("b") }
+    }
+
+    /// Je medzi voľbami navyše `-R` / `--relative`?
     static func usesRelative(_ extraArgs: String) -> Bool {
-        splitArguments(extraArgs).contains { $0 == "--relative" || ($0.hasPrefix("-") && !$0.hasPrefix("--") && $0.contains("R")) }
+        extraOptions(extraArgs).contains { $0.long == "--relative" || $0.flags.contains("R") }
     }
 
     /// Priamo označené súbory, ktoré sa majú preskočiť, sa medzi zdroje vôbec nedajú: rsync v macOS (openrsync) na súbor
@@ -497,18 +608,13 @@ enum RsyncCommand {
     /// Z voľby navyše len filtrovacie voľby (nič, čo by mohlo zapisovať alebo mazať): `--exclude`, `--include`,
     /// `--filter`, `-f`, `--exclude-from`, `--include-from`, `-C`; hodnota v nasledujúcom argumente ide s nimi.
     static func filterArguments(fromExtra extra: String) -> [String] {
-        let words = splitArguments(extra)
-        let withValue: Set<String> = ["--exclude", "--include", "--filter", "-f", "--exclude-from", "--include-from"]
-        let withEquals = ["--exclude=", "--include=", "--filter=", "--exclude-from=", "--include-from="]
-        var out: [String] = []
-        var i = 0
-        while i < words.count {
-            let w = words[i]
-            if withValue.contains(w), i + 1 < words.count { out += [w, words[i + 1]]; i += 2; continue }
-            if withEquals.contains(where: { w.hasPrefix($0) }) || w == "-C" || w == "--cvs-exclude" || (w.hasPrefix("-f") && w.count > 2 && !w.hasPrefix("--")) { out.append(w) }
-            i += 1
+        let long: Set<String> = ["--exclude", "--include", "--filter", "--exclude-from", "--include-from"]
+        return extraOptions(extra).flatMap { option -> [String] in
+            if long.contains(option.long) || option.long == "--cvs-exclude" { return option.words }
+            var out = option.flags.filter { $0 == "C" || $0 == "F" }.map { "-" + String($0) }
+            if option.flags.last == "f", let value = option.value { out += ["-f", value] }
+            return out
         }
-        return out
     }
 
     /// Ochrana názvov na serveri pred shellom: moderný rsync ich pošle mimo príkazového riadka (-s).
@@ -802,19 +908,12 @@ enum TransferGuard {
 
     /// Z volieb navyše len tie, ktoré menia spôsob pripojenia (výpis bez nich by na server nedosiahol).
     static func connectionArguments(_ extra: String) -> [String] {
-        let words = RsyncCommand.splitArguments(extra)
-        var out: [String] = [], i = 0
-        while i < words.count {
-            let word = words[i]
-            if ["-e", "--rsh", "--rsync-path", "--port", "--password-file"].contains(word), i + 1 < words.count {
-                out += [word, words[i + 1]]
-                i += 1
-            } else if ["--rsh=", "--rsync-path=", "--port=", "--password-file="].contains(where: { word.hasPrefix($0) }) {
-                out.append(word)
-            }
-            i += 1
+        let long: Set<String> = ["--rsh", "--rsync-path", "--port", "--password-file"]
+        return RsyncCommand.extraOptions(extra).flatMap { option -> [String] in
+            if long.contains(option.long) { return option.value == nil ? [] : option.words }
+            if option.flags.last == "e", let value = option.value { return ["-e", value] }
+            return []
         }
-        return out
     }
 
     /// Zrkadlenie zo servera: zdroj sa vypíše s filtrami úlohy. Prázdny, chýbajúci alebo nevypísateľný = text chyby.

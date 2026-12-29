@@ -163,7 +163,8 @@ final class RsyncJob {
     deinit { KeepAwake.release(for: self) }
 
     init(options: JobOptions, tool: RsyncTool) {
-        var options = options
+        // Cez tar a ssh sa vlastné parametre neposielajú (a neznáme sa tam odmietnu).
+        var options = options.viaSSH == true ? options : RsyncCommand.adoptSkipping(options)
         // Sieťové disky, na ktorých prenos leží: pred spustením sa overí, že sú stále pripojené.
         NetworkVolumes.remember(in: &options)
         self.options = options
@@ -348,7 +349,7 @@ final class RsyncJob {
         if receiving, options.backupDir.map(JobOptions.isSafeBackupDir) == true || RsyncCommand.usesBackup(options.extraArgs) {
             return ServerRsync.versionsMessage
         }
-        if receiving, RsyncCommand.splitArguments(options.extraArgs).contains("--delete-excluded") {
+        if receiving, RsyncCommand.extraOptions(options.extraArgs).contains(where: { $0.long == "--delete-excluded" }) {
             return ServerRsync.deleteExcludedMessage
         }
         if options.xattrs, !server.takesXattrs, !options.dryRun, options.mode != .verify {
@@ -928,6 +929,10 @@ final class RsyncJob {
                 }
                 self.pairPlan = plan
                 self.tool = plan.tool
+                if self.options.xattrs, plan.tool.xattrOption == nil, !self.xattrsDropped, self.options.mode != .verify {
+                    self.xattrsDropped = true
+                    self.log(L("Rozšírené atribúty sa neprenášajú: rsync na zdrojovom serveri je na ne príliš starý.") + "\n")
+                }
                 self.log("rsync na serveri \(source.host): \(plan.tool.version)\n")
                 self.runCurrentPhase()
             }

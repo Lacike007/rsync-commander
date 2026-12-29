@@ -138,13 +138,12 @@ enum VersionRuns {
     static func keepBlockers(_ o: JobOptions, stop: KeepStop = KeepStop()) throws -> Blockers {
         var result = Blockers()
         guard let (destination, parts) = local(o), o.mode != .verify else { return result }
-        let words = RsyncCommand.splitArguments(o.extraArgs)
+        let words = RsyncCommand.extraOptions(o.extraArgs)
         // S týmito voľbami sa súbory v cieli volajú inak, než ako ich vidí prechod zdrojmi.
-        let otherNames = o.filesFromPath != nil || words.contains { $0.hasPrefix("--files-from") } || RsyncCommand.usesRelative(o.extraArgs)
+        let otherNames = o.filesFromPath != nil || words.contains { $0.long == "--files-from" } || RsyncCommand.usesRelative(o.extraArgs)
         // Nasledované odkazy zo zdroja prechod nevidí.
         let followed = words.contains {
-            ["--copy-links", "--copy-dirlinks", "--copy-unsafe-links"].contains($0)
-                || ($0.hasPrefix("-") && !$0.hasPrefix("--") && ($0.contains("L") || $0.contains("k")))
+            ["--copy-links", "--copy-dirlinks", "--copy-unsafe-links"].contains($0.long) || $0.flags.contains { "Lk".contains($0) }
         }
         let here = o.sources.filter { RemoteLocation($0) == nil && !RsyncCommand.isRemote($0) }
         result.covered = !otherNames && !followed && here.count == o.sources.count

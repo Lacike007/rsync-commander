@@ -32,13 +32,13 @@ struct ServerRsync: Equatable {
     /// na otázku o verzii odpovedal; bez odpovede môže byť aj na ňom openrsync, ktorý verzie neuloží a skončí úspechom.
     static func pairProblem(_ options: JobOptions, source: RsyncTool, destinationKnown: Bool) -> String? {
         guard !source.isModern, options.mode != .verify else { return nil }
-        // Starý rsync dostane `-E`, čo v GNU rsync znamená práva na spúšťanie, nie atribúty.
-        if options.xattrs, options.mode == .move, !options.dryRun { return moveXattrsMessage }
+        // Atribúty rsync na A nevie, alebo (openrsync) sa nedá zaručiť, že ich cieľ prijme.
+        if options.xattrs, options.mode == .move, !options.dryRun, source.xattrOption != "-X" { return moveXattrsMessage }
         guard !destinationKnown else { return nil }
         if options.backupDir.map(JobOptions.isSafeBackupDir) == true || RsyncCommand.usesBackup(options.extraArgs) {
             return versionsMessage
         }
-        if RsyncCommand.splitArguments(options.extraArgs).contains("--delete-excluded") { return deleteExcludedMessage }
+        if RsyncCommand.extraOptions(options.extraArgs).contains(where: { $0.long == "--delete-excluded" }) { return deleteExcludedMessage }
         return nil
     }
 

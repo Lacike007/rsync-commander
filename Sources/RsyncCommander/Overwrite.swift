@@ -51,7 +51,8 @@ enum OverwriteCheck {
         if pair == nil, let host = (options.sources + [options.destination]).compactMap({ RemoteLocation($0)?.host }).first {
             args += SSH.shellArguments(for: host) + RsyncCommand.protectionArguments(tool: tool)
         }
-        args += RsyncCommand.splitArguments(options.extraArgs)
+        // Z výpisu sa číta, čo sa prepíše: nič ho nesmie zmeniť ani potlačiť.
+        args += RsyncCommand.removing(long: RsyncCommand.outputOptions, short: ["q"], from: RsyncCommand.splitArguments(options.extraArgs))
         if options.safeLinks == true { args.append("--safe-links") }
         if let pair {
             args += ["-e", pair.remoteShell] + RsyncCommand.protectionArguments(tool: tool)
@@ -135,8 +136,8 @@ enum OverwriteCheck {
         }
         // openrsync na serveri pri neexistujúcom cieľovom priečinku neoznačí nové súbory „+++“, len `<f.........`
         // (rovnaký súbor bez -I neprenáša, takže to nie je existujúci).
-        let extra = RsyncCommand.splitArguments(options.extraArgs)
-        if tool.server?.isOpenrsync == true, !extra.contains(where: { RsyncCommand.shortFlags($0).contains("I") }), !extra.contains("--ignore-times") {
+        let extra = RsyncCommand.extraOptions(options.extraArgs)
+        if tool.server?.isOpenrsync == true, !extra.contains(where: { $0.flags.contains("I") || $0.long == "--ignore-times" }) {
             let run = execute
             execute = { added in
                 let (status, output) = run(added)
