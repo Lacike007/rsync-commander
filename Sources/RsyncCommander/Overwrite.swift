@@ -110,6 +110,7 @@ enum OverwriteCheck {
         }
         // openrsync a iné než obyčajné kopírovanie: prenos sa nespustí (povie to jadro), nie je sa na čo pýtať.
         let refused = Result(otherChanges: 1)
+        if TransferGuard.refusedOption(options) != nil { return refused }
         let plain = ServerRsync.isPlainCopy(options)
         if !plain, tool.server?.isOpenrsync == true || (options.viaMac != true && tool.version.hasPrefix("openrsync")) { return refused }
         var execute: ([String]) -> (Int32, String)

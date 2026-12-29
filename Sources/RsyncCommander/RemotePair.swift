@@ -51,6 +51,7 @@ enum RemotePair {
     /// Zástupné značky pre súbory, ktoré skript vyrobí na A (zoznam súborov, zoznam vynechaných, known_hosts).
     static let filesFromToken = "\u{1}RSC-FILES-FROM\u{1}"
     static let skipListToken = "\u{1}RSC-SKIP-LIST\u{1}"
+    static let protectListToken = "\u{1}RSC-PROTECT-LIST\u{1}"
     static let knownHostsToken = "\u{1}RSC-KNOWN-HOSTS\u{1}"
 
     struct Plan {
@@ -95,7 +96,7 @@ enum RemotePair {
         /// Čo sa pošle skriptu na štandardný vstup: zoznam súborov a zoznam vynechaných (každý ukončený značkou).
         func payload(_ options: JobOptions) -> RemotePair.Outcome<Data> {
             var data = Data()
-            for path in [options.filesFromPath, options.skipListPath].compactMap({ $0 }) {
+            for path in [options.filesFromPath, options.skipListPath, options.protectListPath].compactMap({ $0 }) {
                 guard let content = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
                     return .failure(L("Zoznam súborov sa nepodarilo prečítať: \(path)"))
                 }
@@ -106,6 +107,20 @@ enum RemotePair {
             return .success(data)
         }
 
+        /// Skript na serveri B, spustený z A tým istým spojením ako prenos (tento počítač sa k B nemusí dostať).
+        func runOnDestination(script: String, input: Data?, timeout: TimeInterval) -> Output {
+            let shell = remoteShell.replacingOccurrences(of: RemotePair.knownHostsToken, with: "$kh")
+            let lines = [
+                "umask 077",
+                "kh=$(mktemp \"${TMPDIR:-/tmp}/rsc-kh.XXXXXX\") || exit 97",
+                "case $kh in *[!A-Za-z0-9/._-]*) rm -f \"$kh\"; exit 97;; esac",
+                "trap 'rm -f \"$kh\"' EXIT",
+                RemotePair.knownHostsCommand(hostKeyLines, port: target.port),
+                shell + " -o LogLevel=ERROR -- " + SSH.quote("\(target.user)@\(target.rsyncHost)") + " " + SSH.quote(RemotePair.remoteCommand(script)),
+            ]
+            return RemotePair.runOnServer(sourceHost, script: lines.joined(separator: "\n") + "\n", input: input, timeout: timeout)
+        }
+
         /// Skript pre `sh` na A. Každý text z názvov súborov či volieb ide len cez `SSH.quote`.
         /// `control: false` – krátky beh bez riadenia cez vstup (kontrola pred prepísaním).
         func script(arguments: [String], options: JobOptions, control: Bool = true) -> String {
@@ -113,12 +128,12 @@ enum RemotePair {
                 "umask 077",
                 "kh=$(mktemp \"${TMPDIR:-/tmp}/rsc-kh.XXXXXX\") || exit 97",
                 "case $kh in *[!A-Za-z0-9/._-]*) rm -f \"$kh\"; exit 97;; esac",
-                "l1=; l2=; pid=",
-                "trap 'rm -f \"$kh\"; if [ -n \"$l1\" ]; then rm -f \"$l1\"; fi; if [ -n \"$l2\" ]; then rm -f \"$l2\"; fi' EXIT",
+                "l1=; l2=; l3=; pid=",
+                "trap 'rm -f \"$kh\"; if [ -n \"$l1\" ]; then rm -f \"$l1\"; fi; if [ -n \"$l2\" ]; then rm -f \"$l2\"; fi; if [ -n \"$l3\" ]; then rm -f \"$l3\"; fi' EXIT",
                 "trap 'if [ -n \"$pid\" ]; then kill \"$pid\" 2>/dev/null; fi; exit 143' HUP INT TERM",
                 RemotePair.knownHostsCommand(hostKeyLines, port: target.port),
             ]
-            let hasLists = options.filesFromPath != nil || options.skipListPath != nil
+            let hasLists = options.filesFromPath != nil || options.skipListPath != nil || options.protectListPath != nil
             if hasLists {
                 lines.append("END=" + SSH.quote(endMarker))
                 lines.append("rd() { while IFS= read -r x; do if [ \"$x\" = \"$END\" ]; then break; fi; printf '%s\\n' \"$x\"; done; }")
@@ -129,6 +144,10 @@ enum RemotePair {
                 if options.skipListPath != nil {
                     lines.append("l2=$(mktemp \"${TMPDIR:-/tmp}/rsc-l.XXXXXX\") || exit 97")
                     lines.append("rd > \"$l2\"")
+                }
+                if options.protectListPath != nil {
+                    lines.append("l3=$(mktemp \"${TMPDIR:-/tmp}/rsc-l.XXXXXX\") || exit 97")
+                    lines.append("rd > \"$l3\"")
                 }
             }
             let command = "rsync " + arguments.map(RemotePair.scriptWord).joined(separator: " ") + " </dev/null"
@@ -164,7 +183,8 @@ enum RemotePair {
 
     /// Text zo skriptu: obyčajné časti v jednoduchých úvodzovkách, zástupné značky ako premenné shellu.
     static func scriptWord(_ arg: String) -> String {
-        let tokens: [(String, String)] = [(knownHostsToken, "\"$kh\""), (filesFromToken, "\"$l1\""), (skipListToken, "\"$l2\"")]
+        let tokens: [(String, String)] = [(knownHostsToken, "\"$kh\""), (filesFromToken, "\"$l1\""), (skipListToken, "\"$l2\""),
+                                         (protectListToken, "\"$l3\"")]
         func expand(_ text: String, _ index: Int) -> String {
             if index == tokens.count { return text.isEmpty ? "" : SSH.quote(text) }
             return text.components(separatedBy: tokens[index].0).map { expand($0, index + 1) }.joined(separator: tokens[index].1)
@@ -242,7 +262,7 @@ enum RemotePair {
 
     /// Spustí program, počká na koniec (najviac `timeout` sekúnd) a vráti výstup. Volá sa mimo hlavného vlákna.
     static func execute(tool: String, arguments: [String], environment: [String: String], input: Data? = nil,
-                        timeout: TimeInterval = 180) -> Output {
+                        timeout: TimeInterval = 180, stop: () -> Bool = { false }) -> Output {
         #if !os(Windows)
         signal(SIGPIPE, SIG_IGN)
         #endif
@@ -271,7 +291,7 @@ enum RemotePair {
             }
         }
         let deadline = Date().addingTimeInterval(timeout)
-        while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+        while p.isRunning && Date() < deadline && !stop() { Thread.sleep(forTimeInterval: 0.02) }
         var timedOut = false
         if p.isRunning { timedOut = true; p.terminateTree() }
         while p.isRunning { Thread.sleep(forTimeInterval: 0.02) }
@@ -291,10 +311,11 @@ enum RemotePair {
             + "[ -n \"$s\" ] || { echo rsync-commander: the command could not be decoded on this server >&2; exit 98; }; eval \"$s\"'"
     }
 
-    static func runOnServer(_ host: String, script: String, input: Data? = nil, timeout: TimeInterval = 180) -> Output {
+    static func runOnServer(_ host: String, script: String, input: Data? = nil, timeout: TimeInterval = 180,
+                            stop: () -> Bool = { false }) -> Output {
         let command = remoteCommand(script)
         return execute(tool: SSHCopy.sshTool, arguments: SSH.options(for: host) + ["-T", "--", host, command],
-                       environment: SSH.environment(host: host), input: input, timeout: timeout)
+                       environment: SSH.environment(host: host), input: input, timeout: timeout, stop: stop)
     }
 
     // MARK: - Údaje o serveri B

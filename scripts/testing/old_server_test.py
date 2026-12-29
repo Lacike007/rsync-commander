@@ -181,6 +181,15 @@ for how in (("--backup-dir", "_v/x"), ("--skip-existing",), ("--update-only",), 
         args = ("srv:" + dst, src) if direction == "push" else (dst, "srv:" + src)
         refused(base, f"{direction} {' '.join(how)}", "--headless", "copy", *args, *how)
 
+# voľby pre druhú stranu a skratky dlhých volieb, ktoré openrsync prijme
+for option in ("-M--delete", "-M --delete", "--remote-option=--delete", "-aM--backup", "--delet", "--backu", "--remove-source", "--ignore-ex", "--updat", "--exist"):
+    for label, ssh, tool, dst, src in (("na server", OLD, (), "srv:{b}/dst", "{b}/src"), ("miestne", OLD, ("-forceSystemRsync", "YES"), "{b}/dst", "{b}/src")):
+        base = tree("short-" + str(len(os.listdir(ROOT))))
+        put(base + "/dst/src/one", "old-one")
+        before = snapshot(base)
+        code, out = run(*tool, "--headless", "copy", dst.format(b=base), src.format(b=base), "--extra-args", option, ssh=ssh)
+        check(code != 0 and snapshot(base) == before and "--server" not in calls(), f"openrsync {label}, {option}: odmietnuté", out + calls())
+
 # „Preskočiť“ z otázky o prepísaní sa odmietne; obyčajné vynechanie (chránené vzory) nie
 for option in ("--skip-answered", "--skip-list"):
     base = tree("answered-" + str(len(os.listdir(ROOT))))
@@ -384,6 +393,114 @@ if os.path.exists(modern):
                 found = [read(base + "/dst/src/" + old) for _, old in names]
                 check(found == [kept] * 3 and not os.path.exists(base + "/dst/src/extra"), f"mená v inom zápise, {label}, {how[-1]}",
                       f"{found} {snapshot(base + '/dst')}")
+
+        # vynechané zo zdroja, v cieli pod iným zápisom mena (aj s novým riadkom): ostane
+        def left_out(base, how):
+            put(base + "/list", "".join(f"/src/{n}\n" for n in ("x " + composed, "Low", "Dir")))
+            return {"zoznam": ("--skip-list", base + "/list"), "odpoveď": ("--skip-answered", base + "/list"),
+                    "vzory": ("--excludes", f"x {composed},Low,Dir"), "-f": ("--extra-args", f"-f '- x {composed}' -f '- Low' -f '- Dir'")}[how]
+        for label, ssh, dst, src, via in routes:
+            for how in ("zoznam", "odpoveď", "vzory", "-f"):
+                base = fresh("alias-left-out")
+                for new, old in (("x " + composed, "x " + split), ("Low", "low"), ("Dir/in", "dir/in")):
+                    put(base + "/src/" + new, "SOURCE")
+                    put(base + "/dst/src/" + old, "OLD")
+                put(base + "/src/f", "f")
+                put(base + "/dst/src/extra", "x")
+                code, out = run("--headless", "mirror", dst.format(b=base), src.format(b=base), *via, *left_out(base, how), ssh=ssh)
+                now = snapshot(base + "/dst/src")
+                check(code == 0 and [now.get(n, ("", ""))[1] for n in ("x " + split, "low", "dir/in")] == ["OLD"] * 3 and "f" in now and "extra" not in now,
+                      f"vynechané mená v inom zápise, {label}, {how}", out + repr(now))
+
+        # cez tento počítač: čo sa nestiahlo, je v cieli pod iným zápisom mena
+        for args in ((), ("--extra-args", "--max-size=5")):
+            base = fresh("relay-alias")
+            put(base + "/src/f", "f")
+            os.symlink("/etc/hosts", base + "/src/Hosts")
+            put(base + "/dst/src/hosts", "PRECIOUS")
+            put(base + "/dst/src/extra", "x")
+            kept = {"hosts": ("file", "PRECIOUS")}
+            if args:
+                put(base + "/src/Big\nfile", "0123456789")
+                put(base + "/dst/src/big\nfile", "OLD")
+                put(base + "/src/Big", "0123456789")
+                put(base + "/dst/src/big", "OLD")
+            code, out = run("--headless", "mirror", "srvb:" + base + "/dst", "srva:" + base + "/src", "--via-mac", *args, ssh=NEW)
+            now = snapshot(base + "/dst/src")
+            if args:   # meno s novým riadkom, ktoré sa nestiahlo, sa vylúčiť nedá: celé sa odmietne
+                check(code != 0 and now.get("big") == now.get("big\nfile") == ("file", "OLD") and "extra" in now, "cez Mac, nestiahnuté meno s novým riadkom: odmietnuté", out + repr(now))
+                os.remove(base + "/src/Big\nfile")
+                os.remove(base + "/dst/src/big\nfile")
+                code, out = run("--headless", "mirror", "srvb:" + base + "/dst", "srva:" + base + "/src", "--via-mac", *args, ssh=NEW)
+                now = snapshot(base + "/dst/src")
+                kept["big"] = ("file", "OLD")
+            check(code == 0 and now == dict(kept, f=("file", "f")), f"cez Mac, nestiahnuté v inom zápise {' '.join(args)}", out + repr(now))
+
+        # cieľ s vlnovkou
+        put(HOME + "/t/src/r.txt", "OLD")
+        base = fresh("tilde")
+        put(base + "/src/R.txt", "NEW")
+        code, out = run("--headless", "mirror", "~/t", base + "/src", "--skip-existing")
+        check(code == 0 and snapshot(HOME + "/t/src") == {"r.txt": ("file", "OLD")}, "cieľ s vlnovkou, meno v inom zápise", out + repr(snapshot(HOME + "/t")))
+
+        # server B je dostupný len zo servera A
+        with open(NEW) as f:
+            text = f.read()
+        AWAY = os.path.join(ROOT, "ssh-away")
+        put(AWAY, text.replace("if [ $g = 1 ]", 'if [ $g = 0 ] && [ "$host" = srvb ]; then echo "ssh: connect to host srvb port 22: No route to host" >&2; exit 255; fi\nif [ $g = 1 ]', 1))
+        os.chmod(AWAY, 0o755)
+        for how in (("--skip-existing",), ("--update-only",), ("--extra-args", "--delete-delay"), ("--excludes", "Low")):
+            base = fresh("away")
+            put(base + "/src/Low", "SOURCE")
+            put(base + "/src/f", "f")
+            os.utime(base + "/src/Low", (1.6e9, 1.6e9))
+            put(base + "/dst/src/low", "OLD")
+            put(base + "/dst/src/extra", "x")
+            code, out = run("--headless", "mirror", "srvb:" + base + "/dst", "srva:" + base + "/src", *how, ssh=AWAY)
+            now = snapshot(base + "/dst/src")
+            check(code == 0 and now == {"low": ("file", "SOURCE" if "--delete-delay" in how else "OLD"), "f": ("file", "f")},
+                  f"cieľový server nedostupný z tohto počítača, {how[-1]}", out + repr(now))
+
+        # veľa chránených mien s dlhými cestami: nesmú ísť ako argumenty
+        for label, ssh, dst, src, via in routes[:2] + routes[3:4]:
+            base = fresh("many")
+            deep = "/".join(c * 200 for c in "DEG")
+            for i in range(2500):
+                put(f"{base}/src/{deep}/F{i}", "n")
+                put(f"{base}/dst/src/{deep}/f{i}", "o")
+            code, out = run("--headless", "mirror", dst.format(b=base), src.format(b=base), "--skip-existing", ssh=ssh)
+            folder = f"{base}/dst/src/{deep}"
+            check(code == 0 and len(os.listdir(folder)) == 2500 and all(read(f"{folder}/f{i}") == "o" for i in range(2500)), f"2500 mien v inom zápise, {label}", out)
+            shutil.rmtree(base)
+
+    # výpis presmerovaný na chybový výstup nesmie skryť rozdiely
+    for how in ("--stderr=all", "--stderr all", "--msgs2stderr", "--stderr=client"):
+        base = fresh("stderr")
+        for name in ("src/f", "dst/src/f"):
+            put(base + "/" + name, "SOURCE" if name == "src/f" else "OTHER!")
+            os.utime(base + "/" + name, (1.6e9, 1.6e9))
+        code, out = run("--headless", "verify", base + "/dst", base + "/src", "--extra-args", how)
+        check("rozdiel" in out.lower() and ">fc" in out, f"overenie s {how}", out)
+        code, out = run("--headless", "move", base + "/dst", base + "/src", "--extra-args", how + " --size-only")
+        check(code != 0 and read(base + "/src/f") == "SOURCE", f"presun s {how}: zdroj ostal", out)
+        os.utime(base + "/dst/src/f", (1.5e9, 1.5e9))
+        code, out = run("--overwrite-check", base + "/dst", base + "/src", "--extra-args", how)
+        check("conflicts=1" in out, f"kontrola prepísania s {how}", out)
+
+    # vlastné parametre, s ktorými by presun zmazal, čo do cieľa neprišlo, alebo by sa nič neprenieslo
+    for how in ("--list-only", "-V", "-aV", "--version", "--help", "--no-r", "--no-recursive", "--compare-dest=../other", "-M--ignore-existing", "-M-u",
+                "-M --existing", "--remote-option=--ignore-existing", "--rsync-path='rsync --ignore-existing'"):
+        base = fresh("refused-option")
+        put(base + "/src/f", "SOURCE")
+        put(base + "/dst/src/f", "OTHER!xx")
+        put(base + "/dst/other/src/f", "SOURCE")
+        before = snapshot(base)
+        code, out = run("--headless", "move", "srv:" + base + "/dst", base + "/src", "--extra-args", how, ssh=NEW)
+        check(code != 0 and snapshot(base) == before and "Voľba" in out, f"presun s {how}: odmietnutý", out)
+    base = fresh("remote-option")
+    put(base + "/src/f", "SOURCE")
+    code, out = run("--headless", "move", "srv:" + base + "/dst", base + "/src", "--extra-args", f"-M--log-file={base}/log --rsync-path='rsync --bwlimit=9999'", ssh=NEW)
+    check(code == 0 and read(base + "/dst/src/f") == "SOURCE" and not os.path.exists(base + "/src/f") and os.path.exists(base + "/log"), "presun s neškodným -M: prebehne", out)
 
     # mená, ktoré sa líšia len veľkosťou písmen (na tomto disku sa nedajú vytvoriť: druhé pridá do výpisu obal okolo rsyncu)
     wrapper = os.path.join(ROOT, "twins", "rsync")

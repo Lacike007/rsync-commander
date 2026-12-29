@@ -244,6 +244,10 @@ final class RsyncJob {
     private var listing = FolderCompare.Run()
     /// Prenos cez tento počítač, ktorý v cieli maže: výpis zdroja na porovnanie s dočasnou kópiou.
     private var relayItems: [TransferGuard.SourceItem] = []
+    /// To isté aj s tým, čo úloha vynecháva (nil = nevynecháva nič).
+    private var relayEverything: [TransferGuard.SourceItem]?
+    /// Cesty v cieli, ktoré nahrávanie nesmie zmazať (iný zápis mena položky, ktorá v dočasnej kópii chýba).
+    private var relayProtected: [String] = []
     private var keepStop = VersionRuns.KeepStop()
     /// Kópie z `VersionRuns.keepBlockers`, ktoré sa po skončení úlohy zmažú alebo presunú medzi verzie.
     private var blockers = VersionRuns.Blockers()
@@ -312,6 +316,11 @@ final class RsyncJob {
 
         if let name = TransferGuard.duplicateName(options) {
             finish(.failed(L("Viac zdrojov sa volá „\(name)“ – v cieli by sa prepísali navzájom. Prenos sa nespustil; preneste ich po jednom alebo do rôznych priečinkov.")))
+            return
+        }
+
+        if let option = TransferGuard.refusedOption(options) {
+            finish(.failed(TransferGuard.refusedOptionMessage(option)))
             return
         }
 
@@ -510,7 +519,7 @@ final class RsyncJob {
             finish(.failed(problem))
             return
         }
-        protectedPaths = ready.protect
+        guard protect(ready.protect) else { return }
         #if os(macOS)
         if let obstacle = ready.obstacle {
             if !obstacle.isEmpty { log(L("Disk FAT/exFAT: s touto voľbou (\(obstacle)) sa zrkadlí pôvodným spôsobom rsyncu.\n")) }
@@ -540,7 +549,16 @@ final class RsyncJob {
     }
 
     /// Pozri TransferGuard.aliasedNames.
-    private var protectedPaths: [String] = []
+    private var protectListPath: String?
+
+    /// Zapíše chránené cesty pre rsync. false = nedalo sa, úloha skončila.
+    private func protect(_ paths: [String]) -> Bool {
+        let all = paths + (options.protectedPaths ?? [])
+        protectListPath = all.isEmpty ? nil : TransferGuard.writeProtectList(all)
+        if all.isEmpty || protectListPath != nil { return true }
+        finish(.failed(L("Zoznam súborov sa nepodarilo prečítať: \(NSTemporaryDirectory())")))
+        return false
+    }
 
     private func noteKept(_ names: [String]) {
         guard !names.isEmpty else { return }
@@ -822,27 +840,27 @@ final class RsyncJob {
         if let plan = pairPlan {
             // Server → server: rsync beží na A; skript ide ako jediný argument ssh, zoznamy súborov cez jeho vstup.
             var launch = phaseOptions
-            launch.protectedPaths = protectedPaths
+            launch.protectListPath = protectListPath
             if case .transfer = phase, let dir = remoteBackupDir {
                 if refuseUnusableVersions(dir) { return }
                 launch.backupDir = dir
             }
             let rsyncArguments = RsyncCommand.arguments(phase: phase, options: launch, tool: plan.tool, pair: plan)
-            switch plan.payload(options) {
+            switch plan.payload(launch) {
             case .failure(let message):
                 finish(.failed(message))
                 return
             case .success(let data):
                 input = data.isEmpty ? nil : data
             }
-            let script = plan.script(arguments: rsyncArguments, options: options)
+            let script = plan.script(arguments: rsyncArguments, options: launch)
             log("\n=== \(phase.title) ===\n$ ssh \(plan.sourceHost) sh -c '<skript>'\n\(script)")
             launchTool = SSHCopy.sshTool
             args = SSH.options(for: plan.sourceHost) + ["-T", "--", plan.sourceHost, RemotePair.remoteCommand(script)]
             environment = SSH.environment(host: plan.sourceHost)
         } else {
             var launch = phaseOptions
-            launch.protectedPaths = protectedPaths
+            launch.protectListPath = protectListPath
             if case .transfer = phase {
                 let run = VersionRuns.next(launch)
                 if let run { versionRuns.append(run) }
@@ -933,11 +951,11 @@ final class RsyncJob {
             var prepared = RemotePair.prepare(a: source, b: destination)
             // Rsync na B (cieľ): pýtame sa ho odtiaľto, voľby posiela rsync na A.
             prepared.plan?.tool.server = ServerRsync.probe(host: destination.host, extraArgs: extra)
-            // Mená sa overujú výpisom z tohto počítača, ktorý sa na oba servery pripojí zvlášť.
+            // Zdroj sa vypíše odtiaľto, cieľ zo servera A.
             var aliased: (problem: String?, protect: [String]) = (nil, [])
             if prepared.check.result == .ok {
                 let from = ServerRsync.tool(local, paths: [source.full, destination.full], extraArgs: extra)
-                aliased = TransferGuard.aliasedNames(checked, tool: from, run: run)
+                aliased = TransferGuard.aliasedNames(checked, tool: from, run: run, pair: prepared.plan)
             }
             DispatchQueue.main.async {
                 guard let self, self.state.isActive else { return }
@@ -966,7 +984,7 @@ final class RsyncJob {
                     self.finish(.failed(problem))
                     return
                 }
-                self.protectedPaths = aliased.protect
+                guard self.protect(aliased.protect) else { return }
                 self.pairPlan = plan
                 self.tool = plan.tool
                 if self.options.xattrs, plan.tool.xattrOption == nil, !self.xattrsDropped, self.options.mode != .verify {
@@ -1028,11 +1046,18 @@ final class RsyncJob {
                 }
                 return
             }
-            var items: [TransferGuard.SourceItem] = []
-            if list {
+            var items: [TransferGuard.SourceItem] = [], everything: [TransferGuard.SourceItem]?
+            // Druhý raz aj s tým, čo sa vynecháva: v cieli to môže byť pod iným zápisom mena.
+            for filtered in list ? (deletes && TransferGuard.keepsFiltered(checked) ? [true, false] : [true]) : [] {
                 let from = ServerRsync.tool(client, paths: [sources[0].full], extraArgs: extra)
-                switch TransferGuard.listSource(checked, tool: from, run: run) {
-                case .items(let found): items = found
+                switch TransferGuard.listSource(checked, tool: from, run: run, filtered: filtered) {
+                case .items(let found): if filtered { items = found } else { everything = found }
+                case .timedOut:
+                    DispatchQueue.main.async {
+                        guard let self, self.state.isActive else { return }
+                        self.finish(.failed(TransferGuard.listTimeoutMessage))
+                    }
+                    return
                 case .failed(let status, let errors):
                     DispatchQueue.main.async {
                         guard let self, self.state.isActive else { return }
@@ -1060,7 +1085,7 @@ final class RsyncJob {
                     self.finish(.failed(L("Mená „\(twins.0)“ a „\(twins.1)“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.")))
                     return
                 }
-                if deletes { self.relayItems = items }
+                if deletes { (self.relayItems, self.relayEverything) = (items, everything) }
                 self.copyRelayLists(into: folder.appendingPathComponent("lists"))
                 // Pri presune: mazanie zdroja stiahne aj to, čo sa na A medzitým zmenilo – posledné nahratie to dorovná na cieľ.
                 self.relayStages = [.download, .upload] + (self.options.mode == .move ? [.checkSource, .removeSource, .finalUpload] : [])
@@ -1104,13 +1129,22 @@ final class RsyncJob {
     /// Po stiahnutí, keď sa v cieli bude mazať: čo v dočasnej kópii chýba (odkazy mimo stromu, zariadenia, --max-size…), sa z
     /// nahrávania vylúči. rsync potom to, čo je na tom mieste v cieli, nezmaže.
     private func protectMissing(then: @escaping () -> Void) {
-        guard let folder = relayFolder, !relayItems.isEmpty else { then(); return }
-        let items = relayItems, data = folder.appendingPathComponent("data").path
+        guard let folder = relayFolder, !relayItems.isEmpty || relayEverything != nil else { then(); return }
+        let items = relayItems, everything = relayEverything, data = folder.appendingPathComponent("data").path
+        let checked = options, client = tool, run = listing, links = skippedLinks
         relayItems = []
+        relayEverything = nil
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let missing = TransferGuard.missingInCopy(items, data: data)
+            var aliased: (problem: String?, protect: [String]) = (nil, [])
+            if let missing, !missing.isEmpty || !links.isEmpty || everything != nil {
+                let there = ServerRsync.tool(client, paths: [checked.destination], extraArgs: checked.extraArgs)
+                aliased = TransferGuard.aliases(of: everything ?? items, checked, tool: there, run: run)
+            }
             DispatchQueue.main.async {
                 guard let self, self.state.isActive else { return }
+                if let problem = aliased.problem { self.finish(.failed(problem)); return }
+                self.relayProtected = aliased.protect
                 let names = (missing ?? []) + self.skippedLinks.filter { missing?.contains($0) == false }
                 let excluded = RsyncCommand.extraOptions(self.options.extraArgs).contains { $0.long == "--delete-excluded" }
                 guard missing != nil, OverwriteCheck.canExclude(names), names.isEmpty || !excluded else {
@@ -1177,6 +1211,7 @@ final class RsyncJob {
             // Jednoslovný: dovnútra, inak by ho zrkadlenie nevylúčilo.
             o.backupDir = stage == .upload ? options.backupDir : options.backupDir.map { $0 + ($0.contains("/") ? "-koniec" : "/rsc-koniec") }
             o.linkDest = options.linkDest
+            o.protectedPaths = relayProtected
             o.destination = options.destination
             if options.contentsOnly {
                 o.sources = [data]
@@ -1986,7 +2021,7 @@ final class RsyncJob {
         logHandle = nil
         FileManager.default.createFile(atPath: doneURL.path, contents: nil)
         // Dočasné zoznamy pre --exclude-from a --files-from už nikto nepotrebuje.
-        for list in [options.skipListPath, options.filesFromPath].compactMap({ $0 })
+        for list in [options.skipListPath, options.filesFromPath, protectListPath].compactMap({ $0 })
         where (list as NSString).lastPathComponent.hasPrefix("rsc-") {
             try? FileManager.default.removeItem(atPath: list)
         }

@@ -133,8 +133,11 @@ struct JobOptions: Codable, Equatable {
     var skipListPath: String?
     /// Zoznam vyššie vznikol z odpovede „Preskočiť“ (nie z chránených vzorov): s openrsync sa prenos nespustí.
     var skippedByAnswer: Bool?
-    /// Cesty v cieli, ktoré zrkadlenie nesmie zmazať (pozri TransferGuard.aliasedNames); nastavuje ich úloha pri spustení.
+    /// Cesty v cieli, ktoré zrkadlenie nesmie zmazať (pozri TransferGuard.aliasedNames); etapa prenosu cez tento počítač
+    /// ich dostane od neho, ostatné si úloha zistí sama.
     var protectedPaths: [String]?
+    /// Súbor s pravidlami pre tieto cesty (--filter=merge); zapíše ho úloha pri spustení.
+    var protectListPath: String?
     /// Server nemá rsync: prenos cez tar a ssh (bez overenia, súbory v cieli sa prepíšu).
     var viaSSH: Bool?
     /// Server → server cez tento počítač (A → dočasný priečinok → B) namiesto priameho prenosu z A na B.

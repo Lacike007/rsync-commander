@@ -23,12 +23,15 @@ struct ServerRsync: Equatable {
     /// Čo smie bežať, keď na niektorej strane prenáša openrsync: kopírovanie, ktoré nič nemaže, neodkladá ani
     /// nepreskakuje (a overenie, ktoré nezapisuje). Pri ostatnom openrsync stráca dáta alebo sa zasekne.
     static func isPlainCopy(_ options: JobOptions) -> Bool {
+        let extra = RsyncCommand.extraOptions(options.extraArgs)
+        // Voľba pre druhú stranu a skratka dlhej voľby, ktorú openrsync prijme, by obišli všetko nižšie.
+        if extra.contains(where: { $0.long == "--remote-option" || $0.flags.contains("M") || !RsyncCommand.isKnown($0) }) { return false }
         if options.mode == .verify { return true }
         guard options.mode == .copy, options.ignoreExisting != true, options.updateOnly != true, options.skippedByAnswer != true,
               options.backupDir?.isEmpty != false, options.linkDest?.isEmpty != false else { return false }
         let refused: Set<String> = ["--update", "--ignore-existing", "--existing", "--ignore-non-existing", "--remove-source-files",
                                     "--remove-sent-files", "--del", "--link-dest", "--backup", "--backup-dir"]
-        return !RsyncCommand.extraOptions(options.extraArgs).contains {
+        return !extra.contains {
             refused.contains($0.long) || $0.long.hasPrefix("--delete") || $0.flags.contains("u") || $0.flags.contains("b")
         }
     }
