@@ -6861,6 +6861,7 @@ if modeFlag("--guard-selftest") != nil {
         let atOnce = j.state == .cancelled
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
         check(atOnce && ends == 1 && j.state == .cancelled && !fm.fileExists(atPath: root + "/zrusene-ciel/f"), "zrušenie počas kontrol pred spustením")
+    #if !os(Windows)   // symbolický odkaz tam bez práv nevznikne
     do {
         // Čo v cieli stojí na mieste priečinka zo zdroja, sa pred verziami skopíruje bokom (cieľ sa nemení).
         let s = root + "/verzie-zdroj/Z", d = root + "/verzie-ciel"
@@ -6880,6 +6881,7 @@ if modeFlag("--guard-selftest") != nil {
               && (try? String(contentsOfFile: d + "/Z/subor", encoding: .utf8)) == "stare"
               && !fm.fileExists(atPath: d + "/_verzie/2026-01-01_1000"), "kópia toho, čo stojí na mieste priečinka (verzie na FAT)")
     }
+    #endif
         try? fm.removeItem(at: j.logURL)
         try? fm.removeItem(at: j.doneURL)
     }
