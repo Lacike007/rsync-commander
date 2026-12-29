@@ -294,6 +294,7 @@ check "podpísaný manifest vydania s najnižšími verziami nástrojov (scripts
 check "týždenná kontrola pribalených súčastí (check_bundled.py --selftest)" python3 -I "$ROOT/scripts/security/check_bundled.py" --selftest
 check "proti strate dát s falošným ssh: kontrola prepísania, tar+ssh, zrkadlenie zo servera (scripts/testing/ssh_copy_test.py)" $DISK_LIMIT python3 -I "$ROOT/scripts/testing/ssh_copy_test.py" "$BIN"
 check "server so starým rsyncom (openrsync): voľby, odmietnutia, nič sa nevykoná (scripts/testing/old_server_test.py)" python3 -I "$ROOT/scripts/testing/old_server_test.py" "$BIN"
+check "týranie s falošným ssh: viac zdrojov, vlastné parametre, cez Mac, FIFO a odkazy (scripts/testing/torture_fake.py, pevné semienko)" $DISK_LIMIT python3 -I "$ROOT/scripts/testing/torture_fake.py" "$BIN" --seed 1 --cases ${(j:,:):-{0..47}}
 check "výpis servera bez rsyncu (--shell-list-selftest)" "$BIN" --shell-list-selftest
 check "preklady bez duplikátov (translations_test.py)" python3 -I "$ROOT/scripts/testing/translations_test.py"
 if (( MAC )); then

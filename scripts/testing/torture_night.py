@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Nočný beh týracích testov: semienko za semienkom, prípad po prípade, so súhrnom po každom prípade.
 
-    python3 scripts/testing/torture_night.py --hours 8 --log PRIEČINOK [--start-seed N] [--suites events,server,disk] [jadro]
+    python3 scripts/testing/torture_night.py --hours 8 --log PRIEČINOK [--start-seed N] [--suites events,server,disk,fake] [jadro]
 
 Sady: events (torture_events.py, interný disk), server (torture_server.py, stroj s Linuxom), disk (torture_test.py,
-obrazy diskov, len macOS). Každý prípad beží v samostatnom procese s časovým limitom; obrazy po štyroch prípadoch
+obrazy diskov, len macOS), fake (torture_fake.py, „server“ za falošným ssh). Každý prípad beží v samostatnom procese s časovým limitom; obrazy po štyroch prípadoch
 s tou istou dvojicou súborových systémov, z odložených prázdnych obrazov. Keď niektoré pripojenie, odpojenie alebo
 práca s obrazom raz neskončí v limite, obrazy sa do konca behu nepoužijú. Počas celého behu drží zámok
 /tmp/rsync-commander-test.lock (ten istý ako test.sh). Súhrn: PRIEČINOK/suhrn.txt, celý výpis: PRIEČINOK/vypis.log."""
@@ -18,7 +18,7 @@ import torture_test as T
 LOCK = "/tmp/rsync-commander-test.lock"
 PREFIX = "RSCN"
 PER_CHUNK = 4
-INACTIVITY = {"events": 420, "server": 600, "disk": 240}   # limit jedného prípadu
+INACTIVITY = {"events": 420, "server": 600, "disk": 240, "fake": 240}   # limit jedného prípadu
 # Známe, prijaté správanie: neráta sa medzi zlyhania, v súhrne je osobitne.
 ACCEPTED = [r"--partial nechal po prerušení", r"po SIGKILL jadra jeho rsync beží ďalej", r"po SIGKILL alebo odpojení disku",
             r"po prerušenom spojení alebo zabití jadra ostali", r"po prerušenom behu vytlačil odseknutý súbor",
@@ -81,7 +81,7 @@ class Night:
     # ---------- výsledky ----------
 
     def command(self, suite, seed, name):
-        script = {"events": "torture_events.py", "server": "torture_server.py", "disk": "torture_test.py"}[suite]
+        script = {"events": "torture_events.py", "server": "torture_server.py", "disk": "torture_test.py", "fake": "torture_fake.py"}[suite]
         extra = " --jobs 1" if suite == "disk" else ""
         return "python3 %s --seed %d --only %s%s %s" % (shlex.quote(os.path.join(HERE, script)), seed, name.split("-")[0], extra, shlex.quote(self.args.engine))
 
@@ -147,7 +147,7 @@ class Night:
             for line in text.splitlines():
                 m = re.match(r"^(ok  |FAIL) +(\S+(?: \S+)*?)(?:  .*)?$", line)
                 z = re.match(r"^ZNÁME (\d+)×: (.*) \(napr\. --seed \d+ --only (\S+)\)$", line)
-                if m and re.match(r"^[kes]\d{3}-", m.group(2)):
+                if m and re.match(r"^[kesf]\d{3}-", m.group(2)):
                     flush()
                     current, last = (m.group(2), m.group(1) == "FAIL"), time.time()
                     block.append(line)
@@ -313,7 +313,7 @@ class Night:
         engine = os.path.abspath(self.args.engine)
         if not os.access(engine, os.X_OK):
             sys.exit("jadro neexistuje: " + engine)
-        suites = [s for s in self.args.suites.split(",") if s in ("events", "server", "disk") and (T.MAC or s != "disk")]
+        suites = [s for s in self.args.suites.split(",") if s in ("events", "server", "disk", "fake") and (T.MAC or s != "disk")]
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="rsct-noc-"))
         # Kópia jadra: prestavba počas noci beh nezmení.
         shutil.copy2(engine, self.log + "/RsyncCommander")
@@ -344,9 +344,9 @@ class Night:
                         if time.time() >= self.deadline:
                             break
                         cases = ",".join(str(i) for i in range(step * PER_CHUNK, (step + 1) * PER_CHUNK))
-                        if suite == "events":
+                        if suite in ("events", "fake"):
                             for index in cases.split(","):
-                                self.run_suite(suite, seed, [sys.executable, os.path.join(HERE, "torture_events.py"), "--seed", str(seed),
+                                self.run_suite(suite, seed, [sys.executable, os.path.join(HERE, "torture_%s.py" % suite), "--seed", str(seed),
                                                              "--cases", index, self.args.engine], env)
                                 self.sweep()
                         elif suite == "server" and not self.server_off:
@@ -408,7 +408,7 @@ def main():
     ap.add_argument("--hours", type=float, required=True)
     ap.add_argument("--log", required=True)
     ap.add_argument("--start-seed", type=int, default=None)
-    ap.add_argument("--suites", default="events,server,disk")
+    ap.add_argument("--suites", default="events,server,disk,fake")
     ap.add_argument("--rounds", type=int, default=20, help="koľko kôl na jedno semienko")
     ap.add_argument("--host", default=None)
     Night(ap.parse_args()).run()
