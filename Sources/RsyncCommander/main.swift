@@ -6900,9 +6900,36 @@ if modeFlag("--guard-selftest") != nil {
         check(error == nil && texts.count == 10 && texts.filter { $0 == "nové" }.count == 3 && texts.filter { $0 == "staré" }.count == 7
               && !fm.fileExists(atPath: staging.folder), "zrušenie počas presunu na miesto skončí na celom súbore")
     }
+    check(SSHCopy.unchanged("4 100", size: 4, stored: 100, sent: 100) && SSHCopy.unchanged("4 101", size: 4, stored: 102, sent: 101)
+          && SSHCopy.unchanged("4 102", size: 4, stored: 102, sent: nil) && !SSHCopy.unchanged("4 103", size: 4, stored: 102, sent: 101)
+          && !SSHCopy.unchanged("5 101", size: 4, stored: 102, sent: 101) && !SSHCopy.unchanged("4 90", size: 4, stored: 102, sent: 90),
+          "čas zaokrúhlený diskom nie je zmena, iný čas na serveri áno")
+    // Veľa ponechaných položiek: vyhodnotenie nesmie rásť so štvorcom ich počtu.
+    do {
+        let dir = root + "/vela"
+        put(dir + "/x/y", "y")
+        let log4 = ArchiveLog()
+        for i in 0..<20000 { log4.entries.append(.init(path: dir + "/subor\(i % 2)", name: "rovnaké", kind: .file)) }
+        for _ in 0..<20000 { log4.entries.append(.init(path: dir + "/x", name: "x", kind: .directory)) }
+        let start = Date()
+        let message = SSHCopy.removeLocal([dir], contentsOnly: false, log: log4, dropJunk: false)
+        check(message != nil && fm.fileExists(atPath: dir + "/x/y") && Date().timeIntervalSince(start) < 20, "veľa ponechaných položiek sa vyhodnotí rýchlo")
+    }
+    // Ani ukladanie zo sťahovania: veľký zoznam už prenesených sa pri ďalšom súbore nesmie kopírovať.
+    do {
+        let dst = root + "/vela-dst"
+        try? fm.createDirectory(atPath: dst + "/d", withIntermediateDirectories: true)
+        let staging = Staging(destination: dst, names: ["d"])
+        _ = staging.create()
+        for i in 0..<2000 { put(staging.folder + "/d/f\(i)", "x") }
+        for i in 0..<500_000 { staging.log.items["ine/\(i)"] = .init(kind: .file, size: 0, mtime: 0, link: "") }
+        let start = Date()
+        let error = staging.finish(true)
+        check(error == nil && staging.log.items.count == 502_001 && Date().timeIntervalSince(start) < 15, "ukladanie veľa súborov je lineárne")
+    }
     check(SSHCopy.foldedName("Σ") == SSHCopy.foldedName("ς") && SSHCopy.foldedName("σ") == SSHCopy.foldedName("ς")
           && SSHCopy.foldedName("A\u{301}") == SSHCopy.foldedName("á"), "mená sa porovnávajú ako na disku")
-    check(Staging.unquote("a\\303\\241\\nb\\\\") == "á\nb\\", "meno z hlásenia tar")
+    check(Staging.unquote("a\\303\\241\\nb\\\\") == "aá\nb\\", "meno z hlásenia tar")
     for (path, expected) in [("~//etc/x", "etc/x"), ("~///", "."), ("~/", "."), ("~", "."), ("~/../x", "../x"), ("~/a//b", "a//b"),
                              ("~user/x", "~user/x"), ("/etc/x", "/etc/x")] {
         check(SSHCopy.remotePath(path) == expected, "cesta na serveri \(path) → \(SSHCopy.remotePath(path))")

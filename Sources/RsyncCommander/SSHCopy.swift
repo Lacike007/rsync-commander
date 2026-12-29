@@ -157,8 +157,11 @@ enum SSHCopy {
                     names.append((path as NSString).lastPathComponent)
                 }
             }
-            // Hlásenia servera sa vyhodnocujú, preto po anglicky.
-            let producer = ssh(host, "LC_MESSAGES=C tar -cf - " + parts.joined(separator: " "))
+            // Hlásenia servera sa vyhodnocujú, preto po anglicky. LC_ALL by LC_MESSAGES prebil; znaky v názvoch
+            // ostávajú podľa neho (LC_CTYPE). Cez sh, lebo prihlasovací shell servera môže byť hocijaký.
+            let script = "if [ -n \"$LC_ALL\" ]; then LC_CTYPE=$LC_ALL; export LC_CTYPE; unset LC_ALL; fi; "
+                + "LC_MESSAGES=C; export LC_MESSAGES; exec tar -cf - " + parts.joined(separator: " ")
+            let producer = ssh(host, "exec sh -c " + q(script))
             let destination = RsyncCommand.normalizedDestination(options.destination)
             // Tar rozbalí do skrytého priečinka v cieli; do cieľa sa presunú až po úspechu (pozri `Staging`).
             let staging = Staging(destination: destination, names: options.contentsOnly ? nil : names, rules: rules)
@@ -173,7 +176,7 @@ enum SSHCopy {
             let scan = TarScan()
             return .success(Plan(
                 producer: producer, rules: rules, consumer: consumer, total: nil,
-                display: "ssh \(host) " + q(producer.arguments.last ?? "") + " | tar "
+                display: "ssh \(host) " + q("tar -cf - " + parts.joined(separator: " ")) + " | tar "
                     + consumer.arguments.map(q).joined(separator: " "),
                 removal: options.mode == .move
                     ? { removeRemote(host: host, paths, contentsOnly: contentsOnly, delivered: staging.log.items,
@@ -375,6 +378,15 @@ enum SSHCopy {
         output.err.split(separator: "\n").last.map(String.init) ?? "ssh \(output.status)"
     }
 
+    /// Má súbor na serveri („veľkosť čas“) stále to, čo sa uložilo? FAT/exFAT zaokrúhľuje časy na 2 s (na každom
+    /// systéme, aj cez sieť): keď sa uložený čas líši od času v archíve najviac o toľko, musí server mať presne ten,
+    /// ktorý poslal.
+    static func unchanged(_ meta: String, size: Int64, stored: Int64, sent: Int64?) -> Bool {
+        if meta == "\(size) \(stored)" { return true }
+        guard let sent, abs(sent - stored) <= 2 else { return false }
+        return meta == "\(size) \(sent)"
+    }
+
     /// Presun zo servera: zmaže len to, čo sa naozaj dostalo do cieľa (`delivered`) a má na serveri stále rovnakú
     /// veľkosť a čas, potom prázdne priečinky. Odkazy sa nenasledujú. Vráti chybu (aj keď niečo ostalo) alebo nil.
     private static func removeRemote(host: String, _ paths: [String], contentsOnly: Bool,
@@ -440,9 +452,6 @@ enum SSHCopy {
             guard seen[foldedName(name)] == 1, let id = identities[name] else { return false }
             return id.isEmpty || sameItem[id] == 1
         }
-        // FAT/exFAT zaokrúhľuje časy na 2 s: tam platí presný čas, ktorý prišiel v archíve.
-        let fat = DiskBackup.isFAT(destination)
-
         // 2. Zmazanie: len položky, ktoré sú overene v cieli. Server si veľkosť a čas skontroluje ešte raz.
         var kept: [String] = []
         var calls = [[(line: String, path: String)]](repeating: [], count: paths.count)
@@ -457,8 +466,8 @@ enum SSHCopy {
             switch (e.kind, d.kind) {
             case ("d", .directory):
                 folders[e.index].append(e.path)
-            case ("f", .file) where alone(name) && (e.meta == "\(d.size) \(d.mtime)"
-                || fat && e.meta == "\(d.size) \(sent[name.precomposedStringWithCanonicalMapping] ?? d.mtime)"):
+            case ("f", .file) where alone(name)
+                && SSHCopy.unchanged(e.meta, size: d.size, stored: d.mtime, sent: sent[name.precomposedStringWithCanonicalMapping]):
                 calls[e.index].append(("f \(q(e.path)) \(q(e.meta))", e.path))
             case ("l", .link) where alone(name):
                 calls[e.index].append(("l \(q(e.path)) \(q(d.link))", e.path))
@@ -1026,14 +1035,15 @@ struct Staging {
     }
 
     /// Vráti pôvodné práva priečinkom, ktoré sa práve celé presunuli zo `source` na `target`. Po odkazoch sa nejde.
-    private func restoreModes(from source: String, to target: String) {
+    /// `folders` sú priečinky presunutého stromu (cesta od `source`), aby sa neprezeral celý zoznam práv.
+    private func restoreModes(from source: String, to target: String, folders: [String]) {
         #if !os(Windows)
-        let mine = log.modes.filter { $0.key == source || $0.key.hasPrefix(source + "/") }
         // Najhlbšie prvé, kým sa cez nadradené ešte dá prejsť.
-        for (staged, mode) in mine.sorted(by: { $0.key.utf8.count > $1.key.utf8.count }) {
+        for part in folders.sorted(by: { $0.utf8.count > $1.utf8.count }) {
+            guard let mode = log.modes[source + part] else { continue }
             var fd = open(target, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-            for part in staged.dropFirst(source.count).split(separator: "/") where fd >= 0 {
-                let next = openat(fd, String(part), O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+            for name in part.split(separator: "/") where fd >= 0 {
+                let next = openat(fd, String(name), O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
                 close(fd)
                 fd = next
             }
@@ -1106,7 +1116,8 @@ struct Staging {
             try noteTree(source, relative, into: &found)
             try Staging.replace(source, target)
             for (key, value) in found { log.items[key] = value }
-            restoreModes(from: source, to: target)
+            let folders = found.filter { $0.value.kind == .directory }.map { String($0.key.dropFirst(relative.count)) }
+            restoreModes(from: source, to: target, folders: folders)
             return
         }
         if sourceType == .typeDirectory, targetType == .typeDirectory {

@@ -349,10 +349,11 @@ def batches():
             if name.startswith("script."):
                 block = 0
                 for line in open(base + "/" + name).read().split("\n"):
-                    block = 0 if line.startswith("( ") else block + 1
+                    # Ráta sa len príkazy s položkami, nie záver bloku a skriptu.
+                    block = 0 if line.startswith("( ") else block + line.startswith(("f '", "l '", "d '", "junk "))
                     longest = max(longest, block)
         left = sum(len(f) for _, _, f in os.walk(src))
-        check(f"{label}: jeden blok skriptu má najviac 1000 položiek", 0 < longest <= 1001, f"{longest}\n{out}")
+        check(f"{label}: jeden blok skriptu má najviac 1000 položiek", 0 < longest <= 1000, f"{longest}\n{out}")
         if fail:
             check("zlyhaná dávka: úloha povie, že mazanie sa nedokončilo a koľko ostalo",
                   code != 0 and "nedokončilo" in out and "spojenie spadlo" in out and 0 < left < 2500, f"{left}\n{out}")
@@ -371,7 +372,8 @@ def server_tar(name, base, entries, errors="", status=0, cut=False):
             info.mtime, info.mode, info.type = MTIME, mode, kind
             data = None
             if kind == tarfile.REGTYPE:
-                info.size, data = len(value), io.BytesIO(value.encode())
+                raw = value.encode()
+                info.size, data = len(raw), io.BytesIO(raw)
             else:
                 info.linkname = value
             t.addfile(info, data)
@@ -581,6 +583,27 @@ def cancel_removal():
           and len(os.listdir(base + "/ciel/data")) == 2500, f"{calls} {left}\n{out}")
 
 
+# MARK: server s iným jazykom
+
+def language():
+    base = folder("lang")
+    src, dst = base + "/server/data", base + "/ciel"
+    put(src + "/menil", "celé", MTIME)
+    put(dst + "/data/menil", "dobré")
+    # tar „servera“ doplní súbor nulami a hlási to po nemecky, ak mu jazyk hlásení nikto neprepne na C.
+    put(base + "/bin/tar", '''#!/bin/sh
+/usr/bin/tar "$@"
+if [ "${LC_ALL:-$LC_MESSAGES}" = C ]; then echo "tar: ./data/menil: File shrank by 3 bytes; padding with zeros" >&2
+else echo "tar: ./data/menil: Datei wurde um 3 Bytes kleiner; mit Nullen aufgefüllt" >&2; fi
+exit 1
+''')
+    os.chmod(base + "/bin/tar", 0o755)
+    ssh = fake_ssh("ssh-lang", f"PATH='{base}/bin':$PATH; LC_ALL=de_DE.UTF-8; export PATH LC_ALL")
+    code, out = run("--headless", "move", dst, "srv:" + src, "--via-ssh", ssh=ssh)
+    check("server s LC_ALL: doplnený súbor neprepíše dobrý", code != 0 and read(dst + "/data/menil") == "dobré"
+          and read(src + "/menil") == "celé", out)
+
+
 # MARK: cieľ na FAT (časy po 2 s)
 
 def fat():
@@ -604,7 +627,7 @@ def fat():
 
 
 GROUPS = [overwrite, removal, truncation, rules, mirror, relay, duplicates, batches, partial, hostile, modes, folding,
-          messages, cancel_removal, fat, tilde]
+          messages, cancel_removal, language, fat, tilde]
 try:
     for group in GROUPS:
         if len(sys.argv) > 2 and group.__name__ not in sys.argv[2:]:
