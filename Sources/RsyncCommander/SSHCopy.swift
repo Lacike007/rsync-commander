@@ -268,11 +268,17 @@ enum SSHCopy {
             "  elif [ -e \"$d\" ] || [ -L \"$d\" ]; then \(clash)",
             "  else w=; [ -w \"$s\" ] || { chmod u+w \"$s\"; w=1; }; mv -- \"$s\" \"$d\" || return 1; [ -z \"$w\" ] || chmod u-w \"$d\"",
             "  fi",
-            "elif [ -d \"$d\" ]; then \(clash)",
+            // Odkaz na mieste odkazu sa vymení, aj keď ukazuje na priečinok; iné sa naň (ani cezeň) nezapíše.
+            "elif [ -d \"$d\" ] && { [ ! -L \"$s\" ] || [ ! -L \"$d\" ]; }; then \(clash)",
             "elif { [ -e \"$d\" ] || [ -L \"$d\" ]; } && \(keep); then printf '\\0K%s\\0' \"$r\"",
             // Najprv vedľa cieľa (aj z iného disku), potom jedno premenovanie.
             // Iné meno než `x`: v ňom je výsledok taru a na najvyššej úrovni funkcia beží v tom istom shelli.
-            "else y=$2/.rsc-mv-\(id); mv -f -- \"$s\" \"$y\" && mv -f -- \"$y\" \"$d\" || { rm -f -- \"$y\"; return 1; }",
+            // Obyčajné `mv` by na odkaz na priečinok presunulo DO toho priečinka: -T (GNU), -h (BSD, macOS),
+            // a kde nie je ani jedno, najprv sa zmaže samotný odkaz.
+            "else y=$2/.rsc-mv-\(id); mv -f -- \"$s\" \"$y\" &&",
+            "  if [ -L \"$d\" ] && [ -d \"$d\" ]; then mv -fT -- \"$y\" \"$d\" 2>/dev/null || mv -fh -- \"$y\" \"$d\" 2>/dev/null || { rm -f -- \"$d\" && mv -f -- \"$y\" \"$d\"; }",
+            "  else mv -f -- \"$y\" \"$d\"",
+            "  fi || { rm -f -- \"$y\"; return 1; }",
             "fi",
             "done",
             "}",
@@ -1176,8 +1182,10 @@ struct Staging {
             }
             return
         }
+        // Odkaz na mieste odkazu sa vymení, aj keď ukazuje na priečinok; iné sa naň (ani cezeň) nezapíše.
+        let folderLink = targetType == .typeSymbolicLink && RsyncCommand.isDirectory(target)
         if sourceType == .typeDirectory || targetType == .typeDirectory
-            || (targetType == .typeSymbolicLink && RsyncCommand.isDirectory(target)) {
+            || (folderLink && sourceType != .typeSymbolicLink) {
             if rules.skipExisting { return }
             let name = (target as NSString).lastPathComponent
             throw NSError(domain: "RsyncCommander", code: 1, userInfo: [NSLocalizedDescriptionKey:
@@ -1192,6 +1200,10 @@ struct Staging {
         }
         var found: [String: Delivered] = [:]
         try note(source, relative, into: &found)
+        #if os(Windows)
+        // MoveFileExW odkaz na priečinok neprepíše; RemoveDirectoryW zmaže len samotný odkaz, nie obsah cieľa.
+        if folderLink { _ = WindowsFiles.removeEmptyDirectory(target) }
+        #endif
         try Staging.replace(source, target)
         for (key, value) in found { log.items[key] = value }
     }
