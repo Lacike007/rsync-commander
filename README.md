@@ -62,6 +62,10 @@ all volumes of a disk, 4K videos on Chromecast converted to 1080p, a native **Wi
 for Linux.
 [Release notes](https://github.com/Lacike007/rsync-commander/releases/latest)
 
+**Coming in the next version (Mac):** the app comes with its own **GNU rsync** and no longer uses the `openrsync` built
+into macOS. With `openrsync` a move can hang forever, and a mirror that keeps older versions can delete files without
+saving them while reporting success.
+
 | | |
 |---|---|
 | ![Right-click menu of a document with Quick actions: compress, create PDF, translate](docs/screenshots/en/context-menu.png) | ![Quick actions for three photos: compress, convert, PDF, recognise text, rotate, translate](docs/screenshots/en/context-image.png) |
@@ -137,6 +141,7 @@ More: **[docs/INSTALL.md](docs/INSTALL.md)** – requirements, other Linux distr
 [MIT](LICENSE) – use, modify and redistribute the code freely; just keep the license text.
 Forks and pull requests are welcome.
 
+The macOS app bundles GNU rsync (GPL-3.0-or-later, with popt and zlib).
 The Windows installer bundles rsync, OpenSSH and other GPL/LGPL programs from [MSYS2](https://www.msys2.org).
 Their exact source archives are published for each version in
 [rsync-commander-sources](https://github.com/Lacike007/rsync-commander-sources/releases), and the complete

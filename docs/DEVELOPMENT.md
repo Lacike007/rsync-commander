@@ -47,6 +47,15 @@ The Linux engine (deb and tar.gz) is built with the Swift standard library, Foun
 in; their licenses (Apache-2.0 with Runtime Library Exception, Unicode License v3) are installed next to
 the app (`/usr/share/doc/rsync-commander`, or `licenses` in the tar.gz).
 
+The macOS app (`Rsync Commander.app`) contains GNU rsync (GPL-3.0-or-later, built with popt – MIT – and rsync's copy of
+zlib) in `Contents/Helpers`, with the licence texts in `Contents/Resources/licenses` and the list in
+`Contents/Resources/THIRD-PARTY-NOTICES.txt`. `scripts/mac-rsync.sh` builds it from the pinned source archive (version and
+SHA-256 in the script, GPG signature checked when `gpg` is installed, key in `packaging/mac-rsync/`). **Every release
+that contains the Mac app must publish that exact archive and the build script in
+[rsync-commander-sources](https://github.com/Lacike007/rsync-commander-sources/releases)** – `scripts/release/gpl-sources.sh`
+puts both into `<release dir>/sources/`; run it from the tagged commit. The weekly check also looks up CVEs for this version.
+To raise the version change `VERSION` and `SHA256` in `scripts/mac-rsync.sh` and run `./scripts/test.sh`.
+
 The Windows installer and the portable Windows zip contain the same separate programs and libraries (the terminal-only portable zip only what `rscc` needs: no Qt, no cryptography; its `THIRD-PARTY-NOTICES.txt` lists only what is in it). They have their own licenses (the Windows ARM64 packages contain the same MSYS2 programs, which are x64 builds run emulated by Windows on ARM, because MSYS2 has no ARM64 build of them; the packages list of the ARM64 build is published as `rsync-commander-windows-arm64-packages.txt` and checked weekly together with the x64 one):
 Python (PSF), Qt, PySide6 and Shiboken6 (LGPL-3.0), cryptography with OpenSSL (Apache-2.0), pypdf (BSD), truststore (MIT),
 the PyInstaller bootloader (GPL-2.0 with the bootloader exception), the Swift runtime and Foundation

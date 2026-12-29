@@ -7,9 +7,8 @@
 | Čo | Potrebné | Poznámka |
 |---|---|---|
 | macOS | 13 alebo novší, Apple Silicon alebo Intel | |
-| rsync na Macu | **netreba nič inštalovať** – appka funguje s `openrsync` vstavaným v macOS | obmedzene: priebeh je len odhad a cesty na serveri s medzerami či špeciálnymi znakmi odmietne |
-| rsync 3.1 alebo novší | **odporúčaný** (`brew install rsync`) | appka jeho inštaláciu ponúkne pri prvom spustení, pozri [Inštalácia rsyncu](#inštalácia-rsyncu) |
-| Homebrew | len na inštaláciu novšieho rsyncu | tlačidlo *Nainštalovať* ho doinštaluje, ak chýba |
+| rsync na Macu | **netreba nič inštalovať** – GNU rsync je pribalený v appke | pozri [rsync na Macu](#inštalácia-rsyncu) |
+| rsync z Homebrew | voliteľný (`brew install rsync`) | použije sa namiesto pribaleného, keď je aspoň taký nový |
 | Archívy | **netreba nič inštalovať** – `tar` vstavaný v macOS číta zip, tar (gz, bz2, xz, zst), 7z, rar, cab, lha, cpio, xar, deb, rpm | `arj` a tie 7z / rar, ktoré tar neprečíta, potrebujú 7-Zip (`brew install sevenzip`) |
 | Voliteľné nástroje | whisper.cpp a ffmpeg (prepis reči; jeho `ffprobe` ukáže aj údaje o videu a zvuku v okne informácií; ffmpeg tiež prevádza videá, ktoré TV alebo projektor neprehrá), LibreOffice (dokumenty do PDF), MKVToolNix (zvukové stopy a titulky v MKV; GPL, len sa volá), Ghostscript (zmenšenie PDF; AGPL, len sa volá, nie je pribalený), qpdf (nástroje PDF na Linuxe, keď chýba pypdf), 7-Zip, rclone (cloudové úložiská), Ollama (preklad offline) | používajú sa len ak sú nainštalované; **Pomocné nástroje…** ich vypíše s príkazom na inštaláciu |
 | Python 3 | len pre *Poslať do TV alebo projektora* a funkciu MCP | `brew install python` alebo `xcode-select --install` |
@@ -75,26 +74,17 @@ na povolenie.
 
 ## Inštalácia rsyncu
 
-macOS má vstavaný len `openrsync`, ktorý nevie hlásiť celkový priebeh (`--info=progress2`).
-Appka s ním funguje, ale percentá sú len odhad podľa počtu súborov a zostávajúci čas je len hrubý odhad z uplynutého času (od 2 %).
-Odporúčaný je rsync 3.1 alebo novší.
+**Na Macu netreba nič inštalovať.** Appka má vlastný GNU rsync (`Contents/Helpers/rsync`, univerzálny, len systémové
+knižnice).
 
-**Na kliknutie:** ak appka moderný rsync nenájde, pri otvorení okna ponúkne tlačidlo
-*Nainštalovať*. To isté je v menu ikony v lište (*Nainštalovať novší rsync…*). Otvorí sa
-Terminál, v ktorom prebehne inštalácia – ak chýba aj Homebrew, najprv sa nainštaluje ten
-(vypýta si heslo k Macu).
+**Prečo nie rsync, ktorý má macOS:** macOS má vstavaný `openrsync`, čo je iný program. Presun sa s ním vie navždy
+zaseknúť a zrkadlenie so staršími verziami (`--delete --backup`) vie zmazať súbory bez ich uloženia, hoci ohlási
+úspech. Appka ho preto na prenosy nikdy nepoužíva.
 
-**Ručne:**
-
-1. Nainštalujte [Homebrew](https://brew.sh), ak ho ešte nemáte:
-   ```sh
-   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-   ```
-2. Nainštalujte rsync:
-   ```sh
-   brew install rsync
-   ```
-3. Vráťte sa do appky – nový rsync si nájde sama (hľadá v `/opt/homebrew/bin` a `/usr/local/bin`).
+**rsync z Homebrew (voliteľné):** keď je moderný rsync z Homebrew (alebo váš vlastný) aspoň taký nový ako pribalený,
+appka použije jeho. Aktualizuje sa aj bez novej verzie appky. **Pomocné nástroje…** ukážu, ktorý rsync sa používa,
+a ponúknu jeho inštaláciu alebo aktualizáciu cez Homebrew; príkaz sa najprv ukáže a spustí sa v Termináli až po
+potvrdení.
 
 Vlastnú cestu k rsyncu nastavíte takto:
 
