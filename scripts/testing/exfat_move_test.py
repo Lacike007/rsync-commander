@@ -4,7 +4,9 @@
     python3 scripts/testing/exfat_move_test.py ExFAT|MS-DOS [jadro]
 
 macOS nedovolí zmazať súbor pod menom, aké sám vypísal; v zdroji nesmie nič ostať a obsah v cieli musí sedieť."""
-import os, shutil, subprocess, sys, tempfile, unicodedata
+import os, shutil, signal, subprocess, sys, tempfile, unicodedata
+# Po prekročení časového limitu (run_limited.py) príde TERM: skončiť cez finally, aby sa obraz disku odpojil.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(124))
 
 FS = sys.argv[1] if len(sys.argv) > 1 else "ExFAT"
 ENGINE = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else ".build/release/RsyncCommander")
@@ -14,10 +16,10 @@ work = tempfile.mkdtemp(prefix="rsc-exfat-move-")
 image, bad = work + "/x.dmg", 0
 
 
-def sh(*args):
+def sh(*args, timeout=120):
     # Appka spustená z Findera nemá nastavený jazyk: rsync vtedy píše diakritiku ako \\#ooo.
     env = {k: v for k, v in os.environ.items() if k != "LANG" and not k.startswith("LC_")}
-    return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=env)
+    return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=env, timeout=timeout)
 
 
 def check(ok, what, detail=""):
@@ -58,6 +60,10 @@ try:
     probe = sh(ENGINE, "--leftover-selftest", MOUNT, tempfile.mkdtemp(dir=work))
     check(probe.returncode == 0, f"{FS}: mazanie zvyškov neverí výpisu rsyncu", probe.stdout + probe.stderr)
 finally:
-    sh("hdiutil", "detach", "-force", MOUNT)
-    shutil.rmtree(work)
+    try:
+        sh("hdiutil", "detach", "-force", MOUNT, timeout=60)
+    except subprocess.TimeoutExpired:
+        print("FAIL  odpojenie neskončilo:", MOUNT)
+        bad += 1
+    shutil.rmtree(work, ignore_errors=True)
 sys.exit(bad > 0)

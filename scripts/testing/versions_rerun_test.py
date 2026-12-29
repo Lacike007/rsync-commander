@@ -6,7 +6,7 @@
 rsync prepíše verziu, ktorá v --backup-dir už je. Overuje sa, že po zmene limitu rýchlosti (rsync sa spustí znova), po
 ďalšom behu do toho istého priečinka aj po zvyškoch prerušeného behu ostane pod pravým menom pôvodný obsah a nič sa
 nestratí. Na macOS s oboma rsyncmi. FS = obraz disku (len macOS) ako cieľ."""
-import json, os, shutil, subprocess, sys, tempfile, threading, time, unicodedata
+import json, os, shutil, subprocess, sys, tempfile, threading, time, unicodedata, signal
 
 FS = sys.argv[1] if len(sys.argv) > 1 else "priečinok"
 ENGINE = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else ".build/release/RsyncCommander")
@@ -16,6 +16,10 @@ image, bad = work + "/x.dmg", 0
 ENV = {k: v for k, v in os.environ.items() if k != "LANG" and not k.startswith("LC_")}
 ENV["HOME"] = ENV["CFFIXED_USER_HOME"] = work + "/domov"
 APPLE = []
+
+
+# Po prekročení časového limitu (run_limited.py) príde TERM: skončiť cez finally, aby sa obraz disku odpojil.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(124))
 
 
 def sh(*args):

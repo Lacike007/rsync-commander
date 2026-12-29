@@ -690,19 +690,25 @@ def fat():
     base = folder("fat")
     image, point = base + "/fat.dmg", base + "/disk"
     os.makedirs(point)
-    made = subprocess.run(["hdiutil", "create", "-size", "20m", "-fs", "MS-DOS", "-volname", "RSCFAT", image], capture_output=True)
-    if made.returncode or subprocess.run(["hdiutil", "attach", "-nobrowse", "-mountpoint", point, image], capture_output=True).returncode:
-        print("      (obraz FAT sa nedá vytvoriť – preskočené)")
-        return
     try:
+        made = subprocess.run(["hdiutil", "create", "-size", "20m", "-fs", "MS-DOS", "-volname", "RSCFAT", image],
+                              capture_output=True, timeout=120)
+        if made.returncode or subprocess.run(["hdiutil", "attach", "-nobrowse", "-mountpoint", point, image],
+                                             capture_output=True, timeout=120).returncode:
+            print("      (obraz FAT sa nedá vytvoriť – preskočené)")
+            return
         src = base + "/server/data"
         for i in range(6):
             put(f"{src}/f{i}", "x" * i, MTIME + i)
         code, out = run("--headless", "move", point, "srv:" + src, "--via-ssh")
         check("presun na FAT: zmaže sa všetko, hoci disk časy zaokrúhli", code == 0 and not os.path.exists(src), out)
     finally:
-        subprocess.run(["hdiutil", "detach", "-force", point], capture_output=True)
+        if os.path.ismount(point):
+            subprocess.run(["hdiutil", "detach", "-force", point], capture_output=True, timeout=60)
 
+
+# Po prekročení časového limitu (run_limited.py) príde TERM: skončiť cez finally, aby sa obraz disku odpojil.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(124))
 
 GROUPS = [overwrite, removal, truncation, rules, mirror, relay, duplicates, batches, partial, hostile, extremes, modes, folding,
           messages, cancel_removal, language, fat, tilde, upload]

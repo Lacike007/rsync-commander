@@ -95,6 +95,8 @@ def unescape(text):
 
 
 APPLE = []
+# Po prekročení časového limitu (run_limited.py) príde TERM: skončiť cez finally, aby sa obraz disku odpojil.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(124))
 
 
 def engine(mode, destination, *sources, flags=()):

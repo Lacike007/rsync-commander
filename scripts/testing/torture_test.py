@@ -92,7 +92,11 @@ class Disk:
     def detach(self):
         if MAC and self.root in ATTACHED:
             for _ in range(3):
-                if sh("hdiutil", "detach", "-force", self.root).returncode == 0 or not os.path.ismount(self.root):
+                try:
+                    done = sh("hdiutil", "detach", "-force", self.root).returncode == 0
+                except subprocess.TimeoutExpired:
+                    done = False
+                if done or not os.path.ismount(self.root):
                     ATTACHED.pop(self.root, None)
                     return
                 time.sleep(1)
@@ -111,7 +115,10 @@ def cleanup():
         for pid, _, _ in processes(WORK.rsplit("/", 1)[1]) + processes("/Volumes/RSCT"):
             kill(pid)
     for root in list(ATTACHED):
-        sh("hdiutil", "detach", "-force", root)
+        try:
+            sh("hdiutil", "detach", "-force", root)
+        except subprocess.TimeoutExpired:   # jedno zaseknuté odpojenie nesmie zastaviť ostatné
+            print("odpojenie neskončilo:", root)
         if not os.path.ismount(root):
             ATTACHED.pop(root, None)
     if WORK and os.path.isdir(WORK) and not ATTACHED:
@@ -123,7 +130,7 @@ def cleanup():
 def processes(marker=None):
     """(pid, ppid, príkaz) bežiacich procesov; s `marker` len rsync (a jeho sh) s ním v príkaze."""
     out = []
-    for line in subprocess.run(["ps", "-axww", "-o", "pid=,ppid=,state=,command="], capture_output=True).stdout.decode("utf-8", "replace").splitlines():
+    for line in subprocess.run(["ps", "-axww", "-o", "pid=,ppid=,state=,command="], capture_output=True, timeout=60).stdout.decode("utf-8", "replace").splitlines():
         parts = line.split(None, 3)
         if len(parts) == 4 and not parts[2].startswith("Z"):
             if marker is None or (marker in parts[3] and "rsync" in parts[3].split()[0]):

@@ -5,7 +5,9 @@
 
 Overí: chybu namiesto úspechu, žiadny neúplný súbor pod pravým menom, dokončenie po pripojení (súčty SHA-256), upratané
 zvyšky, žiadne verzie bez zmeny súboru, počet ponechaných verzií; FULL = plný disk. Každá časť trvá do 10 sekúnd."""
-import hashlib, os, random, shutil, subprocess, sys, tempfile, time, unicodedata
+import hashlib, os, random, shutil, signal, subprocess, sys, tempfile, time, unicodedata
+# Po prekročení časového limitu (run_limited.py) príde TERM: skončiť cez finally, aby sa obraz disku odpojil.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(124))
 W=tempfile.mkdtemp(prefix='rsc-disk-fault-'); ENG=os.path.abspath(sys.argv[2] if len(sys.argv)>2 else '.build/release/RsyncCommander')
 random.seed(1)
 PART=sys.argv[1] if len(sys.argv)>1 else 'APFS'; SRC=W+'/src-'+PART
@@ -14,7 +16,11 @@ for i in range(60):
     p=f"{SRC}/{'Dokumenty/Čísla' if i%2 else 'Fotky'}/súbor {i:02d}.bin"
     open(p,'wb').write(random.randbytes(2_000_000))
 os.path.lexists(SRC+'/Fotky/odkaz') or os.symlink('súbor 00.bin',SRC+'/Fotky/odkaz')
-def sh(*a,**k): return subprocess.run(a,capture_output=True,text=True,**k)
+def sh(*a,timeout=120,**k): return subprocess.run(a,capture_output=True,text=True,timeout=timeout,**k)
+def detach(m):   # zaseknuté odpojenie nesmie zhodiť zvyšok upratovania
+    try: sh('hdiutil','detach','-force',m,timeout=60)
+    except subprocess.TimeoutExpired:
+        global bad; bad+=1; print('FAIL odpojenie neskončilo:',m)
 def sums(root):
     r={}
     for d,ds,fs in os.walk(root):
@@ -46,7 +52,9 @@ for fs in ([PART] if PART!='FULL' else []):
     try:
         dst=m+'/Rsync Commander/pc'; os.makedirs(dst)
         p=run(dst,'--bw','20','--backup-dir','_verzie/2026-12-01_1000',popen=True); time.sleep(2.5)
-        d=sh('hdiutil','detach','-force',m); t=time.time(); out,_=p.communicate(timeout=60)
+        d=sh('hdiutil','detach','-force',m); t=time.time()
+        try: out,_=p.communicate(timeout=60)
+        except subprocess.TimeoutExpired: p.kill(); raise
         check(p.returncode!=0,f'{fs}: odpojenie počas behu = chyba, nie úspech',f'kód {p.returncode}, {time.time()-t:.1f}s: '+(out.strip().splitlines() or [''])[-1][:220])
         check(not os.path.exists(m),f'{fs}: na mieste disku nič nevzniklo')
         attach(img,name); part=sums(dst); full=sums(SRC)
@@ -66,7 +74,7 @@ for fs in ([PART] if PART!='FULL' else []):
         check(len(have)==3 and left==have[-2:],f'{fs}: z 3 verzií ostali 2 najnovšie',f'{have}->{left} {r.stdout.strip()}')
         check(sums(dst)==sums(SRC),f'{fs}: aktuálna záloha po upratovaní sedí')
     finally:
-        sh('hdiutil','detach','-force',m); os.remove(img)
+        detach(m); os.remove(img)
 if PART!='FULL': shutil.rmtree(W); print('spolu chýb:',bad); sys.exit(bad>0)
 name='RSCFULL'; img=image(name,'ExFAT','60m'); m=attach(img,name)
 try:
@@ -74,5 +82,5 @@ try:
     check(c[0]!=0,'plný disk = chyba',c[1]); full=sums(SRC); got=sums(dst)
     check(not [k for k in got if k in full and got[k]!=full[k]],'plný disk: čo je pod pravým menom, je celé',f'{len(got)} súborov, zvyšky {[k for k in got if k not in full][:3]}')
 finally:
-    sh('hdiutil','detach','-force',m); os.remove(img)
+    detach(m); os.remove(img)
 shutil.rmtree(W); print('spolu chýb:',bad); sys.exit(bad>0)
