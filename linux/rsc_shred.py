@@ -130,7 +130,12 @@ def remote_deletable(path: str) -> bool:
 
 def remote_delete_script(quoted: list[str]) -> str:
     """Skript pre sh na serveri: zmaže položky a úspech hlási, len keď naozaj zmizli (a predtým tam boli)."""
-    return ("rc=0; for p in " + " ".join(quoted) + "; do if [ -e \"$p\" ] || [ -L \"$p\" ]; then rm -rf -- \"$p\"; "
+    paths = " ".join(quoted)
+    # Domovský priečinok ani priečinok nad ním sa nemaže, ani zapísaný celou cestou – to vie overiť len server.
+    home = ("CDPATH=; h=$(cd -P -- \"$HOME\" && pwd -P); for p in " + paths + "; do [ -d \"$p\" ] && [ ! -L \"$p\" ] || continue; "
+            "r=$(cd -P -- \"$p\" 2>/dev/null && pwd -P) || continue; case \"$h/\" in \"${r%/}/\"*) "
+            "printf '%s: home folder\\n' \"$p\" >&2; exit 1;; esac; done; ")
+    return (home + "rc=0; for p in " + paths + "; do if [ -e \"$p\" ] || [ -L \"$p\" ]; then rm -rf -- \"$p\"; "
             "if [ -e \"$p\" ] || [ -L \"$p\" ]; then rc=1; fi; else echo \"not found: $p\" >&2; rc=1; fi; done; exit $rc")
 
 
@@ -179,8 +184,9 @@ def remove_tree_checked(path: str) -> None:
         try:
             os.unlink(path)   # ui-ok: len z vlákna mazania snímok
         except PermissionError:
-            os.chmod(path, stat.S_IWRITE)   # Windows: súbor len na čítanie   # ui-ok: len z vlákna mazania snímok
-            os.unlink(path)   # ui-ok: len z vlákna mazania snímok
+            if not ON_WINDOWS:
+                raise
+            _unlink_readonly(path, info)
         return
 
     def unchanged() -> None:
@@ -194,6 +200,25 @@ def remove_tree_checked(path: str) -> None:
         remove_tree_checked(os.path.join(path, name))
     unchanged()
     os.rmdir(path)   # ui-ok: len z vlákna mazania snímok
+
+
+def _unlink_readonly(path: str, info) -> None:
+    """Windows: súbor len na čítanie sa zmazať nedá, kým má tento príznak. Zruší sa len na tej istej položke ako
+    `info` (nie na odkaze či podstrčenom súbore) a keď sa zmazanie ani potom nepodarí, vráti sa."""
+    def same():
+        now = os.lstat(path)   # ui-ok: len z vlákna mazania snímok
+        if _redirects(now) or stat.S_ISDIR(now.st_mode) or (now.st_dev, now.st_ino) != (info.st_dev, info.st_ino):
+            raise OSError(errno.ESTALE, "file was replaced", path)
+        return now
+    mode = stat.S_IMODE(same().st_mode)
+    os.chmod(path, mode | stat.S_IWRITE)   # ui-ok: len z vlákna mazania snímok
+    try:
+        os.unlink(path)   # ui-ok: len z vlákna mazania snímok
+    except OSError:
+        with contextlib.suppress(OSError):
+            same()
+            os.chmod(path, mode)   # ui-ok: len z vlákna mazania snímok
+        raise
 
 
 def discard_snapshots(base: str, names: list[str], is_snapshot) -> None:

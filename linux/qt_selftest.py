@@ -12214,6 +12214,43 @@ if not WIN:
     check(_modes == [0o600] * 3 and os.stat(_new).st_mode & 0o777 == 0o640, f"zápis: počas zápisu len pre vlastníka {_modes}")
     rc.write_atomic(_dl / "novy2.txt", b"1")
     check(os.stat(_dl / "novy2.txt").st_mode & 0o777 == 0o666 & ~rc._UMASK, "zápis: nový súbor dostane práva podľa umask")
+    # Systém bez os.fchmod (Windows): nový súbor sa uloží a dostane rovnaké práva
+    _fchmod = os.fchmod
+    del os.fchmod
+    try:
+        rc.write_atomic(_dl / "novy3.txt", b"1")
+    finally:
+        os.fchmod = _fchmod
+    check(rc.kept_mode(0o660, 0o644, False, True) == 0o640 and rc.kept_mode(0o4755, 0o600, True, True) == 0o755
+          and rc.kept_mode(0o660, 0o644, True, False) == 0o600 and rc.kept_mode(0o654, 0o644, True, False) == 0o644,
+          "práva obrázka: nikdy sa nerozšíria")
+    _photo = _dl / "sukromna.png"
+    _picture = rc.QImage(8, 4, rc.QImage.Format.Format_RGB32)
+    _picture.fill(0)
+    _picture.save(str(_photo))
+    os.chmod(_photo, 0o600)
+    _made = rc.convert_images([str(_photo)], rc.CONVERT_FORMATS[0][0], 80, 0)
+    check(os.stat(_made[0]).st_mode & 0o777 == 0o600, "prevod: súkromný súbor ostane súkromný")
+    os.unlink(_made[0])
+    _chmod, _before = os.chmod, _photo.read_bytes()
+
+    def _no_chmod(path, mode, *a, **k):
+        raise OSError(1, "not permitted", path)
+
+    _refused = []
+    os.chmod = _no_chmod
+    try:
+        for _act in (lambda: rc.convert_images([str(_photo)], rc.CONVERT_FORMATS[0][0], 80, 0),
+                     lambda: rc.rotate_images([str(_photo)], 90)):
+            try:
+                _act()
+            except (OSError, RuntimeError):
+                _refused.append(True)
+    finally:
+        os.chmod = _chmod
+    check(len(_refused) == 2 and _photo.read_bytes() == _before, f"obrázok: práva sa nedajú nastaviť – nič voľnejšie nevznikne {_refused}")
+    check((_dl / "novy3.txt").read_bytes() == b"1" and os.stat(_dl / "novy3.txt").st_mode & 0o777 == 0o666 & ~rc._UMASK,
+          "zápis bez fchmod: nový súbor")
 # <<< strata dát a falošné „hotovo“
 # >>> neznámy výsledok kontroly prepísania (jadro: „incomplete“ / „chyba“)
 _P = rc.OverwriteCheck.parse

@@ -4220,6 +4220,38 @@ def images_to_pdf(images: list, target: str) -> None:
             raise RuntimeError(T("Súbor sa nepodarilo uložiť do „%s“.") % os.path.dirname(target))
 
 
+def kept_mode(original: int, made: int, same_owner: bool, same_group: bool) -> int:
+    """Práva nového súboru (ako na macOS): setuid a setgid nikdy; po cudzom vlastníkovi najviac prienik s tým, čo nový
+    súbor má; v inej skupine dostane skupina len to, čo ostatní."""
+    mode = original & 0o777
+    if not same_owner:
+        mode &= made
+    if not same_group:
+        mode &= 0o707 | ((mode & 0o007) << 3)
+    return mode
+
+
+def apply_mode(made: str, original: os.stat_result, limit: bool = False) -> bool:
+    """Práva a skupina pre `made` v našom pracovnom priečinku; `limit` = nový súbor, stačí nebyť prístupnejší.
+    False = nepodarilo sa a súbor by bol prístupnejší než smie. Rozhoduje skutočný výsledok: na disku bez práv sa
+    nastaviť nedajú, ale sú rovnaké ako pri origináli. Vo Windowse práva chráni priečinok, chmod je len „len na čítanie“."""
+    if ON_WINDOWS:
+        with contextlib.suppress(OSError):
+            os.chmod(made, stat.S_IMODE(original.st_mode) | (stat.S_IWRITE if limit else 0))
+        return True
+    info = os.lstat(made)
+    same_group = info.st_gid == original.st_gid
+    if not same_group:
+        with contextlib.suppress(OSError):
+            os.chown(made, -1, original.st_gid)
+            same_group = True
+    mode = original.st_mode | (0o600 if limit else 0)
+    wanted = kept_mode(mode, info.st_mode, not limit and info.st_uid == original.st_uid, same_group)
+    with contextlib.suppress(OSError):
+        os.chmod(made, wanted)
+    return not os.lstat(made).st_mode & 0o777 & ~wanted
+
+
 def convert_images(paths: list[str], key: str, quality: int, max_side: int) -> list[str]:
     ext = next(e for k, _, e, _ in CONVERT_FORMATS if k == key)
     made = []
@@ -4229,6 +4261,7 @@ def convert_images(paths: list[str], key: str, quality: int, max_side: int) -> l
             image = image.scaled(max_side, max_side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         base = os.path.splitext(os.path.basename(path))[0]
         folder = os.path.dirname(path)
+        original = os.stat(path)   # práva sa zisťujú pred prevodom; bez nich sa nový súbor nevytvorí
         # Zápis do vlastného skrytého priečinka a až hotový súbor na voľné meno (place_free): meno vybrané vopred by mohol
         # medzitým podstrčiť odkaz v zdieľanom priečinku a zápis by ho nasledoval.
         sweep_stale_work(folder)
@@ -4236,6 +4269,9 @@ def convert_images(paths: list[str], key: str, quality: int, max_side: int) -> l
         try:
             built = os.path.join(work, "image." + ext)
             write_image(image, built, key, quality)
+            # Prevedený súbor nesmie byť prístupnejší než originál (súkromná fotka ostane súkromná).
+            if not apply_mode(built, original, limit=True):
+                raise RuntimeError(T("„%s“ sa nepodarilo previesť.") % os.path.basename(path))
             made.append(place_free(built, folder, base, ext))
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -5677,6 +5713,7 @@ def rotate_images(paths: list[str], degrees: int) -> list[str]:
         key = {"jpg": "jpeg", "jpeg": "jpeg", "jpe": "jpeg", "png": "png", "tif": "tiff", "tiff": "tiff"}.get(ext)
         real = os.path.realpath(path)
         require_qt_path(real)
+        original = os.stat(real)
         with open(real, "rb") as handle:
             head = handle.read(2)
         if head == b"\xff\xd8":
@@ -5713,10 +5750,8 @@ def rotate_images(paths: list[str], degrees: int) -> list[str]:
                     write_image(image, temp, key, 95)
                 elif not image.save(temp) or not os.path.getsize(temp):
                     raise RuntimeError(T("„%s“ sa nepodarilo previesť.") % name)
-            try:
-                shutil.copymode(real, temp)
-            except OSError:
-                pass
+            if not apply_mode(temp, original):
+                raise RuntimeError(T("„%s“ sa nepodarilo previesť.") % name)
             os.replace(temp, real)
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -15444,7 +15479,7 @@ def write_atomic(path, data: bytes, mode: int | None = None) -> None:
             if hasattr(os, "fchmod"):
                 os.fchmod(out.fileno(), final)
         if not hasattr(os, "fchmod"):
-            os.chmod(temporary, mode if mode is not None else stat.S_IMODE(found.st_mode))   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
+            os.chmod(temporary, final)   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
         os.replace(temporary, target)   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
     except BaseException:
         with contextlib.suppress(OSError):
