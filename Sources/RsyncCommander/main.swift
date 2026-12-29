@@ -6947,6 +6947,86 @@ if modeFlag("--guard-selftest") != nil {
             try? fm.removeItem(at: j.doneURL)
         }
     }
+    // Stráž zaseknutého prenosu: rozhodovanie bez procesov.
+    do {
+        var g = StallGuard(limit: 600)
+        func add(_ elapsed: Double = 30, output: Bool = false, cpu: Double = 0, written: UInt64 = 0, waiting: Bool = false) -> Bool {
+            g.add(elapsed: elapsed, output: output, cpu: cpu, written: written, waiting: waiting)
+        }
+        func almost() { g = StallGuard(limit: 600); for _ in 0..<19 { _ = add() } }
+        almost()
+        check(g.interval == 30 && g.quiet == 570 && add() && add(), "stráž: 10 minút ticha je zaseknutie")
+        almost(); check(!add(output: true) && g.quiet == 0, "stráž: výstup počíta odznova")
+        almost(); check(!add(cpu: 0.05), "stráž: čas CPU počíta odznova")
+        almost(); check(add(cpu: 0.01), "stráž: keepalive nie je činnosť")
+        almost(); check(!add(written: 1), "stráž: zápis počíta odznova")
+        almost(); check(!add(waiting: true), "stráž: pozastavenie a heslo sa nepočítajú")
+        almost(); check(!add(3600) && g.quiet == 0, "stráž: spánok Macu sa nepočíta")
+    }
+    #if os(macOS)
+    // Falošný rsync, ktorý nič nerobí (alebo áno), s krátkym limitom.
+    do {
+        UserDefaults.standard.register(defaults: ["stallLimit": 2.0])
+        defer { UserDefaults.standard.register(defaults: ["stallLimit": 0.0]) }
+        let fake = root + "/rsync-zaseknuty", target = root + "/straz"
+        try? fm.createDirectory(atPath: target, withIntermediateDirectories: true)
+        func run(_ body: String, source: String = "selftest@stall.invalid:/x", unattended: Bool = false,
+                 _ steps: (RsyncJob) -> Void) {
+            put(fake, "#!/bin/sh\n\(body)\n")
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake)
+            var options = job(.move, [source], target, contents: false)
+            options.verifyAfter = false
+            let j = RsyncJob(options: options, tool: RsyncTool(path: fake, version: "3.2.0", isModern: true))
+            j.unattended = unattended
+            j.start()
+            steps(j)
+            j.cancel()
+            let limit = Date().addingTimeInterval(20)
+            while j.state.isActive, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            check(!j.state.isActive && !j.stalled, "stráž: úloha sa dá ukončiť \(j.statusText)")
+            try? fm.removeItem(at: j.logURL)
+            try? fm.removeItem(at: j.doneURL)
+        }
+        func wait(_ seconds: Double, until done: () -> Bool = { false }) {
+            let limit = Date().addingTimeInterval(seconds)
+            while !done(), Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        }
+        run("exec sleep 600", unattended: true) { j in
+            wait(20) { !j.state.isActive }
+            var reason = ""
+            if case .failed(let message) = j.state { reason = message }
+            check(reason.contains(L("Prenos už 10 minút nič nerobil, preto sa zastavil. Súbory, ktoré sa nestihli preniesť, ostali v zdroji.")),
+                  "stráž: bez dozoru skončí chybou \(j.statusText)")
+        }
+        // SIGTERM ignorovaný: po 10 sekundách natvrdo.
+        run("trap '' TERM\nexec sleep 600", unattended: true) { j in
+            wait(30) { !j.state.isActive }
+            if case .failed = j.state {} else { check(false, "stráž: rsync bez reakcie na SIGTERM \(j.statusText)") }
+        }
+        run("sleep 6\necho f\nexec sleep 600") { j in
+            wait(5.5) { j.stalled }
+            check(j.stalled && j.state == .running && j.statusText == L("Prenos už 10 minút nič nerobí."), "stráž: v okne upozorní a nezastaví \(j.statusText)")
+            wait(5) { !j.stalled }
+            check(!j.stalled && j.state == .running, "stráž: po výstupe upozornenie zmizne")
+        }
+        run("exec sleep 600") { j in
+            wait(0.5)   // rsync sa spúšťa až po kontrolách mimo hlavného vlákna
+            j.togglePause()
+            wait(5) { j.stalled }
+            check(!j.stalled && j.state == .paused, "stráž: pozastavený prenos sa nepočíta \(j.statusText)")
+        }
+        run("while :; do :; done") { j in
+            wait(5) { j.stalled }
+            check(!j.stalled, "stráž: rsync, ktorý počíta, nie je zaseknutý")
+        }
+        put(root + "/straz-zdroj/f", "x")
+        run("exec sleep 600", source: root + "/straz-zdroj/f", unattended: true) { j in
+            wait(5) { !j.state.isActive }
+            check(j.state == .running && !j.stalled, "stráž: miestny prenos sa nestráži \(j.statusText)")
+        }
+    }
+    #endif
+
     // Windows: prostredie MSYS2 zlyhá pri štarte sh (kód 256) – fáza sa zopakuje; po výstupe rsyncu, pri inej chybe a po zrušení nie.
     do {
         RsyncJob.launchFailureStatus = 99
@@ -7858,6 +7938,7 @@ if let flag = modeFlag("--headless") {
     }
 
     let job = RsyncJob(options: options, tool: .current)
+    job.unattended = true
     func line(_ object: [String: Any]) {
         if let data = try? JSONSerialization.data(withJSONObject: object) {
             FileHandle.standardOutput.write(data + Data("\n".utf8))

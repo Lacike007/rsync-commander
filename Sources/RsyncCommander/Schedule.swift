@@ -472,6 +472,7 @@ final class TransferScheduler {
             finish(id, succeeded: false, text: L("Prenos sa nepodarilo spustiť."), retry: false)
             return
         }
+        job.unattended = true
         running[job.id] = id
         update(id) {
             $0.lastRun = Date()

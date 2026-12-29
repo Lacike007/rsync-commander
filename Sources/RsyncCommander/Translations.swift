@@ -1510,6 +1510,12 @@ enum Translations {
             "Terminal could not be opened",
         "Čaká vo fronte":
             "Waiting in the queue",
+        "Prenos už 10 minút nič nerobí.":
+            "The transfer has done nothing for 10 minutes.",
+        "Prenos už 10 minút nič nerobil, preto sa zastavil. Súbory, ktoré sa nestihli preniesť, ostali v zdroji.":
+            "The transfer had done nothing for 10 minutes, so it was stopped. Files that were not transferred yet are still at the source.",
+        "Môžete ho nechať čakať alebo zrušiť.":
+            "You can let it wait or cancel it.",
         "Prenosy spúšťať po jednom (fronta)":
             "Run transfers one at a time (queue)",
         "Nový prenos počká, kým dobehne ten, čo práve beží. Čakajúci sa dá spustiť hneď z okna Prenosy.":

@@ -94,6 +94,15 @@ final class RsyncJob {
         }
     }
 
+    /// Mazací prechod presunu so serverom už dlho nič nerobí (pozri StallGuard).
+    private(set) var stalled = false
+    /// Nikto pri tom nesedí (--headless, naplánovaný prenos): zaseknutý prenos sa zastaví a skončí chybou.
+    var unattended = false
+    private var stallFailure: String?
+    #if os(macOS)
+    private var stallMonitor: StallMonitor?
+    #endif
+
     var onUpdate: ((RsyncJob) -> Void)?
     var onFinish: ((RsyncJob) -> Void)?
     /// Surový výstup (vrátane \r pri prepisovaní riadka s priebehom) pre výpis v okne.
@@ -466,6 +475,8 @@ final class RsyncJob {
             return
         }
         setFrozen(false)
+        // Zablokovaný rsync nemusí poslúchnuť SIGTERM.
+        if stalled, let p = process { forceStop(p) }
         // Koniec vstupu skript na A chápe ako zrušenie (aj keby sa ssh ukončiť nepodarilo).
         pairControl?.close()
         if let h = helper, h.isRunning { h.terminateTree() }
@@ -585,6 +596,7 @@ final class RsyncJob {
         case .queued:
             return awaitingAnswer ? L("Čaká na vašu odpoveď") : L("Čaká vo fronte")
         case .running, .paused:
+            if stalled && state == .running { return L("Prenos už 10 minút nič nerobí.") }
             if phase == .verify && state == .running {
                 return L("Overuje sa obsah kontrolnými súčtami…")
             }
@@ -633,6 +645,7 @@ final class RsyncJob {
         legacyTotal = 0
         buffer.removeAll()
         launchFailure = nil
+        stallFailure = nil
         phaseOutput = false
         onUpdate?(self)
 
@@ -746,6 +759,7 @@ final class RsyncJob {
         do {
             try p.run()
             process = p
+            startStallMonitor(p)
             if let inputPipe, pairPlan != nil {
                 // Zoznamy súborov pre skript na A, potom riadiace príkazy; zápis mimo hlavného vlákna, v poradí.
                 #if !os(Windows)
@@ -925,6 +939,7 @@ final class RsyncJob {
         }
         if refuseUnusableVersions(o.backupDir) { return }
         let child = RsyncJob(options: o, tool: .current)
+        child.unattended = unattended
         child.onOutput = { [weak self] _, text in self?.log(text) }
         child.onUpdate = { [weak self] job in self?.relayChildUpdated(job) }
         child.onFinish = { [weak self] job in self?.relayStageFinished(job) }
@@ -939,6 +954,7 @@ final class RsyncJob {
         speed = child.speed
         eta = child.eta
         currentFile = child.currentFile
+        stalled = child.stalled
         if let pct = child.percent {
             switch relayStages[relayStage] {
             case .download: percent = pct / 2
@@ -955,6 +971,7 @@ final class RsyncJob {
     private func relayStageFinished(_ child: RsyncJob) {
         guard child === relayChild else { return }
         relayChild = nil
+        stalled = false
         errorLines = child.errorLines
         if cancelled {
             finish(.cancelled)
@@ -1020,10 +1037,16 @@ final class RsyncJob {
 
     private func phaseEnded(status: Int32) {
         process = nil
+        stopStallMonitor()
         pairControl?.close()
         pairControl = nil
         if cancelled {
             finish(.cancelled)
+            return
+        }
+        // Zastavený pre nečinnosť: chyba, nech rsync skončil akokoľvek.
+        if let message = stallFailure {
+            finish(.failed(message))
             return
         }
         if pendingRestart {
@@ -1628,6 +1651,7 @@ final class RsyncJob {
 
     private func finish(_ newState: State) {
         guard state.isActive else { return }
+        stopStallMonitor()
         if !versionRuns.isEmpty {
             let runs = versionRuns
             versionRuns = []
@@ -1677,6 +1701,58 @@ final class RsyncJob {
         onFinish?(self)
     }
 
+    // MARK: - Stráž zaseknutého prenosu
+
+    /// Len mazací prechod presunu, na ktorom sa zúčastňuje server (miestne prenosy sa nezaseknú).
+    private func startStallMonitor(_ p: Process) {
+        #if os(macOS)
+        stopStallMonitor()
+        guard case .transfer(removeSources: true) = phase else { return }
+        let paths = options.sources + [options.destination]
+        let host = pairPlan?.sourceHost ?? paths.compactMap { RemoteLocation($0)?.host }.first
+        guard host != nil || paths.contains(where: { RsyncCommand.isRemote($0) }) else { return }
+        stallMonitor = StallMonitor(root: p.processIdentifier, host: host,
+                                    waiting: { [weak self] in self?.state != .running },
+                                    changed: { [weak self] in self?.stallChanged($0) })
+        #endif
+    }
+
+    private func stopStallMonitor() {
+        #if os(macOS)
+        stallMonitor?.stop()
+        stallMonitor = nil
+        #endif
+        stalled = false
+    }
+
+    private func stallChanged(_ now: Bool) {
+        guard state.isActive, !cancelled, stallFailure == nil else { return }
+        stalled = now
+        if now {
+            log("\n" + L("Prenos už 10 minút nič nerobí.") + "\n")
+            if unattended, let p = process, p.isRunning {
+                let message = L("Prenos už 10 minút nič nerobil, preto sa zastavil. Súbory, ktoré sa nestihli preniesť, ostali v zdroji.")
+                stallFailure = message
+                log(message + "\n")
+                pairControl?.close()
+                forceStop(p)
+                stop(p)
+            }
+        }
+        onUpdate?(self)
+    }
+
+    /// Ak proces neskončí do 10 sekúnd po SIGTERM, ukončí sa natvrdo aj s potomkami.
+    private func forceStop(_ p: Process) {
+        #if os(macOS)
+        let pids = StallSample.tree(p.processIdentifier)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            guard p.isRunning else { return }
+            for pid in pids { kill(pid, SIGKILL) }
+        }
+        #endif
+    }
+
     // MARK: - Výstup rsyncu
 
     private func log(_ text: String) {
@@ -1685,7 +1761,7 @@ final class RsyncJob {
     }
 
     private func consume(_ data: Data) {
-        if !data.isEmpty { phaseOutput = true }
+        if !data.isEmpty { phaseOutput = true; noteStallOutput() }
         logHandle?.write(data)
         onOutput?(self, String(decoding: data, as: UTF8.self))
         buffer.append(data)
@@ -1700,7 +1776,14 @@ final class RsyncJob {
     }
 
     /// Výstup rsyncu na stderr: riadky chýb pre správu o zlyhaní.
+    private func noteStallOutput() {
+        #if os(macOS)
+        stallMonitor?.noteOutput()
+        #endif
+    }
+
     private func consumeErrors(_ data: Data) {
+        if !data.isEmpty { noteStallOutput() }
         logHandle?.write(data)
         onOutput?(self, String(decoding: data, as: UTF8.self))
         errorBuffer.append(data)

@@ -172,6 +172,9 @@ final class TransferRow: NSView {
         if job.isVerifying {
             status.attributedStringValue = Self.badged(job.statusText, symbol: "checkmark.shield", color: .systemBlue)
             status.toolTip = L("Po prenose sa zdroj a cieľ porovnávajú kontrolnými súčtami. Pri veľkých súboroch to chvíľu trvá.")
+        } else if job.stalled && job.state == .running {
+            status.attributedStringValue = Self.badged(job.statusText, symbol: "exclamationmark.triangle.fill", color: .systemOrange)
+            status.toolTip = L("Môžete ho nechať čakať alebo zrušiť.")
         } else if job.state == .queued {
             // Čakajúci vo fronte: jemne jantárový (text, presýpacie hodiny a nádych pozadia riadku).
             status.attributedStringValue = Self.badged(job.statusText, symbol: "hourglass", color: .systemOrange)
