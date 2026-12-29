@@ -632,12 +632,7 @@ final class RsyncJob {
             return
         }
         guard options.viaSSH != true, case .transfer = phase, let p = process, p.isRunning else { return }
-        pendingRestart = true
-        if state == .paused {
-            setFrozen(false)
-            state = .running
-        }
-        stop(p)
+        restart(p)
     }
 
     /// Vyradí jeden zo zdrojov (prenos viacerých súborov naraz). Čakajúci prenos ho len odoberie; bežiaci sa
@@ -648,11 +643,14 @@ final class RsyncJob {
         log(L("\n[vynechané z prenosu: \((source as NSString).lastPathComponent)]\n"))
         onUpdate?(self)
         guard case .transfer = phase, let p = process, p.isRunning else { return }
+        restart(p)
+    }
+
+    /// Preruší rsync a naviaže s novými voľbami. Pozastavený ostane pozastavený: rozbehne sa len preto, aby poslúchol
+    /// signál, a nový sa spustí až po pokračovaní (`runCurrentPhase`).
+    private func restart(_ p: Process) {
         pendingRestart = true
-        if state == .paused {
-            setFrozen(false)
-            state = .running
-        }
+        if state == .paused { setFrozen(false) }
         stop(p)
     }
 
