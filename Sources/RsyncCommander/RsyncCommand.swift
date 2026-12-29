@@ -331,6 +331,7 @@ enum RsyncCommand {
             args += SSH.shellArguments(for: host)
             args += protectionArguments(tool: tool)
         }
+        args += openrsyncArguments(phase: phase, options: options, tool: tool)
         args += splitArguments(options.extraArgs)
         if options.safeLinks == true { args.append("--safe-links") }
         // Za "--" už rsync nič neberie ako prepínač, ani cestu začínajúcu pomlčkou.
@@ -338,6 +339,18 @@ enum RsyncCommand {
         args += sourceArguments(options)
         args.append(destinationArgument(options.destination))
         return args
+    }
+
+    /// openrsync (Apple) si pri miestnom prenose spustí druhú polovicu ako „rsync“ z PATH. Keď je tam rsync z Homebrew,
+    /// presun sa pri súboroch, ktoré sa nedajú otvoriť (na FAT aj miznúce „._“), navždy zasekne – preto tá istá cesta.
+    /// Pri presune na server sa dvojici nedá zabrániť: časový limit ho ukončí chybou a neprenesené ostane v zdroji.
+    static func openrsyncArguments(phase: Phase, options: JobOptions, tool: RsyncTool) -> [String] {
+        guard tool.version.hasPrefix("openrsync") else { return [] }
+        let remote = (options.sources + [options.destination]).contains { RemoteLocation($0) != nil || isRemote($0) }
+        if !remote { return ["--rsync-path=" + tool.path] }
+        if case .transfer(let removeSources) = phase, removeSources,
+           RemoteLocation(options.destination) != nil || isRemote(options.destination) { return ["--timeout=300"] }
+        return []
     }
 
     /// Je medzi voľbami navyše `-R` / `--relative`?

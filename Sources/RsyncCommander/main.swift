@@ -6861,6 +6861,22 @@ if modeFlag("--guard-selftest") != nil {
         let atOnce = j.state == .cancelled
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
         check(atOnce && ends == 1 && j.state == .cancelled && !fm.fileExists(atPath: root + "/zrusene-ciel/f"), "zrušenie počas kontrol pred spustením")
+    do {
+        // openrsync: miestny prenos s druhou polovicou z tej istej cesty, presun na server s časovým limitom.
+        let apple = RsyncTool(path: "/usr/bin/rsync", version: "openrsync (2.6.9)", isModern: false)
+        let brew = RsyncTool(path: "/opt/homebrew/bin/rsync", version: "3.5.2", isModern: true)
+        var o = JobOptions()
+        o.sources = ["/a"]
+        o.destination = "/b"
+        let move = Phase.transfer(removeSources: true)
+        let local = RsyncCommand.openrsyncArguments(phase: move, options: o, tool: apple)
+        let modern = RsyncCommand.openrsyncArguments(phase: move, options: o, tool: brew)
+        o.destination = "user@server:/b"
+        check(local == ["--rsync-path=/usr/bin/rsync"] && modern.isEmpty
+              && RsyncCommand.openrsyncArguments(phase: move, options: o, tool: apple) == ["--timeout=300"]
+              && RsyncCommand.openrsyncArguments(phase: .transfer(removeSources: false), options: o, tool: apple).isEmpty,
+              "openrsync: rovnaký rsync na oboch stranách, limit pri presune na server")
+    }
         try? fm.removeItem(at: j.logURL)
         try? fm.removeItem(at: j.doneURL)
     }
