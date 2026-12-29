@@ -409,20 +409,28 @@ enum QuickActions {
             if options.usesQuality && options.quality > 0 {
                 args += ["-s", "formatOptions", String(min(100, options.quality))]
             }
-            if let side = options.maxSide, let (w, h) = pixelSize(path), max(w, h) > side {
-                args += ["-Z", String(side)]
-            }
             // sips píše do súkromného priečinka vedľa; zabitý či zlyhaný sips tak nenechá rozpísaný cieľ. Hotový súbor
             // dostane voľné meno bez prepisovania.
-            // Práva originálu sa zistia pred prevodom; bez nich sa nový súbor nevytvorí.
-            var source = stat()
-            guard stat(path, &source) == 0 else {
-                throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť.") + "\n\n" + String(cString: strerror(errno)))
+            // Originál sa otvorí raz: obsah aj práva sú z toho istého súboru, aj keď ho niekto počas prevodu vymení.
+            func failure(_ reason: String? = nil) -> Failure {
+                Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť.") + (reason.map { "\n\n" + $0 } ?? ""))
             }
+            var source = stat()
+            guard let input = openRegular(AT_FDCWD, URL(fileURLWithPath: path).resolvingSymlinksInPath().path, &source) else {
+                throw failure(String(cString: strerror(errno)))
+            }
+            defer { close(input) }
             let work = try PDFTools.makeWork(in: folder)
             defer { try? FileManager.default.removeItem(atPath: work) }
             let temp = (work as NSString).appendingPathComponent("result." + options.format.fileExtension)
-            try sips(args + [path, "--out", temp])
+            // Prípona ostáva: podľa nej sips spozná niektoré formáty.
+            let ext = (path as NSString).pathExtension
+            let copy = (work as NSString).appendingPathComponent(ext.isEmpty ? "source" : "source." + ext)
+            guard copyData(input, toNew: copy, in: AT_FDCWD) else { throw failure(String(cString: strerror(errno))) }
+            if let side = options.maxSide, let (w, h) = pixelSize(copy), max(w, h) > side {
+                args += ["-Z", String(side)]
+            }
+            try sips(args + [copy, "--out", temp])
             var info = stat()
             guard lstat(temp, &info) == 0, info.st_size > 0 else {
                 throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť."))
@@ -558,13 +566,8 @@ enum QuickActions {
             defer { close(workFolder) }
             let copyName = "copy." + (real as NSString).pathExtension
             let copy = (work as NSString).appendingPathComponent(copyName)
-            let target = openat(workFolder, copyName, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-            guard target >= 0 else { throw failure() }
-            let copied = fcopyfile(source, target, nil, copyfile_flags_t(COPYFILE_DATA)) == 0
-            let problem = errno
-            close(target)
-            guard copied else {
-                throw Failure(message: failure().message + "\n\n" + String(cString: strerror(problem)))
+            guard copyData(source, toNew: copyName, in: workFolder) else {
+                throw Failure(message: failure().message + "\n\n" + String(cString: strerror(errno)))
             }
             try sips(["-r", String(rotation.rawValue), copy])
             var info = stat()
@@ -580,6 +583,9 @@ enum QuickActions {
                   now.st_size == original.st_size, now.st_mtimespec.tv_sec == original.st_mtimespec.tv_sec,
                   now.st_mtimespec.tv_nsec == original.st_mtimespec.tv_nsec else { throw failure() }
             guard renameat(workFolder, copyName, parent, name) == 0 else {
+                let problem = errno
+                clearACL(result)   // „deny delete“ by nedovolil zmazať ani pracovný priečinok
+                errno = problem
                 throw Failure(message: L("Súbor sa nepodarilo uložiť do „\(folder)“.") + "\n\n" + String(cString: strerror(errno)))
             }
         }
@@ -596,14 +602,61 @@ enum QuickActions {
         return fd
     }
 
-    /// Rozšírené atribúty, ACL, práva, príznaky a dátum vytvorenia – len cez popisovače. Po cudzom vlastníkovi sa ACL
-    /// neprenáša. false = práva sa nedali nastaviť a nový súbor by bol prístupnejší, než smie.
+    /// Obsah otvoreného súboru do nového súkromného súboru `name`; false = `errno` povie prečo.
+    private static func copyData(_ source: Int32, toNew name: String, in folder: Int32) -> Bool {
+        let target = openat(folder, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard target >= 0 else { return false }
+        let copied = fcopyfile(source, target, nil, copyfile_flags_t(COPYFILE_DATA)) == 0
+        let problem = errno
+        close(target)
+        errno = problem
+        return copied
+    }
+
+    private static func aclHasEntries(_ acl: acl_t, denyOnly: Bool = false) -> Bool {
+        var entry: acl_entry_t?
+        var which = ACL_FIRST_ENTRY.rawValue
+        while acl_get_entry(acl, which, &entry) == 0, let found = entry {
+            var tag = ACL_UNDEFINED_TAG
+            if !denyOnly || (acl_get_tag_type(found, &tag) == 0 && tag == ACL_EXTENDED_DENY) { return true }
+            which = ACL_NEXT_ENTRY.rawValue
+        }
+        return false
+    }
+
+    /// Zruší všetky záznamy ACL; true aj keď žiadne neboli.
+    @discardableResult
+    private static func clearACL(_ fd: Int32) -> Bool {
+        guard let made = acl_get_fd_np(fd, ACL_TYPE_EXTENDED) else { return true }
+        defer { acl_free(UnsafeMutableRawPointer(made)) }
+        guard aclHasEntries(made) else { return true }
+        guard let empty = acl_init(0) else { return false }
+        defer { acl_free(UnsafeMutableRawPointer(empty)) }
+        return acl_set_fd_np(fd, empty, ACL_TYPE_EXTENDED) == 0
+    }
+
+    /// ACL originálu na nový súbor; záznamy zdedené z priečinka, ktoré originál nemal, sa zrušia. Po cudzom vlastníkovi
+    /// sa ACL neprenáša a zákaz sa potichu nezahodí. false = originál sa nesmie vymeniť.
+    private static func carryACL(from source: Int32, to target: Int32, sameOwner: Bool) -> Bool {
+        errno = 0
+        let acl = acl_get_fd_np(source, ACL_TYPE_EXTENDED)
+        if acl == nil, errno != ENOENT, errno != ENOTSUP { return false }   // ENOTSUP: disk bez ACL
+        defer { if let acl { acl_free(UnsafeMutableRawPointer(acl)) } }
+        if let acl, aclHasEntries(acl) {
+            if sameOwner { return acl_set_fd_np(target, acl, ACL_TYPE_EXTENDED) == 0 }
+            if aclHasEntries(acl, denyOnly: true) { return false }
+        }
+        return clearACL(target)
+    }
+
+    /// Rozšírené atribúty, ACL, práva, príznaky a dátum vytvorenia – len cez popisovače. false = práva či ACL sa nedali
+    /// preniesť, originál sa nesmie vymeniť.
     private static func restoreMetadata(from source: Int32, to target: Int32, original: stat, result: stat) -> Bool {
         let sameOwner = result.st_uid == original.st_uid
-        if result.st_ino != original.st_ino || result.st_dev != original.st_dev {
-            _ = fcopyfile(source, target, nil, copyfile_flags_t(sameOwner ? COPYFILE_XATTR | COPYFILE_ACL : COPYFILE_XATTR))
-        }
-        guard applyMode(target, original: original, made: result.st_mode, sameOwner: sameOwner) else { return false }
+        _ = fcopyfile(source, target, nil, copyfile_flags_t(COPYFILE_XATTR))
+        // Práva pred ACL: zákaz v ACL by ich nastavenie mohol zablokovať.
+        guard applyMode(target, original: original, made: result.st_mode, sameOwner: sameOwner),
+              carryACL(from: source, to: target, sameOwner: sameOwner) else { return false }
         var list = attrlist()
         list.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
         list.commonattr = attrgroup_t(ATTR_CMN_CRTIME)

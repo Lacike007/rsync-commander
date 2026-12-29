@@ -362,14 +362,15 @@ func rotationDataSelftest(_ check: (Bool, String) -> Void) {
         chmod(grouped, 0o660)
         let acl = Process()
         acl.executableURL = URL(fileURLWithPath: "/bin/chmod")
-        acl.arguments = ["+a", "everyone deny delete", grouped]
+        acl.arguments = ["+a", "everyone deny execute", grouped]
         try? acl.run()
         acl.waitUntilExit()
-        try? QuickActions.rotate([grouped], .right)
+        var turned = false
+        do { try QuickActions.rotate([grouped], .right); turned = true } catch {}
         var after = stat()
         let list = acl_get_file(grouped, ACL_TYPE_EXTENDED)
         defer { if let list { acl_free(UnsafeMutableRawPointer(list)) } }
-        check(stat(grouped, &after) == 0 && after.st_gid == other && after.st_mode & 0o777 == 0o660 && list != nil, "otočenie: skupina a ACL ostanú")
+        check(turned && stat(grouped, &after) == 0 && after.st_gid == other && after.st_mode & 0o777 == 0o660 && list != nil, "otočenie: skupina a ACL ostanú")
     }
 
     // Prevod nespraví zo súkromnej fotky verejnú.
@@ -423,6 +424,58 @@ func rotationDataSelftest(_ check: (Bool, String) -> Void) {
               "otočenie: práva sa nedajú nastaviť (\(works ? "rovnaké – prejde" : "voľnejšie – originál ostane"))")
     }
     QuickActions.setMode = setMode
+
+    // ACL: zákaz aj povolenie ostanú, zdedené z priečinka nepribudne, „deny delete“ súbor ochráni.
+    func command(_ tool: String, _ arguments: [String]) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        try? process.run()
+        process.waitUntilExit()
+    }
+    func aclText(_ path: String) -> String {
+        guard let list = acl_get_file(path, ACL_TYPE_EXTENDED) else { return "" }
+        defer { acl_free(UnsafeMutableRawPointer(list)) }
+        guard let text = acl_to_text(list, nil) else { return "?" }
+        defer { acl_free(UnsafeMutableRawPointer(text)) }
+        return String(cString: text)
+    }
+    let acls = dir + "/acl"
+    defer { command("/bin/chmod", ["-R", "-N", acls]) }
+    for (name, entry, inherited, works) in [("deny", "everyone deny execute", false, true), ("allow", "everyone allow read", false, true),
+                                            ("zdedene", "everyone allow read,file_inherit", true, true),
+                                            ("nezmazat", "everyone deny delete", false, false)] {
+        let folder = acls + "/" + name, path = folder + "/k.png"
+        try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        command("/bin/chmod", ["+a", entry, inherited ? folder : path])
+        let before = aclText(path), bytes = fm.contents(atPath: path)
+        var failed = false
+        do { try QuickActions.rotate([path], .right) } catch { failed = true }
+        let same = fm.contents(atPath: path) == bytes
+        check((works ? !failed && !same : failed && same) && aclText(path) == before && before.isEmpty == inherited
+              && (try? fm.contentsOfDirectory(atPath: folder)) == ["k.png"], "otočenie: ACL (\(name))")
+    }
+
+    // Prevod: originál vymenený počas behu sips – obsah aj práva sú z pôvodného; odkaz na obrázok sa prevedie.
+    let swapped = dir + "/l.png"
+    put(swapped, "povodny obsah")
+    chmod(swapped, 0o600)
+    let swapping = dir + "/sips-swap-convert"
+    put(swapping, "#!/bin/sh\nfor a; do [ \"$a\" = --out ] && in=$prev; prev=$a; done\nrm -f '\(swapped)'; ln -s '\(outside)' '\(swapped)'\ncp \"$in\" \"$a\"\n")
+    chmod(swapping, 0o755)
+    QuickActions.sipsTool = swapping
+    let result = (try? QuickActions.convert([swapped], to: .jpeg))?.first
+    QuickActions.sipsTool = saved
+    var made2 = stat()
+    check(result.map { read($0) == "povodny obsah" && stat($0, &made2) == 0 && made2.st_mode & 0o777 == 0o600 } == true,
+          "prevod: vymenený originál nepodstrčí cudzí obsah")
+    let elsewhere = dir + "/inde", linked = dir + "/m.png"
+    try? fm.createDirectory(atPath: elsewhere, withIntermediateDirectories: true)
+    try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: elsewhere + "/foto.png"))
+    try? fm.createSymbolicLink(atPath: linked, withDestinationPath: elsewhere + "/foto.png")
+    let through = (try? QuickActions.convert([linked], to: .jpeg))?.first
+    check(through == dir + "/m.jpg" && through.flatMap { QuickActions.pixelSize($0) }?.0 == 40, "prevod: cez odkaz ako doteraz")
 
     // Priečinok bez práva zápisu: súbor ostane a povie sa to.
     let locked = dir + "/zamknuty-priecinok"
