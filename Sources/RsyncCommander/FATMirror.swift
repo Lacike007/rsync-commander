@@ -531,7 +531,8 @@ enum FATMirror {
                     extras.append((list, entry.shown))
                 }
                 var clashes: [String: [String]] = [:]
-                if purpose == .beforeCopy {
+                let keep = options.ignoreExisting == true
+                if purpose == .beforeCopy || keep {
                     for entry in entries where !entry.deleting {
                         let flags = Array(entry.flags.utf8)
                         guard flags.count > 2, let list = FATMirror.safeParts(entry.name), !reserved.contains(FATMirror.key(list[0])),
@@ -542,6 +543,15 @@ enum FATMirror {
                             || (want == UInt8(ascii: "L") && (have != S_IFLNK || flags[0] == UInt8(ascii: "c")))
                         if replaced { clashes[list.joined(separator: "/")] = list }
                     }
+                }
+                // „Preskočiť existujúce“: položka iného druhu na mieste položky zdroja ostáva aj s obsahom (ako pri rsyncu).
+                if keep {
+                    let kept = Set(clashes.values.map { $0.map(FATMirror.key).joined(separator: "/") })
+                    extras.removeAll { extra in
+                        let names = extra.parts.map(FATMirror.key)
+                        return (1...names.count).contains { kept.contains(names.prefix($0).joined(separator: "/")) }
+                    }
+                    clashes = [:]
                 }
                 // „._meno“ sú údaje systému o súbore vedľa: samy osebe sa nehlásia ani nemažú, len spolu s priečinkom.
                 let folders = Set(extras.map { $0.parts.joined(separator: "/") }).union(clashes.keys)

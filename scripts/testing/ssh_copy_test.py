@@ -561,6 +561,27 @@ def modes():
     check("vynechaná položka nezmení práva cez odkaz v cieli", mode(outside) == 0o700, f"{oct(mode(outside))}\n{out}")
 
 
+# MARK: súbory a obsah priečinka priamo do cieľa na serveri
+
+def upload():
+    base = folder("upload")
+    put(base + "/lokal/a.txt", "a")
+    put(base + "/lokal/b č.txt", "b")
+    put(base + "/lokal/data/c", "c")
+    os.symlink("a.txt", base + "/lokal/odkaz")
+    for name, sources, flags in (("jeden súbor", ["a.txt"], []), ("viac položiek", ["a.txt", "b č.txt", "odkaz", "data"], []),
+                                 ("obsah priečinka", ["data"], ["--contents"])):
+        dst = base + "/server/" + name
+        os.makedirs(dst)
+        code, out = run("--headless", "copy", "srv:" + dst, *[base + "/lokal/" + s for s in sources], "--via-ssh", *flags)
+        want = ["c"] if flags else sources
+        check(f"nahratie ({name}) skončí v poriadku", code == 0 and sorted(os.listdir(dst)) == sorted(want), f"{code} {os.listdir(dst)}\n{out}")
+    os.makedirs(base + "/server/presun")
+    code, out = run("--headless", "move", "srv:" + base + "/server/presun", base + "/lokal/a.txt", "--via-ssh")
+    check("presun súboru na server ho zo zdroja zmaže", code == 0 and read(base + "/server/presun/a.txt") == "a"
+          and not os.path.exists(base + "/lokal/a.txt"), out)
+
+
 # MARK: „~//“ ostáva v domovskom priečinku
 
 def tilde():
@@ -684,7 +705,7 @@ def fat():
 
 
 GROUPS = [overwrite, removal, truncation, rules, mirror, relay, duplicates, batches, partial, hostile, extremes, modes, folding,
-          messages, cancel_removal, language, fat, tilde]
+          messages, cancel_removal, language, fat, tilde, upload]
 try:
     for group in GROUPS:
         if len(sys.argv) > 2 and group.__name__ not in sys.argv[2:]:

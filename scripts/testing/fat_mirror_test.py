@@ -186,6 +186,22 @@ def scenario_mirror(label, versions, remounted):
           (again, again.sent, again.deleted))
 
 
+def scenario_skip_existing(label):
+    source, target = fresh(label)
+    source_tree(source)
+    mirror = target + "/Zdroj ž"
+    old_copy(mirror)
+    before = tree(mirror)
+    preview = engine("mirror", target, source, flags=["--skip-existing", "--dry-run"])
+    done = engine("mirror", target, source, flags=["--skip-existing"])
+    after = tree(mirror)
+    lost = [k for k, v in before.items() if k not in GONE and after.get(k) != v]
+    check(not lost, f"{label}: preskočiť existujúce: položky iného druhu ostanú aj s obsahom", (lost, done))
+    named = [n for r in (preview, done) for n in r.deleted if "bol-" in n]
+    check(not named, f"{label}: preskočiť existujúce: nehlásia sa ako zmazané", named)
+    check(not GONE & set(after), f"{label}: preskočiť existujúce: položky navyše sa zmažú", (sorted(GONE & set(after)), done))
+
+
 def scenario_exclude(label):
     source, target = fresh(label)
     source_tree(source)
@@ -324,7 +340,7 @@ try:
         who = f"{FS} {'rsync od Applu' if system else 'rsync'}"
         scenarios = [("zrkadlo", lambda l: scenario_mirror(l, False, False)), ("zrkadlo po pripojení", lambda l: scenario_mirror(l, False, True)),
                      ("verzie", lambda l: scenario_mirror(l, True, False)), ("verzie po pripojení", lambda l: scenario_mirror(l, True, True)),
-                     ("vylúčené", scenario_exclude), ("bodkové", scenario_dot_files), ("zdroje", lambda l: scenario_sources(l, False)),
+                     ("vylúčené", scenario_exclude), ("preskočiť", scenario_skip_existing), ("bodkové", scenario_dot_files), ("zdroje", lambda l: scenario_sources(l, False)),
                      ("obsah", lambda l: scenario_sources(l, True)), ("limit", scenario_limit), ("nečitateľný", scenario_unreadable),
                      ("zrušenie", scenario_cancel), ("presun", lambda l: scenario_move(l, False)),
                      ("presun po pripojení", lambda l: scenario_move(l, True))]

@@ -271,7 +271,8 @@ enum SSHCopy {
             "elif [ -d \"$d\" ]; then \(clash)",
             "elif { [ -e \"$d\" ] || [ -L \"$d\" ]; } && \(keep); then printf '\\0K%s\\0' \"$r\"",
             // Najprv vedľa cieľa (aj z iného disku), potom jedno premenovanie.
-            "else x=$2/.rsc-mv-\(id); mv -f -- \"$s\" \"$x\" && mv -f -- \"$x\" \"$d\" || { rm -f -- \"$x\"; return 1; }",
+            // Iné meno než `x`: v ňom je výsledok taru a na najvyššej úrovni funkcia beží v tom istom shelli.
+            "else y=$2/.rsc-mv-\(id); mv -f -- \"$s\" \"$y\" && mv -f -- \"$y\" \"$d\" || { rm -f -- \"$y\"; return 1; }",
             "fi",
             "done",
             "}",

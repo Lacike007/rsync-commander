@@ -291,11 +291,11 @@ final class RsyncJob {
         // Zrkadlenie zo servera: najprv sa zdroj vypíše – prázdny či nedostupný by zmazal všetko v cieli.
         if options.mode == .mirror, options.filesFromPath == nil, options.viaSSH != true,
            options.sources.contains(where: { RsyncCommand.isRemote($0) }) {
-            let checked = options, current = tool
+            let checked = options, current = tool, launch = launches
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let problem = TransferGuard.remoteSourceProblem(checked, tool: current)
                 DispatchQueue.main.async {
-                    guard let self, self.state.isActive, !self.cancelled else { return }
+                    guard let self, self.state.isActive, !self.cancelled, self.launches == launch else { return }
                     if let problem { self.finish(.failed(problem)) } else { self.startChecked() }
                 }
             }
