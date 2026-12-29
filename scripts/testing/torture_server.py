@@ -81,11 +81,25 @@ def remote_remove(path):
     ssh(f"if [ -d {q} ]; then chmod -R u+rwX -- {q} 2>/dev/null; rm -rf -- {q}; fi", check=False)
 
 
+def collapse(listing, twins):
+    """Výpis zo servera s menami v NFC. Linux môže mať to isté meno v NFC aj NFD ako dva súbory: pod menom v NFC je
+    vtedy ten, ktorý je naozaj v NFC (tak posiela jadro cez tar), druhý ostane pod svojím skutočným menom."""
+    out = {}
+    for name, v in sorted(listing.items(), key=lambda x: x[0] != T.norm(x[0])):   # mená v NFC prvé
+        key = T.norm(name)
+        if key in out:
+            twins.add(key)
+            key = name
+        out[key] = T.Item(v[0], T.norm(v[1]) if v[0] == "link" else v[1], v[2], v[3])
+    return out
+
+
 class Tree:
     """Priečinok na tomto počítači alebo na serveri."""
 
     def __init__(self, path, remote):
         self.path, self.remote = path, remote
+        self.twins = set()   # mená, ktoré sú na serveri v dvoch zápisoch diakritiky naraz
 
     @property
     def spec(self):
@@ -95,7 +109,7 @@ class Tree:
         if not self.remote:
             return T.scan(self.path)
         _, out = ssh("python3 -I - " + shlex.quote(inside(self.path)), SCAN.encode())
-        return {T.norm(k): T.Item(v[0], T.norm(v[1]) if v[0] == "link" else v[1], v[2], v[3]) for k, v in json.loads(out).items()}
+        return collapse(json.loads(out), self.twins)
 
     def upload(self, staging):
         """Naplní priečinok na serveri z miestnej predlohy (tar cez ssh, nezávisle od jadra)."""
@@ -454,6 +468,8 @@ def run_case(c):
                     k.note("po prerušenom spojení alebo zabití jadra ostali v cieli dočasné súbory")
                 else:
                     k.fail(6, f"{when}: ostali dočasné súbory {T.short(left)}")
+            if dest.twins:
+                k.note("v cieli na serveri je popri novom súbore aj starý s tým istým menom v inom zápise diakritiky")
             outside(when)
             return state
 
