@@ -3126,6 +3126,7 @@ enum Translations {
         "V zozname nie je žiadna existujúca položka": "The list contains no existing item",
         "Cesty sa berú ako absolútne alebo vzhľadom na priečinok so zoznamom. Chýba: %@": "Paths are taken as absolute or relative to the folder containing the list. Missing: %@",
         "Zo zoznamu: %@ položiek": "From the list: %@ items",
+        "Zoznam sa neotvoril – panel medzitým prešiel inam.": "The list was not opened – the pane has moved elsewhere in the meantime.",
         "chýba: %@": "missing: %@",
         "Rozdiely": "Differences",
         "Prepísať reč na text": "Transcribe Speech to Text",

@@ -379,6 +379,11 @@ final class TransferScheduler {
         let silent = { [weak self] () -> Void in
             self?.finish(id, succeeded: false, text: L("Disk neodpovedá"), retry: true)
         }
+        // Zápis značky z predošlého spustenia ešte beží: druhé spustenie nezačne.
+        if FileWork.isRunning("marker:\(id)") {
+            if !checking.contains(id) { silent() }
+            return
+        }
         // Disky sa pýtajú mimo hlavného vlákna; kým predošlá otázka na ten istý prenos visí, ide to ako mlčiaci disk.
         let key = "schedule:\(id)"
         if FileWork.isRunning(key) {
@@ -420,10 +425,16 @@ final class TransferScheduler {
         guard let snapshot, !RsyncCommand.isRemote(base) else { return launch(item, options, snapshot) }
         // Značka nedokončenej snímky vznikne pred prenosom (mimo hlavného vlákna).
         checking.insert(id)
-        FileWork.run("marker:\(id)", { Self.markUnfinished(snapshot, in: base, options: options) }, done: { [weak self] problem in
+        // Zápis sa neopúšťa, len sa ohlási mlčiaci disk; neskorá odpoveď potom prenos už nespustí.
+        var reported = false
+        FileWork.run("marker:\(id)", { Self.markUnfinished(snapshot, in: base, options: options) }, silent: { [weak self] in
+            reported = true
+            self?.checking.remove(id)
+            self?.finish(id, succeeded: false, text: L("Disk neodpovedá"), retry: true)
+        }, done: { [weak self] problem in
             guard let self else { return }
             self.checking.remove(id)
-            guard let current = self.items.first(where: { $0.id == id }), current.options == item.options, !self.isRunning(id) else {
+            guard !reported, let current = self.items.first(where: { $0.id == id }), current.options == item.options, !self.isRunning(id) else {
                 Self.cleaner(for: base) {
                     let folder = BackupSettings.join(base, snapshot)
                     unlink(folder + "/" + BackupSettings.unfinishedMarker)

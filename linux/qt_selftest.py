@@ -5183,6 +5183,18 @@ if not WIN:
     saved = next(i for i in rc.ScheduledTransfers.load() if i["id"] == "test-retry")
     check(saved.get("attempt") == 1 and 250 < saved["nextRun"] - time.time() < 310,
           "plán: nepripojený disk – ďalší pokus o 5 minút")
+marker_item = dict(item, id="test-marker", nextRun=time.time() + 3600, job=dict(item["job"], destination=str(sched_dst)),
+                   schedule={"kind": "daily", "date": "2026-01-01T03:00"}, backup={"style": "snapshots", "snapshots": []})
+scheduler.add(marker_item)
+_mark = rc.mark_unfinished
+rc.mark_unfinished = lambda *a: "disk je plný"
+scheduler.run("test-marker")
+wait(lambda: not scheduler.checking, 10)
+rc.mark_unfinished = _mark
+saved = next(i for i in rc.ScheduledTransfers.load() if i["id"] == "test-marker")
+check(saved.get("lastResult") == rc.T("Do cieľa sa nedá zapisovať: %s") % "disk je plný" and saved.get("attempt") == 1,
+      f"plán: nezapísaná značka snímky má vlastnú správu a skúsi sa znova ({saved.get('lastResult')})")
+scheduler.remove("test-marker")
 # Zálohy: staré verzie do _verzie/dátum a snímky s prepojením na predošlú (najstaršia sa zmaže)
 job, extra, snap = rc.backup_run(dict(item, backup={"style": "versions"}), _dt.datetime(2026, 12, 12, 16, 0))
 check(extra == ["--backup-dir", "_verzie/2026-12-12_1600"] and snap is None, f"záloha: verzie {extra}")
@@ -11821,6 +11833,15 @@ check(_off_done() and (_off_dir / "Texty" / "novy.txt").exists() and len(_off_ti
 with _off_slow(os, "rename", "novy.txt"):
     check(_off_quick(_off_tidy.undo_tapped), "roztriedenie, vrátenie na nemom disku: okno žije")
 check(_off_done() and (_off_dir / "novy.txt").exists() and not _off_tidy.moved, "roztriedenie: vrátené")
+_release = threading.Event()
+_busy = threading.Thread(target=_release.wait, daemon=True)
+_busy.start()
+rc.off_window.jobs[("tidy", _off_tidy.folder)] = [_busy, False]
+_off_tidy.move_tapped()
+check(_off_tidy.moving is None and _off_tidy.undo.isEnabled() and _off_tidy.suggest.isEnabled(),
+      "roztriedenie: kým priečinok presúva iné okno, toto ostane použiteľné")
+del rc.off_window.jobs[("tidy", _off_tidy.folder)]
+_release.set()
 _off_tidy.done(0)
 with _off_slow(os, "lstat", "novy.txt"):
     _off_ask = rc.AskAIDialog(window, [str(_off_dir / "novy.txt")])
@@ -12046,6 +12067,36 @@ _editor.upload(_session)
 wait(lambda: not _session["uploading"], 10)
 check(len(_sent) == 1 and _asked_over == [1] and _editor.collect_pending() == [] and not _kept.exists(),
       "úprava zo servera: nezmenený súbor sa nahrá a kópia sa potom upratuje")
+_later = _dl_session("neskor", True)
+_editor.pending = _editor.collect_pending()
+_offered, _opened = [], []
+_editor.ask_pending = lambda s: _offered.append(s["remote"]) or "later"
+_editor.open_editor = lambda paths: _opened.append(paths)
+_editor.announce()
+_editor.edit("server.invalid:a.txt")
+check(len(_offered) == 2 and not _opened and [f.name for f in _editor.root.iterdir() if f.is_dir()] == ["neskor"],
+      "úprava zo servera: F4 po „Neskôr“ ponúkne nenahratú kópiu, nesťahuje novú")
+_editor.ask_pending = lambda s: "discard"
+_editor.edit("server.invalid:a.txt")
+check(not _later.exists() and not _editor.pending, "úprava zo servera: zahodenie cez F4")
+_refused = []
+_editor.failure.connect(lambda title, text: _refused.append(title))
+_editor.stamped = lambda remote, then: then(0, (1, 2), "")
+
+
+def _dl_no_note(arguments, done):
+    folder = Path(arguments[0])
+    (folder / "a.txt").write_text("stiahnuté")
+    Path(str(folder) + ".json").mkdir()   # zápis záznamu zlyhá
+    done(True, "")
+
+
+_editor._engine = _dl_no_note
+_editor.edit("server.invalid:a.txt")
+check(bool(_refused) and not _opened and not _editor.sessions
+      and not any((f / "a.txt").exists() for f in _editor.root.iterdir()),
+      "úprava zo servera: bez záznamu sa editor neotvorí a kópia sa zmaže")
+del _editor.stamped
 _again = _dl_session("znova", True)
 _editor.pending = _editor.collect_pending()
 _editor.ask_pending = lambda s: "discard"
@@ -12069,6 +12120,23 @@ check(b"poloha-GPS" in _after and _after.endswith(_bytes[_bytes.index(b"\xff\xda
 rc.rotate_images([str(_o / "a.jpg")], 270)
 _read = rc.read_image(str(_o / "a.jpg"))
 check((_read.width(), _read.height()) == (40, 20) and len((_o / "a.jpg").read_bytes()) == len(_after), "otočenie JPEG späť")
+_turned = rc.jpeg_turned
+
+
+def _dl_changed(data, degrees):
+    (_o / "a.jpg").write_bytes(data + b"novsie")   # súbor sa zmení počas otáčania
+    return _turned(data, degrees)
+
+
+rc.jpeg_turned = _dl_changed
+_before = (_o / "a.jpg").read_bytes()
+try:
+    rc.rotate_images([str(_o / "a.jpg")], 90)
+    _overwrote = True
+except RuntimeError:
+    _overwrote = False
+rc.jpeg_turned = _turned
+check(not _overwrote and (_o / "a.jpg").read_bytes() == _before + b"novsie", "otočenie: medzitým zmenený súbor sa neprepíše")
 
 
 def _dl_tiff(pages):

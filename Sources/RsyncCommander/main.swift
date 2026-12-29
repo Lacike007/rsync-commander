@@ -1885,6 +1885,29 @@ func fileWorkSelftest(_ check: (Bool, String) -> Void) {
     spin(5) { launched > 0 }
     spin(0.3)
     check(launched == 1, "naplánovaný prenos: po odpovedi sa spustí raz (\(launched))")
+
+    // Značka snímky na disku, ktorý neodpovedá: ohlási sa to a neskorá odpoveď prenos nespustí.
+    var snap = ScheduledTransfer(name: "s", options: JobOptions(sources: [dir + "/b"], destination: dir + "/snimky"),
+                                 schedule: TransferSchedule(kind: .daily, date: Date().addingTimeInterval(3600)))
+    snap.nextRun = Date().addingTimeInterval(3600)
+    snap.backup = BackupSettings()
+    snap.backup?.style = .snapshots
+    ScheduledTransfers.all = [snap]
+    launched = 0
+    FileWork.limit = 0.3
+    FileWork.beforeWork = { key in if key.hasPrefix("marker:") { gate.wait() } }
+    scheduler.run(snap.id)
+    spin(3) { ScheduledTransfers.all.first?.lastResult != nil }
+    check(ScheduledTransfers.all.first?.lastResult == L("Disk neodpovedá") && ScheduledTransfers.all.first?.attempt == 1,
+          "značka snímky: mlčiaci disk sa ohlási")
+    scheduler.run(snap.id)
+    check(ScheduledTransfers.all.first?.attempt == 2 && launched == 0, "značka snímky: kým zápis beží, druhé spustenie nezačne")
+    gate.signal()
+    spin(5) { !FileWork.isRunning("marker:\(snap.id)") }
+    spin(0.5)
+    let leftover = (try? fm.contentsOfDirectory(atPath: dir + "/snimky")) ?? []
+    check(launched == 0 && leftover.isEmpty, "značka snímky: neskorá odpoveď prenos nespustí \(launched) \(leftover)")
+    FileWork.beforeWork = nil
 }
 
 // Otvorenie priečinka na disku, ktorý neodpovedá (súčasť --pane-selftest).

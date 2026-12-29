@@ -5752,6 +5752,10 @@ def rotate_images(paths: list[str], degrees: int) -> list[str]:
                     raise RuntimeError(T("„%s“ sa nepodarilo previesť.") % name)
             if not apply_mode(temp, original):
                 raise RuntimeError(T("„%s“ sa nepodarilo previesť.") % name)
+            # Keď sa originál medzitým zmenil (synchronizácia, iný program), novší obsah sa neprepíše.
+            now = os.stat(real)
+            if (now.st_ino, now.st_size, now.st_mtime_ns) != (original.st_ino, original.st_size, original.st_mtime_ns):
+                raise RuntimeError(T("„%s“ sa nepodarilo previesť.") % name)
             os.replace(temp, real)
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -15352,10 +15356,10 @@ class Scheduler(QObject):
                 return
             if problem and problem[0] == "mount":
                 self.finish(item_id, False, T("Disk %s nie je pripojený.") % problem[1], retry=True)
-            elif problem:
-                self.finish(item_id, False, T("Zdroj sa nenašiel: %s") % problem[1], retry=False)
             elif problem and problem[0] == "marker":
                 self.finish(item_id, False, T("Do cieľa sa nedá zapisovať: %s") % problem[1], retry=True)
+            elif problem:
+                self.finish(item_id, False, T("Zdroj sa nenašiel: %s") % problem[1], retry=False)
             else:
                 self.start(current, planned)
 
@@ -19608,7 +19612,12 @@ class TidyDialog(QDialog):
             then(value)
             if run.get("hidden") and isinstance(value, list) and value:   # okno je zavreté: zlyhania povie hlavné
                 window.warn(T("Nepresunuté: %d") % len(value), "; ".join(value[:8]))
-        off_window(window, work, finished, key=("tidy", self.folder), say=say, over_dialogs=True, daemon=False)
+        if not off_window(window, work, finished, key=("tidy", self.folder), say=say, over_dialogs=True, daemon=False):
+            # Rovnaký priečinok ešte presúva iné (zavreté) okno: nič nezačalo, okno sa zase sprístupní.
+            self.moving = None
+            self.undo.setEnabled(True)
+            self.suggest.setEnabled(bool(self.rows) and not self.moved and not self.running)
+            self.refresh_buttons()
 
     def reject(self) -> None:
         run = self.moving
@@ -23242,15 +23251,16 @@ class RemoteEditor(QObject):
         with contextlib.suppress(OSError):
             os.unlink(self.root / (folder.name + ".json"))   # ui-ok: vlastná cache appky
 
-    def remember(self, session: dict) -> None:
-        """Záznam vedľa priečinka: podľa neho sa po štarte pozná nenahratá úprava."""
+    def remember(self, session: dict) -> str | None:
+        """Záznam vedľa priečinka: podľa neho sa po štarte pozná nenahratá úprava. Vráti text chyby zápisu."""
         folder = session["local"].parent
         note = {"remote": session["remote"], "name": session["local"].name, "synced": list(session["synced"]),
                 "server": list(session["server"]) if session["server"] else None}
         try:
             write_atomic(self.root / (folder.name + ".json"), json.dumps(note).encode("utf-8"))
         except OSError as error:
-            self.failure.emit(T("Zmeny sa nepodarilo nahrať na server"), str(error))
+            return str(error)
+        return None
 
     def server_stamp(self, remote: str) -> tuple:
         """(kód ssh, veľkosť a čas | "missing" | None, správa) o súbore na serveri. Blokuje – len z vlákna."""
@@ -23275,17 +23285,25 @@ class RemoteEditor(QObject):
 
     def announce(self) -> None:
         """Po štarte: nenahraté úpravy z minulého behu – nahrať znova, uložiť inam alebo zahodiť."""
-        pending, self.pending = self.pending, []
-        for session in pending:
-            choice = self.ask_pending(session)
-            if choice == "upload":
-                self.sessions.append(session)
-                self.timer.start()
-                self.upload(session)
-            elif choice == "save":
-                self.save_elsewhere(session)
-            elif choice == "discard":
-                self.discard(session["local"].parent)
+        for session in list(self.pending):
+            if session in self.pending:
+                self.offer(session)
+
+    def offer(self, session: dict) -> None:
+        """Otázka na jednu nenahratú úpravu; po „Neskôr“ ostáva v `pending` a F4 ju ponúkne znova."""
+        state = self.state(session["local"])
+        choice = self.ask_pending(session) if state is not None else "later"
+        if choice == "upload":
+            self.pending.remove(session)
+            session["state"] = state
+            self.sessions.append(session)
+            self.timer.start()
+            self.upload(session)
+        elif choice == "save":
+            self.save_elsewhere(session)
+        elif choice == "discard":
+            self.pending.remove(session)
+            self.discard(session["local"].parent)
 
     def ask_pending(self, session: dict) -> str:
         box = QMessageBox(QMessageBox.Icon.Warning, T("Nenahratá úprava súboru zo servera"),
@@ -23308,6 +23326,8 @@ class RemoteEditor(QObject):
 
         def done(_value, error) -> None:
             if error is None:
+                if session in self.pending:
+                    self.pending.remove(session)
                 self.discard(local.parent)
             else:
                 self.failure.emit(T("Súbor sa nepodarilo uložiť"), str(error))
@@ -23341,6 +23361,11 @@ class RemoteEditor(QObject):
         if existing:
             self.open_editor([str(existing["local"])])
             return
+        # Staršia neodoslaná zmena toho istého súboru má prednosť pred novým stiahnutím.
+        old = next((s for s in self.pending if s["remote"] == remote and self.state(s["local"]) is not None), None)
+        if old:
+            self.offer(old)
+            return
         folder = self.root / uuid.uuid4().hex
         try:
             folder.mkdir(mode=0o700, parents=True)
@@ -23360,8 +23385,13 @@ class RemoteEditor(QObject):
                 self.failure.emit(T("Súbor sa nepodarilo stiahnuť"), message)
                 return
             session = {"remote": remote, "local": local, "state": state, "synced": state, "server": stamp, "uploading": False}
+            # Bez záznamu by sa neskoršia nenahratá úprava po štarte brala ako nedokončené sťahovanie a zmazala.
+            problem = self.remember(session)
+            if problem:
+                self.discard(folder)
+                self.failure.emit(T("Súbor sa nepodarilo stiahnuť"), problem)
+                return
             self.sessions.append(session)
-            self.remember(session)
             self.timer.start()
             problem = self.open_editor([str(local)])
             if problem:
@@ -23405,7 +23435,9 @@ class RemoteEditor(QObject):
 
             def stamped(_code, stamp, _message) -> None:
                 session.update(uploading=False, synced=sent, server=stamp if stamp != "missing" else None)
-                self.remember(session)
+                problem = self.remember(session)
+                if problem:
+                    self.failure.emit(T("Zmeny sa nepodarilo nahrať na server"), problem)
                 self.status.emit(T("✓ %s nahrané na server (%s)") % (name, time.strftime("%H:%M:%S")))
             self.stamped(session["remote"], stamped)
 

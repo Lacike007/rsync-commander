@@ -1194,11 +1194,12 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             guard let self, response == .OK, let url = open.url else { return }
             // Zoznam aj cesty v ňom môžu ležať na disku, ktorý neodpovedá: číta sa mimo hlavného vlákna.
             let base = url.deletingLastPathComponent().path
+            let from = pane.path
             self.onDisk("list:" + url.path, changes: false, { () -> (paths: [String], missing: Int)? in
                 guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= 16 * 1024 * 1024,
                       let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { return nil }
                 return FileList.paths(fromText: text, base: base)
-            }) { [weak self] found, _ in
+            }) { [weak self] found, late in
                 guard let self else { return }
                 guard let found else {
                     self.warn(L("Zoznam sa nedá prečítať"), L("Čaká sa textový súbor v UTF-8 (najviac 16 MB)."))
@@ -1206,6 +1207,11 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 }
                 guard !found.paths.isEmpty else {
                     self.warn(L("V zozname nie je žiadna existujúca položka"), L("Cesty sa berú ako absolútne alebo vzhľadom na priečinok so zoznamom. Chýba: \(found.missing)"))
+                    return
+                }
+                // Po dlhom čakaní môže byť panel inde: používateľa to nikam neprenesie.
+                if late && pane.path != from {
+                    self.statusLabel.stringValue = L("Zoznam sa neotvoril – panel medzitým prešiel inam.")
                     return
                 }
                 pane.showVirtual(title: url.lastPathComponent, folder: base, paths: found.paths)
