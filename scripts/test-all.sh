@@ -213,9 +213,10 @@ windows_sync() {
         | win "cd '$RSC_TEST_WINDOWS_DIR\\tui\\build'; tar -xzf -"
 }
 WIN_ENV='$env:RSYNCCOMMANDER_ENGINE="$env:LOCALAPPDATA\Programs\Rsync Commander\engine\RsyncCommander.exe"; $env:PYTHONIOENCODING="utf-8"; $env:PYTHONUTF8="1"'
+# Vynechané: --queue-selftest (jadro vo Windowse nemá okná). Samotesty musia byť z inštalátora rovnakej verzie.
 windows_engine() {
     # $LASTEXITCODE=99 pred každým volaním: keď sa program vôbec nespustí, nesmie ostať nula z minula (ani prázdno).
-    win "$WIN_ENV; & { foreach (\$t in 'schedule', 'disk-backup', 'tools') { \$global:LASTEXITCODE=99; & \$env:RSYNCCOMMANDER_ENGINE \"--\$t-selftest\"; if (\$LASTEXITCODE -ne 0) { Write-Output \"FAIL  --\$t-selftest (kód \$LASTEXITCODE)\"; exit 1 } } }"
+    win "$WIN_ENV; & { foreach (\$t in 'schedule', 'disk-backup', 'tools', 'guard', 'path', 'disk-backup-run', 'eta', 'panehome', 'update', 'netvolume', 'shell-list', 'remotefree', 'pair') { \$global:LASTEXITCODE=99; & \$env:RSYNCCOMMANDER_ENGINE ('--' + \$t + '-selftest'); if (\$LASTEXITCODE -ne 0) { Write-Output ('FAIL  --' + \$t + '-selftest: kod ' + \$LASTEXITCODE); exit 1 } } }"
 }
 windows_python() {   # windows_python <skript v tui\linux>
     win "$WIN_ENV; cd '$RSC_TEST_WINDOWS_DIR\\tui'; \$LASTEXITCODE=99; & '$RSC_TEST_WINDOWS_PYTHON' linux\\$1 2>&1 | ForEach-Object { \"\$_\" }; exit \$LASTEXITCODE"

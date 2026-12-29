@@ -15,7 +15,10 @@ New-Item -ItemType Directory -Force (Join-Path $src "priečinok\hlbšie") | Out-
 Set-Content -Encoding UTF8 (Join-Path $src "súbor č. 1.txt") "prvý"
 Set-Content -Encoding UTF8 (Join-Path $src "priečinok\hlbšie\c.txt") "tretí"
 
-& $Engine --path-selftest | Select-Object -Last 1 | ForEach-Object { Check ($_ -eq "all passed") "cesty a masky (--path-selftest)" }
+# Prázdny výstup (program spadol alebo sa nespustil) musí byť chyba. $global: – v skripte by priradenie vytvorilo vlastnú premennú.
+$global:LASTEXITCODE = 99
+$last = & $Engine --path-selftest | Select-Object -Last 1
+Check (($LASTEXITCODE -eq 0) -and ($last -eq "all passed")) "cesty a masky (--path-selftest), kód $LASTEXITCODE"
 $version = & (Join-Path $env:RSC_TOOLS_DIR "rsync.exe") --version | Select-Object -First 1
 Check ($version -match "rsync\s+version\s+3") "pribalený rsync: $version"
 
@@ -87,7 +90,12 @@ $bytes = (TarEntry "dnu/ok.txt" "ok") + (TarEntry "dnu/..\..\..\$escape" "unik")
 [IO.File]::WriteAllBytes($evil, [byte[]]$bytes)
 $listed = & $Engine --archive-list "$evil/dnu"
 Check (($listed -join "`n") -match "ok\.txt") "výpis archívu so zlými názvami"
-$extracted = & $Engine --archive-extract "$evil/dnu" | Select-Object -First 1
+# Predpoklad kontroly úniku: rozbalenie naozaj prebehlo (inak by „nič neuniklo“ platilo aj po páde).
+$global:LASTEXITCODE = 99
+$out = & $Engine --archive-extract "$evil/dnu"
+$code = $LASTEXITCODE
+$extracted = $out | Select-Object -First 1
+Check (($code -eq 0) -and $extracted -and (Test-Path -LiteralPath (Join-Path $extracted "ok.txt"))) "rozbalenie archívu so zlými názvami prebehlo (kód $code)"
 $leaked = $outside | Where-Object { Test-Path -LiteralPath $_ }
 Check (-not $leaked) "názvy so spätnou lomkou neunikli z cieľa pri rozbalení ($extracted) $leaked"
 $leaked | ForEach-Object { Remove-Item -LiteralPath $_ -Force }
