@@ -199,7 +199,15 @@ def scenario_skip_existing(label):
     check(not lost, f"{label}: preskočiť existujúce: položky iného druhu ostanú aj s obsahom", (lost, done))
     named = [n for r in (preview, done) for n in r.deleted if "bol-" in n]
     check(not named, f"{label}: preskočiť existujúce: nehlásia sa ako zmazané", named)
-    check(not GONE & set(after), f"{label}: preskočiť existujúce: položky navyše sa zmažú", (sorted(GONE & set(after)), done))
+    # na mieste priečinka je súbor: kópia sa nedokončí (tak aj samotný rsync), preto sa nič navyše nemaže
+    check(done.code != 0 and GONE <= set(after), f"{label}: preskočiť existujúce: po neúplnej kópii sa nič navyše nezmaže", (sorted(GONE - set(after)), done))
+    shutil.rmtree(source + "/bol-súborom")
+    done = engine("mirror", target, source, flags=["--skip-existing"])
+    after = tree(mirror)
+    kept = {k: v for k, v in before.items() if k.startswith("bol-priečinkom-č")}
+    # priečinok na mieste súboru ostane, preto beh (ako aj na inom disku) skončí chybou; ostatné sa urobí
+    check(done.code != 0 and not GONE & set(after) and all(after.get(k) == v for k, v in kept.items()),
+          f"{label}: preskočiť existujúce: bez prekážky sa položky navyše zmažú, priečinok na mieste súboru ostane", (sorted(GONE & set(after)), done))
 
 
 def scenario_exclude(label):
