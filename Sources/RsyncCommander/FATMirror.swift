@@ -353,6 +353,8 @@ enum FATMirror {
         var failure: String?
         /// --max-delete zastavil mazanie.
         var limited = false
+        /// Zoznam položiek navyše sa nedal celý získať: nič sa nezmazalo.
+        var unlisted = false
     }
 
     /// Jeden výpis a mazanie mimo hlavného vlákna. `report` a `done` prídu na hlavnom vlákne; `done` raz a po zrušení nie.
@@ -512,6 +514,8 @@ enum FATMirror {
             let before = Self.identity(watched)
             let unchanged = { Self.identity(watched) == before && DiskBackup.isFAT(destination) }
             guard let listed = listing() else { return Outcome(failure: L("rsync sa nepodarilo spustiť: \("--delete --dry-run")")) }
+            // Niečo sa nedalo prečítať (23): pred kopírovaním sa nič nemaže, ale kopíruje sa; rsync potom ohlási neúplný prenos.
+            if listed.status == 23, purpose == .beforeCopy { return Outcome(unlisted: true) }
             guard listed.status == 0 else {
                 return Outcome(failure: L("Zoznam položiek navyše sa nepodarilo celý získať (rsync \(Int(listed.status))) – nič sa nezmazalo."))
             }

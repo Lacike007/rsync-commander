@@ -232,6 +232,8 @@ final class RsyncJob {
     private var preparing = false
     /// Server rozšírené atribúty neprijíma: prenos ide bez nich a výsledok to povie.
     private(set) var xattrsDropped = false
+    /// Odkazy mimo prenášaného stromu, ktoré `--safe-links` nepreniesol (ostali v zdroji).
+    private(set) var skippedLinks: [String] = []
     private var keepStop = VersionRuns.KeepStop()
     /// Kópie z `VersionRuns.keepBlockers`, ktoré sa po skončení úlohy zmažú alebo presunú medzi verzie.
     private var blockers = VersionRuns.Blockers()
@@ -307,6 +309,11 @@ final class RsyncJob {
 
     /// Po `start`: chýbajúci rsync sa skúsi nájsť znova a zistí sa, čo vie rsync na serveri (mimo hlavného vlákna).
     private func startWithTool() {
+        // Neplatný prenos medzi servermi skončí hneď, bez pýtania sa serverov (a hesla).
+        if case .invalid(let message) = RemotePair.layout(options) {
+            finish(.failed(message))
+            return
+        }
         let launch = launches
         let current = tool
         // Pri prenose server → server sa tu pýtame zdrojového servera (kvôli výpisu), cieľového až v `startPair`.
@@ -338,11 +345,11 @@ final class RsyncJob {
         guard let server = tool.server else { return nil }
         log(L("rsync na serveri: \(server.version) – staršie voľby sa mu neposielajú.") + "\n")
         let receiving = RsyncCommand.isRemote(options.destination) && server.isOpenrsync && options.mode != .verify
-        if receiving, options.backupDir.map(JobOptions.isSafeBackupDir) == true {
-            return L("Na serveri beží openrsync (napríklad iný Mac): pri uchovávaní starších verzií by súbory zmazal bez uloženia. Prenos sa nespustil. Vypnite verzie alebo na serveri použite GNU rsync.")
+        if receiving, options.backupDir.map(JobOptions.isSafeBackupDir) == true || RsyncCommand.usesBackup(options.extraArgs) {
+            return ServerRsync.versionsMessage
         }
         if receiving, RsyncCommand.splitArguments(options.extraArgs).contains("--delete-excluded") {
-            return L("Voľba „\("--delete-excluded")“ sa s openrsync na serveri nedá použiť.")
+            return ServerRsync.deleteExcludedMessage
         }
         if options.xattrs, !server.takesXattrs, !options.dryRun, options.mode != .verify {
             if options.mode == .move { return ServerRsync.moveXattrsMessage }
@@ -460,6 +467,9 @@ final class RsyncJob {
         // Cieľ, ktorý je zároveň zdrojom, a zrkadlenie z prázdneho priečinka: nič sa nespustí ani nezmaže.
         ready.problem = TransferGuard.selfProblem(options) ?? TransferGuard.emptySourceProblem(options, tool: tool)
         if ready.problem != nil { return ready }
+        let receiver = RsyncCommand.isRemote(options.destination) ? tool.server?.isOpenrsync == true : tool.version.hasPrefix("openrsync")
+        ready.problem = TransferGuard.replaceProblem(options, tool: tool, receiverOpenrsync: receiver)
+        if ready.problem != nil { return ready }
         if !RsyncCommand.isRemote(options.destination) && !options.dryRun && options.mode != .verify {
             let dest = RsyncCommand.normalizedDestination(options.destination)
             try? FileManager.default.createDirectory(atPath: dest, withIntermediateDirectories: true)
@@ -562,11 +572,20 @@ final class RsyncJob {
     }
 
     func togglePause() {
+        guard state == .running || state == .paused, !cancelled else { return }
         if options.viaMac == true {
-            guard let child = relayChild, state.isActive else { return }
-            child.togglePause()
-            state = child.state == .paused ? .paused : .running
+            // Medzi etapami čiastková úloha nie je: požiadavku si pamätá `state` a ďalšiu etapu podrží `runRelayStage`.
+            if let child = relayChild {
+                child.togglePause()
+                state = child.state == .paused ? .paused : .running
+            } else {
+                state = state == .paused ? .running : .paused
+            }
             onUpdate?(self)
+            if state == .running, relayChild == nil, let stage = heldStage {
+                heldStage = nil
+                runRelayStage(stage)
+            }
             return
         }
         #if os(macOS)
@@ -579,19 +598,25 @@ final class RsyncJob {
             return
         }
         #endif
-        // Prenos, ktorý sa práve prerušuje a hneď naviaže, sa pozastaviť nedá: zastavil by sa končiaci rsync, nie nový.
-        guard let process, process.isRunning, stopping !== process else { return }
+        // Bez bežiaceho procesu (medzi fázami, pri prerušení pred nadviazaním) sa požiadavka len zapamätá v `state`;
+        // ďalšia fáza sa spustí až po pokračovaní.
+        // Rsync, ktorý sa práve prerušuje a hneď naviaže, sa nezastavuje (zostal by visieť); podrží sa až nový.
+        let interrupted = process != nil && stopping === process
         if state == .running {
-            setFrozen(true)
+            if !interrupted { setFrozen(true) }
             state = .paused
             log(L("\n[pozastavené]\n"))
         } else if state == .paused {
-            setFrozen(false)
+            if !interrupted { setFrozen(false) }
             state = .running
             estimate.resetSamples()   // pauza by zriedila rýchlosť
             log(L("\n[pokračujem]\n"))
         }
         onUpdate?(self)
+        if state == .running, heldPhase {
+            heldPhase = false
+            runCurrentPhase()
+        }
     }
 
     var speedLimitMB: Double { options.bwlimitMB }
@@ -680,12 +705,18 @@ final class RsyncJob {
                 return differenceCount == 0 ? L("✓ Zhoduje sa") : L("⚠︎ Rozdielov: \(differenceCount)")
             }
             return L("✓ Hotovo") + (options.dryRun ? L(" (nanečisto)") : "") + (verified ? L(" · overené") : "")
-                + (xattrsDropped ? L(" · bez rozšírených atribútov") : "") + " · \(durationText)"
+                + (xattrsDropped ? L(" · bez rozšírených atribútov") : "") + " · \(durationText)" + skippedLinksText
         case .failed(let message):
             return "✗ \(message)"
         case .cancelled:
             return L("Zrušené")
         }
+    }
+
+    private var skippedLinksText: String {
+        guard options.viaMac == true, !skippedLinks.isEmpty else { return "" }
+        let names = skippedLinks.prefix(3).joined(separator: ", ") + (skippedLinks.count > 3 ? " (+\(skippedLinks.count - 3))" : "")
+        return " · " + L("odkazy mimo prenášaného stromu sa nepreniesli, ostali v zdroji: \(names)")
     }
 
     var durationText: String {
@@ -698,7 +729,12 @@ final class RsyncJob {
 
     // MARK: - Beh fáz
 
+    /// Pozastavené bez bežiaceho procesu: fáza či etapa, ktorá sa spustí až po pokračovaní.
+    private var heldPhase = false
+    private var heldStage: Int?
+
     private func runCurrentPhase() {
+        if state == .paused { heldPhase = true; return }
         phase = phases[index]
         percent = nil
         speed = ""
@@ -860,10 +896,18 @@ final class RsyncJob {
     private func startPair(source: RemoteLocation, destination: RemoteLocation) {
         log(L("Prenos priamo zo servera \(source.host) na server \(destination.host).\n"))
         let extra = options.extraArgs
+        let checked = options, local = tool
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var prepared = RemotePair.prepare(a: source, b: destination)
             // Rsync na B (cieľ): pýtame sa ho odtiaľto, voľby posiela rsync na A.
             prepared.plan?.tool.server = ServerRsync.probe(host: destination.host, extraArgs: extra)
+            var replaced: String?
+            if prepared.check.result == .ok, let plan = prepared.plan {
+                // Keď sa cieľ opýtať nedalo a na A je openrsync, môže byť openrsync aj na B.
+                let receiver = plan.tool.server?.isOpenrsync == true
+                    || (plan.tool.version.hasPrefix("openrsync") && !ServerRsync.isKnown(host: destination.host, extraArgs: extra))
+                replaced = TransferGuard.replaceProblem(checked, tool: local, receiverOpenrsync: receiver)
+            }
             DispatchQueue.main.async {
                 guard let self, self.state.isActive else { return }
                 guard prepared.check.result == .ok, let plan = prepared.plan else {
@@ -878,7 +922,9 @@ final class RsyncJob {
                     self.finish(.failed(L("Rsync na serveri \(source.host) je starý a nevie bezpečne pracovať s názvami so špeciálnymi znakmi na serveri \(destination.host). Nainštalujte tam rsync 3.1 alebo novší, alebo použite prenos cez Mac.")))
                     return
                 }
-                if let problem = self.serverProblem(plan.tool) {
+                if let problem = self.serverProblem(plan.tool)
+                    ?? ServerRsync.pairProblem(self.options, source: plan.tool,
+                                               destinationKnown: ServerRsync.isKnown(host: destination.host, extraArgs: extra)) ?? replaced {
                     self.finish(.failed(problem))
                     return
                 }
@@ -905,7 +951,11 @@ final class RsyncJob {
         let checkXattrs = options.xattrs && options.mode == .move
         let hosts = [sources[0].full, options.destination].compactMap { RemoteLocation($0)?.host }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            if checkXattrs, hosts.contains(where: { ServerRsync.probe(host: $0, extraArgs: extra)?.takesXattrs == false }) {
+            // Server, ktorý sa opýtať dalo, ale neodpovedal, sa berie ako ten, čo atribúty neprijme.
+            if checkXattrs, hosts.contains(where: { host in
+                if let server = ServerRsync.probe(host: host, extraArgs: extra) { return !server.takesXattrs }
+                return ServerRsync.canAsk(extraArgs: extra) && !ServerRsync.isKnown(host: host, extraArgs: extra)
+            }) {
                 DispatchQueue.main.async {
                     guard let self, self.state.isActive else { return }
                     self.finish(.failed(ServerRsync.moveXattrsMessage))
@@ -950,7 +1000,12 @@ final class RsyncJob {
 
     private func runRelayStage(_ index: Int) {
         guard state.isActive, let folder = relayFolder else { return }
+        // Pozastavené medzi etapami: ďalšia sa spustí až po pokračovaní.
+        if state == .paused { heldStage = index; return }
         guard index < relayStages.count else {
+            if !skippedLinks.isEmpty {
+                log(L("\nOdkazy mimo prenášaného stromu sa nepreniesli a ostali v zdroji:\n") + skippedLinks.joined(separator: "\n") + "\n")
+            }
             finish(.succeeded)
             return
         }
@@ -972,6 +1027,8 @@ final class RsyncJob {
         if stage == .checkSource || stage == .removeSource {
             o.ignoreExisting = nil
             o.updateOnly = nil
+            // Odkazy, ktoré sa zámerne nesťahovali, sa neporovnávajú ani nemažú – ostávajú v zdroji.
+            o.safeLinks = true
         }
         switch stage {
         case .download:
@@ -1061,6 +1118,7 @@ final class RsyncJob {
         relayChild = nil
         stalled = false
         xattrsDropped = xattrsDropped || child.xattrsDropped
+        skippedLinks += child.skippedLinks.filter { !skippedLinks.contains($0) }
         errorLines = child.errorLines
         if cancelled {
             finish(.cancelled)
@@ -1069,6 +1127,11 @@ final class RsyncJob {
         switch child.state {
         case .succeeded:
             let stage = relayStages[relayStage]
+            // Čiastkové úlohy kopírujú, takže atribúty len vynechajú; pri presune sa preto zdroj nesmie zmazať.
+            if options.mode == .move, child.xattrsDropped, stage != .removeSource, stage != .finalUpload {
+                finish(.failed(ServerRsync.moveXattrsMessage))
+                return
+            }
             if stage == .upload {
                 verified = child.verified
                 differences = child.differences
@@ -1238,6 +1301,7 @@ final class RsyncJob {
                                   arguments: RsyncCommand.arguments(phase: .verify, options: options, tool: tool),
                                   purpose: purpose, budget: limit.map { max(0, $0 - (phase == .verify ? 0 : fatDeleted)) })
         fatStep = step
+        if state == .paused { step.setPaused(true) }
         let checking = phase == .verify
         step.run(report: { [weak self] name in
             guard let self, self.state.isActive else { return }
@@ -1258,6 +1322,9 @@ final class RsyncJob {
                 self.fatDeleted += outcome.items.count
             }
             if purpose == .afterCopy { self.log(L("Zmazané v cieli: \(self.fatDeleted)\n")) }
+            if outcome.unlisted {
+                self.log(L("Zoznam položiek navyše sa nedá celý získať (niečo sa nedá prečítať) – nič sa nezmaže, kopíruje sa ďalej.") + "\n")
+            }
             if let failure = outcome.failure {
                 self.finish(.failed(failure))
                 return
@@ -1979,6 +2046,13 @@ final class RsyncJob {
         if !tool.isModern, line.hasPrefix("Transfer starting:"),
            let count = Int(line.split(separator: " ").dropFirst(2).first ?? "") {
             legacyTotal = count
+            return false
+        }
+
+        if options.safeLinks == true, line.hasPrefix("ignoring unsafe symlink \""),
+           let end = line.range(of: "\" -> \"") {
+            let name = String(line[line.index(line.startIndex, offsetBy: 25)..<end.lowerBound])
+            if skippedLinks.count < 1000, !skippedLinks.contains(name) { skippedLinks.append(name) }
             return false
         }
 

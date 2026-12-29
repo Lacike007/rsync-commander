@@ -440,6 +440,24 @@ enum RsyncCommand {
     }
 
     /// Je medzi voľbami navyše `-R` / `--relative`?
+    /// Prepínače spojené v jednom argumente („-aI“ → a, I). Za prepínačom s hodnotou („-essh“, „-B1024“) už nie sú.
+    static func shortFlags(_ argument: String) -> [Character] {
+        guard argument.hasPrefix("-"), !argument.hasPrefix("--") else { return [] }
+        var flags: [Character] = []
+        for flag in argument.dropFirst() {
+            flags.append(flag)
+            if "efBTM@".contains(flag) { break }
+        }
+        return flags
+    }
+
+    /// Medzi vlastnými parametrami je uchovávanie starších verzií (`-b`, `--backup`, `--backup-dir`).
+    static func usesBackup(_ extraArgs: String) -> Bool {
+        splitArguments(extraArgs).contains {
+            $0 == "--backup" || $0 == "--backup-dir" || $0.hasPrefix("--backup-dir=") || shortFlags($0).contains("b")
+        }
+    }
+
     static func usesRelative(_ extraArgs: String) -> Bool {
         splitArguments(extraArgs).contains { $0 == "--relative" || ($0.hasPrefix("-") && !$0.hasPrefix("--") && $0.contains("R")) }
     }
@@ -835,6 +853,96 @@ enum TransferGuard {
             }
         }
         return nil
+    }
+
+    // MARK: - openrsync na prijímajúcej strane
+
+    /// openrsync nahradí súbor alebo odkaz, ktorý stojí na mieste priečinka zo zdroja, aj pri „preskočiť existujúce“,
+    /// „len novšie“ a verziách – a skončí úspechom. Vtedy sa pred prenosom pozrie, či také miesto v cieli je; keď sa to
+    /// nedá spoľahlivo zistiť, prenos sa nespustí. `receiverOpenrsync`: cieľ zapisuje openrsync. Volá sa mimo hlavného vlákna.
+    static func replaceProblem(_ o: JobOptions, tool: RsyncTool, receiverOpenrsync: Bool) -> String? {
+        guard receiverOpenrsync, !o.dryRun, o.mode != .verify, o.viaSSH != true, o.viaMac != true else { return nil }
+        let extra = RsyncCommand.splitArguments(o.extraArgs)
+        let keeps = o.ignoreExisting == true || o.updateOnly == true || o.backupDir.map(JobOptions.isSafeBackupDir) == true
+            || RsyncCommand.usesBackup(o.extraArgs)
+            || extra.contains { $0 == "--ignore-existing" || $0 == "--update" || RsyncCommand.shortFlags($0).contains("u") }
+        guard keeps else { return nil }
+        let unsure = L("Nedá sa spoľahlivo zistiť, či openrsync v cieli nenahradí súbor alebo odkaz priečinkom. Prenos s „preskočiť existujúce“, „len novšie“ alebo verziami sa preto nespustil.")
+        guard let folders = sourceFolders(o, tool: tool), let found = nonFolders(folders, destination: o) else { return unsure }
+        guard !found.isEmpty else { return nil }
+        let names = found.prefix(3).joined(separator: ", ") + (found.count > 3 ? " (+\(found.count - 3))" : "")
+        return L("V cieli stojí súbor alebo odkaz tam, kde má zdroj priečinok: \(names). openrsync v cieli by ho nahradil aj pri „preskočiť existujúce“, „len novšie“ či verziách, preto sa prenos nespustil.")
+    }
+
+    /// Priečinky, ktoré by prenos v cieli vytvoril (cesty vzhľadom na cieľ), z výpisu zdroja s filtrami úlohy.
+    private static func sourceFolders(_ o: JobOptions, tool: RsyncTool) -> [String]? {
+        let (options, nothingLeft) = RsyncCommand.withoutSkippedSources(o)
+        if nothingLeft { return [] }
+        var args = [options.archive ? "-a" : "-rlt", "--list-only"]
+        if options.noLinks == true { args.append("--no-links") }
+        if tool.isModern { args.append("-8") }
+        if let skip = options.skipListPath { args.append("--exclude-from=" + Platform.toolPath(skip)) }
+        args += RsyncCommand.excludeArguments(options) + RsyncCommand.filterArguments(fromExtra: options.extraArgs)
+        args += RsyncCommand.splitArguments(options.extraArgs).filter {
+            ["--copy-links", "--copy-dirlinks", "--copy-unsafe-links", "--relative"].contains($0)
+                || RsyncCommand.shortFlags($0).contains { "LkR".contains($0) }
+        }
+        args += connectionArguments(options.extraArgs)
+        if let list = options.filesFromPath { args.append("--files-from=" + Platform.toolPath(list)) }
+        let host = options.sources.compactMap { RemoteLocation($0)?.host }.first
+        if let host { args += SSH.shellArguments(for: host) + RsyncCommand.protectionArguments(tool: tool) }
+        let run = FolderCompare.Run()
+        let killer = DispatchWorkItem { run.cancel() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 600, execute: killer)
+        let (status, output, _) = FolderCompare.rsync(args + ["--"] + RsyncCommand.sourceArguments(options), host: host, tool: tool, run: run)
+        killer.cancel()
+        guard status == 0 else { return nil }
+        let regex = try! NSRegularExpression(pattern: #"^([-dlbcps])\S{9,10}\s+[\d,.]+\s+\d{4}/\d\d/\d\d \d\d:\d\d:\d\d (.+)$"#)
+        var folders = Set<String>(), matched = false
+        for raw in output.split(separator: "\n") {
+            let line = String(raw), ns = line as NSString
+            guard let m = regex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
+            matched = true
+            let kind = ns.substring(with: m.range(at: 1))
+            var path = ns.substring(with: m.range(at: 2))
+            if kind == "l", let arrow = path.range(of: " -> ") { path = String(path[..<arrow.lowerBound]) }
+            var parts = path.split(separator: "/").map(String.init).filter { $0 != "." }
+            if kind != "d", !parts.isEmpty { parts.removeLast() }
+            // Aj priečinky nad položkou (pri --files-from a -R nemusia byť vo výpise samostatne).
+            for count in stride(from: 1, through: parts.count, by: 1) { folders.insert(parts.prefix(count).joined(separator: "/")) }
+        }
+        guard matched || output.allSatisfy(\.isWhitespace) else { return nil }
+        // Názov, ktorý sa z výpisu nedá presne zložiť (nový riadok, neplatné UTF-8), sa overiť nedá.
+        if folders.contains(where: { $0.contains("\\#") || $0.contains("\u{FFFD}") || $0.hasPrefix("..") }) { return nil }
+        return folders.sorted()
+    }
+
+    /// Ktoré z `folders` sú v cieli niečím iným než skutočným priečinkom. nil = nedá sa zistiť.
+    private static func nonFolders(_ folders: [String], destination o: JobOptions) -> [String]? {
+        if folders.isEmpty { return [] }
+        guard let remote = RemoteLocation(o.destination) else {
+            guard !RsyncCommand.isRemote(o.destination) else { return nil }
+            let base = RsyncCommand.normalizedDestination(o.destination)
+            return folders.filter { folder in
+                let type = (try? FileManager.default.attributesOfItem(atPath: (base as NSString).appendingPathComponent(folder)))?[.type]
+                return type.map { $0 as? FileAttributeType != .typeDirectory } ?? false
+            }
+        }
+        // Vlastné ssh či port: náš príkaz by mohol pozerať inam než prenos.
+        let words = connectionArguments(o.extraArgs)
+        guard !words.contains(where: { $0 == "-e" || $0.hasPrefix("--rsh") || $0.hasPrefix("--port") }), SSH.isValidHost(remote.host) else { return nil }
+        let path = SSHCopy.remotePath(remote.path)
+        guard !path.hasPrefix("~") else { return nil }
+        let script = [
+            "d=\(SSH.quote(path))",
+            "if ! cd -- \"$d\" 2>/dev/null; then if [ -e \"$d\" ] || [ -L \"$d\" ]; then exit 3; fi; echo RSC:done; exit 0; fi",
+            "while IFS= read -r f; do if [ -L \"./$f\" ] || { [ -e \"./$f\" ] && [ ! -d \"./$f\" ]; }; then printf 'RSC:c:%s\\n' \"$f\"; fi; done",
+            "echo RSC:done",
+        ].joined(separator: "\n") + "\n"
+        let output = RemotePair.runOnServer(remote.host, script: script, input: Data((folders.joined(separator: "\n") + "\n").utf8), timeout: 600)
+        let lines = output.out.split(separator: "\n").map(String.init)
+        guard output.status == 0, lines.contains("RSC:done") else { return nil }
+        return lines.filter { $0.hasPrefix("RSC:c:") }.map { String($0.dropFirst(6)) }
     }
 
     // MARK: - Zrkadlenie z prázdneho miestneho zdroja

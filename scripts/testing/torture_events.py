@@ -663,7 +663,9 @@ def check_basic_hidden(k, c, r, src, dst, src0, dst0, hidden, what):
             continue
         if c["op"] == "versions" and old.value in versions.get(key, set()):
             continue
-        if c["op"] == "mirror" and key not in src0 and not key.startswith("zamknutý priečinok/"):
+        # Výnimka len vtedy, keď bol ten priečinok naozaj zamknutý (inak sa v ňom zrkadlí ako všade).
+        locked_folder = what in ("priečinok", "oboje", "koreň podpriečinka bez x") and key.startswith("zamknutý priečinok/")
+        if c["op"] == "mirror" and key not in src0 and not locked_folder:
             continue
         k.fail(4, f"{what}: starý obsah cieľa zmizol alebo sa pomiešal: {key!r} (teraz {have and have.kind})")
     if r.ok:

@@ -5560,6 +5560,35 @@ if let flag = modeFlag("--ai-api-selftest"), flag + 1 < CommandLine.arguments.co
             finish()
         }
     }
+    // Proxy zo systému: http a tento počítač idú priamo. Falošné proxy je ten istý skúšobný server – na žiadosť
+    // o cudzí (neexistujúci) počítač odpovie zoznamom modelov, takže je vidno, či ňou žiadosť išla.
+    if let server = URL(string: base), let host = server.host, let port = server.port {
+        let proxy: [AnyHashable: Any] = ["HTTPEnable": 1, "HTTPProxy": host, "HTTPPort": port]
+        let remote = URLRequest(url: URL(string: "http://rsc-proxy.invalid/v1/models")!, timeoutInterval: 10)
+        func status(_ what: String, _ expected: Int?, _ work: (@escaping (URLResponse?) -> Void) -> Void) {
+            wait { finish in
+                work { response in
+                    let code = (response as? HTTPURLResponse)?.statusCode
+                    expect(code == expected, "\(what): \(code.map(String.init) ?? "bez odpovede")")
+                    finish()
+                }
+            }
+        }
+        status("skúšobné proxy naozaj preberá žiadosti", 200) { done in
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.connectionProxyDictionary = proxy
+            URLSession(configuration: configuration).dataTask(with: remote) { _, response, _ in
+                DispatchQueue.main.async { done(response) }
+            }.resume()
+        }
+        AIAPI.testProxy = proxy
+        status("http nejde cez proxy", nil) { done in
+            _ = AIAPI.fetch(remote) { _, response, _ in DispatchQueue.main.async { done(response) } }
+        }
+        AIAPI.testProxy = nil
+        expect(["http://192.168.1.2/v1", "https://localhost/v1", "https://127.0.0.1:8/v1", "https://[::1]/v1"].allSatisfy { AIAPI.direct(URL(string: $0)) }
+               && !AIAPI.direct(URL(string: "https://api.anthropic.com/v1/messages")), "priamo len http a tento počítač")
+    }
     AIAPI.customBase = "http://example.com/v1"
     wait { finish in
         AIAPI.send(system: "S", prompt: "x", attachments: []) { result in

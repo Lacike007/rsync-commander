@@ -281,11 +281,22 @@ enum AIAPI {
         }
     }
 
+    /// Len pre testy: proxy, ktoré by inak prišlo zo systému.
+    static var testProxy: [AnyHashable: Any]?
+
+    /// Tento počítač a nešifrované adresy (len miestna sieť, pozri `baseAllowed`) idú vždy priamo: cez proxy zo
+    /// systému by odišli súbory aj kľúč mimo počítača. Rovnako `_direct` v okne pre Linux a Windows.
+    static func direct(_ url: URL?) -> Bool {
+        url?.scheme?.lowercased() == "http" || ["localhost", "127.0.0.1", "::1"].contains(url?.host?.lowercased() ?? "")
+    }
+
     /// Odošle požiadavku s vlastnou reláciou (limit veľkosti odpovede, bez presmerovaní). Úlohu sa dá zrušiť.
     static func fetch(_ request: URLRequest, completion: @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionDataTask {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 600
         configuration.timeoutIntervalForResource = 900
+        if let testProxy { configuration.connectionProxyDictionary = testProxy }
+        if direct(request.url) { configuration.connectionProxyDictionary = [:] }
         let session = URLSession(configuration: configuration, delegate: Collector(completion: completion), delegateQueue: nil)
         let task = session.dataTask(with: request)
         task.resume()

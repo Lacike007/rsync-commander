@@ -113,7 +113,11 @@ enum OverwriteCheck {
             var prepared = RemotePair.prepare(a: sources[0], b: destination)
             prepared.plan?.tool.server = ServerRsync.probe(host: destination.host, extraArgs: options.extraArgs)
             guard prepared.check.result == .ok, let plan = prepared.plan,
-                  RsyncCommand.unsafeRemotePath(in: [destination.full], tool: plan.tool) == nil else { return nil }
+                  RsyncCommand.unsafeRemotePath(in: [destination.full], tool: plan.tool) == nil,
+                  // Čo by sa so starým rsyncom nespustilo (pozri `startPair`), sa ani neskúša.
+                  ServerRsync.pairProblem(options, source: plan.tool,
+                                          destinationKnown: ServerRsync.isKnown(host: destination.host, extraArgs: options.extraArgs)) == nil
+            else { return nil }
             tool.server = plan.tool.server
             execute = { extra in
                 let args = extra + arguments(options, tool: plan.tool, pair: plan)
@@ -132,7 +136,7 @@ enum OverwriteCheck {
         // openrsync na serveri pri neexistujúcom cieľovom priečinku neoznačí nové súbory „+++“, len `<f.........`
         // (rovnaký súbor bez -I neprenáša, takže to nie je existujúci).
         let extra = RsyncCommand.splitArguments(options.extraArgs)
-        if tool.server?.isOpenrsync == true, !extra.contains("-I"), !extra.contains("--ignore-times") {
+        if tool.server?.isOpenrsync == true, !extra.contains(where: { RsyncCommand.shortFlags($0).contains("I") }), !extra.contains("--ignore-times") {
             let run = execute
             execute = { added in
                 let (status, output) = run(added)

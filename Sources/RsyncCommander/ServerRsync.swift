@@ -20,6 +20,28 @@ struct ServerRsync: Equatable {
         L("Server neprijíma rozšírené atribúty, takže presunom (so zmazaním zdroja) by sa stratili. Prenos sa nespustil – vypnite rozšírené atribúty alebo súbory najprv skopírujte.")
     }
 
+    static var versionsMessage: String {
+        L("Na serveri beží openrsync (napríklad iný Mac): pri uchovávaní starších verzií by súbory zmazal bez uloženia. Prenos sa nespustil. Vypnite verzie alebo na serveri použite GNU rsync.")
+    }
+
+    static var deleteExcludedMessage: String {
+        L("Voľba „\("--delete-excluded")“ sa s openrsync na serveri nedá použiť.")
+    }
+
+    /// Server → server, keď je rsync na zdrojovom serveri starý alebo openrsync. `destinationKnown`: cieľový server
+    /// na otázku o verzii odpovedal; bez odpovede môže byť aj na ňom openrsync, ktorý verzie neuloží a skončí úspechom.
+    static func pairProblem(_ options: JobOptions, source: RsyncTool, destinationKnown: Bool) -> String? {
+        guard !source.isModern, options.mode != .verify else { return nil }
+        // Starý rsync dostane `-E`, čo v GNU rsync znamená práva na spúšťanie, nie atribúty.
+        if options.xattrs, options.mode == .move, !options.dryRun { return moveXattrsMessage }
+        guard !destinationKnown else { return nil }
+        if options.backupDir.map(JobOptions.isSafeBackupDir) == true || RsyncCommand.usesBackup(options.extraArgs) {
+            return versionsMessage
+        }
+        if RsyncCommand.splitArguments(options.extraArgs).contains("--delete-excluded") { return deleteExcludedMessage }
+        return nil
+    }
+
     // MARK: - Zisťovanie
 
     private static let lock = NSLock()
@@ -58,6 +80,14 @@ struct ServerRsync: Equatable {
     static func needsProbe(_ client: RsyncTool, paths: [String], extraArgs: String) -> Bool {
         guard client.isModern, let host = host(of: paths), let command = command(extraArgs) else { return false }
         return cached(key(host, command)) == nil
+    }
+
+    /// Dá sa servera vôbec opýtať (pripojenie si neurčil používateľ)?
+    static func canAsk(extraArgs: String) -> Bool { command(extraArgs) != nil }
+
+    /// Server na otázku o verzii odpovedal (`probe` vracia nil aj pre nový server, aj keď sa nič nezistilo).
+    static func isKnown(host: String, extraArgs: String) -> Bool {
+        command(extraArgs).map { cached(key(host, $0)) != nil } ?? false
     }
 
     /// Nástroj doplnený o to, čo vie server z `paths`. Môže sa pripájať: nevolať na hlavnom vlákne, kým `needsProbe`.

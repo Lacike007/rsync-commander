@@ -4200,6 +4200,11 @@ enum Translations {
         " · bez rozšírených atribútov": " · without extended attributes",
         "Server neprijíma rozšírené atribúty, takže presunom (so zmazaním zdroja) by sa stratili. Prenos sa nespustil – vypnite rozšírené atribúty alebo súbory najprv skopírujte.": "The server does not accept extended attributes, so a move (which deletes the source) would lose them. The transfer was not started – turn extended attributes off, or copy the files first.",
         "Vlastný rsync %@ sa nepoužíva: je starší než tento, alebo sa nedá použiť.": "Your own rsync %@ is not used: it is older than this one, or it cannot be used.",
+        "Nedá sa spoľahlivo zistiť, či openrsync v cieli nenahradí súbor alebo odkaz priečinkom. Prenos s „preskočiť existujúce“, „len novšie“ alebo verziami sa preto nespustil.": "It cannot be determined reliably whether openrsync at the destination would replace a file or link with a folder. The transfer with “skip existing”, “newer only” or versions was therefore not started.",
+        "V cieli stojí súbor alebo odkaz tam, kde má zdroj priečinok: %@. openrsync v cieli by ho nahradil aj pri „preskočiť existujúce“, „len novšie“ či verziách, preto sa prenos nespustil.": "The destination has a file or link where the source has a folder: %@. openrsync at the destination would replace it even with “skip existing”, “newer only” or versions, so the transfer was not started.",
+        "odkazy mimo prenášaného stromu sa nepreniesli, ostali v zdroji: %@": "links pointing outside the transferred tree were not transferred and stayed in the source: %@",
+        "\nOdkazy mimo prenášaného stromu sa nepreniesli a ostali v zdroji:\n": "\nLinks pointing outside the transferred tree were not transferred and stayed in the source:\n",
+        "Zoznam položiek navyše sa nedá celý získať (niečo sa nedá prečítať) – nič sa nezmaže, kopíruje sa ďalej.": "The list of extra items cannot be obtained in full (something cannot be read) – nothing will be deleted, copying continues.",
     ]
     static let fr: [String: String] = [
         "Čaká na vašu odpoveď": "En attente de votre réponse",
