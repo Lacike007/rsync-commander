@@ -2050,7 +2050,7 @@ final class RsyncJob {
         }
 
         if options.safeLinks == true, line.hasPrefix("ignoring unsafe symlink \""),
-           let end = line.range(of: "\" -> \"") {
+           let end = line.range(of: "\" -> \"", options: .backwards, range: line.index(line.startIndex, offsetBy: 25)..<line.endIndex) {
             let name = String(line[line.index(line.startIndex, offsetBy: 25)..<end.lowerBound])
             if skippedLinks.count < 1000, !skippedLinks.contains(name) { skippedLinks.append(name) }
             return false

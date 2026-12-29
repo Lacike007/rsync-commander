@@ -878,6 +878,8 @@ enum TransferGuard {
     private static func sourceFolders(_ o: JobOptions, tool: RsyncTool) -> [String]? {
         let (options, nothingLeft) = RsyncCommand.withoutSkippedSources(o)
         if nothingLeft { return [] }
+        // Výpis sa púšťa pred bežnou kontrolou mien: bez „-s“ by meno zdroja na serveri vykonal jeho shell.
+        guard RsyncCommand.remoteProblem(in: options.sources, tool: tool) == nil else { return nil }
         var args = [options.archive ? "-a" : "-rlt", "--list-only"]
         if options.noLinks == true { args.append("--no-links") }
         if tool.isModern { args.append("-8") }
@@ -897,12 +899,15 @@ enum TransferGuard {
         let (status, output, _) = FolderCompare.rsync(args + ["--"] + RsyncCommand.sourceArguments(options), host: host, tool: tool, run: run)
         killer.cancel()
         guard status == 0 else { return nil }
-        let regex = try! NSRegularExpression(pattern: #"^([-dlbcps])\S{9,10}\s+[\d,.]+\s+\d{4}/\d\d/\d\d \d\d:\d\d:\d\d (.+)$"#)
-        var folders = Set<String>(), matched = false
+        let regex = try! NSRegularExpression(pattern: #"^([-dlbcps])\S{9,10}\s+[\d,.]+\s+\d{4}/\d\d/\d\d \d\d:\d\d:\d\d (.+)$"#, options: .dotMatchesLineSeparators)
+        var folders = Set<String>()
         for raw in output.split(separator: "\n") {
             let line = String(raw), ns = line as NSString
-            guard let m = regex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
-            matched = true
+            guard let m = regex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else {
+                // Vynechaná položka je v poriadku; iný neznámy riadok znamená, že výpisu nerozumieme.
+                if line.hasPrefix("skipping ") || line.hasPrefix("ignoring unsafe symlink ") || line.allSatisfy(\.isWhitespace) { continue }
+                return nil
+            }
             let kind = ns.substring(with: m.range(at: 1))
             var path = ns.substring(with: m.range(at: 2))
             if kind == "l", let arrow = path.range(of: " -> ") { path = String(path[..<arrow.lowerBound]) }
@@ -911,7 +916,6 @@ enum TransferGuard {
             // Aj priečinky nad položkou (pri --files-from a -R nemusia byť vo výpise samostatne).
             for count in stride(from: 1, through: parts.count, by: 1) { folders.insert(parts.prefix(count).joined(separator: "/")) }
         }
-        guard matched || output.allSatisfy(\.isWhitespace) else { return nil }
         // Názov, ktorý sa z výpisu nedá presne zložiť (nový riadok, neplatné UTF-8), sa overiť nedá.
         if folders.contains(where: { $0.contains("\\#") || $0.contains("\u{FFFD}") || $0.hasPrefix("..") }) { return nil }
         return folders.sorted()
