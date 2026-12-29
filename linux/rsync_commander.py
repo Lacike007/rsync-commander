@@ -18849,8 +18849,16 @@ class AIAPI:
             return None
 
     @staticmethod
+    def _direct(url: str) -> list:
+        """Tento počítač a nešifrované adresy v miestnej sieti idú vždy priamo: cez proxy z prostredia by odišli
+        súbory aj kľúč mimo počítača (Python obchádza len to, čo je v no_proxy)."""
+        parts = urllib.parse.urlsplit(url)
+        local = parts.scheme == "http" or parts.hostname in ("localhost", "127.0.0.1", "::1")
+        return [urllib.request.ProxyHandler({})] if local else []
+
+    @staticmethod
     def _open(request: urllib.request.Request, timeout: int, local_server: bool = False) -> tuple[int, bytes]:
-        opener = urllib.request.build_opener(AIAPI._NoRedirects)
+        opener = urllib.request.build_opener(AIAPI._NoRedirects, *AIAPI._direct(request.full_url))
         try:
             with opener.open(request, timeout=timeout) as response:  # noqa: S310 – adresa overená (https alebo miestna sieť)
                 data = response.read(AIAPI.MAX_RESPONSE + 1)   # obrovská odpoveď by zaplnila pamäť; skrátený JSON by aj tak nebol platný
