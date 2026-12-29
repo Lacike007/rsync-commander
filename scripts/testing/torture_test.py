@@ -37,7 +37,15 @@ ap.add_argument("--seed", type=int, default=None)
 ap.add_argument("--seconds", type=float, default=50)
 ap.add_argument("--only", default=None)
 ap.add_argument("--jobs", type=int, default=2, choices=(1, 2))
-ARGS = ap.parse_args()
+# Voľby pre nočný beh (torture_night.py): presné prípady, znovu použité obrazy a zastavenie pri zaseknutom disku.
+ap.add_argument("--cases", default=None, help="čísla prípadov oddelené čiarkou")
+ap.add_argument("--image-cache", default=None, help="priečinok s prázdnymi obrazmi na opakované použitie")
+ap.add_argument("--image-size", default="60m")
+ap.add_argument("--volume-prefix", default="RSCT")
+ap.add_argument("--keep-cases", action="store_true", help="priečinky prípadov na obrazoch sa nemažú (obraz sa zahodí celý)")
+ap.add_argument("--stuck-file", default=None, help="sem sa zapíše, že obraz disku neodpovedal")
+# Ako modul (torture_events.py, torture_server.py) sa príkazový riadok nečíta.
+ARGS = ap.parse_args() if __name__ == "__main__" else ap.parse_args([])
 SEED = ARGS.seed if ARGS.seed is not None else random.SystemRandom().randrange(1, 10**6)
 
 WORK = None
@@ -48,14 +56,56 @@ PROCESSES = set()
 ATTACHED = {}      # prípojný bod -> obraz (len to, čo sme sami pripojili)
 
 
+class Stuck(Exception):
+    """hdiutil/diskutil neskončil v limite: ďalšia práca s obrazmi by mohla zaseknúť počítač."""
+
+
+def bounded(args, timeout=60, data=None, env=None):
+    """Spustí program vo vlastnej skupine procesov s časovým limitom. Po limite zabije skupinu a na koniec čaká len
+    chvíľu – proces zaseknutý v jadre systému sa zabiť nedá a druhé čakanie by stálo donekonečna.
+    Vráti (kód alebo None po limite, stdout, stderr) ako bajty."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        with tempfile.TemporaryFile() as inp:
+            if data is not None:
+                inp.write(data)
+                inp.seek(0)
+            p = subprocess.Popen(args, stdin=inp if data is not None else subprocess.DEVNULL, stdout=out, stderr=err,
+                                 env=env, start_new_session=True)
+            end = time.time() + timeout
+            while p.poll() is None and time.time() < end:
+                time.sleep(0.01)
+            code = p.poll()
+            if code is None:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                end = time.time() + 5
+                while p.poll() is None and time.time() < end:
+                    time.sleep(0.05)
+        out.seek(0)
+        err.seek(0)
+        return code, out.read(), err.read()
+
+
+def note_stuck(what):
+    if ARGS.stuck_file:
+        with open(ARGS.stuck_file, "a") as f:
+            f.write(what + "\n")
+
+
 def sh(*a, timeout=60):
-    return subprocess.run(a, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, timeout=timeout)
+    code, out, err = bounded(list(a), timeout)
+    if code is None:
+        note_stuck(" ".join(a))
+        raise Stuck("neskončil do %d s: %s" % (timeout, " ".join(a)))
+    return subprocess.CompletedProcess(a, code, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"))
 
 
 # ---------- obrazy diskov ----------
 
 def volume_name(role, fs, worker):
-    return "RSCT" + role + {"APFS": "A", "APFSx": "X", "ExFAT": "E", "MSDOS": "M"}[fs] + str(worker)
+    return ARGS.volume_prefix + role + {"APFS": "A", "APFSx": "X", "ExFAT": "E", "MSDOS": "M"}[fs] + str(worker)
 
 
 class Disk:
@@ -72,11 +122,18 @@ class Disk:
         self.image = f"{WORK}/{self.name}.dmg"
         if os.path.lexists(self.root):
             raise RuntimeError(self.root + " už existuje – nič nerobím")
-        made = sh("diskutil", "image", "create", "blank", "--fs", FILESYSTEMS[fs], "--size", "60m", "--volumeName", self.name, self.image)
-        if made.returncode:
-            made = sh("hdiutil", "create", "-size", "60m", "-fs", FILESYSTEMS[fs], "-volname", self.name, self.image)
-        if made.returncode:
-            raise RuntimeError("obraz sa nevytvoril: " + made.stderr)
+        cached = ARGS.image_cache and f"{ARGS.image_cache}/{self.name}-{ARGS.image_size}.dmg"
+        if cached and os.path.exists(cached):
+            sh("cp", "-c", cached, self.image)
+        if not os.path.exists(self.image):
+            made = sh("diskutil", "image", "create", "blank", "--fs", FILESYSTEMS[fs], "--size", ARGS.image_size, "--volumeName", self.name, self.image)
+            if made.returncode:
+                made = sh("hdiutil", "create", "-size", ARGS.image_size, "-fs", FILESYSTEMS[fs], "-volname", self.name, self.image)
+            if made.returncode:
+                raise RuntimeError("obraz sa nevytvoril: " + made.stderr)
+            if cached:   # prázdny obraz sa odloží skôr, než sa prvýkrát pripojí
+                sh("cp", "-c", self.image, cached + ".new")
+                os.replace(cached + ".new", cached)
         self.attach()
 
     def attach(self):
@@ -92,10 +149,7 @@ class Disk:
     def detach(self):
         if MAC and self.root in ATTACHED:
             for _ in range(3):
-                try:
-                    done = sh("hdiutil", "detach", "-force", self.root).returncode == 0
-                except subprocess.TimeoutExpired:
-                    done = False
+                done = sh("hdiutil", "detach", "-force", self.root).returncode == 0
                 if done or not os.path.ismount(self.root):
                     ATTACHED.pop(self.root, None)
                     return
@@ -112,12 +166,14 @@ def cleanup():
         except OSError:
             pass
     if WORK:
-        for pid, _, _ in processes(WORK.rsplit("/", 1)[1]) + processes("/Volumes/RSCT"):
-            kill(pid)
+        # Len to, čo pracuje v našom dočasnom priečinku alebo na našich pripojených obrazoch.
+        for marker in [WORK.rsplit("/", 1)[1]] + [root + "/" for root in ATTACHED]:
+            for pid, _, _ in processes(marker):
+                kill(pid)
     for root in list(ATTACHED):
         try:
             sh("hdiutil", "detach", "-force", root)
-        except subprocess.TimeoutExpired:   # jedno zaseknuté odpojenie nesmie zastaviť ostatné
+        except Stuck:   # jedno zaseknuté odpojenie nesmie zastaviť ostatné
             print("odpojenie neskončilo:", root)
         if not os.path.ismount(root):
             ATTACHED.pop(root, None)
@@ -802,7 +858,7 @@ def run_case(c, disks):
         return k
     finally:
         for d in (sbase, dbase, guard):
-            if os.path.isdir(d):
+            if os.path.isdir(d) and not (ARGS.keep_cases and MAC and d != guard):
                 remove_tree(d)
         if os.path.exists(filler):
             os.remove(filler)
@@ -832,7 +888,9 @@ def main():
     print(f"semienko {SEED}", flush=True)
 
     start = time.time()
-    if ARGS.only:
+    if ARGS.cases:
+        queue = [int(x) for x in ARGS.cases.split(",")]
+    elif ARGS.only:
         queue = [i for i in range(600) if ARGS.only in case_parameters(i)["name"]]
     else:
         queue = list(range(600))
@@ -847,7 +905,7 @@ def main():
         longest = 6.0
         while not STOP.is_set():
             with LOCK:
-                if not queue or (not ARGS.only and time.time() - start > ARGS.seconds - min(longest, 12)):
+                if not queue or (not ARGS.only and not ARGS.cases and time.time() - start > ARGS.seconds - min(longest, 12)):
                     break
                 index = queue.pop(0)
             c = case_parameters(index)
@@ -856,6 +914,10 @@ def main():
             began = time.time()
             try:
                 k = run_case(c, disks)
+            except Stuck as error:
+                print("ZASEKNUTÝ DISK: %s" % error, flush=True)
+                STOP.set()
+                break
             except Exception as error:
                 if STOP.is_set():
                     break
@@ -902,6 +964,8 @@ def main():
     for text, names in known.items():
         print(f"ZNÁME {len(names)}×: {text} (napr. --seed {SEED} --only {names[0].split('-')[0]})")
     print("spolu: semienko %d, prípadov %d, zlyhaní %d, %.0f s" % (SEED, len(results), len(failed), time.time() - start))
+    if ARGS.stuck_file and os.path.exists(ARGS.stuck_file):
+        sys.exit(9)
     sys.exit(1 if failed or not results else 0)
 
 
@@ -909,4 +973,5 @@ def disks_root(role, fs, worker):
     return "/Volumes/" + volume_name(role, fs, worker) if MAC else f"{WORK}/disk-{role}{worker}"
 
 
-main()
+if __name__ == "__main__":
+    main()
