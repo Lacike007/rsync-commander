@@ -108,11 +108,17 @@ enum OverwriteCheck {
             tool = ServerRsync.tool(client, paths: paths, extraArgs: options.extraArgs)
             if RsyncCommand.unsafeRemotePath(in: paths, tool: tool) != nil { return nil }
         }
+        // openrsync a iné než obyčajné kopírovanie: prenos sa nespustí (povie to jadro), nie je sa na čo pýtať.
+        let refused = Result(otherChanges: 1)
+        let plain = ServerRsync.isPlainCopy(options)
+        if !plain, tool.server?.isOpenrsync == true || (options.viaMac != true && tool.version.hasPrefix("openrsync")) { return refused }
         var execute: ([String]) -> (Int32, String)
         if options.viaMac != true, case .pair(let sources, let destination) = RemotePair.layout(options) {
             // Server → server: rsync skúšobne beží na serveri A tým istým spojením ako prenos.
             var prepared = RemotePair.prepare(a: sources[0], b: destination)
             prepared.plan?.tool.server = ServerRsync.probe(host: destination.host, extraArgs: options.extraArgs)
+            if !plain, let plan = prepared.plan,
+               plan.tool.version.hasPrefix("openrsync") || plan.tool.server?.isOpenrsync == true { return refused }
             guard prepared.check.result == .ok, let plan = prepared.plan,
                   RsyncCommand.unsafeRemotePath(in: [destination.full], tool: plan.tool) == nil,
                   // Čo by sa so starým rsyncom nespustilo (pozri `startPair`), sa ani neskúša.

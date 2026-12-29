@@ -18,6 +18,7 @@ Všetko sa overuje nezávisle v Pythone, nikdy podľa slov jadra:
   7. jadro skončí v časovom limite
   8. s verziami (--backup-dir, -b) ostane každá nahradená či zmazaná položka
   9. zrkadlenie nezmaže položku cieľa, ktorá v zdroji je
+ 10. s openrsync na ktorejkoľvek strane sa smie len obyčajne kopírovať; iné sa odmietne a v cieli sa nič nezmení
 
 Prípad je daný semienkom a poradovým číslom (f007 …)."""
 import hashlib, json, os, random, shutil, stat, subprocess, sys, unicodedata
@@ -373,11 +374,17 @@ def run_case(c):
             k.fail(7, f"jadro neskončilo do {LIMIT} s")
         dst1 = scan(dest)
         extra, policy, mode = c["extra"], c["policy"], c["mode"]
+        refused = route.endswith("old") and (mode != "copy" or policy != "none" or extra in ("-u", "--update", "--ignore-existing", "-b"))
+        if refused:
+            if ok or "openrsync" not in said:
+                k.fail(10, "s openrsync sa prenos mal odmietnuť s hláškou")
+            changed = [x for x in set(dst0) | set(dst1) if not same(dst0.get(x), dst1.get(x))]
+            if changed:
+                k.fail(10, f"odmietnutý prenos zmenil cieľ: {short(changed)}")
         skip = policy == "skip" or extra == "--ignore-existing"
         newer = policy == "newer" or extra in ("-u", "--update")
         filtered = c["tag"] in ("f", "filter", "excl")
         keeps = policy == "versions" or extra == "-b"
-        old_receiver = route in ("localold", "pushold", "relayold", "pullold")
         files = {key: v for key, v in src_all.items() if v[0][0] != "dir"}
 
         # 1, 2: zdroj
@@ -427,7 +434,7 @@ def run_case(c):
                     text = f"„{'preskočiť' if skip else 'len novšie'}“ zmenilo existujúce {key!r} ({old[0]} → {have[0] if have else 'nič'}){written}"
                     # GNU rsync -u porovnáva čas len pri bežných súboroch (tak to hovorí aj jeho manuál).
                     not_files = source is not None and not (old[0] == "file" and source[0][0] == "file")
-                    if newer and not skip and not old_receiver and (in_way or (not_files and replaced_by_source)):
+                    if newer and not skip and (in_way or (not_files and replaced_by_source)):
                         k.note("GNU rsync pri „len novšie“ nahradí odkaz, FIFO alebo položku iného druhu")
                     else:
                         k.fail(4, text)

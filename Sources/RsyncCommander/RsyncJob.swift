@@ -213,7 +213,10 @@ final class RsyncJob {
 
     /// Zoznam preskočených pre prenos, ktorý ešte čaká vo fronte.
     func setSkipList(_ path: String) {
-        if state == .queued { options.skipListPath = path }
+        if state == .queued {
+            options.skipListPath = path
+            options.skippedByAnswer = true
+        }
     }
 
     /// Čakajúci prenos, ktorý sa nesmie spustiť: skončí chybou.
@@ -237,8 +240,6 @@ final class RsyncJob {
     private(set) var skippedLinks: [String] = []
     /// Ďalšie položky, ktoré sa zámerne nepreniesli: ostali v zdroji a to, čo je na ich mieste v cieli, sa nechalo tak.
     private(set) var keptItems: [String] = []
-    /// Zoznam preskočených, ktorý nahradil nový (o položky z `keptItems`); po skončení sa zmaže.
-    private var replacedLists: [String] = []
     /// Výpis zdroja pred prenosom; zrušenie úlohy ho zastaví.
     private var listing = FolderCompare.Run()
     /// Prenos cez tento počítač, ktorý v cieli maže: výpis zdroja na porovnanie s dočasnou kópiou.
@@ -355,13 +356,6 @@ final class RsyncJob {
     private func serverProblem(_ tool: RsyncTool) -> String? {
         guard let server = tool.server else { return nil }
         log(L("rsync na serveri: \(server.version) – staršie voľby sa mu neposielajú.") + "\n")
-        let receiving = RsyncCommand.isRemote(options.destination) && server.isOpenrsync && options.mode != .verify
-        if receiving, options.backupDir.map(JobOptions.isSafeBackupDir) == true || RsyncCommand.usesBackup(options.extraArgs) {
-            return ServerRsync.versionsMessage
-        }
-        if receiving, RsyncCommand.extraOptions(options.extraArgs).contains(where: { $0.long == "--delete-excluded" }) {
-            return ServerRsync.deleteExcludedMessage
-        }
         if options.xattrs, !server.takesXattrs, !options.dryRun, options.mode != .verify {
             if options.mode == .move { return ServerRsync.moveXattrsMessage }
             xattrsDropped = true
@@ -380,6 +374,12 @@ final class RsyncJob {
                 finish(.failed(L("Nenašiel sa rsync, ktorým sa dá bezpečne prenášať (pribalený v appke chýba a novší z Homebrew nie je). Nainštalujte appku znova alebo spustite: brew install rsync")))
                 return
             }
+        }
+
+        // openrsync: len obyčajné kopírovanie. Skôr, než sa čokoľvek spustí; prenos medzi servermi to rieši sám.
+        if options.viaSSH != true, case .none = RemotePair.layout(options), !ServerRsync.isPlainCopy(options) {
+            if tool.server?.isOpenrsync == true { finish(.failed(ServerRsync.plainOnlyServerMessage)); return }
+            if tool.version.hasPrefix("openrsync") { finish(.failed(ServerRsync.plainOnlyLocalMessage)); return }
         }
 
         // Zrkadlenie zo servera: najprv sa zdroj vypíše – prázdny či nedostupný by zmazal všetko v cieli.
@@ -438,11 +438,11 @@ final class RsyncJob {
         }
 
         preparing = true
-        let options = options, launch = launches, current = tool, run = listing
+        let options = options, launch = launches, current = tool
         let stop = VersionRuns.KeepStop()
         keepStop = stop
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let ready = Self.prepare(options, tool: current, stop: stop, run: run)
+            let ready = Self.prepare(options, tool: current, stop: stop)
             DispatchQueue.main.async {
                 // Medzitým zrušený (alebo spustený znova): nič sa nespustí.
                 guard let self, self.preparing, self.launches == launch, self.state.isActive else {
@@ -464,8 +464,6 @@ final class RsyncJob {
 
     private struct Preparation {
         var problem: String?
-        /// Pozri TransferGuard.replaceCheck: vynechajú sa z prenosu.
-        var keep: [String] = []
         /// Pozri FATMirror.obstacle; nil = zrkadlí sa cez FATMirror.
         var obstacle: String? = ""
         var leftovers: [VersionRuns.Run] = []
@@ -475,13 +473,10 @@ final class RsyncJob {
     }
 
     /// Kontroly na disku pred spustením; volá sa mimo hlavného vlákna.
-    private static func prepare(_ options: JobOptions, tool: RsyncTool, stop: VersionRuns.KeepStop, run: FolderCompare.Run) -> Preparation {
+    private static func prepare(_ options: JobOptions, tool: RsyncTool, stop: VersionRuns.KeepStop) -> Preparation {
         var ready = Preparation()
         // Cieľ, ktorý je zároveň zdrojom, a zrkadlenie z prázdneho priečinka: nič sa nespustí ani nezmaže.
         ready.problem = TransferGuard.selfProblem(options) ?? TransferGuard.emptySourceProblem(options, tool: tool)
-        if ready.problem != nil { return ready }
-        let receiver = RsyncCommand.isRemote(options.destination) ? tool.server?.isOpenrsync == true : tool.version.hasPrefix("openrsync")
-        (ready.problem, ready.keep) = TransferGuard.replaceCheck(options, tool: tool, receiverOpenrsync: receiver, run: run)
         if ready.problem != nil { return ready }
         if !RsyncCommand.isRemote(options.destination) && !options.dryRun && options.mode != .verify {
             let dest = RsyncCommand.normalizedDestination(options.destination)
@@ -511,7 +506,6 @@ final class RsyncJob {
             finish(.failed(problem))
             return
         }
-        guard leaveOut(ready.keep) else { return }
         #if os(macOS)
         if let obstacle = ready.obstacle {
             if !obstacle.isEmpty { log(L("Disk FAT/exFAT: s touto voľbou (\(obstacle)) sa zrkadlí pôvodným spôsobom rsyncu.\n")) }
@@ -538,19 +532,6 @@ final class RsyncJob {
                 self.runCurrentPhase()
             }
         }
-    }
-
-    /// Vynechá z prenosu presne tieto položky (cesty vzhľadom na cieľ). false = nedalo sa, úloha skončila.
-    private func leaveOut(_ names: [String]) -> Bool {
-        guard !names.isEmpty else { return true }
-        guard let list = OverwriteCheck.writeExcludes(names, after: options.skipListPath) else {
-            finish(.failed(L("Zoznam súborov sa nepodarilo prečítať: \(options.skipListPath ?? NSTemporaryDirectory())")))
-            return false
-        }
-        if let old = options.skipListPath { replacedLists.append(old) }
-        options.skipListPath = list
-        noteKept(names)
-        return true
     }
 
     private func noteKept(_ names: [String]) {
@@ -937,18 +918,10 @@ final class RsyncJob {
     private func startPair(source: RemoteLocation, destination: RemoteLocation) {
         log(L("Prenos priamo zo servera \(source.host) na server \(destination.host).\n"))
         let extra = options.extraArgs
-        let checked = options, local = tool, run = listing
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var prepared = RemotePair.prepare(a: source, b: destination)
             // Rsync na B (cieľ): pýtame sa ho odtiaľto, voľby posiela rsync na A.
             prepared.plan?.tool.server = ServerRsync.probe(host: destination.host, extraArgs: extra)
-            var replaced: (problem: String?, keep: [String]) = (nil, [])
-            if prepared.check.result == .ok, let plan = prepared.plan {
-                // Keď sa cieľ opýtať nedalo a na A je openrsync, môže byť openrsync aj na B.
-                let receiver = plan.tool.server?.isOpenrsync == true
-                    || (plan.tool.version.hasPrefix("openrsync") && !ServerRsync.isKnown(host: destination.host, extraArgs: extra))
-                replaced = TransferGuard.replaceCheck(checked, tool: local, receiverOpenrsync: receiver, run: run)
-            }
             DispatchQueue.main.async {
                 guard let self, self.state.isActive else { return }
                 guard prepared.check.result == .ok, let plan = prepared.plan else {
@@ -963,13 +936,18 @@ final class RsyncJob {
                     self.finish(.failed(L("Rsync na serveri \(source.host) je starý a nevie bezpečne pracovať s názvami so špeciálnymi znakmi na serveri \(destination.host). Nainštalujte tam rsync 3.1 alebo novší, alebo použite prenos cez Mac.")))
                     return
                 }
+                // openrsync na A (prenáša) alebo na B (prijíma).
+                if plan.tool.version.hasPrefix("openrsync") || plan.tool.server?.isOpenrsync == true,
+                   !ServerRsync.isPlainCopy(self.options) {
+                    self.finish(.failed(ServerRsync.plainOnlyServerMessage))
+                    return
+                }
                 if let problem = self.serverProblem(plan.tool)
                     ?? ServerRsync.pairProblem(self.options, source: plan.tool,
-                                               destinationKnown: ServerRsync.isKnown(host: destination.host, extraArgs: extra)) ?? replaced.problem {
+                                               destinationKnown: ServerRsync.isKnown(host: destination.host, extraArgs: extra)) {
                     self.finish(.failed(problem))
                     return
                 }
-                guard self.leaveOut(replaced.keep) else { return }
                 self.pairPlan = plan
                 self.tool = plan.tool
                 if self.options.xattrs, plan.tool.xattrOption == nil, !self.xattrsDropped, self.options.mode != .verify {
@@ -1004,6 +982,22 @@ final class RsyncJob {
         let deletes = TransferGuard.deletes(options), list = deletes || options.mode == .move
         let checked = options, client = tool, run = listing
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            // openrsync na ktorejkoľvek strane: len obyčajné kopírovanie, ešte pred prvým krokom.
+            if !ServerRsync.isPlainCopy(checked) {
+                var problem: String?
+                if client.version.hasPrefix("openrsync") {
+                    problem = ServerRsync.plainOnlyLocalMessage
+                } else if hosts.contains(where: { ServerRsync.probe(host: $0, extraArgs: extra)?.isOpenrsync == true }) {
+                    problem = ServerRsync.plainOnlyServerMessage
+                }
+                if let problem {
+                    DispatchQueue.main.async {
+                        guard let self, self.state.isActive else { return }
+                        self.finish(.failed(problem))
+                    }
+                    return
+                }
+            }
             // Server, ktorý sa opýtať dalo, ale neodpovedal, sa berie ako ten, čo atribúty neprijme.
             if checkXattrs, hosts.contains(where: { host in
                 if let server = ServerRsync.probe(host: host, extraArgs: extra) { return !server.takesXattrs }
@@ -1973,7 +1967,7 @@ final class RsyncJob {
         logHandle = nil
         FileManager.default.createFile(atPath: doneURL.path, contents: nil)
         // Dočasné zoznamy pre --exclude-from a --files-from už nikto nepotrebuje.
-        for list in [options.skipListPath, options.filesFromPath].compactMap({ $0 }) + replacedLists
+        for list in [options.skipListPath, options.filesFromPath].compactMap({ $0 })
         where (list as NSString).lastPathComponent.hasPrefix("rsc-") {
             try? FileManager.default.removeItem(atPath: list)
         }

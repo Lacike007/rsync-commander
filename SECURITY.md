@@ -50,9 +50,10 @@ The report stays private until a fix is released.
   from Homebrew). With GNU rsync names on the server are sent protected (`-s`).
 - **A server with `openrsync` or an old rsync** (another Mac, for example) passes the path to a shell, so the app
   refuses server paths that contain spaces or special characters; such a name is never executed. Browsing those
-  folders still works (properly quoted `ls` over SSH). With `openrsync` on the receiving side the app also refuses
-  to keep older versions (it would delete files without saving them) and a move with extended attributes; copies go
-  without extended attributes and say so. Use GNU rsync 3.1 or newer on the server to lift these limits.
+  folders still works (properly quoted `ls` over SSH). With `openrsync` on either side only a **plain copy** runs:
+  move, mirroring (and any `--delete…`), older versions, “skip existing” and “newer only” are refused before anything
+  starts, because `openrsync` can lose files with them. Copies go without extended attributes and say so. Use GNU
+  rsync 3.1 or newer on the server to lift these limits.
 - **Passwords** for servers are stored only in the macOS Keychain, and only if you tick the
   box. A saved password is used only for the exact prompt ssh builds for that server; for
   any other question from the server the app always asks you. Key passphrases are never

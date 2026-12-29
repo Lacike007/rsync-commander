@@ -131,6 +131,8 @@ struct JobOptions: Codable, Equatable {
     var safeLinks: Bool?
     /// Súbor so vzormi (--exclude-from) pre položky, ktoré používateľ pri otázke o prepísaní preskočil.
     var skipListPath: String?
+    /// Zoznam vyššie vznikol z odpovede „Preskočiť“ (nie z chránených vzorov): s openrsync sa prenos nespustí.
+    var skippedByAnswer: Bool?
     /// Server nemá rsync: prenos cez tar a ssh (bez overenia, súbory v cieli sa prepíšu).
     var viaSSH: Bool?
     /// Server → server cez tento počítač (A → dočasný priečinok → B) namiesto priameho prenosu z A na B.
@@ -262,6 +264,7 @@ enum Preferences {
         opts.ignoreExisting = nil
         opts.updateOnly = nil
         opts.skipListPath = nil
+        opts.skippedByAnswer = nil
         opts.viaMac = nil
         opts.networkRoots = nil
         opts.networkSources = nil
