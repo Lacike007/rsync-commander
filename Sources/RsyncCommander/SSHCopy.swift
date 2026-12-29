@@ -73,8 +73,18 @@ enum SSHCopy {
         // Názvy z archívu sú v UTF-8; pribalený bsdtar ich tak vezme len s týmto nastavením.
         if Platform.isWindows { env["LC_ALL"] = "C.UTF-8" }
         #endif
+        // Hlásenia sa vyhodnocujú, preto po anglicky (rovnako ako na serveri, pozri `englishMessages`).
+        if !Platform.isWindows {
+            if let all = env.removeValue(forKey: "LC_ALL"), !all.isEmpty { env["LC_CTYPE"] = all }
+            env["LC_MESSAGES"] = "C"
+        }
         return Command(tool: Platform.tar, arguments: extra + arguments, environment: env)
     }
+
+    /// Pre sh na serveri: hlásenia po anglicky, lebo sa vyhodnocujú. LC_ALL by LC_MESSAGES prebil; znaky v názvoch
+    /// ostávajú podľa neho (LC_CTYPE).
+    private static let englishMessages = "if [ -n \"$LC_ALL\" ]; then LC_CTYPE=$LC_ALL; export LC_CTYPE; unset LC_ALL; fi; "
+        + "LC_MESSAGES=C; export LC_MESSAGES; "
 
     /// Veľkosť lokálnych súborov (pre percentá).
     static func localSize(_ paths: [String]) -> Int64 {
@@ -162,10 +172,8 @@ enum SSHCopy {
                     names.append((path as NSString).lastPathComponent)
                 }
             }
-            // Hlásenia servera sa vyhodnocujú, preto po anglicky. LC_ALL by LC_MESSAGES prebil; znaky v názvoch
-            // ostávajú podľa neho (LC_CTYPE). Cez sh, lebo prihlasovací shell servera môže byť hocijaký.
-            let script = "if [ -n \"$LC_ALL\" ]; then LC_CTYPE=$LC_ALL; export LC_CTYPE; unset LC_ALL; fi; "
-                + "LC_MESSAGES=C; export LC_MESSAGES; exec tar -cf - " + parts.joined(separator: " ")
+            // Cez sh, lebo prihlasovací shell servera môže byť hocijaký.
+            let script = englishMessages + "exec tar -cf - " + parts.joined(separator: " ")
             let producer = ssh(host, "exec sh -c " + q(script))
             let destination = RsyncCommand.normalizedDestination(options.destination)
             // Tar rozbalí do skrytého priečinka v cieli; do cieľa sa presunú až po úspechu (pozri `Staging`).
@@ -245,7 +253,7 @@ enum SSHCopy {
             lines.append("[ -n \"$(mt \"$t\")\" ] || exit 1")
         }
         lines += [
-            "LC_MESSAGES=C tar -xf - -C \"$t\" 2>\"$t.err\"; x=$?",
+            "( \(englishMessages)exec tar -xf - -C \"$t\" ) 2>\"$t.err\"; x=$?",
             "cat \"$t.err\" >&2",
             "[ -f \"$t/\(marker)\" ] || { [ \"$x\" = 0 ] && exit 75; exit 1; }",
             // Len položky, ktoré sa nedali vytvoriť: ostatné sa dajú na miesto a skript skončí 76.

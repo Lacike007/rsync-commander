@@ -379,8 +379,9 @@ final class RemoteEditor {
 
     private static func askServer(_ remote: RemoteLocation, completion: @escaping (Server) -> Void) {
         RemoteLister.list(argument: remote.full, host: remote.host, showHidden: true, fullPath: { $0 }) { entries, failure in
-            if let entry = entries?.first(where: { $0.name == remote.lastComponent }), let date = entry.modified {
-                completion(.file(FileState(time: date.timeIntervalSince1970, size: Int(entry.size ?? 0))))
+            if let entry = entries?.first(where: { $0.name == remote.lastComponent }) {
+                // Súbor s nečitateľným dátumom na serveri je: neznámy čas sa s ničím nezhoduje, takže sa appka opýta.
+                completion(.file(FileState(time: entry.modified?.timeIntervalSince1970 ?? -1, size: Int(entry.size ?? 0))))
             } else if entries != nil || failure?.contains("No such file or directory") == true {
                 completion(.missing)
             } else {

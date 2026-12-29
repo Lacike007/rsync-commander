@@ -7405,8 +7405,10 @@ if modeFlag("--remotefree-selftest") != nil {
     // Rovnaký prevod ako v --list-json.
     check(odd.compactMap { $0.modified.map { Int($0.timeIntervalSince1970) } } == [100] && odd.count == 5,
           "výpis servera: nezmyselný čas = neznámy")
+    #if canImport(AppKit)
     check(FileZillaImport.decodeRemoteDir("1 0 9223372036854775807 x") == nil && FileZillaImport.decodeRemoteDir("1 0 4 home") == "/home",
           "FileZilla: obrovská dĺžka v ceste nespadne")
+    #endif
     let savedLimit = UserDefaults.standard.object(forKey: "recentLimit")
     UserDefaults.standard.set(-1, forKey: "recentLimit")
     check(Preferences.recentLimit == 0 && Preferences.recentDestinations.isEmpty, "ručne upravené nastavenie: záporný počet cieľov nespadne")

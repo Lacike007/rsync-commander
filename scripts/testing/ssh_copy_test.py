@@ -76,7 +76,7 @@ HOME = folder("home")
 
 def run(*args, ssh=SSH, timeout=60):
     env = dict(os.environ, RSC_SSH_TOOL=ssh, CFFIXED_USER_HOME=HOME, RSC_RELAY_ROOT=os.path.join(ROOT, "relay"))
-    p = subprocess.run([BIN, *args], env=env, capture_output=True, text=True, errors="replace", timeout=timeout,
+    p = subprocess.run([BIN, "-language", "sk", *args], env=env, capture_output=True, text=True, errors="replace", timeout=timeout,
                        stdin=subprocess.DEVNULL, cwd=ROOT)
     return p.returncode, p.stdout + p.stderr
 
@@ -395,7 +395,7 @@ def partial():
          "tar: ./data/menil: file changed as we read it\n", 1, False, True),
         ("nečitateľná položka", [("./data/ok", reg, "nové", 0o644)],
          "tar: ./data/nie: Cannot open: Permission denied\ntar: Exiting with failure status due to previous errors\n", 2, False, True),
-        ("odkaz sa nedá uložiť", [("./data/ok", reg, "nové", 0o644), ("./data/odkaz", sym, "a" * 2000, 0o777)], "", 0, False, True),
+        ("odkaz sa nedá uložiť", [("./data/ok", reg, "nové", 0o644), ("./data/odkaz", sym, "a" * 5000, 0o777)], "", 0, False, True),
         ("neurčiteľný zmenený súbor", [("./data/ok", reg, "nové", 0o644)],
          "tar: nieco: File shrank by 3 bytes; padding with zeros\n", 1, False, False),
         ("useknutý prúd", [("./data/ok", reg, "nové", 0o644), ("./data/menil", reg, "n" * 4000, 0o644)],
@@ -647,6 +647,18 @@ exit 1
     code, out = run("--headless", "move", dst, "srv:" + src, "--via-ssh", ssh=ssh)
     check("server s LC_ALL: doplnený súbor neprepíše dobrý", code != 0 and read(dst + "/data/menil") == "dobré"
           and read(src + "/menil") == "celé", out)
+    # Nahrávanie: jedna položka sa na serveri nedá vytvoriť, ostatné sa majú dať na miesto v každom jazyku.
+    put(base + "/lokal/data/ok", "nové")
+    os.makedirs(base + "/server2")
+    put(base + "/bin/tar", '''#!/bin/sh
+/usr/bin/tar "$@" || exit
+if [ "${LC_ALL:-$LC_MESSAGES}" = C ]; then echo "tar: data/x: Cannot create symlink to 'y': File name too long" >&2
+else echo "tar: data/x: Kann symbolische Verknüpfung auf »y« nicht erstellen" >&2; fi
+exit 2
+''')
+    code, out = run("--headless", "copy", "srv:" + base + "/server2", base + "/lokal/data", "--via-ssh", ssh=ssh)
+    check("server s LC_ALL: nahrávanie dá celé položky na miesto a chybu povie",
+          code != 0 and read(base + "/server2/data/ok") == "nové", out)
 
 
 # MARK: cieľ na FAT (časy po 2 s)
