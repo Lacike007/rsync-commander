@@ -3,6 +3,8 @@
 // Súbor generuje scripts/l10n/wrap.py z scripts/l10n/en.py – needitovať ručne.
 enum Translations {
     static let en: [String: String] = [
+        "Staršiu verziu sa nepodarilo uložiť, preto sa nič neprenieslo: %@": "The older version could not be saved, so nothing was transferred: %@",
+        "Na mieste priečinka zo zdroja je v cieli súbor alebo odkaz. Jeho kópia je v %@.": "The destination has a file or a link where the source has a folder. A copy of it is in %@.",
         "Čaká na vašu odpoveď": "Waiting for your answer",
         "čaká na vašu odpoveď": "waiting for your answer",
         "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Could not check again what is already at the destination – the transfer was not started and nothing was overwritten.",

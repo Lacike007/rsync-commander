@@ -6861,6 +6861,25 @@ if modeFlag("--guard-selftest") != nil {
         let atOnce = j.state == .cancelled
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
         check(atOnce && ends == 1 && j.state == .cancelled && !fm.fileExists(atPath: root + "/zrusene-ciel/f"), "zrušenie počas kontrol pred spustením")
+    do {
+        // Čo v cieli stojí na mieste priečinka zo zdroja, sa pred verziami skopíruje bokom (cieľ sa nemení).
+        let s = root + "/verzie-zdroj/Z", d = root + "/verzie-ciel"
+        for folder in [s + "/subor", s + "/odkaz", s + "/dalej/vnutri", d + "/Z/dalej"] { try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true) }
+        try? "stare".write(toFile: d + "/Z/subor", atomically: true, encoding: .utf8)
+        try? fm.createSymbolicLink(atPath: d + "/Z/odkaz", withDestinationPath: "/etc/hosts")
+        try? "stare2".write(toFile: d + "/Z/dalej/vnutri", atomically: true, encoding: .utf8)
+        var o = JobOptions()
+        o.sources = [s]
+        o.destination = d
+        o.backupDir = "_verzie/2026-01-01_1000"
+        let kept = (try? VersionRuns.keepBlockers(o)) ?? []
+        let at = d + "/_verzie/2026-01-01_1000-povodne/Z/"
+        check(kept.count == 3 && (try? String(contentsOfFile: at + "subor", encoding: .utf8)) == "stare"
+              && (try? fm.destinationOfSymbolicLink(atPath: at + "odkaz")) == "/etc/hosts"
+              && (try? String(contentsOfFile: at + "dalej/vnutri", encoding: .utf8)) == "stare2"
+              && (try? String(contentsOfFile: d + "/Z/subor", encoding: .utf8)) == "stare"
+              && !fm.fileExists(atPath: d + "/_verzie/2026-01-01_1000"), "kópia toho, čo stojí na mieste priečinka (verzie na FAT)")
+    }
         try? fm.removeItem(at: j.logURL)
         try? fm.removeItem(at: j.doneURL)
     }

@@ -361,6 +361,8 @@ final class RsyncJob {
         var obstacle: String? = ""
         var leftovers: [VersionRuns.Run] = []
         var versionsExisted = false
+        /// Pozri VersionRuns.keepBlockers: čo sa pre istotu skopírovalo vedľa priečinka verzií.
+        var kept: [String] = []
     }
 
     /// Kontroly na disku pred spustením; volá sa mimo hlavného vlákna.
@@ -378,6 +380,16 @@ final class RsyncJob {
         #endif
         ready.leftovers = VersionRuns.leftovers(options)
         ready.versionsExisted = VersionRuns.exists(options)
+        #if os(macOS)
+        if options.backupDir != nil, !RsyncCommand.isRemote(options.destination),
+           FATMirror.isOnFAT(RsyncCommand.normalizedDestination(options.destination)) {
+            do { ready.kept = try VersionRuns.keepBlockers(options) }
+            catch {
+                ready.problem = L("Staršiu verziu sa nepodarilo uložiť, preto sa nič neprenieslo: \(error.localizedDescription)")
+                ready.leftovers.forEach(VersionRuns.done)
+            }
+        }
+        #endif
         return ready
     }
 
@@ -393,6 +405,7 @@ final class RsyncJob {
             fatMirror = true
         }
         #endif
+        for path in ready.kept { log(L("Na mieste priečinka zo zdroja je v cieli súbor alebo odkaz. Jeho kópia je v \(path).") + "\n") }
         let leftovers = ready.leftovers
         if leftovers.isEmpty {
             versionsExisted = ready.versionsExisted

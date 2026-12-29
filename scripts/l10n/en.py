@@ -2359,4 +2359,6 @@ EN = {
 "\nPrenos neprebehol celý – položky navyše sa v cieli nezmazali.\n": "\nThe transfer did not complete – the extra items at the destination were not deleted.\n",
 "Niektoré zdrojové súbory počas prenosu zmizli – v cieli sa nič nezmazalo.": "Some source files disappeared during the transfer – nothing was deleted at the destination.",
 "Zmazané v cieli: %@\n": "Deleted at the destination: %@\n",
+"Staršiu verziu sa nepodarilo uložiť, preto sa nič neprenieslo: %@": "The older version could not be saved, so nothing was transferred: %@",
+"Na mieste priečinka zo zdroja je v cieli súbor alebo odkaz. Jeho kópia je v %@.": "The destination has a file or a link where the source has a folder. A copy of it is in %@.",
 }

@@ -49,6 +49,48 @@ enum VersionRuns {
         return parts.isEmpty ? nil : (destination, parts)
     }
 
+    /// rsync zmaže súbor alebo odkaz, ktorý sám uložil do verzií, keď na tom mieste potrebuje priečinok pre ďalšiu zálohu
+    /// (na FAT/exFAT to spôsobia súbory „._“, ktoré macOS vytvára v novom priečinku). Preto sa všetko, čo v cieli stojí na
+    /// mieste priečinka zo zdroja, ešte pred prenosom skopíruje vedľa priečinka verzií. V cieli sa nič nemení.
+    /// Vracia uložené cesty (voči cieľu); vyhodí chybu, keď sa kópia nepodarí.
+    static func keepBlockers(_ o: JobOptions) throws -> [String] {
+        guard let (destination, parts) = local(o), o.mode != .verify else { return [] }
+        // Vedľa priečinka verzií (nie doň – ten rsync pokladá za svoj); pri jednoslovnom dnu, aby ho pokrylo to isté vylúčenie.
+        var aside = parts.count > 1 ? parts.dropLast() + [parts[parts.count - 1] + "-povodne"] : parts + ["rsc-povodne"]
+        let start = aside.joined(separator: "/")
+        var number = 2
+        while DiskBackup.type(destination + "/" + aside.joined(separator: "/")) != nil {
+            aside = (start + "-\(number)").split(separator: "/").map(String.init)
+            number += 1
+        }
+        let holding = aside.joined(separator: "/")
+        let files = FileManager.default
+        var kept: [String] = []
+        func walk(_ source: String, _ relative: String) throws {
+            guard DiskBackup.type(source) == .typeDirectory else { return }
+            let there = relative.isEmpty ? destination : destination + "/" + relative
+            guard let type = DiskBackup.type(there) else { return }   // nič tam nie je, ani hlbšie
+            if type != .typeDirectory {
+                if relative.isEmpty { return }
+                let copy = destination + "/" + holding + "/" + relative
+                try files.createDirectory(atPath: (copy as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                try files.copyItem(atPath: there, toPath: copy)
+                kept.append(holding + "/" + relative)
+                return
+            }
+            for name in try files.contentsOfDirectory(atPath: source) {
+                try walk(source + "/" + name, relative.isEmpty ? name : relative + "/" + name)
+            }
+        }
+        for original in o.sources where RemoteLocation(original) == nil && !RsyncCommand.isRemote(original) {
+            var source = original
+            let contents = o.contentsOnly
+            while source.utf8.count > 1, source.hasSuffix("/") { source.removeLast() }
+            try walk(source, contents ? "" : (source as NSString).lastPathComponent)
+        }
+        return kept
+    }
+
     static func exists(_ o: JobOptions) -> Bool {
         guard let (destination, parts) = local(o) else { return false }
         return DiskBackup.type(destination + "/" + parts.joined(separator: "/")) != nil
