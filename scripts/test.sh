@@ -10,6 +10,34 @@ ROOT="${0:A:h:h}"
 cd "$ROOT"
 SMOKE=0
 [[ "${1:-}" == --smoke ]] && SMOKE=1
+# Na celom stroji smie bežať len jeden beh testov: zväzky, vzory pre pkill a nastavenia appky sú spoločné.
+# Zámok je odkaz, ktorého „cieľ“ je PID vlastníka (vytvorí sa naraz aj s PID); po zabitom behu sa prevezme.
+LOCK=/tmp/rsync-commander-test.lock
+take_lock() {
+    local owner=""
+    for _ in 1 2; do
+        ln -s "$$" "$LOCK" 2> /dev/null && return 0
+        owner="$(readlink "$LOCK" 2> /dev/null)"
+        [[ "$owner" == <-> ]] && { [[ -e /proc/$owner ]] || ps -p "$owner" > /dev/null 2>&1 } && break
+        rm -f "$LOCK" 2> /dev/null
+    done
+    print "FAIL  iný beh testov už beží (PID ${owner:-?}, zámok $LOCK) – počkajte, kým skončí."
+    exit 5
+}
+take_lock
+WORK=""
+DISKS=()   # pripojené RAM disky tohto behu: pri prerušení ich odpojí EXIT
+RUN_LIMITED="$ROOT/scripts/testing/run_limited.py"
+DISK_LIMIT=(python3 -I "$RUN_LIMITED" 900)   # test s obrazom disku
+cleanup() {
+    local disk
+    # jedno zlyhané odpojenie nesmie zastaviť ostatné
+    for disk in $DISKS; do python3 -I "$RUN_LIMITED" 60 hdiutil detach "$disk" -force > /dev/null 2>&1; done
+    [[ -n "$WORK" ]] && rm -rf "$WORK"
+    [[ "$(readlink "$LOCK" 2> /dev/null)" == $$ ]] && rm -f "$LOCK"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP   # aj prerušený beh po sebe uprace (EXIT)
 # Swift nainštalovaný cez swiftly (Linux) nemusí byť v PATH tohto shellu.
 [[ -f "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh" ]] && source "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh"
 # Bez úspešného zostavenia by testy bežali proti starému programu.
@@ -17,8 +45,6 @@ swift build -c release 2>&1 | tail -1
 [[ ${pipestatus[1]} == 0 ]] || { print "Zostavenie zlyhalo."; swift build -c release 2>&1 | grep -E "error" | head -20; exit 1 }
 BIN="$ROOT/.build/release/RsyncCommander"
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-trap 'exit 130' INT TERM HUP   # aj prerušený beh po sebe uprace (EXIT)
 
 failed=0
 MAC=0; [[ "$OSTYPE" == darwin* ]] && MAC=1
@@ -26,16 +52,42 @@ MAC=0; [[ "$OSTYPE" == darwin* ]] && MAC=1
 if ! command -v shasum > /dev/null; then shasum() { sha1sum "$@" }; fi
 pass() { print -- "ok    $1" }
 fail() { print -- "FAIL  $1"; failed=$((failed + 1)) }
+# Preskočené sa spočíta a na konci vypíše – inak by „Všetko prešlo“ nehovorilo, čo sa neskúšalo.
+SKIPS=()
+skip() { print -- "skip  $1"; SKIPS+=("$1") }
+# note_skips <výstup> <čo>: samotesty hlásia preskočené časti riadkom „skip …“ alebo „preskočené …“.
+note_skips() {
+    local line
+    for line in ${(f)"$(grep -aE '^(skip |preskočené)|^ *(ok +)?\(.*(preskočené|preskočili)\)$' "$1" 2> /dev/null | sed 's/^ *//')"}; do
+        SKIPS+=("$2: $line")
+    done
+}
+summary() {   # summary <veta pri úspechu>
+    print
+    if (( ${#SKIPS} )); then print "Preskočené: ${#SKIPS}"; print -l -- "        – "${^SKIPS}; print; fi
+    if [[ $failed == 0 ]]; then print "$1"; exit 0; else print "Zlyhalo: $failed"; exit 1; fi
+}
+# refuses <názov> <kód> <príkaz…>: prejde len s presne očakávaným kódom (pád či nespustený program nie je odmietnutie).
+refuses() {
+    local name="$1" want="$2" got; shift 2
+    "$@" > "$WORK/out.txt" 2>&1; got=$?
+    if [[ $got == $want ]]; then pass "$name"; else fail "$name (kód $got, čakal sa $want)"; sed 's/^/        /' "$WORK/out.txt"; fi
+}
+# release_disk <diskN>: odpojí, ak ešte je, a vyškrtne zo zoznamu (uvoľnené číslo môže dostať cudzí disk).
+release_disk() {
+    hdiutil info | grep -q "^$1[[:space:]]" && python3 -I "$RUN_LIMITED" 60 hdiutil detach "$1" -force > /dev/null 2>&1
+    DISKS=(${DISKS:#$1})
+}
 # check <názov> <príkaz…>: prejde, keď príkaz skončí nulou.
 check() {
     local name="$1"; shift
-    if "$@" > "$WORK/out.txt" 2>&1; then pass "$name"; else fail "$name"; sed 's/^/        /' "$WORK/out.txt"; fi
+    if "$@" > "$WORK/out.txt" 2>&1; then pass "$name"; note_skips "$WORK/out.txt" "$name"; else fail "$name"; sed 's/^/        /' "$WORK/out.txt"; fi
 }
 # Test, ktorý v CI smie zlyhať (Kľúčenka).
 optional() {
     local name="$1"; shift
     if "$@" > "$WORK/out.txt" 2>&1; then pass "$name"
-    elif [[ -n "${CI:-}" ]]; then print -- "skip  $name (CI)"
+    elif [[ -n "${CI:-}" ]]; then skip "$name (CI)"
     else fail "$name"; sed 's/^/        /' "$WORK/out.txt"; fi
 }
 
@@ -89,8 +141,7 @@ if (( SMOKE )); then
     for t in shred wipe label eject mkv pdf tips toolupdates cloud transcribe features packagekind selfupdate; do
         check "linux/${t}_selftest.py" python3 "$ROOT/linux/${t}_selftest.py"
     done
-    print
-    if [[ $failed == 0 ]]; then print "Rýchla kontrola prešla."; exit 0; else print "Zlyhalo: $failed"; exit 1; fi
+    summary "Rýchla kontrola prešla."
 fi
 [[ $MAC == 1 ]] && check "virtuálny panel (--pane-selftest)" "$BIN" --pane-selftest
 [[ $MAC == 1 ]] && check "fronta: kontrola cieľa na rade (--queue-selftest)" "$BIN" --queue-selftest
@@ -119,47 +170,59 @@ WSH
         ffmpeg -nostdin -loglevel error -f lavfi -i anullsrc=r=44100:cl=stereo -t 1 "$WORK/wav/zvuk.mp3" 2> /dev/null
         PATH="$WORK/wbin:$PATH" RSC_WHISPER_MODEL="$WORK/ggml-tiny.bin" "$BIN" --transcribe "$WORK/wav/zvuk.mp3" > "$WORK/tr.txt" 2>&1
         [[ -f "$WORK/wav/zvuk.txt" ]] && pass "prepis reči: MP3 cez ffmpeg na WAV" || { fail "prepis reči: MP3 cez ffmpeg"; sed 's/^/        /' "$WORK/tr.txt" }
+    else
+        skip "prepis reči: MP3 cez ffmpeg (chýba ffmpeg)"
     fi
     PATH="/usr/bin:/bin" RSC_WHISPER_MODEL= "$BIN" --transcribe "$WORK/wav/hlas.wav" > "$WORK/tr.txt" 2>&1
     grep -q '"error"' "$WORK/tr.txt" && pass "prepis reči bez whisperu povie, čo nainštalovať" \
         || { fail "prepis reči bez whisperu"; sed 's/^/        /' "$WORK/tr.txt" }
     ram="$(diskutil image attach --noMount ram://131072 2> /dev/null | awk 'NR==1 {print $1}')"
+    [[ "$ram" == /dev/disk* ]] && DISKS+=("$ram")
     if [[ "$ram" == /dev/disk* ]]; then
         diskutil eraseDisk ExFAT RSCWIPE MBR "$ram" > /dev/null 2>&1
         python3 -c "open('/Volumes/RSCWIPE/x.txt','w').write('TAJNE-HESLO-RSC\n'*500)" 2> /dev/null; sync
-        "$BIN" --wipe-list | grep -q "${ram#/dev/}" && fail "vymazanie: obraz disku sa bez testovacieho režimu neponúkne" \
-            || pass "vymazanie: obraz disku sa bez testovacieho režimu neponúkne"
         wid="$(RSC_WIPE_TEST_IMAGES=1 "$BIN" --wipe-list | python3 -c "import json,sys; print([d['identity'] for d in json.load(sys.stdin)['devices'] if d['id']=='${ram#/dev/}'][0])" 2> /dev/null)"
-        RSC_WIPE_TEST_IMAGES=1 "$BIN" --wipe-device "${ram#/dev/}" exfat RSCWIPE zlyodtlacok > /dev/null 2>&1 \
-            && fail "vymazanie: iné zariadenie (odtlačok nesedí) sa nevymaže" || pass "vymazanie: iné zariadenie (odtlačok nesedí) sa nevymaže"
+        # Najprv predpoklad: bez disku v ponuke testovacieho režimu by ďalšie odmietnutia nič neoverili.
+        [[ -n "$wid" && -f /Volumes/RSCWIPE/x.txt ]] && pass "vymazanie: skúšobný disk je pripravený a v testovacom režime sa ponúka" \
+            || fail "vymazanie: skúšobný disk sa nepripravil alebo sa neponúka"
+        "$BIN" --wipe-list > "$WORK/wipe.txt" 2>&1 && grep -q '"devices"' "$WORK/wipe.txt" && ! grep -q "${ram#/dev/}" "$WORK/wipe.txt" \
+            && pass "vymazanie: obraz disku sa bez testovacieho režimu neponúkne" \
+            || { fail "vymazanie: obraz disku sa bez testovacieho režimu neponúkne"; sed 's/^/        /' "$WORK/wipe.txt" }
+        refuses "vymazanie: iné zariadenie (odtlačok nesedí) sa nevymaže" 1 \
+            env RSC_WIPE_TEST_IMAGES=1 "$BIN" --wipe-device "${ram#/dev/}" exfat RSCWIPE zlyodtlacok
+        [[ -f /Volumes/RSCWIPE/x.txt ]] && pass "vymazanie: po odmietnutí dáta ostali" || fail "vymazanie: po odmietnutí dáta ostali"
         RSC_WIPE_TEST_IMAGES=1 "$BIN" --wipe-device "${ram#/dev/}" exfat NOVY "$wid" > "$WORK/wipe.txt" 2>&1
         diskutil unmountDisk "$ram" > /dev/null 2>&1
         [[ "$(LC_ALL=C grep -a -c TAJNE-HESLO-RSC "$ram")" == 0 ]] && grep -q '"ok":true' "$WORK/wipe.txt" \
             && pass "vymazanie: staré dáta sú preč a zariadenie je naformátované" || { fail "vymazanie celého zariadenia"; sed 's/^/        /' "$WORK/wipe.txt" }
         # To isté cez rscc wipe-device (jadro appky): bez odtlačku s --yes odmietne, s veľkosťou a modelom vymaže.
         size="$(diskutil info -plist "$ram" | plutil -extract Size raw - 2> /dev/null)"
-        RSC_WIPE_TEST_IMAGES=1 RSYNCCOMMANDER_ENGINE="$BIN" python3 "$ROOT/linux/rscc.py" wipe-device "${ram#/dev/}" --yes < /dev/null > /dev/null 2>&1 \
-            && fail "rscc wipe-device --yes bez odtlačku sa odmietne" || pass "rscc wipe-device --yes bez odtlačku sa odmietne"
+        refuses "rscc wipe-device --yes bez odtlačku sa odmietne" 3 \
+            env RSC_WIPE_TEST_IMAGES=1 RSYNCCOMMANDER_ENGINE="$BIN" python3 "$ROOT/linux/rscc.py" wipe-device "${ram#/dev/}" --yes < /dev/null
         RSC_WIPE_TEST_IMAGES=1 RSYNCCOMMANDER_ENGINE="$BIN" python3 "$ROOT/linux/rscc.py" wipe-device "${ram#/dev/}" --yes \
             --expect-size "$size" --expect-model "Disk Image" --name RSCC < /dev/null > "$WORK/wipe.txt" 2>&1 \
             && diskutil list "$ram" | grep -q RSCC && pass "rscc wipe-device na macOS (cez jadro appky)" \
             || { fail "rscc wipe-device na macOS"; sed 's/^/        /' "$WORK/wipe.txt" }
         diskutil eject "$ram" > /dev/null 2>&1
+        release_disk "$ram"
     else
-        print -- "skip  vymazanie celého kľúča (RAM disk sa nepodarilo vytvoriť)"
+        skip "vymazanie celého kľúča (RAM disk sa nepodarilo vytvoriť)"
     fi
     # Premenovanie zväzku (len meno): RAM disk, súbor ostane, zlý odtlačok / meno s „-“ / neplatné meno nič nezmenia.
     ram="$(diskutil image attach --noMount ram://131072 2> /dev/null | awk 'NR==1 {print $1}')"
+    [[ "$ram" == /dev/disk* ]] && DISKS+=("$ram")
     if [[ "$ram" == /dev/disk* ]] && diskutil info "$ram" 2> /dev/null | grep -q "Disk Image"; then
         diskutil eraseDisk ExFAT RSCWIPE MBR "$ram" > /dev/null 2>&1
         printf 'OBSAH-PREMENOVANIE\n' > /Volumes/RSCWIPE/znacka.txt 2> /dev/null; sync
         part="${ram#/dev/}s1"
         lid="$(RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-list | python3 -c "import json,sys; print([v['identity'] for v in json.load(sys.stdin)['volumes'] if v['id']=='$part'][0])" 2> /dev/null)"
-        "$BIN" --label-list | grep -q "\"$part\"" && fail "premenovanie: obraz disku sa bez testovacieho režimu neponúkne" \
-            || pass "premenovanie: obraz disku sa bez testovacieho režimu neponúkne"
-        RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-device "$part" NOVEMENO zlyodtlacok > /dev/null 2>&1
-        RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-device "$part" -NOVE "$lid" > /dev/null 2>&1
-        RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-device "$part" 'A/B' "$lid" > /dev/null 2>&1
+        [[ -n "$lid" ]] && pass "premenovanie: skúšobný zväzok sa v testovacom režime ponúka" || fail "premenovanie: skúšobný zväzok sa neponúka"
+        "$BIN" --label-list > "$WORK/label.txt" 2>&1 && grep -q '"volumes"' "$WORK/label.txt" && ! grep -q "\"$part\"" "$WORK/label.txt" \
+            && pass "premenovanie: obraz disku sa bez testovacieho režimu neponúkne" \
+            || { fail "premenovanie: obraz disku sa bez testovacieho režimu neponúkne"; sed 's/^/        /' "$WORK/label.txt" }
+        refuses "premenovanie: zlý odtlačok sa odmietne" 1 env RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-device "$part" NOVEMENO zlyodtlacok
+        refuses "premenovanie: meno s „-“ sa odmietne" 1 env RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-device "$part" -NOVE "$lid"
+        refuses "premenovanie: neplatné meno sa odmietne" 1 env RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-device "$part" 'A/B' "$lid"
         [[ "$(diskutil info "$part" | awk -F': *' '/Volume Name/ {print $2}')" == RSCWIPE ]] \
             && pass "premenovanie: zlý odtlačok, meno s „-“ a neplatné meno nič nezmenia" || fail "premenovanie: zlý odtlačok / „-“ / neplatné meno zmenili meno"
         RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-device "$part" NOVEMENO "$lid" > "$WORK/label.txt" 2>&1
@@ -167,9 +230,10 @@ WSH
             && [[ "$(cat /Volumes/NOVEMENO/znacka.txt 2> /dev/null)" == OBSAH-PREMENOVANIE ]] \
             && pass "premenovanie: nové meno a súbory ostali nedotknuté" || { fail "premenovanie kľúča (RAM disk)"; sed 's/^/        /' "$WORK/label.txt" }
         diskutil eject "$ram" > /dev/null 2>&1
+        release_disk "$ram"
     else
-        [[ "$ram" == /dev/disk* ]] && diskutil eject "$ram" > /dev/null 2>&1
-        print -- "skip  premenovanie kľúča (RAM disk sa nepodarilo vytvoriť)"
+        [[ "$ram" == /dev/disk* ]] && release_disk "$ram"
+        skip "premenovanie kľúča (RAM disk sa nepodarilo vytvoriť)"
     fi
 fi
 check "čas naplánovaných prenosov (--schedule-selftest)" "$BIN" --schedule-selftest
@@ -179,12 +243,12 @@ check "staršie verzie po opakovanom spustení rsyncu, po páde a pri zlyhaní (
 if [[ $MAC == 1 ]]; then
     # Skutočné dočasné obrazy diskov, ktoré test sám vytvorí, násilne odpojí a zmaže.
     for part in APFS ExFAT MS-DOS FULL; do
-        check "zálohy na disk: vytiahnutý disk ($part)" python3 -I scripts/testing/disk_fault_test.py $part "$BIN"
+        check "zálohy na disk: vytiahnutý disk ($part)" $DISK_LIMIT python3 -I scripts/testing/disk_fault_test.py $part "$BIN"
     done
     for part in ExFAT MS-DOS; do
-        check "presun súborov s diakritikou z disku $part" python3 -I scripts/testing/exfat_move_test.py $part "$BIN"
-        check "zrkadlenie na disk $part s diakritikou a presun z neho" python3 -I scripts/testing/fat_mirror_test.py $part "$BIN"
-        check "staršie verzie po opakovanom spustení rsyncu na disku $part" python3 -I scripts/testing/versions_rerun_test.py $part "$BIN"
+        check "presun súborov s diakritikou z disku $part" $DISK_LIMIT python3 -I scripts/testing/exfat_move_test.py $part "$BIN"
+        check "zrkadlenie na disk $part s diakritikou a presun z neho" $DISK_LIMIT python3 -I scripts/testing/fat_mirror_test.py $part "$BIN"
+        check "staršie verzie po opakovanom spustení rsyncu na disku $part" $DISK_LIMIT python3 -I scripts/testing/versions_rerun_test.py $part "$BIN"
     done
 fi
 check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
@@ -195,14 +259,15 @@ if [[ $MAC == 1 ]]; then
         first="${names%%,*}"; second="${names#*,}"
         if [[ "$names" == *,* ]]; then parts=(2 MBR ExFAT "$first" 50% ExFAT "$second" 0b); else parts=(1 MBR ExFAT "$first" 0b); fi
         ejdisk="$(diskutil image attach --noMount ram://131072 2> /dev/null | awk 'NR==1 {print $1}')"
+        [[ "$ejdisk" == /dev/disk* ]] && DISKS+=("$ejdisk")
         if [[ "$ejdisk" != /dev/disk* ]] || ! diskutil partitionDisk "$ejdisk" $parts > "$WORK/eject-pane.txt" 2>&1; then
             fail "vysunutie cez panel: skúšobný disk sa nepripravil ($names)"
-        elif RSC_DEV_EJECT_ALL=1 "$BIN" --eject-pane "/Volumes/$first" "$names" > "$WORK/eject-pane.txt" 2>&1; then
+        elif RSC_DEV_EJECT_ALL=1 $DISK_LIMIT "$BIN" --eject-pane "/Volumes/$first" "$names" > "$WORK/eject-pane.txt" 2>&1; then
             pass "vysunutie skutočného disku cez panel ($names)"
         else
             fail "vysunutie skutočného disku cez panel ($names)"; tail -5 "$WORK/eject-pane.txt" | sed 's/^/        /'
         fi
-        [[ "$ejdisk" == /dev/disk* ]] && hdiutil info | grep -q "^${ejdisk}[[:space:]]" && hdiutil detach "$ejdisk" -force > /dev/null 2>&1
+        [[ "$ejdisk" == /dev/disk* ]] && release_disk "$ejdisk"
     done
 fi
 [[ $MAC == 1 ]] && check "dostupnosť servera na porte SSH (--ping-selftest)" "$BIN" --ping-selftest
@@ -222,7 +287,7 @@ check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest
 [[ $MAC == 1 ]] && check "pomocné nástroje: vlastné cesty k programom (--toolpaths-selftest)" "$BIN" --toolpaths-selftest
 check "podpísaný manifest vydania s najnižšími verziami nástrojov (scripts/testing/update_manifest_test.sh)" sh "$ROOT/scripts/testing/update_manifest_test.sh"
 check "týždenná kontrola pribalených súčastí (check_bundled.py --selftest)" python3 -I "$ROOT/scripts/security/check_bundled.py" --selftest
-check "proti strate dát s falošným ssh: kontrola prepísania, tar+ssh, zrkadlenie zo servera (scripts/testing/ssh_copy_test.py)" python3 -I "$ROOT/scripts/testing/ssh_copy_test.py" "$BIN"
+check "proti strate dát s falošným ssh: kontrola prepísania, tar+ssh, zrkadlenie zo servera (scripts/testing/ssh_copy_test.py)" $DISK_LIMIT python3 -I "$ROOT/scripts/testing/ssh_copy_test.py" "$BIN"
 check "výpis servera bez rsyncu (--shell-list-selftest)" "$BIN" --shell-list-selftest
 if (( MAC )); then
     python3 "$ROOT/scripts/testing/fake_ai_server.py" "$WORK/ai-port" &
@@ -239,10 +304,9 @@ check "zvukové stopy a titulky v MKV: parsovanie, príkazy, mená, zrušenie (-
 check "rýchle akcie s PDF: strany, otočenie, heslo, zmenšenie (--pdf-selftest)" "$BIN" --pdf-selftest
 [[ $MAC == 1 ]] && check "prepísať a zmazať (--shred-selftest)" "$BIN" --shred-selftest
 # --trash musí odmietnuť prázdnu, relatívnu a zakázanú cestu (domovský priečinok) – nikdy nič nepresunie.
-refuses() { local name="$1"; shift; if "$@" > "$WORK/out.txt" 2>&1; then fail "$name"; else pass "$name"; fi }
-[[ $MAC == 1 ]] && refuses "--trash odmietne prázdnu cestu" "$BIN" --trash ""
-[[ $MAC == 1 ]] && refuses "--trash odmietne relatívnu cestu" "$BIN" --trash relative/path
-[[ $MAC == 1 ]] && refuses "--trash odmietne domovský priečinok" "$BIN" --trash "$HOME"
+[[ $MAC == 1 ]] && refuses "--trash odmietne prázdnu cestu" 1 "$BIN" --trash ""
+[[ $MAC == 1 ]] && refuses "--trash odmietne relatívnu cestu" 1 "$BIN" --trash relative/path
+[[ $MAC == 1 ]] && refuses "--trash odmietne domovský priečinok" 1 "$BIN" --trash "$HOME"
 check "panel sa obnoví sám pri zmene v priečinku (--watch-selftest)" "$BIN" --watch-selftest
 [[ $MAC == 1 ]] && check "mazanie na pozadí: okno priebehu, Zastaviť, otázka po neúspechu, duplicity (--delete-selftest)" "$BIN" --delete-selftest
 check "informácie o súbore: práva, Quick Look, ffprobe, počítanie priečinka (--info-selftest)" "$BIN" --info-selftest
@@ -318,7 +382,9 @@ transfers() {
 }
 
 transfers "predvolený rsync"
-(( MAC )) && [[ -x /usr/bin/rsync ]] && transfers "systémový rsync" -forceSystemRsync YES
+if (( MAC )); then
+    if [[ -x /usr/bin/rsync ]]; then transfers "systémový rsync" -forceSystemRsync YES; else skip "prenosy so systémovým rsyncom (chýba /usr/bin/rsync)"; fi
+fi
 
 "$BIN" --list "$WORK/dst" > "$WORK/list.txt" 2>&1
 grep -q "^d .*presun$" "$WORK/list.txt" && pass "výpis priečinka" || { fail "výpis priečinka"; sed 's/^/        /' "$WORK/list.txt" }
@@ -396,9 +462,10 @@ if SEVENZIP="$(command -v 7zz || command -v 7z)"; then
     [[ -d "$folder" && "$(sums "$folder")" == "$(sums "$WORK/src/priečinok s medzerou")" ]] && cmp -s "$WORK/src/data.bin" "$file" \
         && pass "7-Zip: rozbalenie" || { fail "7-Zip: rozbalenie"; sed 's/^/        /' "$WORK/aout.txt" }
 else
-    print -- "skip  7-Zip (nie je nainštalovaný)"
+    skip "7-Zip (nie je nainštalovaný)"
 fi
-"$BIN" --archive-list "$WORK/src/data.bin" > /dev/null 2>&1 && fail "obyčajný súbor nie je archív" || pass "obyčajný súbor nie je archív"
+[[ -f "$WORK/src/data.bin" ]] || fail "obyčajný súbor nie je archív: chýba skúšobný súbor"
+refuses "obyčajný súbor nie je archív" 1 "$BIN" --archive-list "$WORK/src/data.bin"
 
 # Prenos cez SSH na server bez rsyncu: falošné ssh spustí príkaz lokálne (tar na oboch stranách).
 make_source
@@ -419,8 +486,7 @@ free=$("$BIN" --remote-free "srv:$WORK/remote/free dir's \$(touch $WORK/pwn)
 riadok")
 check "voľné miesto cez ssh: číslo" test "${free:-0}" -gt 0
 check "voľné miesto cez ssh: cesta sa nevykonala" test ! -e "$WORK/pwn"
-"$BIN" --remote-free "srv:$WORK/remote/neexistuje" > /dev/null 2>&1 \
-    && fail "voľné miesto: chýbajúci priečinok nič nevráti" || pass "voľné miesto: chýbajúci priečinok nič nevráti"
+refuses "voľné miesto: chýbajúci priečinok nič nevráti" 1 "$BIN" --remote-free "srv:$WORK/remote/neexistuje"
 check "cez SSH: obsah sedí" diff -r -x .DS_Store "$WORK/src/priečinok s medzerou" "$WORK/remote/up/priečinok s medzerou"
 check "cez SSH: bez .DS_Store" test ! -e "$WORK/remote/up/priečinok s medzerou/.DS_Store"
 check "cez SSH: len obsah priečinka" "$BIN" --headless copy "srv:$WORK/remote/obsah" "$WORK/src/priečinok s medzerou" --contents --via-ssh
@@ -430,8 +496,7 @@ mkdir -p "$WORK/remote/pomlcka"; print x > "$WORK/remote/pomlcka/--checkpoint=1"
 check "cez SSH: názov s pomlčkou nie je prepínač" "$BIN" --headless copy "$WORK/down3" "srv:$WORK/remote/pomlcka/--checkpoint=1" --via-ssh
 check "cez SSH: súbor s pomlčkou prišiel" test -f "$WORK/down3/--checkpoint=1"
 check "cez SSH: presun zmazal zdroj" test -f "$WORK/down/súbor č. 1.txt" -a ! -e "$WORK/remote/up/súbor č. 1.txt"
-"$BIN" --headless copy "$WORK/down2" "srv:$WORK/remote/nie je" --via-ssh > /dev/null 2>&1 \
-    && fail "cez SSH: chýbajúci zdroj je chyba" || pass "cez SSH: chýbajúci zdroj je chyba"
+refuses "cez SSH: chýbajúci zdroj je chyba" 1 "$BIN" --headless copy "$WORK/down2" "srv:$WORK/remote/nie je" --via-ssh
 # Napadnutý server pošle pri sťahovaní cez ssh+tar aj položky, o ktoré sa nežiadalo, a „./“ s inými právami.
 mkdir -p "$WORK/zly/chcem" "$WORK/domov"
 print "áno" > "$WORK/zly/chcem/f.txt"; print "podstrčené" > "$WORK/zly/.zshrc"
@@ -617,9 +682,9 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
     (cd "$PT/cwd" && "$BIN" --overwrite-check "pB:$PT/b/chk" "pA:$PT/a/src" --contents) > "$WORK/pair-out.txt" 2>&1
     grep -q "^new=[0-9]* conflicts=1 " "$WORK/pair-out.txt" && pass "priamo A → B: kontrola pred prepísaním beží na A" \
         || { fail "priamo A → B: kontrola pred prepísaním beží na A"; sed 's/^/        /' "$WORK/pair-out.txt" }
-    pairjob copy "pB:$PT/b/x" "pA:-x" > /dev/null 2>&1 && fail "priamo A → B: cesta s pomlčkou na začiatku sa odmietne" || pass "priamo A → B: cesta s pomlčkou na začiatku sa odmietne"
-    pairjob copy "pA:$PT/b/x" "pA:$PT/a/src" > /dev/null 2>&1 && fail "priamo A → B: ten istý server sa odmietne" || pass "priamo A → B: ten istý server sa odmietne"
-    pairjob copy "pB:$PT/b/dry" "pA:$PT/a/src" --contents --dry-run > /dev/null 2>&1
+    refuses "priamo A → B: cesta s pomlčkou na začiatku sa odmietne" 1 pairjob copy "pB:$PT/b/x" "pA:-x"
+    refuses "priamo A → B: ten istý server sa odmietne" 1 pairjob copy "pA:$PT/b/x" "pA:$PT/a/src"
+    check "priamo A → B: beh nanečisto" pairjob copy "pB:$PT/b/dry" "pA:$PT/a/src" --contents --dry-run
     [[ ! -e "$PT/b/dry/big.bin" ]] && pass "priamo A → B: nanečisto nič nezapíše" || fail "priamo A → B: nanečisto nič nezapíše"
     pairjob copy "pB:$PT/b/bw" "pA:$PT/a/src/big.bin" --bw 50 > /dev/null 2>&1
     cmp -s "$PT/a/src/big.bin" "$PT/b/bw/big.bin" && pass "priamo A → B: limit rýchlosti" || fail "priamo A → B: limit rýchlosti"
@@ -656,9 +721,10 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
     # root (CI v kontajneri) práva priečinka ignoruje – tam sa zlyhanie zápisu nedá navodiť.
     if [[ $EUID -ne 0 ]]; then
     mkdir -p "$PT/a/mv2" "$PT/b/ro"; print data > "$PT/a/mv2/f.txt"; chmod 555 "$PT/b/ro"
-    pairjob move "pB:$PT/b/ro" "pA:$PT/a/mv2" > /dev/null 2>&1 && fail "priamo A → B: presun do cieľa bez práva zápisu zlyhá" || pass "priamo A → B: presun do cieľa bez práva zápisu zlyhá"
+    refuses "priamo A → B: presun do cieľa bez práva zápisu zlyhá" 1 pairjob move "pB:$PT/b/ro" "pA:$PT/a/mv2"
     [[ -f "$PT/a/mv2/f.txt" ]] && pass "priamo A → B: pri zlyhaní zdroj na A ostane" || fail "priamo A → B: pri zlyhaní zdroj na A ostane"
     chmod 755 "$PT/b/ro"
+    else skip "priamo A → B: presun do cieľa bez práva zápisu (beží pod rootom)"
     fi
 
     # Zrušenie: ssh sa ukončí, na A nezostane rsync ani dočasný súbor.
@@ -672,9 +738,15 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
         && pass "pozastavenie priameho prenosu zastaví rsync na A a pokračovanie ho pustí" \
         || fail "pozastavenie priameho prenosu (stav po pauze „$(cat "$WORK/pstate1")“, po pokračovaní „$(cat "$WORK/pstate2")“)"
     sleep 2; pkill -f pausemarker
-    ( sleep 3; print cancel ) | pairjob copy "pB:$PT/b/cancelmarker" "pA:$PT/a/slow" --bw 0.2 --control > /dev/null 2>&1
+    rm -f "$WORK/before-cancel"
+    ( sleep 3; pgrep -f "^rsync -a.*cancelmarker" > "$WORK/before-cancel"; print cancel ) \
+        | pairjob copy "pB:$PT/b/cancelmarker" "pA:$PT/a/slow" --bw 0.2 --control > "$WORK/pair-out.txt" 2>&1
+    cancelled=$?
     sleep 2
-    if pgrep -f cancelmarker > /dev/null; then fail "zrušenie priameho prenosu: na A ostal bežať rsync"; pkill -f cancelmarker
+    if [[ ! -s "$WORK/before-cancel" || $cancelled != 1 ]]; then
+        fail "zrušenie priameho prenosu: rsync pred zrušením nebežal alebo prenos skončil inak (kód $cancelled)"; sed 's/^/        /' "$WORK/pair-out.txt" | tail -5
+        pkill -f cancelmarker
+    elif pgrep -f cancelmarker > /dev/null; then fail "zrušenie priameho prenosu: na A ostal bežať rsync"; pkill -f cancelmarker
     else pass "zrušenie priameho prenosu: na A nezostal bežať rsync"; fi
     rm -f "$PT/detach"; rm -rf "$PT"/fifo.*
     [[ -z "$(ls "$PT/tmp")" ]] && pass "zrušenie priameho prenosu: na A nezostali dočasné súbory" || fail "zrušenie priameho prenosu: na A nezostali dočasné súbory"
@@ -700,17 +772,23 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
         && pass "cez Mac: presun (zdroj na A zmazaný až po B, dočasný priečinok preč)" || { fail "cez Mac: presun"; ls -R "$PT/a/rmv" 2> /dev/null | sed 's/^/        /'; sed 's/^/        /' "$WORK/pair-out.txt" | tail -5 }
     if [[ $EUID -ne 0 ]]; then
     mkdir -p "$PT/a/rmv2" "$PT/b/ro2"; print data > "$PT/a/rmv2/f.txt"; chmod 555 "$PT/b/ro2"
-    pairjob move "pB:$PT/b/ro2" "pA:$PT/a/rmv2" --via-mac > /dev/null 2>&1 && fail "cez Mac: presun do cieľa bez práva zápisu zlyhá" || pass "cez Mac: presun do cieľa bez práva zápisu zlyhá"
+    refuses "cez Mac: presun do cieľa bez práva zápisu zlyhá" 1 pairjob move "pB:$PT/b/ro2" "pA:$PT/a/rmv2" --via-mac
     [[ -f "$PT/a/rmv2/f.txt" && -z "$(ls "$PT/relay")" ]] && pass "cez Mac: pri zlyhaní zdroj ostane a dočasný priečinok sa zmaže" || fail "cez Mac: pri zlyhaní zdroj ostane a dočasný priečinok sa zmaže"
     chmod 755 "$PT/b/ro2"
+    else skip "cez Mac: presun do cieľa bez práva zápisu (beží pod rootom)"
     fi
     touch "$PT/bigdu"
-    pairjob copy "pB:$PT/b/big" "pA:$PT/a/src" --via-mac > "$WORK/pair-out.txt" 2>&1 && fail "cez Mac: nedostatok miesta sa odmietne" || pass "cez Mac: nedostatok miesta sa odmietne"
+    refuses "cez Mac: nedostatok miesta sa odmietne" 1 pairjob copy "pB:$PT/b/big" "pA:$PT/a/src" --via-mac
     [[ -z "$(ls "$PT/relay")" && ! -e "$PT/b/big" ]] && pass "cez Mac: pri nedostatku miesta nič nevznikne" || fail "cez Mac: pri nedostatku miesta nič nevznikne"
     rm -f "$PT/bigdu"
     mkdir -p "$PT/a/slow2"; head -c 20000000 /dev/urandom > "$PT/a/slow2/big.bin"
-    ( sleep 3; print cancel ) | pairjob copy "pB:$PT/b/relaycancel" "pA:$PT/a/slow2" --via-mac --bw 0.2 --control > /dev/null 2>&1
+    rm -f "$WORK/before-cancel"
+    ( sleep 3; ls "$PT/relay" > "$WORK/before-cancel"; print cancel ) \
+        | pairjob copy "pB:$PT/b/relaycancel" "pA:$PT/a/slow2" --via-mac --bw 0.2 --control > "$WORK/pair-out.txt" 2>&1
+    cancelled=$?
     sleep 1
+    [[ -s "$WORK/before-cancel" && $cancelled == 1 ]] && pass "cez Mac: prenos sa zrušil počas sťahovania" \
+        || { fail "cez Mac: pred zrušením nebol dočasný priečinok alebo prenos skončil inak (kód $cancelled)"; sed 's/^/        /' "$WORK/pair-out.txt" | tail -5 }
     [[ -z "$(ls "$PT/relay")" ]] && pass "cez Mac: po zrušení sa dočasný priečinok zmaže" || fail "cez Mac: po zrušení sa dočasný priečinok zmaže"
     pkill -f relaycancel 2> /dev/null
     # Priečinok bez práv zo servera A nezostane v dočasných kópiách; staré cudzie priečinky (nie UUID) sa nemažú.
@@ -750,12 +828,16 @@ PY
     [[ "$out" == *'"ok":true'* && "$out" == *'"removedOnB":1'* && "$(grep -c '^restrict ssh-ed25519 ' "$PT/home-b/.ssh/authorized_keys")" == 0 \
         && "$(grep -c PREDCHADZAJUCI "$PT/home-b/.ssh/authorized_keys")" == 1 && "$(grep -c VLASTNY "$PT/home-b/.ssh/authorized_keys")" == 1 ]] \
         && pass "zrušenie prístupu: riadok bez komentára sa odstráni podľa tela kľúča, riadok bez restrict ostane" || { fail "zrušenie prístupu: podľa tela kľúča ($out)"; sed 's/^/        /' "$PT/home-b/.ssh/authorized_keys" }
+else
+    skip "prenos server → server (chýba python3 alebo ssh-keygen)"
 fi
 unset RSC_TEST_PT RSC_KNOWN_HOSTS RSC_SSH_TOOL RSC_RELAY_ROOT
 
 # Číslo verzie je všade rovnaké (Info.plist, okno Qt, metainfo pre Discover a GNOME Softvér).
 if command -v python3 > /dev/null; then
     check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check
+else
+    skip "verzia všade rovnaká a samotesty linux/*_selftest.py: chýba python3"
 fi
 
 # „Prepísať a zmazať“ (linux/rsc_shred.py, spoločné pre Qt, rscc a rscc ui).
@@ -830,7 +912,7 @@ fi
 
 # Príkaz rscc (terminálová verzia) nad práve zostaveným jadrom; potrebuje Python 3.
 if ! command -v python3 > /dev/null; then
-    print -- "skip  príkaz rscc: chýba python3"
+    skip "príkaz rscc: chýba python3"
 elif RSYNCCOMMANDER_ENGINE="$BIN" python3 "$ROOT/linux/rscc_selftest.py" > "$WORK/rscc.txt" 2>&1; then
     pass "príkaz rscc (linux/rscc_selftest.py)"
 else
@@ -838,9 +920,9 @@ else
 fi
 # Dvojpanelové rozhranie rscc (Textual z build/tui-vendor; stiahne sa raz, potrebuje sieť k PyPI).
 if ! command -v python3 > /dev/null; then
-    print -- "skip  rozhranie rscc: chýba python3"
+    skip "rozhranie rscc: chýba python3"
 elif ! "$ROOT/scripts/tui-vendor.sh" > "$WORK/tui-vendor.txt" 2>&1; then
-    print -- "skip  rozhranie rscc: Textual sa nedal stiahnuť (scripts/tui-vendor.sh)"
+    skip "rozhranie rscc: Textual sa nedal stiahnuť (scripts/tui-vendor.sh)"
 elif RSYNCCOMMANDER_ENGINE="$BIN" python3 "$ROOT/linux/rscc_tui_selftest.py" > "$WORK/rscc-tui.txt" 2>&1; then
     pass "rozhranie rscc (linux/rscc_tui_selftest.py)"
 else
@@ -848,14 +930,18 @@ else
 fi
 
 # Okno pre Linux (Qt), ak je PySide6: preklikne ho bez obrazovky.
-if (( ! MAC )) && python3 -c "import PySide6.QtWidgets" 2> /dev/null; then
+if (( ! MAC )); then
+    if ! python3 -c "import PySide6.QtWidgets" 2> /dev/null; then
+        skip "okno Qt (linux/qt_selftest.py): chýba PySide6"
     # Okno dostane jadro, ktoré sa práve zostavilo, nie staršie z build/linux.
-    if RSYNCCOMMANDER_ENGINE="$BIN" QT_QPA_PLATFORM=offscreen python3 "$ROOT/linux/qt_selftest.py" > "$WORK/qt.txt" 2>&1; then
+    elif RSYNCCOMMANDER_ENGINE="$BIN" QT_QPA_PLATFORM=offscreen python3 "$ROOT/linux/qt_selftest.py" > "$WORK/qt.txt" 2>&1; then
         pass "okno Qt (linux/qt_selftest.py)"
     else
         fail "okno Qt (linux/qt_selftest.py)"; grep -v "^ok" "$WORK/qt.txt" | sed 's/^/        /'
     fi
 fi
 
-print
-if [[ $failed == 0 ]]; then print "Všetko prešlo."; else print "Zlyhalo: $failed"; exit 1; fi
+for t in shred wipe label backup eject mkv toolupdates pdf translate cloud transcribe info cast rscc rscc-tui qt; do
+    [[ -f "$WORK/$t.txt" ]] && note_skips "$WORK/$t.txt" "$t"
+done
+summary "Všetko prešlo."
