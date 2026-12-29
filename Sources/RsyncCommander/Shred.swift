@@ -27,7 +27,7 @@ enum Shred {
         var sidecars: Set<String> = []
         var files: [Item] { items.filter { $0.kind == .file } }
         var hardlinks: [Item] { items.filter { $0.kind == .hardlink } }
-        var total: Int64 { files.reduce(0) { $0 + $1.size } }
+        var total: Int64 { files.reduce(0) { RemoteFree.addSizes($0, $1.size) } }
     }
 
     private static func lstatOf(_ path: String) -> stat? {

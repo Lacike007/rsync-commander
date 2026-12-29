@@ -1896,7 +1896,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                         other.append(String(line))
                         continue
                     }
-                    self.folderSizes[full] = kb * 1024
+                    self.folderSizes[full] = RemoteFree.bytes(kilobytes: kb)
                     found += 1
                 }
                 targets.forEach { self.sizing.remove($0.path) }
@@ -1919,7 +1919,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                         if run.isCancelled { return }
                         guard let values = try? url.resourceValues(forKeys: Set(keys)),
                               values.isRegularFile == true else { continue }
-                        total += Int64(values.fileSize ?? 0)
+                        total = RemoteFree.addSizes(total, Int64(values.fileSize ?? 0))
                     }
                 }
                 DispatchQueue.main.async {
@@ -2017,7 +2017,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             parts.append(filterText.isEmpty ? L("položiek: \(shownCount)")
                          : L("filter: \(shownCount) z \(allEntries.count)"))
         } else {
-            let bytes = selected.reduce(Int64(0)) { $0 + (shownSize($1) ?? 0) }
+            let bytes = selected.reduce(Int64(0)) { RemoteFree.addSizes($0, shownSize($1) ?? 0) }
             var text = L("označené \(selected.count) z \(shownCount)")
             if bytes > 0 { text += " (\(Self.sizeFormatter.string(fromByteCount: bytes)))" }
             parts.append(text)

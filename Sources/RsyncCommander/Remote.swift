@@ -438,6 +438,9 @@ enum RemoteLister {
         }
     }
 
+    /// Sekundy od roku 1970, ktoré sa dajú bezpečne previesť na Int (do roku 5000 v oboch smeroch).
+    static func plausibleTime(_ seconds: Double) -> Bool { seconds.isFinite && seconds > -1e11 && seconds < 1e11 }
+
     static func parseShell(_ output: String, showHidden: Bool, fullPath: (String) -> String) -> [FileEntry] {
         output.split(separator: "\n").compactMap { raw in
             let parts = raw.split(separator: "/", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
@@ -447,7 +450,8 @@ enum RemoteLister {
             let isDir = parts[0] == "directory"
             return FileEntry(url: URL(fileURLWithPath: "/" + parts[3]), path: fullPath(parts[3]), name: parts[3],
                              isDirectory: isDir, size: isDir ? nil : Int64(parts[1]) ?? 0,
-                             modified: Double(parts[2]).map { Date(timeIntervalSince1970: $0) })
+                             // Nezmyselný čas zo servera (nan, inf, 1e300) = neznámy.
+                             modified: Double(parts[2]).flatMap { plausibleTime($0) ? Date(timeIntervalSince1970: $0) : nil })
         }
     }
 

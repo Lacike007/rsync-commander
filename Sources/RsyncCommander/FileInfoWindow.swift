@@ -262,7 +262,7 @@ enum FileInfo {
                     if lstat(url.path, &st) != 0 || st.st_dev != rootDevice { walker.skipDescendants() }
                 } else {
                     tally.files += 1
-                    if values.isRegularFile == true { tally.bytes += Int64(values.fileSize ?? 0) }
+                    if values.isRegularFile == true { tally.bytes = RemoteFree.addSizes(tally.bytes, Int64(values.fileSize ?? 0)) }
                 }
             } else {
                 tally.unreadable += 1
@@ -415,7 +415,7 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
         var rows = [InfoRow(label: L("Počet položiek"), value: FileInfo.grouped(Int64(entries.count)))]
         let files = entries.filter { !$0.isDirectory }
         let folders = entries.filter { $0.isDirectory }
-        let known = files.reduce(Int64(0)) { $0 + ($1.size ?? 0) }
+        let known = files.reduce(Int64(0)) { RemoteFree.addSizes($0, $1.size ?? 0) }
         if folders.isEmpty {
             rows.append(InfoRow(label: L("Veľkosť"), value: FileInfo.sizeText(known), key: "size"))
         } else if plainLocal {
@@ -436,10 +436,10 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
                 let base = total
                 guard let done = FileInfo.countFolder(path, run: run, progress: { part in
                     var shown = base
-                    shown.bytes += part.bytes; shown.files += part.files; shown.folders += part.folders; shown.unreadable += part.unreadable
+                    shown.bytes = RemoteFree.addSizes(shown.bytes, part.bytes); shown.files += part.files; shown.folders += part.folders; shown.unreadable += part.unreadable
                     DispatchQueue.main.async { self?.update(key: "size", value: FileInfo.tallyText(shown, counting: true), mine: mine) }
                 }) else { return }
-                total.bytes += done.bytes; total.files += done.files; total.folders += done.folders; total.unreadable += done.unreadable
+                total.bytes = RemoteFree.addSizes(total.bytes, done.bytes); total.files += done.files; total.folders += done.folders; total.unreadable += done.unreadable
                 total.folders += 1
             }
             DispatchQueue.main.async { self?.update(key: "size", value: FileInfo.tallyText(total, counting: false), mine: mine) }

@@ -13,6 +13,20 @@ enum RemoteFree {
         "df -Pk -- " + SSH.quote(SSHCopy.remotePath(path)) + " 2>/dev/null"
     }
 
+    /// Súčet veľkostí zo servera, z archívu či z riedkych a poškodených súborov: namiesto pretečenia (a pádu appky)
+    /// ostane na hranici Int64.
+    static func addSizes(_ a: Int64, _ b: Int64) -> Int64 {
+        let (sum, overflow) = a.addingReportingOverflow(b)
+        if !overflow { return sum }
+        return b > 0 ? Int64.max : Int64.min
+    }
+
+    /// Kilobajty z `du` servera na bajty; záporné a nezmyselne veľké číslo = neznáme.
+    static func bytes(kilobytes: Int64) -> Int64? {
+        let (bytes, overflow) = kilobytes.multipliedReportingOverflow(by: 1024)
+        return overflow || kilobytes < 0 ? nil : bytes
+    }
+
     /// Voľné bajty z výstupu `df -Pk` (GNU, BusyBox, macOS/BSD). Pozerá sa od konca, aby nevadil úvodný text servera;
     /// stĺpce sa hľadajú ako tri čísla a percentá, takže názov zariadenia ani pripojný bod nemusia byť bez medzier.
     static func parse(_ output: String) -> Int64? {
@@ -134,13 +148,13 @@ enum RemoteFree {
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: path, isDirectory: &isDir) else { continue }
             if !isDir.boolValue {
-                total += ((try? fm.attributesOfItem(atPath: path)[.size]) as? NSNumber)?.int64Value ?? 0
+                total = addSizes(total, ((try? fm.attributesOfItem(atPath: path)[.size]) as? NSNumber)?.int64Value ?? 0)
                 continue
             }
             let walker = fm.enumerator(at: URL(fileURLWithPath: path), includingPropertiesForKeys: [.fileSizeKey])
             while let url = walker?.nextObject() as? URL {
                 if Date() > deadline { return nil }
-                total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                total = addSizes(total, Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0))
             }
         }
         return total

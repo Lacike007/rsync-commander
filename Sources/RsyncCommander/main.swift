@@ -512,7 +512,10 @@ if let flag = modeFlag("--list-json"), flag + 1 < CommandLine.arguments.count {
             object["entries"] = entries.map { entry -> [String: Any] in
                 var item: [String: Any] = ["name": entry.name, "path": entry.path, "dir": entry.isDirectory]
                 if let size = entry.size { item["size"] = size }
-                if let modified = entry.modified { item["mtime"] = Int(modified.timeIntervalSince1970) }
+                // Aj miestny súbor či archív môže mať nezmyselný dátum: Int by zhodil appku.
+                if let modified = entry.modified, RemoteLister.plausibleTime(modified.timeIntervalSince1970) {
+                    item["mtime"] = Int(modified.timeIntervalSince1970)
+                }
                 return item
             }
         } else {
@@ -7392,6 +7395,39 @@ if modeFlag("--remotefree-selftest") != nil {
         if !ok { failed += 1 }
         print(ok ? "ok  " : "FAIL", what)
     }
+    // Nezmyselné čísla zvonku nesmú zhodiť appku.
+    check(RemoteFree.addSizes(Int64.max, Int64.max) == Int64.max && RemoteFree.addSizes(Int64.min, -1) == Int64.min
+          && RemoteFree.addSizes(2, 3) == 5, "súčet veľkostí nepretečie")
+    check(RemoteFree.bytes(kilobytes: Int64.max) == nil && RemoteFree.bytes(kilobytes: -1) == nil
+          && RemoteFree.bytes(kilobytes: 2) == 2048, "du zo servera: obrovské a záporné kB = neznáme")
+    let odd = RemoteLister.parseShell("file/1/nan/a\nfile/1/inf/b\nfile/1/1e300/c\nfile/1/-1e300/d\nfile/1/100/e\n",
+                                      showHidden: true, fullPath: { $0 })
+    // Rovnaký prevod ako v --list-json.
+    check(odd.compactMap { $0.modified.map { Int($0.timeIntervalSince1970) } } == [100] && odd.count == 5,
+          "výpis servera: nezmyselný čas = neznámy")
+    check(FileZillaImport.decodeRemoteDir("1 0 9223372036854775807 x") == nil && FileZillaImport.decodeRemoteDir("1 0 4 home") == "/home",
+          "FileZilla: obrovská dĺžka v ceste nespadne")
+    let savedLimit = UserDefaults.standard.object(forKey: "recentLimit")
+    UserDefaults.standard.set(-1, forKey: "recentLimit")
+    check(Preferences.recentLimit == 0 && Preferences.recentDestinations.isEmpty, "ručne upravené nastavenie: záporný počet cieľov nespadne")
+    if let savedLimit { UserDefaults.standard.set(savedLimit, forKey: "recentLimit") }
+    else { UserDefaults.standard.removeObject(forKey: "recentLimit") }
+    #if !os(Windows)
+    // Riedke súbory s obrovskou udanou veľkosťou (nezaberajú miesto). Kde ich súborový systém nedovolí, test sa preskočí.
+    let sparse = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-sparse-\(Platform.pid)").path
+    try? FileManager.default.createDirectory(atPath: sparse, withIntermediateDirectories: true)
+    // 1100 × 2^53 bajtov je viac, než sa zmestí do Int64.
+    let made = (0..<1100).allSatisfy {
+        let file = sparse + "/\($0)"
+        return FileManager.default.createFile(atPath: file, contents: nil) && truncate(file, 1 << 53) == 0
+    }
+    if made {
+        check(RemoteFree.localSize([sparse]) == Int64.max, "veľkosť obrovských súborov nepretečie")
+    } else {
+        print("skip veľkosť obrovských súborov (súborový systém ich nedovolí)")
+    }
+    try? FileManager.default.removeItem(atPath: sparse)
+    #endif
     let gnu = "Filesystem     1024-blocks      Used Available Capacity Mounted on\n/dev/sda1        102400000  50000000  41234567      55% /\n"
     check(RemoteFree.parse(gnu) == 41234567 * 1024, "df GNU")
     let busy = "Filesystem           1024-blocks    Used Available Capacity Mounted on\n/dev/root               1000000  400000    600000  40% /\n"

@@ -899,7 +899,7 @@ final class CloudController {
                 NotificationCenter.default.post(name: ShredTasks.changed, object: run.task)
             case .finished(_, let bytes, _, let verify):
                 run.copied += 1
-                run.movedBytes += bytes
+                run.movedBytes = RemoteFree.addSizes(run.movedBytes, bytes)
                 if let verify { run.states.append(verify.state) }
                 run.index += 1
                 self.next(run)

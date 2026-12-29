@@ -659,7 +659,7 @@ final class DiskBackupWindowController: NSObject, NSWindowDelegate, NSTableViewD
                             if stop { total = -2; break }
                         }
                         let values = try? url.resourceValues(forKeys: keys)
-                        if values?.isRegularFile == true { total += Int64(values?.fileSize ?? 0) }
+                        if values?.isRegularFile == true { total = RemoteFree.addSizes(total, Int64(values?.fileSize ?? 0)) }
                     }
                 }
             }

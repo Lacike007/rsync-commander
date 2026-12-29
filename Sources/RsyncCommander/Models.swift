@@ -456,7 +456,7 @@ enum Preferences {
     /// Koľko naposledy použitých cieľov ukazovať (0 = nezobrazovať a nepamätať si ich).
     static let recentLimitChoices = [0, 3, 5, 10, 15, 20]
     static var recentLimit: Int {
-        get { UserDefaults.standard.object(forKey: "recentLimit") as? Int ?? 5 }
+        get { max(0, UserDefaults.standard.object(forKey: "recentLimit") as? Int ?? 5) }   // prefix(-1) by spadol
         set { UserDefaults.standard.set(newValue, forKey: "recentLimit") }
     }
 

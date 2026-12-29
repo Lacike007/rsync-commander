@@ -268,7 +268,7 @@ struct DiskBackup: Codable, Equatable {
                 if removeFile(path) {
                     left -= 1
                     result.removed += 1
-                    result.bytes += (attributes[.size] as? NSNumber)?.int64Value ?? 0
+                    result.bytes = RemoteFree.addSizes(result.bytes, (attributes[.size] as? NSNumber)?.int64Value ?? 0)
                 } else { result.failed += 1 }
             }
             return left == 0
@@ -370,7 +370,7 @@ struct DiskBackup: Codable, Equatable {
                 } else if let bytes = size(old), bytes == size(new), fm.contentsEqual(atPath: old, andPath: new), removeFile(old) {
                     left -= 1
                     result.removed += 1
-                    result.bytes += bytes
+                    result.bytes = RemoteFree.addSizes(result.bytes, bytes)
                 }
             }
             return left == 0

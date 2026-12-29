@@ -79,7 +79,7 @@ enum FileZillaImport {
             return Int(digits)
         }
         func readText(_ length: Int) -> String? {
-            guard length >= 0, index + length <= chars.count else { return nil }
+            guard length >= 0, length <= chars.count - index else { return nil }   // index + length by mohlo pretiecť
             let text = String(chars[index..<(index + length)])
             index += length
             if index < chars.count, chars[index] == " " { index += 1 }
