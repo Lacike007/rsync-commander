@@ -181,8 +181,8 @@ enum FATMirror {
 
     // MARK: - Mená a cesty
 
-    /// Kľúč mena: FAT a exFAT nerozlišujú veľkosť písmen ani zápis diakritiky.
-    static func key(_ name: String) -> String { name.precomposedStringWithCanonicalMapping.uppercased().lowercased() }
+    /// Pozri VersionRuns.nameKey.
+    static func key(_ name: String) -> String { VersionRuns.nameKey(name) }
 
     /// Delí po bajtoch „/“: meno začínajúce spojovacím znakom sa nesmie zliať s lomkou do jedného písmena.
     static func parts(_ path: String) -> [String] {

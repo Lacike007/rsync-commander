@@ -4,7 +4,10 @@
 enum Translations {
     static let en: [String: String] = [
         "Staršiu verziu sa nepodarilo uložiť, preto sa nič neprenieslo: %@": "The older version could not be saved, so nothing was transferred: %@",
-        "Na mieste priečinka zo zdroja je v cieli súbor alebo odkaz. Jeho kópia je v %@.": "The destination has a file or a link where the source has a folder. A copy of it is in %@.",
+        "Na mieste priečinka zo zdroja je v cieli súbor alebo odkaz. Počas prenosu je jeho kópia v %@.": "The destination has a file or a link where the source has a folder. During the transfer a copy of it is in %@.",
+        "Ochrana starších verzií tento prenos nepokrýva celý (zdroj na serveri, --files-from alebo voľby -R, -L, -k): súbor alebo odkaz na mieste priečinka môže rsync zmazať.": "The protection of older versions does not cover all of this transfer (a source on a server, --files-from or the options -R, -L, -k): rsync may delete a file or a link that stands where a folder goes.",
+        "Staršia verzia je uložená v %@.": "The older version is saved in %@.",
+        "Kópia staršej verzie ostala v %@.": "A copy of the older version was left in %@.",
         "Čaká na vašu odpoveď": "Waiting for your answer",
         "čaká na vašu odpoveď": "waiting for your answer",
         "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Could not check again what is already at the destination – the transfer was not started and nothing was overwritten.",

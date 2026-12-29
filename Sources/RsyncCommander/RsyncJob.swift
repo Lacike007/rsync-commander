@@ -221,6 +221,9 @@ final class RsyncJob {
     private var versionsMerging = false
     /// Bežia kontroly pred spustením (mimo hlavného vlákna: pomalý alebo odpojený disk by zamrazil okno).
     private var preparing = false
+    private var keepStop = VersionRuns.KeepStop()
+    /// Kópie z `VersionRuns.keepBlockers`, ktoré sa po skončení úlohy zmažú alebo presunú medzi verzie.
+    private var blockers = VersionRuns.Blockers()
     private var versionsExisted = false
     /// Koľko spustení s prenosom už skončilo (pri cieli na serveri dostane ďalšie vlastný priečinok).
     private var writingRuns = 0
@@ -341,8 +344,10 @@ final class RsyncJob {
 
         preparing = true
         let options = options, launch = launches
+        let stop = VersionRuns.KeepStop()
+        keepStop = stop
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let ready = Self.prepare(options)
+            let ready = Self.prepare(options, stop: stop)
             DispatchQueue.main.async {
                 // Medzitým zrušený (alebo spustený znova): nič sa nespustí.
                 guard let self, self.preparing, self.launches == launch, self.state.isActive else {
@@ -350,6 +355,13 @@ final class RsyncJob {
                     return
                 }
                 self.preparing = false
+                self.blockers = ready.blockers
+                // Zrušené počas zapisovania kópií: až teraz je disk v pokoji.
+                if self.cancelled {
+                    ready.leftovers.forEach(VersionRuns.done)
+                    self.finish(.cancelled)
+                    return
+                }
                 self.prepared(ready)
             }
         }
@@ -362,11 +374,11 @@ final class RsyncJob {
         var leftovers: [VersionRuns.Run] = []
         var versionsExisted = false
         /// Pozri VersionRuns.keepBlockers: čo sa pre istotu skopírovalo vedľa priečinka verzií.
-        var kept: [String] = []
+        var blockers = VersionRuns.Blockers()
     }
 
     /// Kontroly na disku pred spustením; volá sa mimo hlavného vlákna.
-    private static func prepare(_ options: JobOptions) -> Preparation {
+    private static func prepare(_ options: JobOptions, stop: VersionRuns.KeepStop) -> Preparation {
         var ready = Preparation()
         // Cieľ, ktorý je zároveň zdrojom, a zrkadlenie z prázdneho priečinka: nič sa nespustí ani nezmaže.
         ready.problem = TransferGuard.selfProblem(options) ?? TransferGuard.emptySourceProblem(options)
@@ -383,7 +395,8 @@ final class RsyncJob {
         #if os(macOS)
         if options.backupDir != nil, !RsyncCommand.isRemote(options.destination),
            FATMirror.isOnFAT(RsyncCommand.normalizedDestination(options.destination)) {
-            do { ready.kept = try VersionRuns.keepBlockers(options) }
+            do { ready.blockers = try VersionRuns.keepBlockers(options, stop: stop) }
+            catch is CancellationError {}   // úlohu uzavrie `cancel` alebo návrat do `startChecked`
             catch {
                 ready.problem = L("Staršiu verziu sa nepodarilo uložiť, preto sa nič neprenieslo: \(error.localizedDescription)")
                 ready.leftovers.forEach(VersionRuns.done)
@@ -405,7 +418,13 @@ final class RsyncJob {
             fatMirror = true
         }
         #endif
-        for path in ready.kept { log(L("Na mieste priečinka zo zdroja je v cieli súbor alebo odkaz. Jeho kópia je v \(path).") + "\n") }
+        if !ready.blockers.covered {
+            log(L("Ochrana starších verzií tento prenos nepokrýva celý (zdroj na serveri, --files-from alebo voľby -R, -L, -k): súbor alebo odkaz na mieste priečinka môže rsync zmazať.") + "\n")
+        }
+        for item in blockers.items {
+            let path = blockers.holding + "/" + item.relative
+            log(L("Na mieste priečinka zo zdroja je v cieli súbor alebo odkaz. Počas prenosu je jeho kópia v \(path).") + "\n")
+        }
         let leftovers = ready.leftovers
         if leftovers.isEmpty {
             versionsExisted = ready.versionsExisted
@@ -424,6 +443,8 @@ final class RsyncJob {
         guard state.isActive else { return }
         cancelled = true
         if preparing {
+            // Kópie sa už zapisujú: prechod sa zastaví, uprace po sebe a úlohu uzavrie až jeho návrat.
+            if keepStop.stop() { return }
             preparing = false
             finish(.cancelled)
             return
@@ -1617,6 +1638,21 @@ final class RsyncJob {
                     self?.finish(.failed(Self.keptVersions(run)))
                 } else {
                     self?.finish(newState)
+                }
+            }
+            return
+        }
+        if !blockers.items.isEmpty {
+            let kept = blockers
+            blockers = VersionRuns.Blockers()
+            versionsMerging = true
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let lines = VersionRuns.settle(kept)
+                DispatchQueue.main.async {
+                    guard let self, self.state.isActive else { return }
+                    self.versionsMerging = false
+                    for line in lines { self.log(line + "\n") }
+                    self.finish(newState)
                 }
             }
             return

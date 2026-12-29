@@ -6861,30 +6861,53 @@ if modeFlag("--guard-selftest") != nil {
         let atOnce = j.state == .cancelled
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
         check(atOnce && ends == 1 && j.state == .cancelled && !fm.fileExists(atPath: root + "/zrusene-ciel/f"), "zrušenie počas kontrol pred spustením")
+        try? fm.removeItem(at: j.logURL)
+        try? fm.removeItem(at: j.doneURL)
+    }
     #if !os(Windows)   // symbolický odkaz tam bez práv nevznikne
     do {
         // Čo v cieli stojí na mieste priečinka zo zdroja, sa pred verziami skopíruje bokom (cieľ sa nemení).
         let s = root + "/verzie-zdroj/Z", d = root + "/verzie-ciel"
-        for folder in [s + "/subor", s + "/odkaz", s + "/dalej/vnutri", d + "/Z/dalej"] { try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true) }
-        try? "stare".write(toFile: d + "/Z/subor", atomically: true, encoding: .utf8)
+        for folder in [s + "/subor", s + "/odkaz", s + "/dalej/vnutri", s + "/zamknuty/x", d + "/Z/dalej", d + "/Z/zamknuty"] {
+            try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        }
+        put(d + "/Z/subor", "stare")
         try? fm.createSymbolicLink(atPath: d + "/Z/odkaz", withDestinationPath: "/etc/hosts")
-        try? "stare2".write(toFile: d + "/Z/dalej/vnutri", atomically: true, encoding: .utf8)
+        put(d + "/Z/dalej/vnutri", "stare2")
+        put(d + "/Z/zamknuty/x", "stare3")
+        try? fm.setAttributes([.posixPermissions: 0], ofItemAtPath: s + "/zamknuty")
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: s + "/zamknuty") }
         var o = JobOptions()
-        o.sources = [s]
+        o.sources = [s, s]   // to isté miesto dvakrát sa uloží raz
         o.destination = d
         o.backupDir = "_verzie/2026-01-01_1000"
-        let kept = (try? VersionRuns.keepBlockers(o)) ?? []
-        let at = d + "/_verzie/2026-01-01_1000-povodne/Z/"
-        check(kept.count == 3 && (try? String(contentsOfFile: at + "subor", encoding: .utf8)) == "stare"
-              && (try? fm.destinationOfSymbolicLink(atPath: at + "odkaz")) == "/etc/hosts"
-              && (try? String(contentsOfFile: at + "dalej/vnutri", encoding: .utf8)) == "stare2"
-              && (try? String(contentsOfFile: d + "/Z/subor", encoding: .utf8)) == "stare"
+        let holding = d + "/_verzie/2026-01-01_1000-povodne", versions = d + "/_verzie/2026-01-01_1000/Z/"
+        func text(_ path: String) -> String? { try? String(contentsOfFile: path, encoding: .utf8) }
+        // Root vypíše aj zamknutý priečinok.
+        let listable = (try? fm.contentsOfDirectory(atPath: s + "/zamknuty")) != nil
+        let kept = try? VersionRuns.keepBlockers(o)
+        check(kept?.items.count == (listable ? 4 : 3) && text(holding + "/Z/subor") == "stare"
+              && (try? fm.destinationOfSymbolicLink(atPath: holding + "/Z/odkaz")) == "/etc/hosts"
+              && text(holding + "/Z/dalej/vnutri") == "stare2" && text(d + "/Z/subor") == "stare"
               && !fm.fileExists(atPath: d + "/_verzie/2026-01-01_1000"), "kópia toho, čo stojí na mieste priečinka (verzie na FAT)")
+        // Nezmenené originály: kópie aj priečinky na ne zmiznú.
+        if let kept { _ = VersionRuns.settle(kept) }
+        check(!fm.fileExists(atPath: d + "/_verzie") && text(d + "/Z/subor") == "stare", "po prenose sa nepotrebné kópie zmažú")
+        // Zmenené originály: kópie idú medzi verzie a nič tam neprepíšu.
+        let second = try? VersionRuns.keepBlockers(o)
+        try? fm.removeItem(atPath: d + "/Z/subor")
+        try? fm.removeItem(atPath: d + "/Z/dalej/vnutri")
+        put(versions + "dalej/vnutri", "od rsyncu")
+        if let second { _ = VersionRuns.settle(second) }
+        check(text(versions + "subor") == "stare" && text(versions + "dalej/vnutri") == "od rsyncu"
+              && text(versions + "dalej/vnutri (pôvodný)") == "stare2" && !fm.fileExists(atPath: holding),
+              "po prenose sa kópie zmenených položiek presunú medzi verzie")
+        // Zrušenie pred prvým zápisom nič nevytvorí.
+        let stop = VersionRuns.KeepStop()
+        let writing = stop.stop()
+        check(!writing && (try? VersionRuns.keepBlockers(o, stop: stop)) == nil && !fm.fileExists(atPath: holding), "zrušenie prechodu pred verziami")
     }
     #endif
-        try? fm.removeItem(at: j.logURL)
-        try? fm.removeItem(at: j.doneURL)
-    }
     // Rozdiel, ktorý rsync vypíše tesne pred koncom, sa nesmie stratiť: kúsok je prečítaný, ale ešte nezaradený, keď proces skončí.
     do {
         let fake = root + "/rsync-falosny"

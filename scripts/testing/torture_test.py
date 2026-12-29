@@ -648,6 +648,10 @@ def run_case(c, disks):
                     parts = key.split("/", 2)
                     if len(parts) == 3:
                         found.setdefault(parts[2], []).append(item)
+                        # kópia, ktorú vedľa verzie rsyncu uložila appka („meno (pôvodný).pripona“)
+                        plain = re.sub(r" \(p(?:ô|o\u0302)vodn(?:ý|y\u0301)(?: \d+)?\)(?=(?:\.[^./]*)?$)", "", parts[2])
+                        if plain != parts[2]:
+                            found.setdefault(plain, []).append(item)
             return found
 
         partial = not c["owntemp"] and c["op"] != "skip"

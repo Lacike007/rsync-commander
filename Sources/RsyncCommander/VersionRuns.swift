@@ -49,12 +49,106 @@ enum VersionRuns {
         return parts.isEmpty ? nil : (destination, parts)
     }
 
+    /// Zrušenie počas kontrol pred spustením (z hlavného vlákna), kým `keepBlockers` beží vo vlákne.
+    final class KeepStop {
+        private let lock = NSLock()
+        private var stopped = false, writing = false
+
+        /// true = na disk sa už zapisovalo: úlohu smie uzavrieť až návrat `keepBlockers`, ktorý po sebe uprace.
+        func stop() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            stopped = true
+            return writing
+        }
+
+        var isStopped: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return stopped
+        }
+
+        /// false = medzitým zrušené, nič sa už nezapíše.
+        func startWriting() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if !stopped { writing = true }
+            return !stopped
+        }
+    }
+
+    /// Stav položky, podľa ktorého sa po prenose pozná, či v cieli ostala nezmenená.
+    fileprivate struct Mark: Equatable {
+        let type: FileAttributeType
+        let size: Int64
+        let modified: Date?
+        let link: [UInt8]?
+
+        init?(_ path: String) {
+            let files = FileManager.default
+            guard let found = try? files.attributesOfItem(atPath: path), let type = found[.type] as? FileAttributeType else { return nil }
+            self.type = type
+            size = (found[.size] as? NSNumber)?.int64Value ?? 0
+            modified = found[.modificationDate] as? Date
+            link = type == .typeSymbolicLink ? (try? files.destinationOfSymbolicLink(atPath: path)).map { Array($0.utf8) } : nil
+        }
+    }
+
+    struct Blockers {
+        struct Item {
+            /// Cesta voči cieľu; pôvodná položka a jej kópia (celé cesty).
+            let relative: String, original: String, copy: String
+            fileprivate let mark: Mark
+        }
+        var items: [Item] = []
+        /// Priečinky na kópie, ktoré sme vytvorili (od vrchných).
+        fileprivate var folders: [String] = []
+        fileprivate var destination = ""
+        /// Časti cesty priečinka verzií voči cieľu a priečinok s kópiami.
+        fileprivate var versions: [String] = []
+        var holding = ""
+        /// false = zdroje, ktoré sa prechodom nedajú pokryť (server, --files-from, -R, -L, -k).
+        var covered = true
+    }
+
+    /// Kľúč mena: FAT a exFAT nerozlišujú veľkosť písmen ani zápis diakritiky.
+    static func nameKey(_ name: String) -> String { name.precomposedStringWithCanonicalMapping.uppercased().lowercased() }
+
+    /// Vytvorí chýbajúce priečinky `parts` pod `root`. Od časti `strict` musí byť každá skutočný priečinok, nie odkaz.
+    private static func makeFolders(_ root: String, _ parts: [String], strict: Int, made: inout [String]) throws {
+        var path = root
+        for (index, part) in parts.enumerated() {
+            path += "/" + part
+            let type = DiskBackup.type(path)
+            if type == .typeDirectory || (index < strict && RsyncCommand.isDirectory(path)) { continue }
+            // Keď tam stojí niečo iné než priečinok, vytvorenie zlyhá s chybou systému.
+            try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false)
+            made.append(path)
+        }
+    }
+
+    private static func removeEmpty(_ folders: [String]) {
+        for folder in folders.reversed() { _ = DiskBackup.rmdir(folder) }
+    }
+
     /// rsync zmaže súbor alebo odkaz, ktorý sám uložil do verzií, keď na tom mieste potrebuje priečinok pre ďalšiu zálohu
     /// (na FAT/exFAT to spôsobia súbory „._“, ktoré macOS vytvára v novom priečinku). Preto sa všetko, čo v cieli stojí na
-    /// mieste priečinka zo zdroja, ešte pred prenosom skopíruje vedľa priečinka verzií. V cieli sa nič nemení.
-    /// Vracia uložené cesty (voči cieľu); vyhodí chybu, keď sa kópia nepodarí.
-    static func keepBlockers(_ o: JobOptions) throws -> [String] {
-        guard let (destination, parts) = local(o), o.mode != .verify else { return [] }
+    /// mieste priečinka zo zdroja, ešte pred prenosom skopíruje vedľa priečinka verzií. V cieli sa nič iné nemení; po
+    /// prenose kópie vybaví `settle`. Chybu vyhodí, keď sa kópia nepodarí alebo pri zrušení – vtedy po sebe nič nenechá.
+    static func keepBlockers(_ o: JobOptions, stop: KeepStop = KeepStop()) throws -> Blockers {
+        var result = Blockers()
+        guard let (destination, parts) = local(o), o.mode != .verify else { return result }
+        let words = RsyncCommand.splitArguments(o.extraArgs)
+        // S týmito voľbami sa súbory v cieli volajú inak, než ako ich vidí prechod zdrojmi.
+        let otherNames = o.filesFromPath != nil || words.contains { $0.hasPrefix("--files-from") } || RsyncCommand.usesRelative(o.extraArgs)
+        // Nasledované odkazy zo zdroja prechod nevidí.
+        let followed = words.contains {
+            ["--copy-links", "--copy-dirlinks", "--copy-unsafe-links"].contains($0)
+                || ($0.hasPrefix("-") && !$0.hasPrefix("--") && ($0.contains("L") || $0.contains("k")))
+        }
+        let here = o.sources.filter { RemoteLocation($0) == nil && !RsyncCommand.isRemote($0) }
+        result.covered = !otherNames && !followed && here.count == o.sources.count
+        if otherNames { return result }
         // Vedľa priečinka verzií (nie doň – ten rsync pokladá za svoj); pri jednoslovnom dnu, aby ho pokrylo to isté vylúčenie.
         var aside = parts.count > 1 ? parts.dropLast() + [parts[parts.count - 1] + "-povodne"] : parts + ["rsc-povodne"]
         let start = aside.joined(separator: "/")
@@ -63,32 +157,86 @@ enum VersionRuns {
             aside = (start + "-\(number)").split(separator: "/").map(String.init)
             number += 1
         }
-        let holding = aside.joined(separator: "/")
-        let files = FileManager.default
-        var kept: [String] = []
+        result.destination = destination
+        result.versions = parts
+        result.holding = aside.joined(separator: "/")
+        var seen = Set<String>()
         func walk(_ source: String, _ relative: String) throws {
+            if stop.isStopped { throw CancellationError() }
             guard DiskBackup.type(source) == .typeDirectory else { return }
             let there = relative.isEmpty ? destination : destination + "/" + relative
-            guard let type = DiskBackup.type(there) else { return }   // nič tam nie je, ani hlbšie
-            if type != .typeDirectory {
-                if relative.isEmpty { return }
-                let copy = destination + "/" + holding + "/" + relative
-                try files.createDirectory(atPath: (copy as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-                try files.copyItem(atPath: there, toPath: copy)
-                kept.append(holding + "/" + relative)
+            guard let mark = Mark(there) else { return }   // nič tam nie je, ani hlbšie
+            if mark.type != .typeDirectory {
+                // To isté miesto z druhého zdroja (aj s inou veľkosťou písmen) sa ukladá raz.
+                if relative.isEmpty || !seen.insert(nameKey(relative)).inserted { return }
+                if !stop.startWriting() { throw CancellationError() }
+                let copy = destination + "/" + result.holding + "/" + relative
+                let folders = aside + relative.split(separator: "/").dropLast().map(String.init)
+                try makeFolders(destination, folders, strict: parts.count - 1, made: &result.folders)
+                do { try FileManager.default.copyItem(atPath: there, toPath: copy) }
+                catch {
+                    _ = DiskBackup.removeFile(copy)   // nedokončená kópia
+                    throw error
+                }
+                result.items.append(.init(relative: relative, original: there, copy: copy, mark: mark))
                 return
             }
-            for name in try files.contentsOfDirectory(atPath: source) {
+            // Priečinok, ktorý sa nedá vypísať (práva, zmizol), sa preskočí: ani rsync doň nevojde.
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: source)) ?? [] {
                 try walk(source + "/" + name, relative.isEmpty ? name : relative + "/" + name)
             }
         }
-        for original in o.sources where RemoteLocation(original) == nil && !RsyncCommand.isRemote(original) {
-            var source = original
-            let contents = o.contentsOnly
-            while source.utf8.count > 1, source.hasSuffix("/") { source.removeLast() }
-            try walk(source, contents ? "" : (source as NSString).lastPathComponent)
+        do {
+            for original in here {
+                var source = original
+                while source.utf8.count > 1, source.hasSuffix("/") { source.removeLast() }
+                let last = (source as NSString).lastPathComponent
+                // Obsah priečinka (aj cez odkaz na priečinok, ten rsync vtedy nasleduje).
+                if o.contentsOnly || [".", "..", "/"].contains(last) {
+                    if RsyncCommand.isDirectory(source) { try walk(source + "/.", "") }
+                } else {
+                    try walk(source, last)
+                }
+            }
+        } catch {
+            result.items.forEach { _ = DiskBackup.removeFile($0.copy) }
+            removeEmpty(result.folders)
+            throw error
         }
-        return kept
+        return result
+    }
+
+    /// Po skončení úlohy: kópiu, ktorej originál ostal v cieli nezmenený, zmaže; ostatné presunie do priečinka verzií
+    /// (so zálohou na disk ich potom premaže spolu s ňou). Nič neprepíše. Vracia riadky do záznamu.
+    static func settle(_ blockers: Blockers) -> [String] {
+        var lines: [String] = []
+        for item in blockers.items {
+            if Mark(item.original) == item.mark {
+                if !DiskBackup.removeFile(item.copy) { lines.append(L("Kópia staršej verzie ostala v \(item.copy).")) }
+                continue
+            }
+            let parts = blockers.versions + item.relative.split(separator: "/").map(String.init)
+            var made: [String] = []
+            let folder = blockers.destination + "/" + parts.dropLast().joined(separator: "/")
+            let name = parts[parts.count - 1]
+            let ext = (name as NSString).pathExtension
+            let stem = ext.isEmpty ? name : (name as NSString).deletingPathExtension
+            var moved: String?
+            if (try? makeFolders(blockers.destination, Array(parts.dropLast()), strict: blockers.versions.count - 1, made: &made)) != nil {
+                for n in 0...99 where moved == nil {
+                    let other = n == 0 ? name : stem + " (pôvodný" + (n == 1 ? "" : " \(n)") + ")" + (ext.isEmpty ? "" : "." + ext)
+                    if move(item.copy, folder + "/" + other) { moved = folder + "/" + other }
+                }
+            }
+            if let moved {
+                lines.append(L("Staršia verzia je uložená v \(moved)."))
+            } else {
+                removeEmpty(made)
+                lines.append(L("Kópia staršej verzie ostala v \(item.copy)."))
+            }
+        }
+        removeEmpty(blockers.folders)
+        return lines
     }
 
     static func exists(_ o: JobOptions) -> Bool {

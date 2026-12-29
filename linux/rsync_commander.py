@@ -15323,6 +15323,15 @@ class Scheduler(QObject):
         planned = backup_run(item)
         snapshot, base = planned[2], job["destination"]
         local_snapshot = snapshot if snapshot and not is_remote(base) else None
+        # Po vzdaní sa kontrola nepreruší a značku ešte môže vytvoriť: upratá ju ten, kto skončí druhý.
+        late, lock = {"done": False, "abandoned": False}, threading.Lock()
+
+        def remove_marked() -> None:
+            folder = os.path.join(base, local_snapshot)
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(folder, UNFINISHED_MARKER))   # ui-ok: len z vlákna práce so snímkami
+            with contextlib.suppress(OSError):
+                os.rmdir(folder)   # ui-ok: len z vlákna práce so snímkami (len prázdny)
 
         def check() -> "tuple[str, str] | None":
             mount = self.missing_mount(job)
@@ -15333,17 +15342,17 @@ class Scheduler(QObject):
                 return "source", missing
             # Značka nedokončenej snímky vznikne pred prenosom.
             problem = mark_unfinished(base, local_snapshot, job) if local_snapshot else None
+            if local_snapshot:
+                with lock:
+                    late["done"] = True
+                    abandoned = late["abandoned"]
+                if abandoned:
+                    remove_marked()
             return ("marker", problem) if problem else None
 
         def unmark() -> None:
             if local_snapshot:
-                folder = os.path.join(base, local_snapshot)
-
-                def remove() -> None:
-                    with contextlib.suppress(OSError):
-                        os.unlink(os.path.join(folder, UNFINISHED_MARKER))   # ui-ok: len z vlákna práce so snímkami
-                        os.rmdir(folder)   # ui-ok: len z vlákna práce so snímkami
-                self._clean_snapshots(base, remove)
+                self._clean_snapshots(base, remove_marked)
 
         def checked(problem, error) -> None:
             self.checking.discard(item_id)
@@ -15365,6 +15374,11 @@ class Scheduler(QObject):
 
         def silent() -> None:
             self.checking.discard(item_id)
+            with lock:   # ui-ok: zámok sa drží len na dve priradenia, nikdy pri práci s diskom
+                late["abandoned"] = True
+                done = late["done"]
+            if done:
+                unmark()
             self.finish(item_id, False, T("Disk neodpovedá"), retry=True)
         self.checking.add(item_id)
         off_window(self, check, checked, key=("schedule", item_id), give_up=silent, limit=SCHEDULE_CHECK_LIMIT, over_dialogs=True)
