@@ -4,7 +4,7 @@
 Len macOS; žiadne obrazy diskov, všetko v dočasnom priečinku s vlastným HOME.
 Použitie: python3 -I scripts/testing/old_server_test.py <RsyncCommander>
 """
-import os, shutil, subprocess, sys, tempfile
+import os, shutil, subprocess, sys, tempfile, time
 
 BIN = os.path.abspath(sys.argv[1])
 if sys.platform != "darwin" or "openrsync" not in subprocess.run(["/usr/bin/rsync", "--version"], capture_output=True, text=True).stdout:
@@ -41,9 +41,38 @@ cd '{ROOT}' && PATH='{path}' exec /bin/sh -c "$*"
 OLD = fake_ssh("ssh-old", "/usr/bin:/bin")
 
 
+def host_ssh(name, path, unknown=""):
+    """Ako `fake_ssh`, navyše odpovie na `ssh -G` (prenos server → server) a server `unknown` na otázku o verzii
+    rsyncu neodpovie. Na serveri je v ceste vlastné `ssh` (spojenie A → B), ktoré príkaz spustí tu."""
+    hop = os.path.join(ROOT, name + "-hop")
+    os.makedirs(hop)
+    script = f"""#!/bin/sh
+g=0
+while [ $# -gt 0 ]; do case "$1" in -G) g=1; shift;; -o|-p|-i|-l) shift 2;; --) shift; break;; -*) shift;; *) break;; esac; done
+host="$1"; shift
+[ "$1" = "--" ] && shift
+if [ $g = 1 ]; then printf 'hostname %s.test\\nuser u\\nport 22\\n' "$host"; exit 0; fi
+[ "$host" = "{unknown}" ] && [ "$*" = "rsync --version" ] && exit 255
+printf '%s\\n' "$*" >> '{CALLS}'
+cd '{ROOT}' && PATH='{hop}:{path}' exec /bin/sh -c "$*"
+"""
+    for target in (os.path.join(hop, "ssh"), os.path.join(ROOT, name)):
+        with open(target, "w") as f:
+            f.write(script)
+        os.chmod(target, 0o755)
+    return os.path.join(ROOT, name)
+
+
+KNOWN = os.path.join(ROOT, "known_hosts")
+subprocess.run(["/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", os.path.join(ROOT, "key")], check=True)
+with open(os.path.join(ROOT, "key.pub")) as f, open(KNOWN, "w") as out:
+    kind, body = f.read().split()[:2]
+    out.write("".join(f"{h}.test {kind} {body}\n" for h in ("srva", "srvb")))
+
+
 def run(*args, ssh=OLD):
     open(CALLS, "w").close()
-    env = dict(os.environ, RSC_SSH_TOOL=ssh, HOME=HOME, CFFIXED_USER_HOME=HOME)
+    env = dict(os.environ, RSC_SSH_TOOL=ssh, RSC_KNOWN_HOSTS=KNOWN, HOME=HOME, CFFIXED_USER_HOME=HOME)
     try:
         p = subprocess.run([BIN, *args], env=env, capture_output=True, text=True, timeout=90)
     except subprocess.TimeoutExpired:
@@ -176,6 +205,98 @@ check(code == 0 and "error" not in out and "one" in out, "porovnanie priečinkov
 code, out = run("--overwrite-check", "srv:" + base + "/dst/novy", base + "/src")
 check("iná veľkosť" not in out and "líši" not in out and "differs" not in out, "kontrola prepísania do nového priečinka bez falošných zhôd", out)
 
+# starším serverom nepomôže ani voľba verzií dopísaná medzi vlastné parametre
+for extra in ("--backup", "-ab", "--backup-dir _v", "--backup-dir=_v"):
+    base = tree("extra-backup-" + str(len(os.listdir(ROOT))))
+    put(base + "/dst/src/one", "old-one")
+    code, out = run("--headless", "copy", "srv:" + base + "/dst", base + "/src", "--extra-args", extra)
+    check(code != 0 and read(base + "/dst/src/one") == "old-one" and "openrsync" in out, f"verzie cez {extra}: odmietnuté", out)
+
+# súbor alebo odkaz na mieste priečinka: openrsync by ho nahradil aj pri „preskočiť“ a „len novšie“
+for label, args in (("preskočiť", ("--skip-existing",)), ("len novšie", ("--update-only",)), ("-u", ("--extra-args", "-u")),
+                    ("--ignore-existing", ("--extra-args", "--ignore-existing"))):
+    for kind in ("súbor", "odkaz"):
+        base = tree("replace-" + str(len(os.listdir(ROOT))))
+        os.makedirs(base + "/dst/src")
+        if kind == "súbor":
+            put(base + "/dst/src/dir", "keep")
+        else:
+            os.symlink("elsewhere", base + "/dst/src/dir")
+        code, out = run("--headless", "move", "srv:" + base + "/dst", base + "/src", *args)
+        kept = read(base + "/dst/src/dir") == "keep" if kind == "súbor" else os.path.islink(base + "/dst/src/dir")
+        check(code != 0 and kept and "src/dir" in out and read(base + "/src/one") == "1", f"{label}: {kind} na mieste priečinka ostal", out)
+    base = tree("noconflict-" + str(len(os.listdir(ROOT))))
+    put(base + "/dst/src/dir/other", "o")
+    code, out = run("--headless", "copy", "srv:" + base + "/dst", base + "/src", *args)
+    check(code == 0 and same(base), f"{label}: bez konfliktu prebehne", out)
+
+# prepínač -I spojený s inými: rovnaký súbor sa nesmie tváriť ako nový
+base = tree("ignore-times")
+put(base + "/dst/one", "1")
+shutil.copystat(base + "/src/one", base + "/dst/one")
+code, out = run("--overwrite-check", "srv:" + base + "/dst", base + "/src/one", "--extra-args", "-aI")
+check("new=0" in out, "kontrola prepísania s -aI", out)
+
+# neplatný prenos medzi servermi: odmietne sa bez pýtania sa serverov
+code, out = run("--headless", "copy", "srvb:/tmp/x", "srva:/tmp/y", "srvc:/tmp/z")
+check(code != 0 and calls() == "", "zdroje na dvoch serveroch: hneď, bez spojenia", out + calls())
+
+# server → server: na A openrsync, B na otázku neodpovie (môže tam byť tiež openrsync)
+UNKNOWN = host_ssh("ssh-unknown", "/usr/bin:/bin", unknown="srvb")
+for label, args, said in (("verzie", ("mirror", "--backup-dir", "_v/x"), "openrsync"),
+                    ("--delete-excluded", ("mirror", "--extra-args", "--delete-excluded"), "--delete-excluded"),
+                    ("presun s atribútmi", ("move", "--xattrs"), "atribút")):
+    base = tree("pair-" + str(len(os.listdir(ROOT))))
+    put(base + "/dst/src/one", "old-one")
+    put(base + "/dst/src/extra", "x")
+    code, out = run("--headless", args[0], "srvb:" + base + "/dst", "srva:" + base + "/src", *args[1:], ssh=UNKNOWN)
+    check(code != 0 and read(base + "/dst/src/one") == "old-one" and read(base + "/dst/src/extra") == "x" and read(base + "/src/one") == "1"
+          and "✗" in out and said in out, f"server → server, neznámy cieľ, {label}: odmietnuté", out)
+base = tree("pair-plain")
+code, out = run("--headless", "copy", "srvb:" + base + "/dst", "srva:" + base + "/src", ssh=UNKNOWN)
+check(code == 0 and same(base), "server → server, neznámy cieľ, obyčajné kopírovanie", out)
+
+# server → server: oba openrsync
+PAIR = host_ssh("ssh-pair", "/usr/bin:/bin")
+for label, args in (("-b vo vlastných parametroch", ("--extra-args", "-b")), ("preskočiť a súbor na mieste priečinka", ("--skip-existing",))):
+    base = tree("pair-" + str(len(os.listdir(ROOT))))
+    put(base + "/dst/src/dir", "keep")
+    code, out = run("--headless", "copy", "srvb:" + base + "/dst", "srva:" + base + "/src", *args, ssh=PAIR)
+    check(code != 0 and read(base + "/dst/src/dir") == "keep" and "openrsync" in out, f"server → server, {label}: odmietnuté", out)
+
+# cez tento počítač
+for label, ssh in (("starý server", OLD), ("server bez odpovede o verzii", UNKNOWN)):
+    base = tree("relay-" + str(len(os.listdir(ROOT))))
+    code, out = run("--headless", "move", "srvb:" + base + "/dst", "srva:" + base + "/src", "--via-mac", "--xattrs", ssh=ssh)
+    check(code != 0 and read(base + "/src/one") == "1" and not os.path.exists(base + "/dst/src") and "atribút" in out, f"cez Mac, {label}: presun s atribútmi odmietnutý", out)
+base = tree("relay-replace")
+put(base + "/dst/src/dir", "keep")
+code, out = run("--headless", "move", "srvb:" + base + "/dst", "srva:" + base + "/src", "--via-mac", "--skip-existing", ssh=PAIR)
+check(code != 0 and read(base + "/dst/src/dir") == "keep" and read(base + "/src/one") == "1", "cez Mac, preskočiť a súbor na mieste priečinka: odmietnuté", out)
+
+# openrsync na tomto počítači (-forceSystemRsync): to isté platí pre miestny cieľ
+for label, args in (("preskočiť", ("--skip-existing",)), ("len novšie", ("--update-only",)), ("verzie", ("--backup-dir", "_v/x"))):
+    base = tree("local-" + str(len(os.listdir(ROOT))))
+    put(base + "/dst/src/dir", "keep")
+    code, out = run("-forceSystemRsync", "YES", "--headless", "copy", base + "/dst", base + "/src", *args)
+    check(code != 0 and read(base + "/dst/src/dir") == "keep" and "src/dir" in out, f"miestny openrsync, {label}: odmietnuté", out)
+
+# pozastavenie, keď ešte nebeží žiadny proces (kontroly pred prenosom), si úloha zapamätá
+base = tree("pause")
+env = dict(os.environ, HOME=HOME, CFFIXED_USER_HOME=HOME)
+p = subprocess.Popen([BIN, "--headless", "copy", base + "/dst", base + "/src", "--json", "--control"],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True)
+p.stdin.write("pause\n")
+p.stdin.flush()
+time.sleep(5)
+waiting = p.poll() is None
+try:
+    out = p.communicate("pause\n", timeout=60)[0]
+except subprocess.TimeoutExpired:
+    p.kill()
+    out = "TIMEOUT " + p.communicate()[0]
+check(waiting and p.returncode == 0 and same(base), "pozastavenie medzi fázami vydrží a druhé ho pustí ďalej", out)
+
 # server s novým rsyncom: nič sa neuberá
 bundled = os.path.join(ROOT, "newbin")
 os.makedirs(bundled)
@@ -185,6 +306,13 @@ if os.path.exists(modern):
     base = tree("modern")
     code, out = run("--headless", "copy", "srv:" + base + "/dst", base + "/src", "--xattrs", ssh=fake_ssh("ssh-new", bundled + ":/usr/bin:/bin"))
     check(code == 0 and same(base) and "openrsync" not in out and "--server -slog" in calls(), "nový server: voľby ostávajú", out + calls())
+    # cez tento počítač: odkaz mimo stromu ostane v zdroji a presun sa dokončí
+    base = tree("relay-links")
+    os.symlink("/etc/hosts", base + "/src/dir/outside")
+    code, out = run("--headless", "move", "srvb:" + base + "/dst", "srva:" + base + "/src", "--via-mac",
+                    ssh=host_ssh("ssh-relay-new", bundled + ":/usr/bin:/bin"))
+    check(code == 0 and same(base) and os.path.islink(base + "/src/dir/outside") and not os.path.exists(base + "/src/one")
+          and not os.path.lexists(base + "/dst/src/dir/outside") and "src/dir/outside" in out, "cez Mac: presun s odkazom mimo stromu", out)
 
 if failed:
     print(f"{failed} failed (ponechané: {ROOT})")
