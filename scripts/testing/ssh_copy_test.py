@@ -495,6 +495,51 @@ def hostile():
               f"{bad}\n{out}")
 
 
+# MARK: nezmyselné časy a veľkosti v archíve
+
+def extremes():
+    base = folder("extreme")
+
+    def header(name, size=0, mtime=MTIME, pax=None, form=tarfile.PAX_FORMAT):
+        info = tarfile.TarInfo(name)
+        info.size, info.mtime, info.mode = size, mtime, 0o644
+        info.pax_headers = pax or {}
+        return info.tobuf(form)
+
+    def body(data):
+        return data + bytes(-len(data) % 512)
+
+    def whole(**values):
+        return header("./data/f", size=4, **values) + body("nové".encode()[:4])
+
+    cases = [(f"čas pax {value}", whole(pax={"mtime": value}))
+             for value in ("1e300", "-1e300", "nan", "inf", "99999999999999999999", "-9223372036854775808",
+                           "9223372036854774784")]
+    cases += [(f"čas base-256 {value}", whole(mtime=value, form=tarfile.GNU_FORMAT))
+              for value in (2 ** 62, -(2 ** 62), 2 ** 80)]
+    record = b"9223372036854775807 path=x\n"
+    long_header = bytearray(header("./x", size=len(record), form=tarfile.USTAR_FORMAT))
+    long_header[156] = ord("x")
+    long_header[148:156] = b"        "
+    long_header[148:156] = b"%06o\0 " % sum(long_header)
+    cases += [
+        ("veľkosť pax mimo rozsahu", header("./data/f", pax={"size": "99999999999999999999"})),
+        ("veľkosť pax najväčšia", header("./data/f", pax={"size": "9223372036854775807"})),
+        ("veľkosť base-256 obrovská", header("./data/f", size=2 ** 80, form=tarfile.GNU_FORMAT)),
+        ("dĺžka záznamu pax obrovská", bytes(long_header) + body(record)),
+    ]
+    for n, (label, blocks) in enumerate(cases):
+        here = f"{base}/{n}"
+        src, dst = here + "/server/data", here + "/ciel"
+        put(src + "/f", "data", MTIME)
+        os.makedirs(dst)
+        with open(here + "/a.tar", "wb") as f:
+            f.write(blocks + bytes(1024))
+        ssh = fake_ssh(f"ssh-extreme-{n}", f"""case $1 in *"tar -cf"*) cat '{here}/a.tar'; exit 0;; esac""")
+        code, out = run("--headless", "move", dst, "srv:" + src, "--via-ssh", ssh=ssh)
+        check(f"{label}: appka nespadne a zdroj na serveri ostane", code > 0 and read(src + "/f") == "data", f"{code}\n{out}")
+
+
 # MARK: práva priečinkov
 
 def modes():
@@ -626,7 +671,7 @@ def fat():
         subprocess.run(["hdiutil", "detach", "-force", point], capture_output=True)
 
 
-GROUPS = [overwrite, removal, truncation, rules, mirror, relay, duplicates, batches, partial, hostile, modes, folding,
+GROUPS = [overwrite, removal, truncation, rules, mirror, relay, duplicates, batches, partial, hostile, extremes, modes, folding,
           messages, cancel_removal, language, fat, tilde]
 try:
     for group in GROUPS:

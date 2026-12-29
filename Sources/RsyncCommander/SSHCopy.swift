@@ -80,16 +80,21 @@ enum SSHCopy {
     static func localSize(_ paths: [String]) -> Int64 {
         var total: Int64 = 0
         let fm = FileManager.default
+        // Riedke súbory môžu mať obrovskú udanú veľkosť; súčet je len pre percentá, nesmie pretiecť.
+        func add(_ size: Int64) {
+            let (sum, overflow) = total.addingReportingOverflow(size)
+            total = overflow ? .max : sum
+        }
         for path in paths {
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: path, isDirectory: &isDir) else { continue }
             if !isDir.boolValue {
-                total += (try? fm.attributesOfItem(atPath: path)[.size] as? Int64) ?? 0
+                add((try? fm.attributesOfItem(atPath: path)[.size] as? Int64) ?? 0)
                 continue
             }
             let walker = fm.enumerator(at: URL(fileURLWithPath: path), includingPropertiesForKeys: [.fileSizeKey])
             while let url = walker?.nextObject() as? URL {
-                total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                add(Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0))
             }
         }
         return total
@@ -383,7 +388,10 @@ enum SSHCopy {
     /// ktorý poslal.
     static func unchanged(_ meta: String, size: Int64, stored: Int64, sent: Int64?) -> Bool {
         if meta == "\(size) \(stored)" { return true }
-        guard let sent, abs(sent - stored) <= 2 else { return false }
+        guard let sent else { return false }
+        // Časy zo servera môžu byť akékoľvek: pretečenie nesmie appku zhodiť, znamená len „neoverené“.
+        let (difference, overflow) = sent.subtractingReportingOverflow(stored)
+        guard !overflow, difference.magnitude <= 2 else { return false }
         return meta == "\(size) \(sent)"
     }
 
@@ -607,6 +615,7 @@ final class TarScan {
     private var name: String?
     private var size: Int64?
     private var time: Int64?
+    private var badTime = false
 
     func feed(_ chunk: Data) {
         var i = chunk.startIndex
@@ -624,13 +633,31 @@ final class TarScan {
         }
     }
 
-    private static func number(_ field: ArraySlice<UInt8>) -> Int64 {
+    /// nil = číslo sa nezmestí do Int64.
+    private static func number(_ field: ArraySlice<UInt8>) -> Int64? {
+        func add(_ value: Int64, _ base: Int64, _ digit: UInt8) -> Int64? {
+            let (product, o1) = value.multipliedReportingOverflow(by: base)
+            let (sum, o2) = product.addingReportingOverflow(Int64(digit))
+            return o1 || o2 ? nil : sum
+        }
         // Veľké čísla GNU zapisuje binárne (najvyšší bit prvého bajtu).
         if let first = field.first, first & 0x80 != 0 {
-            return field.dropFirst().reduce(Int64(first & 0x7F)) { $0 &* 256 &+ Int64($1) }
+            // Druhý najvyšší bit = záporné číslo (čas pred rokom 1970 alebo nezmysel): neoveruje sa.
+            if first & 0x40 != 0 { return nil }
+            var value = Int64(first & 0x7F)
+            for byte in field.dropFirst() {
+                guard let next = add(value, 256, byte) else { return nil }
+                value = next
+            }
+            return value
         }
         let digits = field.drop { $0 == 0x20 }.prefix { $0 >= 0x30 && $0 <= 0x37 }
-        return digits.reduce(0) { $0 &* 8 &+ Int64($1 - 0x30) }
+        var value: Int64 = 0
+        for digit in digits {
+            guard let next = add(value, 8, digit - 0x30) else { return nil }
+            value = next
+        }
+        return value
     }
 
     private static func text(_ field: ArraySlice<UInt8>) -> String { String(decoding: field.prefix { $0 != 0 }, as: UTF8.self) }
@@ -645,11 +672,18 @@ final class TarScan {
                 // Záznamy pax „dĺžka kľúč=hodnota\n“.
                 var at = 0
                 while at < bodySize, let space = block[at..<bodySize].firstIndex(of: 0x20),
-                      let length = Int(String(decoding: block[at..<space], as: UTF8.self)), length > space - at + 1, at + length <= bodySize {
+                      let length = Int(String(decoding: block[at..<space], as: UTF8.self)), length > space - at + 1, length <= bodySize - at {
                     let pair = String(decoding: block[(space + 1)..<(at + length - 1)], as: UTF8.self)
                     if pair.hasPrefix("path=") { name = String(pair.dropFirst(5)) }
-                    if pair.hasPrefix("size=") { size = Int64(pair.dropFirst(5)) }
-                    if pair.hasPrefix("mtime=") { time = Double(pair.dropFirst(6)).map { Int64($0.rounded(.down)) } }
+                    // Nečitateľná veľkosť = ďalej sa archívu nedá veriť; nezmyselný čas sa len neoverí.
+                    if pair.hasPrefix("size=") {
+                        guard let value = Int64(pair.dropFirst(5)) else { broken = true; return }
+                        size = value
+                    }
+                    if pair.hasPrefix("mtime=") {
+                        time = Double(pair.dropFirst(6)).flatMap { Int64(exactly: $0.rounded(.down)) }
+                        badTime = time == nil
+                    }
                     at += length
                 }
             }
@@ -660,8 +694,8 @@ final class TarScan {
         if block.allSatisfy({ $0 == 0 }) { complete = true; return }
         let sum = block.reduce(0) { $0 + Int($1) } - block[148..<156].reduce(0) { $0 + Int($1) } + 8 * 32
         let type = block[156]
-        let length = size ?? Self.number(block[124..<136])
-        guard Int64(sum) == Self.number(block[148..<156]), length >= 0, length < 1 << 50,
+        guard let length = size ?? Self.number(block[124..<136]),
+              Int64(sum) == Self.number(block[148..<156]), length >= 0, length < 1 << 50,
               type != 0x53 else { broken = true; return }
         let padded = (length + 511) / 512 * 512
         if type == 0x78 || type == 0x4C {
@@ -680,11 +714,12 @@ final class TarScan {
                 full = Self.text(block[345..<500]) + "/" + full
             }
             while full.hasPrefix("./") { full.removeFirst(2) }
-            times[full.precomposedStringWithCanonicalMapping] = time ?? Self.number(block[136..<148])
+            times[full.precomposedStringWithCanonicalMapping] = badTime ? nil : time ?? Self.number(block[136..<148])
         }
         name = nil
         size = nil
         time = nil
+        badTime = false
     }
 }
 
@@ -780,7 +815,8 @@ struct TarWriter {
         let type = attrs[.type] as? FileAttributeType
         let mode = (attrs[.posixPermissions] as? Int) ?? 0o644
         let mtimeExact = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        let mtime = Int(mtimeExact)
+        // Do hlavičky len to, čo sa do nej zmestí; `Int(_:)` by pri nezmyselnom čase appku zhodil.
+        let mtime = Int(exactly: mtimeExact.rounded(.towardZero)).map { min($0, 0o77777777777) } ?? 0
         if skip?(name, type == .typeDirectory) == true { return }
         switch type {
         case .typeDirectory?:
@@ -1059,11 +1095,14 @@ struct Staging {
         let fm = FileManager.default
         let attrs = try fm.attributesOfItem(atPath: source)
         let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
-        let mtime = Int64(((attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0).rounded(.down))
+        let time = Int64(exactly: ((attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0).rounded(.down))
+        let mtime = time ?? 0
         switch attrs[.type] as? FileAttributeType {
         case .typeDirectory?:
             items[relative] = Delivered(kind: .directory, size: 0, mtime: mtime, link: "")
         case .typeRegular?:
+            // Bez použiteľného času sa nedá overiť – na serveri ostane.
+            guard time != nil else { break }
             items[relative] = Delivered(kind: .file, size: size, mtime: mtime, link: "")
         case .typeSymbolicLink?:
             items[relative] = Delivered(kind: .link, size: 0, mtime: mtime, link: try fm.destinationOfSymbolicLink(atPath: source))

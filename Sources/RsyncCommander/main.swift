@@ -6904,6 +6904,8 @@ if modeFlag("--guard-selftest") != nil {
           && SSHCopy.unchanged("4 102", size: 4, stored: 102, sent: nil) && !SSHCopy.unchanged("4 103", size: 4, stored: 102, sent: 101)
           && !SSHCopy.unchanged("5 101", size: 4, stored: 102, sent: 101) && !SSHCopy.unchanged("4 90", size: 4, stored: 102, sent: 90),
           "čas zaokrúhlený diskom nie je zmena, iný čas na serveri áno")
+    check(!SSHCopy.unchanged("4 1", size: 4, stored: .max, sent: .min) && !SSHCopy.unchanged("4 1", size: 4, stored: .min, sent: .max)
+          && !SSHCopy.unchanged("4 1", size: 4, stored: 0, sent: .min), "nezmyselné časy zo servera nezhodia appku")
     // Veľa ponechaných položiek: vyhodnotenie nesmie rásť so štvorcom ich počtu.
     do {
         let dir = root + "/vela"
@@ -6921,11 +6923,11 @@ if modeFlag("--guard-selftest") != nil {
         try? fm.createDirectory(atPath: dst + "/d", withIntermediateDirectories: true)
         let staging = Staging(destination: dst, names: ["d"])
         _ = staging.create()
-        for i in 0..<2000 { put(staging.folder + "/d/f\(i)", "x") }
-        for i in 0..<500_000 { staging.log.items["ine/\(i)"] = .init(kind: .file, size: 0, mtime: 0, link: "") }
+        for i in 0..<1000 { put(staging.folder + "/d/f\(i)", "x") }
+        for i in 0..<1_000_000 { staging.log.items["ine/\(i)"] = .init(kind: .file, size: 0, mtime: 0, link: "") }
         let start = Date()
         let error = staging.finish(true)
-        check(error == nil && staging.log.items.count == 502_001 && Date().timeIntervalSince(start) < 15, "ukladanie veľa súborov je lineárne")
+        check(error == nil && staging.log.items.count == 1_001_001 && Date().timeIntervalSince(start) < 3, "ukladanie veľa súborov je lineárne")
     }
     check(SSHCopy.foldedName("Σ") == SSHCopy.foldedName("ς") && SSHCopy.foldedName("σ") == SSHCopy.foldedName("ς")
           && SSHCopy.foldedName("A\u{301}") == SSHCopy.foldedName("á"), "mená sa porovnávajú ako na disku")
