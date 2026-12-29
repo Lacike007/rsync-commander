@@ -20,6 +20,10 @@ The core can be exercised without the UI:
 .build/release/RsyncCommander -language en --headless copy /destination /source
 ```
 
+`-forceSystemRsync YES` (Apple's `openrsync`, for tests) works only for a binary outside an `.app` bundle, such as the
+one in `.build`; the installed app ignores it. A server with `openrsync` is simulated by
+`python3 -I scripts/testing/old_server_test.py .build/release/RsyncCommander` (macOS, no disk images).
+
 | File | Contents |
 | --- | --- |
 | `RsyncCommand.swift` | finding rsync and building its arguments |

@@ -46,11 +46,13 @@ Hlásenie zostane súkromné, kým nevyjde oprava.
   relatívne názvy a jadro ich kontroluje znova. Duplikáty sa zmažú až po opätovnej kontrole každého súboru (ten
   istý súbor, nezmenený obsah, kópia ostane). Hromadné premenovanie nikdy neprepíše iný súbor, ani pri zmene
   len veľkosti písmen.
-- **Používajte rsync 3.1 alebo novší** (`brew install rsync`). Vstavaný rsync v macOS
-  odovzdáva cestu na serveri shellu, takže názov súboru so špeciálnymi znakmi by sa na
-  serveri mohol vykonať ako príkaz. Appka preto s novším rsyncom posiela názvy chránene
-  (`-s`), a so vstavaným rsyncom odmietne pracovať s cestami na serveri, ktoré obsahujú
-  medzery alebo špeciálne znaky.
+- **Appka prenáša GNU rsyncom, nikdy `openrsync`** (na Macu má vlastný, alebo použije novší z Homebrew).
+  S GNU rsyncom sa názvy na serveri posielajú chránene (`-s`).
+- **Server s `openrsync` alebo starým rsyncom** (napríklad iný Mac) odovzdáva cestu shellu, preto appka odmietne
+  cesty na serveri, ktoré obsahujú medzery alebo špeciálne znaky; taký názov sa nikdy nevykoná. Prehliadanie týchto
+  priečinkov funguje (riadne uzavretý `ls` cez SSH). Keď `openrsync` súbory prijíma, appka odmietne aj uchovávanie
+  starších verzií (zmazal by súbory bez uloženia) a presun s rozšírenými atribútmi; kópie idú bez rozšírených
+  atribútov a appka to povie. Tieto obmedzenia odstráni GNU rsync 3.1 alebo novší na serveri.
 - **Heslá** k serverom sa ukladajú len do Kľúčenky macOS, a len ak to zaškrtnete. Uložené
   heslo appka použije iba na presnú výzvu, ktorú ssh skladá pre daný server; na inú otázku
   od servera sa vždy opýta vás. Heslá ku kľúčom appka neukladá.
@@ -95,8 +97,7 @@ Hlásenie zostane súkromné, kým nevyjde oprava.
   Záznamy, ktorých cesta obsahuje `..`, sa neukazujú a nedajú sa rozbaliť. Súbory rozbalené
   zo stiahnutého archívu si nesú jeho značku karantény, takže macOS pred ich otvorením varuje
   rovnako ako po rozbalení vo Finderi; ak sa značka nastaviť nedá, rozbalenie zlyhá. Kópie
-  cez F5 si značku nesú tiež, ak je nainštalovaný novší rsync (rsync vstavaný v macOS ju
-  preniesť nevie). Symbolický odkaz vnútri archívu sa nikdy neotvára, len kopíruje ako odkaz.
+  cez F5 si značku nesú tiež (nie na server, ktorého rsync rozšírené atribúty neprijíma). Symbolický odkaz vnútri archívu sa nikdy neotvára, len kopíruje ako odkaz.
 - **Súbor s exportom obľúbených** je zašifrovaný heslom, ktoré si zvolíte (AES-256-GCM, kľúč
   odvodený cez scrypt, N = 2^17, r = 8, p = 1, teda 128 MB pamäte na každý pokus; súbory zo
   starších verzií, šifrované cez PBKDF2-HMAC-SHA256, sa dajú importovať aj naďalej, staršie

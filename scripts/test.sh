@@ -293,6 +293,7 @@ check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest
 check "podpísaný manifest vydania s najnižšími verziami nástrojov (scripts/testing/update_manifest_test.sh)" sh "$ROOT/scripts/testing/update_manifest_test.sh"
 check "týždenná kontrola pribalených súčastí (check_bundled.py --selftest)" python3 -I "$ROOT/scripts/security/check_bundled.py" --selftest
 check "proti strate dát s falošným ssh: kontrola prepísania, tar+ssh, zrkadlenie zo servera (scripts/testing/ssh_copy_test.py)" $DISK_LIMIT python3 -I "$ROOT/scripts/testing/ssh_copy_test.py" "$BIN"
+check "server so starým rsyncom (openrsync): voľby, odmietnutia, nič sa nevykoná (scripts/testing/old_server_test.py)" python3 -I "$ROOT/scripts/testing/old_server_test.py" "$BIN"
 check "výpis servera bez rsyncu (--shell-list-selftest)" "$BIN" --shell-list-selftest
 if (( MAC )); then
     python3 "$ROOT/scripts/testing/fake_ai_server.py" "$WORK/ai-port" &

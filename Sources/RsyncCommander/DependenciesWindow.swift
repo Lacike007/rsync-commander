@@ -298,11 +298,22 @@ final class ToolsWindowController: NSObject, NSWindowDelegate, NSTabViewDelegate
 
     /// Zoznam hneď, verzie a správca balíkov sa dočítajú na pozadí.
     func reload() {
-        RsyncTool.refresh()   // medzitým doinštalovaný alebo aktualizovaný rsync z Homebrew
         _ = TranslateController.shared.statusPeek()   // stav Ollamy sa obnoví na pozadí
         _ = CloudController.shared.statusPeek()       // rclone sa zistí na pozadí
         let base = Dependencies.baseTools()
         let mine = begin(base)
+        // Medzitým doinštalovaný alebo aktualizovaný rsync z Homebrew: zisťuje sa (spúšťa `rsync --version`) mimo
+        // hlavného vlákna a zoznam sa dopočíta s novým.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            RsyncTool.refresh()
+            DispatchQueue.main.async {
+                guard let self, !self.closed, mine == self.generation else { return }
+                self.readDetails(Dependencies.baseTools(), generation: mine)
+            }
+        }
+    }
+
+    private func readDetails(_ base: [Dependencies.Tool], generation mine: Int) {
         Dependencies.toolsInBackground(base: base) { [weak self] list in
             guard let self, self.finish(list, generation: mine) else { return }
             // Kým stav Ollamy alebo rclone nebol známy, riadok hovorí „zisťujem…“: po zistení sa zoznam doplní.

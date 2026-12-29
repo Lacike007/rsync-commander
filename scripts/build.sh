@@ -34,7 +34,11 @@ cp "$ROOT/linux/rscc_tui.py" "$ROOT/linux/rsc_devices.py" "$ROOT/linux/rsc_shred
 "$ROOT/scripts/tui-vendor.sh"
 rsync -a --exclude .stamp --exclude __pycache__ "$ROOT/build/tui-vendor/" "$APP/Contents/Resources/vendor/"
 # GNU rsync (univerzálny, len systémové knižnice): appka nikdy neprenáša openrsyncom od Applu. S ním licencie.
-RSYNC="$("$ROOT/scripts/mac-rsync.sh")"
+if [[ "${1:-}" == "package" ]]; then
+    RSYNC="$("$ROOT/scripts/mac-rsync.sh" --package)"
+else
+    RSYNC="$("$ROOT/scripts/mac-rsync.sh")"
+fi
 mkdir -p "$APP/Contents/Helpers" "$APP/Contents/Resources/licenses"
 install -m 755 "$RSYNC" "$APP/Contents/Helpers/rsync"
 cp "$ROOT/packaging/mac/THIRD-PARTY-NOTICES.txt" "$APP/Contents/Resources/"
@@ -65,9 +69,11 @@ echo "Zostavené: $APP"
 if [[ "${1:-}" == "package" ]]; then
     ZIP="$ROOT/build/RsyncCommander.zip"
     rm -f "$ZIP"
+    for binary in "$APP/Contents/Helpers/rsync" "$APP/Contents/MacOS/RsyncCommander"; do
+        archs="$(lipo -archs "$binary")"
+        [[ "$archs" == *x86_64* && "$archs" == *arm64* ]] || { echo "CHYBA: $binary nie je univerzálny ($archs)."; exit 1 }
+    done
     ditto -c -k --keepParent "$APP" "$ZIP"
-    [[ "$(lipo -archs "$APP/Contents/Helpers/rsync")" == *x86_64* && "$(lipo -archs "$APP/Contents/Helpers/rsync")" == *arm64* ]] \
-        || { echo "CHYBA: pribalený rsync nie je univerzálny."; exit 1 }
     echo "Zabalené: $ZIP ($(lipo -archs "$APP/Contents/MacOS/RsyncCommander"))"
     # Kontrolný súčet do poznámok k vydaniu, aby si stiahnutý zip dal každý overiť.
     (cd "$ROOT/build" && shasum -a 256 RsyncCommander.zip | tee RsyncCommander.zip.sha256)

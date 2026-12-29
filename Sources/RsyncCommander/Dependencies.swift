@@ -173,6 +173,9 @@ enum Dependencies {
                         warning: rsync.isMissing || rsync.isModern ? nil : L("vstavaný v macOS: funguje s obmedzeniami, odporúča sa 3.1 alebo novší"),
                         hint: "brew install rsync", path: rsync.isMissing ? nil : rsync.path)
         tool.note = origin.isEmpty ? why : origin + "\n" + why
+        if let custom = rsync.ignoredCustom {
+            tool.note = L("Vlastný rsync \(custom) sa nepoužíva: je starší než tento, alebo sa nedá použiť.") + "\n" + (tool.note ?? "")
+        }
         return tool
     }
 

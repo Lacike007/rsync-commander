@@ -46,11 +46,13 @@ The report stays private until a fix is released.
   accept only safe relative names, checked again by the engine. Duplicates are deleted only after each file is
   checked again (same file, unchanged content, a copy remains). Renaming several items never overwrites another
   file, also when only the letter case changes.
-- **Use rsync 3.1 or newer** (`brew install rsync`). The rsync built into macOS passes the
-  path on the server to a shell, so a file name with special characters could be executed
-  as a command on the server. With a newer rsync the app therefore sends names protected
-  (`-s`), and with the built-in rsync it refuses to work with server paths that contain
-  spaces or special characters.
+- **The app transfers with GNU rsync, never with `openrsync`** (on a Mac it carries its own, or uses a newer one
+  from Homebrew). With GNU rsync names on the server are sent protected (`-s`).
+- **A server with `openrsync` or an old rsync** (another Mac, for example) passes the path to a shell, so the app
+  refuses server paths that contain spaces or special characters; such a name is never executed. Browsing those
+  folders still works (properly quoted `ls` over SSH). With `openrsync` on the receiving side the app also refuses
+  to keep older versions (it would delete files without saving them) and a move with extended attributes; copies go
+  without extended attributes and say so. Use GNU rsync 3.1 or newer on the server to lift these limits.
 - **Passwords** for servers are stored only in the macOS Keychain, and only if you tick the
   box. A saved password is used only for the exact prompt ssh builds for that server; for
   any other question from the server the app always asks you. Key passphrases are never
@@ -98,8 +100,7 @@ The report stays private until a fix is released.
   contains `..` are not shown and cannot be extracted. Files extracted from a downloaded
   archive keep its quarantine mark, so macOS warns before opening them just as it would
   after unpacking in Finder; if the mark cannot be set, the extraction fails. Copies made
-  with F5 keep the mark too when a newer rsync is installed (the rsync built into macOS
-  cannot carry it). A symbolic link inside an archive is never opened, only copied as a link.
+  with F5 keep the mark too (not to a server whose rsync does not accept extended attributes). A symbolic link inside an archive is never opened, only copied as a link.
 - **The favorites export file** is encrypted with the password you choose (AES-256-GCM,
   key derived with scrypt, N = 2^17, r = 8, p = 1, which needs 128 MB of memory for every guess;
   files from older versions, made with PBKDF2-HMAC-SHA256, can still be imported, but older

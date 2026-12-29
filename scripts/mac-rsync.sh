@@ -1,9 +1,12 @@
 #!/bin/zsh
 # Zostaví GNU rsync, ktorý sa pribaľuje do macOS appky (Contents/Helpers/rsync). Appka nikdy neprenáša openrsyncom od Applu.
 #   ./scripts/mac-rsync.sh           zostaví (alebo vezme z medzipamäte) a vypíše cestu k univerzálnej binárke
+#   ./scripts/mac-rsync.sh --package   pre vydanie: krížovo preložená (nevyskúšaná) architektúra je chyba
 #   ./scripts/mac-rsync.sh --print-source   vypíše cestu k stiahnutému zdrojovému archívu (na zverejnenie zdrojov, GPL)
 # Verzia a SHA-256 sú pripnuté tu. Nová verzia: zmeniť VERSION a SHA256 (podpis overiť: gpg, pozri nižšie) a
 # spustiť ./scripts/test.sh. Výsledok je v build/mac-rsync/ a znovu sa nezostavuje, kým sa nezmení tento skript.
+# Beží aj samostatne (kópia rsync-macos-build.sh pri zverejnených zdrojoch): archív a kľúč si vezme zo svojho
+# priečinka, výsledok dá do ./mac-rsync-build. RSC_RSYNC_OUT=<priečinok> zmení miesto výsledku, MINOS=13.0 najnižší systém.
 set -euo pipefail
 
 VERSION=3.5.3
@@ -13,18 +16,34 @@ KEY_FPR=C0E1054505704F757D925AB26A64E8AA2EFBCF5D
 URL="https://download.samba.org/pub/rsync/src"
 
 ROOT="${0:A:h:h}"
-OUT="$ROOT/build/mac-rsync"
 NAME="rsync-$VERSION"
+SELF="${0:A:h}"
+if [[ -f "$ROOT/Resources/Info.plist" ]]; then
+    OUT="${RSC_RSYNC_OUT:-$ROOT/build/mac-rsync}"
+    KEY="$ROOT/packaging/mac-rsync/rsync-release-key.asc"
+    MINOS="${MINOS:-$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$ROOT/Resources/Info.plist")}"
+else
+    OUT="${RSC_RSYNC_OUT:-$PWD/mac-rsync-build}"
+    KEY="$SELF/rsync-release-key.asc"
+    MINOS="${MINOS:-13.0}"
+fi
 TARBALL="$OUT/source/$NAME.tar.gz"
-MINOS=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$ROOT/Resources/Info.plist")
 # Kľúč medzipamäte: verzia, najnižší systém a obsah tohto skriptu (voľby zostavenia).
 STAMP="$VERSION $SHA256 $MINOS $(shasum -a 256 "${0:A}" | cut -d' ' -f1)"
 BIN="$OUT/rsync"
 
 [[ "${1:-}" == "--print-source" ]] && { echo "$TARBALL"; exit 0; }
-if [[ -x "$BIN" && -f "$OUT/stamp" && "$(<"$OUT/stamp")" == "$STAMP" ]]; then
-    echo "$BIN"
-    exit 0
+PACKAGE=0
+[[ "${1:-}" == "--package" ]] && PACKAGE=1
+hash_of() { shasum -a 256 "$1" | cut -d' ' -f1 }
+# Záznam: kľúč, odtlačok hotovej binárky a „cross“, keď sa niektorá architektúra nedala vyskúšať.
+if [[ -x "$BIN" && -f "$OUT/stamp" ]]; then
+    saved="$(<"$OUT/stamp")"
+    current="$STAMP $(hash_of "$BIN")"
+    if [[ "$saved" == "$current" || ( "$saved" == "$current cross" && $PACKAGE == 0 ) ]]; then
+        echo "$BIN"
+        exit 0
+    fi
 fi
 
 # Všetky hlásenia na stderr: na stdout ide len cesta k výsledku.
@@ -34,19 +53,21 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/rsc-mac-rsync.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
 mkdir -p "$OUT/source"
+# Samostatný beh: priložený archív.
+[[ -f "$TARBALL" || ! -f "$SELF/$NAME.tar.gz" ]] || cp "$SELF/$NAME.tar.gz" "$TARBALL"
+CURL=(curl -fsSL --proto '=https' --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 600)
 if [[ ! -f "$TARBALL" || "$(shasum -a 256 "$TARBALL" | cut -d' ' -f1)" != "$SHA256" ]]; then
     mkdir "$WORK/download"
-    # Staršie vydania server presúva do old-versions.
-    curl -fsSL --proto '=https' -o "$WORK/download/$NAME.tar.gz" "$URL/$NAME.tar.gz" \
-        || curl -fsSL --proto '=https' -o "$WORK/download/$NAME.tar.gz" "${URL%/src}/old-versions/$NAME.tar.gz"
+    $CURL -o "$WORK/download/$NAME.tar.gz" "$URL/$NAME.tar.gz"
     got=$(shasum -a 256 "$WORK/download/$NAME.tar.gz" | cut -d' ' -f1)
     [[ "$got" == "$SHA256" ]] || { echo "CHYBA: SHA-256 archívu $NAME nesedí ($got, čakal sa $SHA256)."; exit 1; }
     if command -v gpg > /dev/null; then
-        curl -fsSL --proto '=https' -o "$WORK/download/$NAME.tar.gz.asc" "$URL/$NAME.tar.gz.asc"
+        $CURL -o "$WORK/download/$NAME.tar.gz.asc" "$URL/$NAME.tar.gz.asc"
         mkdir -m 700 "$WORK/gnupg"
-        gpg --homedir "$WORK/gnupg" --batch --quiet --import "$ROOT/packaging/mac-rsync/rsync-release-key.asc"
-        status=$(gpg --homedir "$WORK/gnupg" --batch --status-fd 1 --verify "$WORK/download/$NAME.tar.gz.asc" "$WORK/download/$NAME.tar.gz")
-        [[ "$status" == *"VALIDSIG "*" $KEY_FPR"* ]] || { echo "CHYBA: GPG podpis archívu $NAME neplatí."; exit 1; }
+        gpg --homedir "$WORK/gnupg" --batch --quiet --import "$KEY"
+        # (`status` je v zsh len na čítanie.)
+        sig=$(gpg --homedir "$WORK/gnupg" --batch --status-fd 1 --verify "$WORK/download/$NAME.tar.gz.asc" "$WORK/download/$NAME.tar.gz") || sig=""
+        [[ "$sig" == *"VALIDSIG "*" $KEY_FPR"* ]] || { echo "CHYBA: GPG podpis archívu $NAME neplatí."; exit 1; }
         gpgconf --homedir "$WORK/gnupg" --kill all 2>/dev/null || true
         echo "GPG podpis $NAME overený."
     else
@@ -61,6 +82,7 @@ unset CPPFLAGS LDFLAGS LIBRARY_PATH CPATH PKG_CONFIG_PATH CFLAGS SDKROOT 2>/dev/
 export MACOSX_DEPLOYMENT_TARGET=$MINOS
 host_arch=$(uname -m)
 slices=()
+crossed=""
 for arch in arm64 x86_64; do
     mkdir "$WORK/$arch"
     tar -xzf "$TARBALL" -C "$WORK/$arch" --strip-components 1
@@ -68,7 +90,12 @@ for arch in arm64 x86_64; do
     # Keď sa programy tejto architektúry dajú spustiť (Rosetta), configure ich skúša ako natívne; inak krížový preklad.
     cross=(--build=$triple --host=$triple)
     if [[ "$arch" != "$host_arch" ]] && ! /usr/bin/arch -$arch /usr/bin/true 2>/dev/null; then
+        if (( PACKAGE )); then
+            echo "CHYBA: programy $arch sa tu nedajú spustiť, takže by do vydania šla nevyskúšaná binárka (nainštalujte Rosettu: softwareupdate --install-rosetta)."
+            exit 1
+        fi
         echo "POZOR: programy $arch sa tu nedajú spustiť – configure nič nevyskúša (krížový preklad)."
+        crossed=" cross"
         cross=(--host=$triple)
     fi
     echo "Zostavujem rsync $VERSION ($arch, macOS $MINOS)…"
@@ -105,5 +132,5 @@ cp "$WORK/arm64/COPYING" "$OUT/COPYING"
 cp "$WORK/arm64/popt/COPYING" "$OUT/COPYING.popt"
 cp "$WORK/rsync" "$BIN.new"
 mv -f "$BIN.new" "$BIN"
-echo "$STAMP" > "$OUT/stamp"
+echo "$STAMP $(hash_of "$BIN")$crossed" > "$OUT/stamp"
 echo "$BIN" >&3

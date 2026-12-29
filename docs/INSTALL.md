@@ -89,6 +89,11 @@ bundled one, the app uses it. It can be updated without a new version of the app
 is in use and offers to install or update it through Homebrew; the command is shown first and runs in Terminal only
 after you confirm.
 
+A custom rsync (below) or one from Homebrew that is **older** than the bundled one is ignored; **Helper Tools…** says so.
+
+**Servers:** a server with `openrsync` (another Mac without its own GNU rsync) or with rsync older than 3.1 works with
+limits, see [HOWTO](HOWTO.md) (“The rsync on the server is old…”).
+
 To use an rsync in a custom location:
 
 ```sh

@@ -59,9 +59,8 @@ Step-by-step recipes for common tasks.
 
 1. Launch `Rsync Commander.app`. The two-pane window opens right away and the app is in the Dock
    like any other.
-2. If the app offers to install a newer rsync, we recommend accepting – with the rsync built
-   into macOS, progress is only approximate. Details are in the
-   [Installation](INSTALL.md#installing-rsync).
+2. Nothing else needs to be installed: the app carries its own GNU rsync. Details are in
+   [Installing rsync](INSTALL.md#installing-rsync).
 3. The first time you open Documents, Desktop or an external drive, macOS asks for
    permission. Allow it – the window then comes back to the front by itself.
 4. When you close the window, the app retreats to the menu bar (an icon with two panes and an
@@ -1716,17 +1715,15 @@ Settings → Privacy & Security → Files and Folders (or Full Disk Access) → 
 **The system keeps asking for permissions.** This happens after every rebuild from source –
 the app is unsigned, so macOS treats each build as a new app.
 
-**The percentage is off or the time left is only a rough guess.** The rsync built into macOS is being used: the percentage follows the file count, and the time left is extrapolated from the elapsed time (it shows from 2 %, and with a few huge files it can be far off).
-Install a newer one: icon → **Install a Newer rsync…**
-
 **“rsync exited with code 23”.** Some files could not be transferred, usually because of
 missing permissions or a full disk. Open the log – the exact reason is in the lines starting
 with `rsync:`.
 
-**“The rsync built into macOS cannot safely handle names…”.** You are using the rsync built
-into macOS and the path on the server contains a space or a special character. This is a
-safeguard: the old rsync would hand such a name to a shell on the server. Install a newer
-rsync (icon → **Install a Newer rsync…**); with it there is no such limit.
+**“The rsync on the server is old…”.** The server runs `openrsync` (another Mac) or an old rsync, and the path on the
+server contains a space or a special character. This is a safeguard: such an rsync hands the name to a shell on the
+server. Install GNU rsync 3.1 or newer there; on a Mac (`brew install rsync`) also add
+`--rsync-path=/opt/homebrew/bin/rsync` to Extra options. For the same servers the app does not keep older versions on
+the server, and does not send extended attributes.
 
 **Connecting to a server fails.** Try `ssh user@server` in Terminal – if that fails too, the
 problem is the address, port or login details. If ssh works but the pane reports an `rsync`

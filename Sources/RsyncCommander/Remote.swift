@@ -328,8 +328,15 @@ enum RemoteLister {
     /// `completion(položky, chyba)` sa volá na hlavnom vlákne.
     static func list(argument: String, host: String?, showHidden: Bool, fullPath: @escaping (String) -> String,
                      completion: @escaping ([FileEntry]?, String?) -> Void) {
-        let tool = RsyncTool.current
+        let client = RsyncTool.current
         DispatchQueue.global(qos: .userInitiated).async {
+            var tool = client
+            if let host { tool.server = ServerRsync.probe(host: host, extraArgs: "") }
+            // Starý server by cestu odovzdal shellu: rsync sa s ňou nespustí (vypíše sa cez `shellList`).
+            if host != nil, RsyncCommand.unsafeRemotePath(in: [argument], tool: tool) != nil {
+                DispatchQueue.main.async { completion(nil, RsyncCommand.oldServerMessage) }
+                return
+            }
             let p = Process()
             // --copy-dirlinks: odkaz na priečinok sa ukáže ako priečinok (dá sa doň vojsť); odkazy na súbory a rozbité
             // odkazy ostanú odkazmi. Na mazanie či prenos to vplyv nemá – tie pracujú s odkazom samotným.
@@ -383,11 +390,11 @@ enum RemoteLister {
         list(argument: location.contentsArgument, host: location.host, showHidden: showHidden,
              fullPath: { location.child($0) }) { entries, failure in
             // Server bez rsyncu: priečinok sa vypíše obyčajným príkazom cez ssh.
-            guard let failure, isMissingRsync(failure) else {
+            guard let failure, isMissingRsync(failure) || failure == RsyncCommand.oldServerMessage else {
                 completion(entries, failure)
                 return
             }
-            hostsWithoutRsync.insert(location.host)
+            if isMissingRsync(failure) { hostsWithoutRsync.insert(location.host) }
             shellList(location, showHidden: showHidden) { entries, shellFailure in
                 completion(entries, entries == nil ? (shellFailure ?? missingRsyncMessage) : nil)
             }

@@ -86,6 +86,12 @@ appka použije jeho. Aktualizuje sa aj bez novej verzie appky. **Pomocné nástr
 a ponúknu jeho inštaláciu alebo aktualizáciu cez Homebrew; príkaz sa najprv ukáže a spustí sa v Termináli až po
 potvrdení.
 
+Vlastný rsync (nižšie) alebo rsync z Homebrew, ktorý je **starší** ako pribalený, appka ignoruje a **Pomocné
+nástroje…** to povedia.
+
+**Servery:** server s `openrsync` (iný Mac bez vlastného GNU rsyncu) alebo s rsyncom starším než 3.1 funguje s
+obmedzeniami, pozri [HOWTO](HOWTO.sk.md) („Rsync na serveri je starý…").
+
 Vlastnú cestu k rsyncu nastavíte takto:
 
 ```sh

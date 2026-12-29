@@ -19,6 +19,10 @@ Jadro sa dá vyskúšať bez UI:
 .build/release/RsyncCommander -forceSystemRsync YES --headless verify /cieľ /zdroj
 ```
 
+`-forceSystemRsync YES` (`openrsync` od Applu, na skúšky) platí len pre program mimo balíka `.app`, napríklad z
+`.build`; nainštalovaná appka ho ignoruje. Server s `openrsync` napodobní
+`python3 -I scripts/testing/old_server_test.py .build/release/RsyncCommander` (macOS, bez obrazov diskov).
+
 | Súbor | Obsah |
 | --- | --- |
 | `RsyncCommand.swift` | hľadanie rsyncu a skladanie parametrov |

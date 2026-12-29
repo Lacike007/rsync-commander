@@ -261,9 +261,8 @@ final class RemoteEditor {
         }
         let name = remote.lastComponent
         onStatus?(L("Sťahujem \(name) zo servera…"))
-        RsyncRunner.run(["-t", "-e", SSH.remoteShell(for: remote.host)] + RsyncCommand.protectionArguments(tool: .current)
-                            + ["--", remote.full, folder.path + "/"],
-                        host: remote.host) { [weak self] status, output in
+        RsyncRunner.run(["-t", "-e", SSH.remoteShell(for: remote.host)], paths: [remote.full, folder.path + "/"],
+                        remote: remote) { [weak self] status, output in
             guard let self else { return }
             let local = folder.appendingPathComponent(name)
             guard status == 0, let state = Self.state(of: local) else {
@@ -409,9 +408,8 @@ final class RemoteEditor {
     private static func sendFile(_ local: URL, _ remote: RemoteLocation, completion: @escaping (Int32, String) -> Void) {
         // --ignore-times: nahrať vždy. Bez toho by rsync preskočil súbor, ktorý má po úprave
         // rovnakú veľkosť a čas v tej istej sekunde ako pôvodný.
-        RsyncRunner.run(["-t", "--ignore-times", "-e", SSH.remoteShell(for: remote.host)]
-                            + RsyncCommand.protectionArguments(tool: .current) + ["--", local.path, remote.full],
-                        host: remote.host, completion: completion)
+        RsyncRunner.run(["-t", "--ignore-times", "-e", SSH.remoteShell(for: remote.host)], paths: [local.path, remote.full],
+                        remote: remote, completion: completion)
     }
 
     private static func unsentAlert(_ item: Unsent, completion: @escaping (UnsentChoice) -> Void) {
@@ -462,9 +460,17 @@ final class RemoteEditor {
 /// Jednorazové spustenie rsyncu na pozadí (stiahnutie alebo nahratie jedného súboru).
 enum RsyncRunner {
     /// `completion(kód, chybový výstup)` sa volá na hlavnom vlákne.
-    static func run(_ arguments: [String], host: String?, completion: @escaping (Int32, String) -> Void) {
-        let tool = RsyncTool.current
+    static func run(_ options: [String], paths: [String], remote: RemoteLocation,
+                    completion: @escaping (Int32, String) -> Void) {
+        let client = RsyncTool.current, host: String? = remote.host
         DispatchQueue.global(qos: .userInitiated).async {
+            var tool = client
+            tool.server = ServerRsync.probe(host: remote.host, extraArgs: "")
+            if let problem = RsyncCommand.remoteProblem(in: [remote.full], tool: tool) {
+                DispatchQueue.main.async { completion(1, problem.message) }
+                return
+            }
+            let arguments = options + RsyncCommand.protectionArguments(tool: tool) + ["--"] + paths
             let p = Process()
             p.setExact(tool: tool.path, arguments: arguments)
             p.environment = SSH.environment(host: host)
