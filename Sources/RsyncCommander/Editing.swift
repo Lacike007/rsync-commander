@@ -139,9 +139,16 @@ final class RemoteEditor {
 
     private func manifestURL(_ folder: URL) -> URL { folder.appendingPathExtension("json") }
 
-    private func save(_ session: Session) {
+    /// Vráti text chyby, keď sa zápis nepodaril.
+    @discardableResult
+    private func save(_ session: Session) -> String? {
         let manifest = Manifest(remote: session.remote.full, server: session.server, kept: session.kept)
-        try? JSONEncoder().encode(manifest).write(to: manifestURL(session.local.deletingLastPathComponent()), options: .atomic)
+        do {
+            try JSONEncoder().encode(manifest).write(to: manifestURL(session.local.deletingLastPathComponent()), options: .atomic)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
     }
 
     private func drop(_ folder: URL) {
@@ -266,18 +273,27 @@ final class RemoteEditor {
                                     : output.isEmpty ? "rsync \(status)" : output)
                 return
             }
-            self.adopt(remote, local, state)
+            if let problem = self.adopt(remote, local, state) {
+                self.report(L("Súbor sa nepodarilo stiahnuť"), problem)
+                return
+            }
             Editors.open([local])
             self.onStatus?(L("\(name): otvorené v editore. Po každom uložení sa nahrá späť na server."))
         }
     }
 
-    /// Práve stiahnutá kópia: zapíše sa a sleduje.
-    func adopt(_ remote: RemoteLocation, _ local: URL, _ state: FileState) {
+    /// Práve stiahnutá kópia: zapíše sa a sleduje. Keď sa zápis nepodarí, nedotknutá kópia sa zmaže a vráti sa chyba:
+    /// bez zápisu by sa neskoršia neodoslaná zmena brala ako nedokončené sťahovanie a zmazala.
+    @discardableResult
+    func adopt(_ remote: RemoteLocation, _ local: URL, _ state: FileState) -> String? {
         let session = Session(remote: remote, local: local, seen: state, server: state, kept: state)
+        if let problem = save(session) {
+            drop(local.deletingLastPathComponent())
+            return problem
+        }
         sessions.append(session)
-        save(session)
         startWatching()
+        return nil
     }
 
     private func startWatching() {

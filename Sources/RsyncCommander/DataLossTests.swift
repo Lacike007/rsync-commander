@@ -243,6 +243,14 @@ private func editingSelftest(_ check: (Bool, String) -> Void) {
         check(!fm.fileExists(atPath: copy.path), "úprava na serveri: \(choice)")
     }
     check(read(dir + "/inam-pozn.txt") == "iné zmeny", "úprava na serveri: uloženie inam")
+
+    // Zápis o práve stiahnutej kópii zlyhá (na jeho mieste je priečinok).
+    let blocked = make()   // pred prípravou: nový editor po štarte upratuje
+    let folder = root.appendingPathComponent(UUID().uuidString)
+    put(folder.path + "/pozn.txt", "stary")
+    put(folder.path + ".json/x")
+    let refused = blocked.adopt(remote, folder.appendingPathComponent("pozn.txt"), server)
+    check(refused != nil && !fm.fileExists(atPath: folder.path), "úprava na serveri: bez zápisu sa kópia neotvorí a zmaže")
 }
 
 private func remoteDeleteSelftest(_ check: (Bool, String) -> Void) {
