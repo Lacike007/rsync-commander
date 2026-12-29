@@ -146,7 +146,7 @@ EN_TEXTS = {
     "Zariadenie súbor neprehralo, skúšam ho previesť.": "The device did not play the file, trying to convert it.",
     "Zariadenie súbor neprehralo.": "The device did not play the file.",
     "Zariadenie súbor neprijalo (%s).": "The device did not accept the file (%s).",
-    "Zariadenie sa k tomuto počítači nedostane – povoľte v bráne firewall prichádzajúce spojenia "
+    "Zariadenie sa k tomuto počítaču nedostane – povoľte v bráne firewall prichádzajúce spojenia "
     "a skontrolujte, že sú obe zariadenia v tej istej sieti.":
         "The device cannot reach this computer – allow incoming connections in the firewall and check that both "
         "devices are on the same network.",

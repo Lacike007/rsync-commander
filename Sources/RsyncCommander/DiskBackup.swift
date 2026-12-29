@@ -305,7 +305,7 @@ struct DiskBackup: Codable, Equatable {
     }
 
     /// Jeden súbor alebo odkaz, nikdy priečinok s obsahom.
-    private static func removeFile(_ path: String) -> Bool {
+    static func removeFile(_ path: String) -> Bool {
         #if os(Windows)
         return (try? FileManager.default.removeItem(atPath: path)) != nil
         #else
@@ -320,6 +320,12 @@ struct DiskBackup: Codable, Equatable {
         if call(path) == 0 { return true }
         guard errno == ENOENT else { return false }
         if type(path) == nil { return true }   // už tam nie je
+        // Zmazať dovolí len zápis, pod akým systém položku videl prvýkrát: skúsi sa zložený aj rozložený.
+        let folder = (path as NSString).deletingLastPathComponent, name = (path as NSString).lastPathComponent
+        for other in [name.precomposedStringWithCanonicalMapping, name.decomposedStringWithCanonicalMapping]
+        where !other.utf8.elementsEqual(name.utf8) {
+            if call(folder + "/" + other) == 0 { return true }
+        }
         let plain = (path as NSString).deletingLastPathComponent + "/.rsc-zmazat-" + UUID().uuidString
         guard rename(path, plain) == 0 else { return false }
         if call(plain) == 0 { return true }

@@ -157,7 +157,8 @@ struct JobOptions: Codable, Equatable {
     static func isSafeBackupDir(_ value: String) -> Bool {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-/"))
         let parts = value.split(separator: "/", omittingEmptySubsequences: false)
-        return !value.isEmpty && value.count <= 200 && !value.hasPrefix("/") && !value.hasPrefix("-")
+        // Dočasný priečinok ďalšieho spustenia (VersionRuns) je o príponu dlhší než ten od používateľa.
+        return !value.isEmpty && value.count <= (value.contains(VersionRuns.mark) ? 260 : 200) && !value.hasPrefix("/") && !value.hasPrefix("-")
             && value.unicodeScalars.allSatisfy { allowed.contains($0) && $0.isASCII }
             && parts.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
     }

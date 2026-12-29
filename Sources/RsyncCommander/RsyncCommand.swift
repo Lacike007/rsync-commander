@@ -266,7 +266,10 @@ enum RsyncCommand {
             // S „preskočiť existujúce“ nie: rozrobený súbor by po prerušení ostal v cieli pod svojím menom a pokračovanie
             // by ho ako existujúci preskočilo – ostal by odseknutý. Bez --partial ho rsync pri prerušení zmaže.
             // (Platí aj pre prepínač dopísaný medzi vlastné argumenty.)
+            // S verziami tiež nie: rsync prerušený hneď po dokončení súboru ho s --partial „dokončí“ druhý raz a novým
+            // obsahom prepíše práve uloženú staršiu verziu (Apple rsync so vzdialenou stranou z Homebrew na exFAT bežne).
             if options.partial, options.ignoreExisting != true, options.ownTempDir != true,
+               options.backupDir.map(JobOptions.isSafeBackupDir) != true,
                !splitArguments(options.extraArgs).contains("--ignore-existing") { args.append("--partial") }
             if options.compress { args.append("-z") }
             if options.checksumCompare { args.append("--checksum") }
