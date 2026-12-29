@@ -880,30 +880,31 @@ extension RemotePair {
         expect(scriptWord("~foo") == "'~foo'", "tilda sa nerozvíja")
         expect(scriptWord("--files-from=" + filesFromToken) == "'--files-from='\"$l1\"", "zoznam súborov ako premenná")
 
+        // Mená serverov majú dve písmená: „a:“ by vo Windowse bol disk a nie server.
         func options(_ sources: [String], _ destination: String) -> JobOptions {
             var o = JobOptions()
             o.sources = sources
             o.destination = destination
             return o
         }
-        if case .pair(let s, let d) = layout(options(["a:/x", "a:/y z"], "b:/d")) {
-            expect(s.count == 2 && d.host == "b", "rozloženie: dvojica")
+        if case .pair(let s, let d) = layout(options(["aa:/x", "aa:/y z"], "bb:/d")) {
+            expect(s.count == 2 && d.host == "bb", "rozloženie: dvojica")
         } else { failures.append("rozloženie: dvojica") }
-        if case .invalid = layout(options(["a:/x"], "a:/d")) {} else { failures.append("rozloženie: ten istý server") }
-        if case .invalid = layout(options(["a:/x", "c:/y"], "b:/d")) {} else { failures.append("rozloženie: viac zdrojov z rôznych serverov") }
-        if case .invalid = layout(options(["a:/x", "/tmp/y"], "b:/d")) {} else { failures.append("rozloženie: zmiešané zdroje") }
-        if case .invalid = layout(options(["a:-x"], "b:/d")) {} else { failures.append("rozloženie: cesta s pomlčkou") }
-        if case .invalid = layout(options(["a:/x"], "b:-d")) {} else { failures.append("rozloženie: cieľ s pomlčkou") }
-        if case .none = layout(options(["/tmp/x"], "b:/d")) {} else { failures.append("rozloženie: nahrávanie nie je dvojica") }
-        if case .none = layout(options(["a:/x"], "/tmp/d")) {} else { failures.append("rozloženie: sťahovanie nie je dvojica") }
-        if case .none = layout(options(["rsync://h/m/x"], "b:/d")) {} else { failures.append("rozloženie: démon sa nechá rsyncu") }
+        if case .invalid = layout(options(["aa:/x"], "aa:/d")) {} else { failures.append("rozloženie: ten istý server") }
+        if case .invalid = layout(options(["aa:/x", "cc:/y"], "bb:/d")) {} else { failures.append("rozloženie: viac zdrojov z rôznych serverov") }
+        if case .invalid = layout(options(["aa:/x", "/tmp/y"], "bb:/d")) {} else { failures.append("rozloženie: zmiešané zdroje") }
+        if case .invalid = layout(options(["aa:-x"], "bb:/d")) {} else { failures.append("rozloženie: cesta s pomlčkou") }
+        if case .invalid = layout(options(["aa:/x"], "bb:-d")) {} else { failures.append("rozloženie: cieľ s pomlčkou") }
+        if case .none = layout(options(["/tmp/x"], "bb:/d")) {} else { failures.append("rozloženie: nahrávanie nie je dvojica") }
+        if case .none = layout(options(["aa:/x"], "/tmp/d")) {} else { failures.append("rozloženie: sťahovanie nie je dvojica") }
+        if case .none = layout(options(["rsync://h/m/x"], "bb:/d")) {} else { failures.append("rozloženie: démon sa nechá rsyncu") }
 
         expect(classify(error: "Host key verification failed.") == .hostKey, "chyba: kľúč hostiteľa")
         expect(classify(error: "user@b: Permission denied (publickey).") == .auth, "chyba: prihlásenie")
         expect(classify(error: "ssh: connect to host b port 22: Connection timed out") == .unreachable, "chyba: nedostupný")
 
         let target = Target(spec: "b", user: "u", hostname: "b.example", port: 2222, alias: nil, knownHosts: [], proxy: false)
-        var plan = Plan(sourceHost: "a", destination: RemoteLocation("b:/d")!, target: target,
+        var plan = Plan(sourceHost: "aa", destination: RemoteLocation("bb:/d")!, target: target,
                         hostKeyLines: ["rsc-b ssh-ed25519 AAAAC3Nza"], keyName: keyName(for: "0123456789abcdef"),
                         tool: RsyncTool(path: "rsync", version: "3.2.7", isModern: true))
         let shell = plan.remoteShell
@@ -916,7 +917,7 @@ extension RemotePair {
         expect(knownHostsCommand(["rsc-b ssh-ed25519 K"], port: 2222).contains("'[rsc-b]:2222 ssh-ed25519 K'"), "kľúče hostiteľa aj s portom")
 
         // Tvar skriptu s nebezpečnými názvami: musí prejsť `sh -n` a nesmie obsahovať názov nepoquotovaný.
-        var o = options(["a:/x $(touch pwn) 'q'", "a:/-"], "b:/d `id`")
+        var o = options(["aa:/x $(touch pwn) 'q'", "aa:/-"], "bb:/d `id`")
         o.filesFromPath = "/tmp/f"
         o.skipListPath = "/tmp/s"
         o.excludes = "*.tmp, $(evil)"

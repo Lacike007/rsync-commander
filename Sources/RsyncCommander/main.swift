@@ -822,14 +822,20 @@ if (modeFlag("--netvolume-selftest") != nil) {
     try? fm.createDirectory(atPath: base + "/zdroj", withIntermediateDirectories: true)
     defer { try? fm.removeItem(atPath: base) }
     let real = NetworkVolumes.mounts()
+    // Jadro vo Windowse tabuľku diskov nemá (mounts() je prázdne, rootProblem nič nehlási) – sieťové disky tam
+    // overuje okno. Kontroly, ktoré potrebujú tabuľku alebo odmietnutie prenosu, sa preto vo Windowse vynechávajú.
+    #if !os(Windows)
     expect(!real.isEmpty, "tabuľka pripojených diskov")
+    #endif
     expect(NetworkVolumes.networkRoot(of: base) == nil && NetworkVolumes.networkRoot(of: NSHomeDirectory()) == nil,
            "lokálna cesta nie je na sieťovom disku")
     expect(NetworkVolumes.networkRoot(of: "server:/x") == nil, "cesta na serveri (ssh) nie je sieťový disk")
     // Priečinok zapamätaný ako koreň sieťového disku, ktorý ním nie je (odpojený disk, na jeho mieste priečinok).
     var job = JobOptions(sources: [base + "/zdroj"], destination: base + "/ciel")
     job.networkRoots = [base]
+    #if !os(Windows)
     expect(NetworkVolumes.missingRoot(job) == base, "prenos s odpojeným sieťovým diskom sa nespustí")
+    #endif
     let fake = real + [NetworkVolumes.Mount(point: base, type: "smbfs", network: true)]
     expect(NetworkVolumes.missingRoot(job, mounts: fake) == nil, "pripojený sieťový disk prenos pustí")
     expect(NetworkVolumes.networkRoot(of: base + "/ciel/novy", mounts: fake) == base, "koreň sieťového disku aj pre neexistujúci cieľ")
@@ -921,13 +927,17 @@ if (modeFlag("--netvolume-selftest") != nil) {
     expect(served.networkRoots == [base] && served.networkSources?[base] == NetworkVolumes.identity("//nas/Data"),
            "pri vzniku prenosu sa zapamätá aj server")
     expect(NetworkVolumes.rootProblem(served, mounts: [nas]) == nil, "ten istý server prenos pustí")
+    #if !os(Windows)
     expect(NetworkVolumes.rootProblem(served, mounts: [NetworkVolumes.Mount(point: base, type: "smbfs", network: true, source: "//ine/Data")])
            == .otherServer(base), "iný server na tom istom mieste: prenos sa nespustí")
     expect(NetworkVolumes.rootProblem(served, mounts: [NetworkVolumes.Mount(point: base, type: "smbfs", network: true, source: "//nas/Ine")])
            == .otherServer(base), "iné zdieľanie na tom istom mieste: prenos sa nespustí")
+    #endif
     expect(NetworkVolumes.rootProblem(job, mounts: [nas]) == nil, "koreň bez zapamätaného servera sa overuje ako predtým")
     let local2 = NetworkVolumes.Mount(point: base, type: "apfs", network: false)
+    #if !os(Windows)
     expect(NetworkVolumes.rootProblem(served, mounts: [nas, local2]) == .missing(base), "viditeľný je posledný záznam: lokálny disk navrchu")
+    #endif
     expect(NetworkVolumes.rootProblem(served, mounts: [local2, nas]) == nil, "viditeľný je posledný záznam: sieťový disk navrchu")
     expect(NetworkVolumes.mount(containing: base + "/zdroj", in: [local2, nas]) == nas
            && NetworkVolumes.mount(containing: base + "/zdroj", in: [nas, local2]) == local2, "viac pripojení na tom istom mieste: posledné")
@@ -5394,6 +5404,8 @@ if (modeFlag("--shell-list-selftest") != nil) {
     fm.createFile(atPath: root + "/nostat/stat", contents: Data("#!/bin/sh\nexit 1\n".utf8), attributes: [.posixPermissions: 0o755])
     defer { try? fm.removeItem(atPath: root) }
     var failed = 0
+    // Skript beží na serveri; tu sa skúša miestnym /bin/sh, ktorý vo Windowse nie je (čítanie z rúry by tam viselo).
+    #if !os(Windows)
     for (label, path) in [("stat", ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
                           ("bez stat", root + "/nostat:" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"))] {
         let p = Process()
@@ -5414,6 +5426,7 @@ if (modeFlag("--shell-list-selftest") != nil) {
         if !ok { failed += 1 }
         print(ok ? "ok  " : "FAIL", label, summary)
     }
+    #endif
     // Názov s novým riadkom nesmie vyrobiť ďalšiu položku (napr. „../../x“ mimo priečinka).
     let forged = RemoteLister.parseShell("file/3/0/a\nfile/1/0/../../x\nfile/1/0/..\n", showHidden: true, fullPath: { $0 })
     if forged.map(\.name) != ["a"] { failed += 1; print("FAIL podstrčený riadok vo výpise bez rsyncu", forged.map(\.name)) }
@@ -7499,6 +7512,8 @@ if modeFlag("--remotefree-selftest") != nil {
     let nasty = "/a b/it's $(touch pwn) `id`;\n\"x\" -oProxyCommand=y"
     let quoted = RemoteFree.command(for: nasty)
     check(quoted == "df -Pk -- " + "'/a b/it'\\''s $(touch pwn) `id`;\n\"x\" -oProxyCommand=y'" + " 2>/dev/null", "príkaz: nebezpečná cesta ostane jeden argument")
+    // Vo Windowse /bin/sh nie je (príkaz beží na serveri) – čakanie na nespustený proces by test zavesilo.
+    #if !os(Windows)
     // Skutočné spustenie shellu: argument dorazí doslova a nič sa nevykoná.
     let marker = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-free-\(Platform.pid)-pwn").path
     try? FileManager.default.removeItem(atPath: marker)
@@ -7510,6 +7525,7 @@ if modeFlag("--remotefree-selftest") != nil {
     let got = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     check(got == nasty.replacingOccurrences(of: "touch pwn", with: "touch \(marker)") && !FileManager.default.fileExists(atPath: marker),
           "príkaz: shell dostane cestu doslova, nič sa nespustí")
+    #endif
     // Rozhodnutie o upozornení.
     check(RemoteFree.isShort(needed: 101, free: 100) && !RemoteFree.isShort(needed: 100, free: 100)
           && !RemoteFree.isShort(needed: 100, free: nil) && !RemoteFree.isShort(needed: 0, free: 0)
