@@ -6828,9 +6828,26 @@ if modeFlag("--guard-selftest") != nil {
         put(root + "/b/zostane")
         let j = RsyncJob(options: job(mode, [src], dst, contents: contents), tool: RsyncTool.current)
         j.start()
+        // Kontroly bežia mimo hlavného vlákna, výsledok príde o chvíľu.
+        let limit = Date(timeIntervalSinceNow: 20)
+        while j.state.isActive, Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
         var refused = false
         if case .failed = j.state { refused = true }
         check(refused && fm.fileExists(atPath: root + "/a/f") && fm.fileExists(atPath: root + "/b/zostane"), "RsyncJob odmietne \(mode)")
+        try? fm.removeItem(at: j.logURL)
+        try? fm.removeItem(at: j.doneURL)
+    }
+    // Zrušenie, kým bežia kontroly pred spustením: prenos sa už nespustí.
+    do {
+        put(root + "/zrusene/f")
+        let j = RsyncJob(options: job(.copy, [root + "/zrusene/f"], root + "/zrusene-ciel"), tool: RsyncTool.current)
+        var ends = 0
+        j.onFinish = { _ in ends += 1 }
+        j.start()
+        j.cancel()
+        let atOnce = j.state == .cancelled
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
+        check(atOnce && ends == 1 && j.state == .cancelled && !fm.fileExists(atPath: root + "/zrusene-ciel/f"), "zrušenie počas kontrol pred spustením")
         try? fm.removeItem(at: j.logURL)
         try? fm.removeItem(at: j.doneURL)
     }
