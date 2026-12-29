@@ -33,6 +33,16 @@ cp "$ROOT/linux/rscc_tui.py" "$ROOT/linux/rsc_devices.py" "$ROOT/linux/rsc_shred
 # Textual pre dvojpanelové rozhranie (MIT, Pygments BSD-2-Clause, typing_extensions PSF-2.0; licencie v *.dist-info).
 "$ROOT/scripts/tui-vendor.sh"
 rsync -a --exclude .stamp --exclude __pycache__ "$ROOT/build/tui-vendor/" "$APP/Contents/Resources/vendor/"
+# GNU rsync (univerzálny, len systémové knižnice): appka nikdy neprenáša openrsyncom od Applu. S ním licencie.
+RSYNC="$("$ROOT/scripts/mac-rsync.sh")"
+mkdir -p "$APP/Contents/Helpers" "$APP/Contents/Resources/licenses"
+install -m 755 "$RSYNC" "$APP/Contents/Helpers/rsync"
+cp "$ROOT/packaging/mac/THIRD-PARTY-NOTICES.txt" "$APP/Contents/Resources/"
+cp "$ROOT/packaging/windows/licenses/GPL-3.0.txt" "$ROOT/packaging/windows/licenses/zlib-LICENSE.txt" "$APP/Contents/Resources/licenses/"
+cp "$ROOT/build/mac-rsync/COPYING" "$APP/Contents/Resources/licenses/rsync-COPYING.txt"
+cp "$ROOT/build/mac-rsync/COPYING.popt" "$APP/Contents/Resources/licenses/popt-COPYING.txt"
+read -r RSYNC_VERSION RSYNC_SHA256 _ < "$ROOT/build/mac-rsync/stamp"
+print "rsync $RSYNC_VERSION\nrsync-$RSYNC_VERSION.tar.gz SHA-256 $RSYNC_SHA256" > "$APP/Contents/Resources/licenses/rsync-VERSION.txt"
 # Hardened runtime: do appky sa nedá vložiť cudzia knižnica (DYLD_INSERT_LIBRARIES), ktorá by čítala jej heslá.
 # Podpis: vlastný certifikát „Rsync Commander“ zo samostatnej kľúčenky v ~/.config/rsync-commander-release/codesign
 # (heslo k nej je v súbore vedľa, takže sa nič nepýta). Podpis tým istým certifikátom je pri každej verzii rovnaký,
@@ -41,18 +51,23 @@ rsync -a --exclude .stamp --exclude __pycache__ "$ROOT/build/tui-vendor/" "$APP/
 SIGNING="${RSC_SIGNING_DIR:-$HOME/.config/rsync-commander-release/codesign}"
 if [[ -f "$SIGNING/signing.keychain-db" && -f "$SIGNING/keychain-password.txt" ]]; then
     security unlock-keychain -p "$(cat "$SIGNING/keychain-password.txt")" "$SIGNING/signing.keychain-db"
-    codesign --force --options runtime --timestamp=none --keychain "$SIGNING/signing.keychain-db" \
-        --sign "Rsync Commander" "$APP"
+    sign=(--timestamp=none --keychain "$SIGNING/signing.keychain-db" --sign "Rsync Commander")
 else
     echo "Podpisový certifikát nie je v $SIGNING – ad-hoc podpis."
-    codesign --force --options runtime --sign - "$APP"
+    sign=(--sign -)
 fi
+# Najprv vnorený program, potom appka (jej podpis zahŕňa podpis rsyncu).
+codesign --force --options runtime --identifier local.rsynccommander.rsync "${sign[@]}" "$APP/Contents/Helpers/rsync"
+codesign --force --options runtime "${sign[@]}" "$APP"
+codesign --verify --strict --deep "$APP"
 echo "Zostavené: $APP"
 
 if [[ "${1:-}" == "package" ]]; then
     ZIP="$ROOT/build/RsyncCommander.zip"
     rm -f "$ZIP"
     ditto -c -k --keepParent "$APP" "$ZIP"
+    [[ "$(lipo -archs "$APP/Contents/Helpers/rsync")" == *x86_64* && "$(lipo -archs "$APP/Contents/Helpers/rsync")" == *arm64* ]] \
+        || { echo "CHYBA: pribalený rsync nie je univerzálny."; exit 1 }
     echo "Zabalené: $ZIP ($(lipo -archs "$APP/Contents/MacOS/RsyncCommander"))"
     # Kontrolný súčet do poznámok k vydaniu, aby si stiahnutý zip dal každý overiť.
     (cd "$ROOT/build" && shasum -a 256 RsyncCommander.zip | tee RsyncCommander.zip.sha256)
