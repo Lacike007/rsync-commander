@@ -1266,6 +1266,8 @@ enum TransferGuard {
         return RsyncCommand.extraOptions(o.extraArgs).first { option in
             if never.contains(option.long) || option.flags.contains("V") { return true }
             if option.long == "--compare-dest" { return o.mode == .move }
+            // Preskočené a chránené mená by „--delete-excluded“ v cieli zmazal a nenahradil.
+            if option.long == "--delete-excluded" { return o.skipListPath != nil }
             if option.long == "--remote-option" || option.flags.last == "M" {
                 return !(option.value.map { $0.hasPrefix("-") && isHarmless([$0]) } ?? false)
             }
