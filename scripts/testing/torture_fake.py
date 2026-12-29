@@ -43,6 +43,7 @@ LOCAL_ROOTS = ["Zdroj ž", "druhý 'zdroj'", "tretí  \"z\""]
 REMOTE_ROOTS = ["prvy", "druhy", "treti"]   # cesty na serveri: openrsync iné než bezpečné právom odmieta
 T0 = 1_600_000_000
 SHARED = {}
+UNREADABLE = set()   # súbory, ktoré scan našiel bez práva na čítanie
 
 
 def setup():
@@ -136,8 +137,17 @@ def scan(root):
                 out[key] = ("dir", "", st.st_mtime, path)
                 walk(path, r)
             elif stat.S_ISREG(st.st_mode):
-                with open(path, "rb") as f:
-                    out[key] = ("file", hashlib.sha256(f.read()).hexdigest(), st.st_mtime, path)
+                mode = stat.S_IMODE(st.st_mode)
+                locked = not mode & stat.S_IRUSR
+                if locked:   # rsync vie dať súboru práva nečitateľného priečinka zdroja: na čítanie sa na chvíľu otvorí
+                    UNREADABLE.add(path)
+                    os.chmod(path, mode | stat.S_IRUSR)
+                try:
+                    with open(path, "rb") as f:
+                        out[key] = ("file", hashlib.sha256(f.read()).hexdigest(), st.st_mtime, path)
+                finally:
+                    if locked:
+                        os.chmod(path, mode)
             else:
                 out[key] = ("fifo", "", st.st_mtime, path)
     walk(root, "")
@@ -372,7 +382,10 @@ def run_case(c):
         ok = code == 0
         if code is None:
             k.fail(7, f"jadro neskončilo do {LIMIT} s")
+        UNREADABLE.clear()
         dst1 = scan(dest)
+        if any(v[0] == "file" and v[3] in UNREADABLE for x, v in dst1.items() if x in dst0):
+            k.note("rsync dá existujúcemu súboru cieľa práva 000, keď je v zdroji na jeho mieste nečitateľný priečinok")
         extra, policy, mode = c["extra"], c["policy"], c["mode"]
         refused = route.endswith("old") and (mode != "copy" or policy != "none" or extra in ("-u", "--update", "--ignore-existing", "-b"))
         if refused:
@@ -470,8 +483,15 @@ def run_case(c):
                     continue
                 if newer and dst0.get(key, ("",))[0] == "file" and dst0[key][2] >= item[2]:
                     continue
+                # GNU rsync 3.2 pri „len novšie“ nechá aj novšiu položku iného druhu (3.5 ju nahradí)
+                old = dst0.get(key)
+                if newer and old and old[0] != item[0] and old[2] >= item[2] and same(old, dst1.get(key)):
+                    k.note("GNU rsync pri „len novšie“ nechá novšiu položku iného druhu, súbor zo zdroja sa neprenesie")
+                    continue
                 # cez tento počítač sa odkazy mimo stromu neprenášajú – ale musí to povedať
-                if route.startswith("relay") and item[0] == "link" and (names[i] + "/" + rel) in output:
+                # s --contents vypíše mená bez priečinka zdroja, každé na vlastnom riadku
+                if route.startswith("relay") and item[0] == "link" and (
+                        rel in output.splitlines() if c["contents"] else (names[i] + "/" + rel) in output):
                     continue
                 missing.append(key)
             if missing:
