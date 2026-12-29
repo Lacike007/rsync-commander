@@ -300,6 +300,17 @@ final class RsyncJob {
             return
         }
 
+        // Žiadny použiteľný rsync (poškodená inštalácia): radšej nič než openrsync. Prenos cez tar po ssh a priamy
+        // prenos medzi servermi miestny rsync nepotrebujú.
+        if tool.isMissing, options.viaSSH != true {
+            var direct = false
+            if case .pair = RemotePair.layout(options), options.viaMac != true { direct = true }
+            if !direct {
+                finish(.failed(L("Nenašiel sa rsync, ktorým sa dá bezpečne prenášať (pribalený v appke chýba a novší z Homebrew nie je). Nainštalujte appku znova alebo spustite: brew install rsync")))
+                return
+            }
+        }
+
         // Zrkadlenie zo servera: najprv sa zdroj vypíše – prázdny či nedostupný by zmazal všetko v cieli.
         if options.mode == .mirror, options.filesFromPath == nil, options.viaSSH != true,
            options.sources.contains(where: { RsyncCommand.isRemote($0) }) {

@@ -6,30 +6,92 @@ struct RsyncTool {
     /// rsync 3.1+ (vie --info=progress2). Systémový openrsync / 2.6.9 to nevie.
     let isModern: Bool
 
+    /// Cesta, keď sa na Macu nenašiel žiadny použiteľný rsync (openrsync sa nikdy nepoužije): prenos sa odmietne.
+    static let missingPath = "/nonexistent/rsync-commander-nema-rsync"
+    var isMissing: Bool { path == Self.missingPath }
+
+    /// Odkiaľ rsync je (ukazuje sa v Pomocných nástrojoch).
+    enum Source { case bundled, homebrew, other }
+    var source: Source {
+        #if os(macOS)
+        if path == Self.bundledPath { return .bundled }
+        let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        if ["/opt/homebrew/", "/usr/local/Cellar/"].contains(where: { real.hasPrefix($0) }) { return .homebrew }
+        #endif
+        return .other
+    }
+
     /// Aktuálne používaný rsync. Po doinštalovaní sa dá obnoviť cez `refresh()`.
-    static var current: RsyncTool = detect()
+    static var current: RsyncTool {
+        get {
+            // Odinštalovaný (brew uninstall) alebo presunutý: nájde sa znova, aby prenosy nezlyhávali na starej ceste.
+            if let tool = cached, tool.isMissing || FileManager.default.isExecutableFile(atPath: tool.path) { return tool }
+            let tool = detect()
+            cached = tool
+            return tool
+        }
+        set { cached = newValue }
+    }
+    private static var cached: RsyncTool?
 
     static func refresh() {
-        current = detect()
+        cached = detect()
     }
+
+    #if os(macOS)
+    /// GNU rsync pribalený v appke (Contents/Helpers/rsync, zostavuje ho scripts/mac-rsync.sh). Mimo balíka .app
+    /// (testy z .build) sa vezme z premennej RSC_BUNDLED_RSYNC alebo z build/mac-rsync toho istého zdrojového stromu.
+    /// V balíku sa premenná ani iné miesto neberie: inak by sa dal appke s jej právami podstrčiť cudzí program.
+    static let bundledPath: String? = locateBundled(
+        executable: (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath().path,
+        environment: ProcessInfo.processInfo.environment)
+
+    static func locateBundled(executable: String, environment: [String: String],
+                              exists: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> String? {
+        if let app = executable.range(of: ".app/Contents/MacOS/", options: .backwards) {
+            let path = String(executable[..<app.lowerBound]) + ".app/Contents/Helpers/rsync"
+            return exists(path) ? path : nil
+        }
+        if let custom = environment["RSC_BUNDLED_RSYNC"], custom.hasPrefix("/"), exists(custom) { return custom }
+        if let build = executable.range(of: "/.build/", options: .backwards) {
+            let path = String(executable[..<build.lowerBound]) + "/build/mac-rsync/rsync"
+            if exists(path) { return path }
+        }
+        return nil
+    }
+    #endif
 
     static func detect() -> RsyncTool {
         var candidates: [String] = []
         if let custom = UserDefaults.standard.string(forKey: "rsyncPath"), !custom.isEmpty {
             candidates.append(custom)
         }
+        #if os(macOS)
+        // Na Macu: novší z vlastného / Homebrew a pribaleného. openrsync od Applu sa nikdy nepoužije (presun sa s ním
+        // vie navždy zaseknúť a --delete --backup zmaže bez uloženia a skončí s kódom 0).
+        candidates += ["/opt/homebrew/bin/rsync", "/usr/local/bin/rsync"]
+        if let bundled = bundledPath { candidates.append(bundled) }
+        // Len na testy: -forceBundledRsync YES (Mac bez Homebrew), -forceSystemRsync YES (openrsync od Applu).
+        if UserDefaults.standard.bool(forKey: "forceBundledRsync") { candidates = bundledPath.map { [$0] } ?? [] }
+        let system = UserDefaults.standard.bool(forKey: "forceSystemRsync")
+        if system { candidates = ["/usr/bin/rsync"] }
+
+        var best: RsyncTool?
+        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
+            guard let tool = probe(path), system || tool.isModern else { continue }
+            // Pri rovnakej verzii ostáva skorší (vlastný / Homebrew – aktualizuje sa sám, bez novej appky).
+            if let found = best, found.version.compare(tool.version, options: .numeric) != .orderedAscending { continue }
+            best = tool
+        }
+        return best ?? RsyncTool(path: missingPath, version: "?", isModern: false)
+        #else
         #if os(Windows)
         // Windows: rsync z MSYS2 pribalený vedľa programu (Platform.bundledToolsDir).
         candidates.append(Platform.tool("rsync", unix: "/usr/bin/rsync"))
-        #elseif os(Linux)
+        #else
         // /app/bin: rsync zostavený v balíku Flatpak (mimo Flatpaku tá cesta neexistuje).
         candidates += ["/app/bin/rsync", "/usr/local/bin/rsync", "/usr/bin/rsync"]
-        #else
-        candidates += ["/opt/homebrew/bin/rsync", "/usr/local/bin/rsync", "/usr/bin/rsync"]
         #endif
-        // Na testovanie správania so vstavaným rsyncom: -forceSystemRsync YES
-        if UserDefaults.standard.bool(forKey: "forceSystemRsync") { candidates = ["/usr/bin/rsync"] }
-
         var fallback: RsyncTool?
         for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
             guard let tool = probe(path) else { continue }
@@ -37,6 +99,7 @@ struct RsyncTool {
             if fallback == nil { fallback = tool }
         }
         return fallback ?? RsyncTool(path: Platform.tool("rsync", unix: "/usr/bin/rsync"), version: "?", isModern: false)
+        #endif
     }
 
     private static func probe(_ path: String) -> RsyncTool? {
