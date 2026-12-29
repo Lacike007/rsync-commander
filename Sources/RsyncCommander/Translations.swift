@@ -3,7 +3,6 @@
 // Súbor generuje scripts/l10n/wrap.py z scripts/l10n/en.py – needitovať ručne.
 enum Translations {
     static let en: [String: String] = [
-        "Spúšťam Ollamu…": "Starting Ollama…",
         "Ollama nemá stiahnutý žiadny model. Stiahnite ho v Termináli príkazom ollama pull gemma3 alebo v Nastaveniach → Preklad a dajte znova Načítať zoznam.": "Ollama has no model downloaded. Download one in Terminal with ollama pull gemma3 or in Settings → Translation, then click Load List again.",
         "Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "The server returned no model. Download or load a model in it, then click Load List again.",
         "Na adrese %@ nikto neodpovedá. Spustite server na tejto adrese (napr. v LM Studio „Local Server“) a skúste znova.": "Nothing answers at %@. Start the server at this address (e.g. “Local Server” in LM Studio) and try again.",
