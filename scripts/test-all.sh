@@ -25,6 +25,9 @@
 #   RSC_TEST_WINDOWS_PYTHON='C:\Users\user\AppData\Local\Programs\Python\Python313\python.exe'
 # Systém bez nastavenia sa preskočí. Logy: build/test-logs/<čas>/.
 #
+# Každá časť má časový limit (scripts/testing/run_limited.py): zaseknutá skončí ako FAIL, beh pokračuje ďalej.
+# Vybraný a nastavený systém, ktorý nezapíše žiadny výsledok, je tiež FAIL.
+#
 # Pred testami: kontrola pred štartom (stroje dostupné, na Macu žiadny zabudnutý RAM disk z prerušeného behu,
 # nainštalované jadro vo Windowse) – keď niečo chýba, skončí hneď s kódom 4. Potom rýchle kolo (test.sh --smoke
 # na Macu a Linuxe, krátke testy vo Windowse, spolu pár minút); až keď prejde, ide celý beh. Hrubá chyba sa tak
@@ -48,12 +51,16 @@ while (( $# )); do
         --serial) SERIAL=1 ;;
         --smoke) SMOKE_ONLY=1 ;;
         --no-smoke) SMOKE=0 ;;
-        -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
         *) print -u2 "Neznáma voľba: $1"; exit 3 ;;
     esac
     shift
 done
 [[ "$REPEAT" == <-> && "$REPEAT" -ge 1 ]] || { print -u2 "--repeat potrebuje číslo"; exit 3; }
+[[ -n "${ONLY//,/}" ]] || { print -u2 "--only potrebuje mac, linux alebo windows"; exit 3; }
+for system in ${(s:,:)ONLY}; do
+    [[ "$system" == (mac|linux|windows) ]] || { print -u2 "Neznámy systém v --only: $system (mac, linux, windows)"; exit 3; }
+done
 
 LOGS="$ROOT/build/test-logs/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$LOGS"
@@ -66,22 +73,74 @@ SSH_OPTS=(-o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=30 -o Ser
 
 wants() { [[ ",$ONLY," == *",$1,"* ]] }
 
+configured() {
+    case "$1" in
+        mac) [[ "$(uname)" == Darwin ]] ;;
+        linux) [[ -n "$RSC_TEST_LINUX" ]] ;;
+        windows) [[ -n "$RSC_TEST_WINDOWS" ]] ;;
+    esac
+}
+
+SKIPPED_SYSTEMS=()
+for system in mac linux windows; do
+    if ! wants $system; then SKIPPED_SYSTEMS+=("$system (nie je v --only)")
+    elif ! configured $system; then
+        case $system in
+            mac) SKIPPED_SYSTEMS+=("mac (nebeží na Macu)") ;;
+            linux) SKIPPED_SYSTEMS+=("linux (RSC_TEST_LINUX nie je nastavené)") ;;
+            windows) SKIPPED_SYSTEMS+=("windows (RSC_TEST_WINDOWS nie je nastavené)") ;;
+        esac
+    fi
+done
+
+# Časové limity častí v sekundách – s veľkou rezervou nad bežným trvaním (Linux test.sh ~30 min, Qt na Windowse
+# ~10 min, rscc ~8 min).
+part_limit() {
+    case "$1" in
+        mac/test.sh) print 7200 ;;
+        linux/test.sh*) print 5400 ;;
+        windows/rscc|windows/panely*|windows/funkcie*|windows/Qt*) print 2400 ;;
+        *) print 1800 ;;
+    esac
+}
+
+# limited <sekundy> <funkcia> [argumenty…]: časový limit vie dať len programu, preto funkcia beží v novom zsh,
+# ktorý dostane definície funkcií a premenné tohto skriptu.
+limited() {
+    local seconds="$1"; shift
+    python3 -I "$ROOT/scripts/testing/run_limited.py" "$seconds" zsh -f -c "setopt pipefail
+[[ -f ${(q)CONFIG} ]] && source ${(q)CONFIG}
+$(typeset -p ROOT SSH_OPTS LINUX_DIR WIN_ENV)
+$(functions)
+\"\$@\"" test-all "$@"
+}
+
+# skips <log>: čo sa v časti preskočilo (súhrn z test.sh, inak riadky samotestov).
+skips() {
+    if grep -aq "^Preskočené: " "$1"; then
+        awk '/^Preskočené: / {f = 1; print; next} f && /^        – / {print; next} {f = 0}' "$1"
+    else
+        grep -aE "^(skip |preskočené)" "$1"
+    fi | tr -d '\r' | sed 's/^/          /'
+}
+
 # record <systém/test> <log> <príkaz…>: spustí, zapíše výsledok a ukáže riadok so stavom.
 record() {
     local name="$1" log="$2"
     shift 2
     (( ${ORDER[(Ie)$name]} )) || ORDER+=("$name")
     local start=$SECONDS
-    if "$@" > "$log" 2>&1; then
+    if limited $(part_limit "$name") "$@" > "$log" 2>&1; then
         PASSED[$name]=$(( ${PASSED[$name]:-0} + 1 ))
         [[ -n "$RESULTS" ]] && print -r -- "ok	$name" >> "$RESULTS"
-        printf "  ok    %-38s %4ds\n" "$name" $(( SECONDS - start ))
+        # jeden zápis, aby sa riadky súbežných systémov nepomiešali
+        print -r -- "$(printf "  ok    %-38s %4ds" "$name" $(( SECONDS - start )); local s="$(skips "$log")"; [[ -n "$s" ]] && print -r -- $'\n'"$s")"
     else
         FAILED[$name]=$(( ${FAILED[$name]:-0} + 1 ))
         [[ -n "$RESULTS" ]] && print -r -- "FAIL	$name" >> "$RESULTS"
         # jeden zápis, aby sa riadky súbežných systémov nepomiešali
-        print -r -- "$(printf "  FAIL  %-38s %4ds  → %s" "$name" $(( SECONDS - start )) "${log#$ROOT/}"
-                      grep -E "^(FAIL|Zlyhalo|Traceback)|error:" "$log" | head -5 | sed 's/^/          /')"
+        print -r -- "$(printf "  FAIL  %-38s %4ds  → %s\n" "$name" $(( SECONDS - start )) "${log#$ROOT/}"
+                      grep -aE "^(FAIL|Zlyhalo|Traceback)|error:" "$log" | head -5 | sed 's/^/          /'; skips "$log")"
     fi
 }
 
@@ -96,6 +155,13 @@ collect() {   # collect <súbor s výsledkami>
     done < "$1"
 }
 
+# Zlyhanie celého systému (podproces spadol alebo nič nezapísal) – inak by v súhrne jednoducho chýbal.
+lost() {   # lost <systém/čo>
+    (( ${ORDER[(Ie)$1]} )) || ORDER+=("$1")
+    FAILED[$1]=$(( ${FAILED[$1]:-0} + 1 ))
+    printf "  FAIL  %s\n" "$1"
+}
+
 # --- Mac -------------------------------------------------------------------------------------------
 mac_tests() {
     "$ROOT/scripts/test.sh"
@@ -108,10 +174,11 @@ linux_sync() {
         --exclude __pycache__ "$ROOT/" "$RSC_TEST_LINUX:$LINUX_DIR/"
 }
 linux_tests() {
-    ssh "${SSH_OPTS[@]}" "$RSC_TEST_LINUX" "cd $LINUX_DIR && ./scripts/test.sh"
+    # timeout aj na vzdialenom stroji: po zrušení ssh by tam testy inak bežali ďalej.
+    ssh "${SSH_OPTS[@]}" "$RSC_TEST_LINUX" "cd $LINUX_DIR && timeout -k 30 5100 ./scripts/test.sh"
 }
 linux_package() {
-    ssh "${SSH_OPTS[@]}" "$RSC_TEST_LINUX" "cd $LINUX_DIR && ./scripts/linux/build.sh > /dev/null && ./scripts/linux/package.sh \
+    ssh "${SSH_OPTS[@]}" "$RSC_TEST_LINUX" "cd $LINUX_DIR && timeout -k 30 900 ./scripts/linux/build.sh > /dev/null && timeout -k 30 600 ./scripts/linux/package.sh \
         && V=\$(sed -n 's/^VERSION = \"\\(.*\\)\"\$/\\1/p' linux/rsync_commander.py) \
         && dpkg-deb -c dist/rsync-commander-cli_\${V}_*.deb | grep -q usr/lib/rsync-commander/vendor/textual/app.py \
         && dpkg-deb -c dist/rsync-commander-cli_\${V}_*.deb | grep -q usr/bin/rscc \
@@ -147,10 +214,11 @@ windows_sync() {
 }
 WIN_ENV='$env:RSYNCCOMMANDER_ENGINE="$env:LOCALAPPDATA\Programs\Rsync Commander\engine\RsyncCommander.exe"; $env:PYTHONIOENCODING="utf-8"; $env:PYTHONUTF8="1"'
 windows_engine() {
-    win "$WIN_ENV; & \$env:RSYNCCOMMANDER_ENGINE --schedule-selftest; if (\$LASTEXITCODE -ne 0) { exit 1 }; & \$env:RSYNCCOMMANDER_ENGINE --disk-backup-selftest; if (\$LASTEXITCODE -ne 0) { exit 1 }; & \$env:RSYNCCOMMANDER_ENGINE --tools-selftest; exit \$LASTEXITCODE"
+    # $LASTEXITCODE=99 pred každým volaním: keď sa program vôbec nespustí, nesmie ostať nula z minula (ani prázdno).
+    win "$WIN_ENV; & { foreach (\$t in 'schedule', 'disk-backup', 'tools') { \$global:LASTEXITCODE=99; & \$env:RSYNCCOMMANDER_ENGINE \"--\$t-selftest\"; if (\$LASTEXITCODE -ne 0) { Write-Output \"FAIL  --\$t-selftest (kód \$LASTEXITCODE)\"; exit 1 } } }"
 }
 windows_python() {   # windows_python <skript v tui\linux>
-    win "$WIN_ENV; cd '$RSC_TEST_WINDOWS_DIR\\tui'; & '$RSC_TEST_WINDOWS_PYTHON' linux\\$1 2>&1 | ForEach-Object { \"\$_\" }; exit \$LASTEXITCODE"
+    win "$WIN_ENV; cd '$RSC_TEST_WINDOWS_DIR\\tui'; \$LASTEXITCODE=99; & '$RSC_TEST_WINDOWS_PYTHON' linux\\$1 2>&1 | ForEach-Object { \"\$_\" }; exit \$LASTEXITCODE"
 }
 windows_wipe_shred() {   # skutočné Windows API (GetSystemWindowsDirectoryW, ShellExecute…) – mimo Windowsu sa len predstierajú
     windows_python wipe_selftest.py && windows_python label_selftest.py && windows_python backup_selftest.py && windows_python info_selftest.py && windows_python cast_selftest.py && windows_python shred_selftest.py
@@ -175,6 +243,7 @@ windows_qt() {
 
 # --- Kolá ------------------------------------------------------------------------------------------
 print "Testy: $ONLY, ${REPEAT}× · logy: ${LOGS#$ROOT/}"
+(( ${#SKIPPED_SYSTEMS} )) && print "Preskočené systémy: ${(j:, :)SKIPPED_SYSTEMS}"
 
 # --- Kontrola pred štartom -------------------------------------------------------------------------
 preflight() {
@@ -195,6 +264,8 @@ preflight() {
             print -u2 "  ✗ windows: $RSC_TEST_WINDOWS nie je dostupný cez ssh (beží VM?)"; bad=1
         elif ! win "$WIN_ENV; if (Test-Path \$env:RSYNCCOMMANDER_ENGINE) { exit 0 } else { exit 1 }" 2> /dev/null; then
             print -u2 "  ✗ windows: chýba nainštalované jadro (nainštalujte inštalátor z CI)"; bad=1
+        elif ! win "\$LASTEXITCODE=99; & '$RSC_TEST_WINDOWS_PYTHON' -c 'import PySide6.QtWidgets'; exit \$LASTEXITCODE" > /dev/null 2>&1; then
+            print -u2 "  ✗ windows: Python z RSC_TEST_WINDOWS_PYTHON sa nespustí alebo nemá PySide6"; bad=1
         fi
     fi
     return $bad
@@ -211,32 +282,39 @@ if wants windows && [[ -n "$RSC_TEST_WINDOWS" ]]; then
     record "windows/prenos zdrojákov" "$LOGS/windows-sync.log" windows_sync
 fi
 mac_round() {   # <kolo>
-    if [[ "$(uname)" == Darwin ]]; then
-        record "mac/test.sh" "$LOGS/$1-mac.log" mac_tests
-    else
-        print "  skip  mac (nebeží na Macu)"
-    fi
+    record "mac/test.sh" "$LOGS/$1-mac.log" mac_tests
 }
 linux_round() {
-    if [[ -n "$RSC_TEST_LINUX" ]]; then
-        record "linux/test.sh (aj Qt okno)" "$LOGS/$1-linux.log" linux_tests
-        (( QUICK || $1 > 1 )) || record "linux/balíky .deb" "$LOGS/$1-linux-package.log" linux_package
-    else
-        print "  skip  linux (RSC_TEST_LINUX nie je nastavené)"
-    fi
+    record "linux/test.sh (aj Qt okno)" "$LOGS/$1-linux.log" linux_tests
+    (( QUICK || $1 > 1 )) || record "linux/balíky .deb" "$LOGS/$1-linux-package.log" linux_package
 }
 windows_round() {
-    if [[ -n "$RSC_TEST_WINDOWS" ]]; then
-        record "windows/jadro (samotesty)" "$LOGS/$1-windows-engine.log" windows_engine
-        record "windows/rscc" "$LOGS/$1-windows-rscc.log" windows_python rscc_selftest.py
-        record "windows/panely (rscc ui)" "$LOGS/$1-windows-tui.log" windows_python rscc_tui_selftest.py
-        record "windows/vymazanie kľúča, prepísanie" "$LOGS/$1-windows-wipe.log" windows_wipe_shred
-        record "windows/funkcie (cloud, preklad, prepis…)" "$LOGS/$1-windows-features.log" windows_features
-        (( QUICK )) || record "windows/Qt okno" "$LOGS/$1-windows-qt.log" windows_qt
-    else
-        print "  skip  windows (RSC_TEST_WINDOWS nie je nastavené)"
-    fi
+    record "windows/jadro (samotesty)" "$LOGS/$1-windows-engine.log" windows_engine
+    record "windows/rscc" "$LOGS/$1-windows-rscc.log" windows_python rscc_selftest.py
+    record "windows/panely (rscc ui)" "$LOGS/$1-windows-tui.log" windows_python rscc_tui_selftest.py
+    record "windows/vymazanie kľúča, prepísanie" "$LOGS/$1-windows-wipe.log" windows_wipe_shred
+    record "windows/funkcie (cloud, preklad, prepis…)" "$LOGS/$1-windows-features.log" windows_features
+    (( QUICK )) || record "windows/Qt okno" "$LOGS/$1-windows-qt.log" windows_qt
 }
+
+# parallel <kolo> <funkcia>: funkcia <systém> <kolo> pre každý vybraný a nastavený systém súbežne; výsledky zráta.
+parallel() {
+    local round="$1" run="$2" system
+    local -A pids
+    for system in mac linux windows; do
+        wants $system && configured $system || continue
+        ( RESULTS="$LOGS/$round-$system.results"; : > "$RESULTS"; $run $system $round; exit 0 ) < /dev/null &
+        pids[$system]="$!"
+    done
+    for system in mac linux windows; do
+        [[ -n "${pids[$system]:-}" ]] || continue
+        # po jednom (nie holé wait: caffeinate čaká na tento skript)
+        wait ${pids[$system]} || lost "$system/beh testov spadol (kolo $round)"
+        collect "$LOGS/$round-$system.results"
+        [[ -s "$LOGS/$round-$system.results" ]] || lost "$system/nezapísal žiadny výsledok (kolo $round)"
+    done
+}
+full_round() { ${1}_round $2 }
 # Bez aktuálnych zdrojákov na stroji by sa testovala stará verzia (a súhrn by o tom nevedel).
 if (( ${#FAILED} )); then
     print "\nPrenos zdrojákov zlyhal – testy sa nespustili (logy v ${LOGS#$ROOT/})."
@@ -245,32 +323,19 @@ fi
 
 # --- Rýchle kolo -----------------------------------------------------------------------------------
 mac_smoke() { "$ROOT/scripts/test.sh" --smoke }
-linux_smoke() { ssh "${SSH_OPTS[@]}" "$RSC_TEST_LINUX" "cd $LINUX_DIR && ./scripts/test.sh --smoke" }
+linux_smoke() { ssh "${SSH_OPTS[@]}" "$RSC_TEST_LINUX" "cd $LINUX_DIR && timeout -k 30 1500 ./scripts/test.sh --smoke" }
 smoke_round() {   # <systém>
     case "$1" in
-        mac) [[ "$(uname)" == Darwin ]] && record "mac/rýchla kontrola" "$LOGS/0-mac.log" mac_smoke ;;
-        linux) [[ -n "$RSC_TEST_LINUX" ]] && record "linux/rýchla kontrola" "$LOGS/0-linux.log" linux_smoke ;;
-        windows) if [[ -n "$RSC_TEST_WINDOWS" ]]; then
-                     record "windows/jadro (samotesty)" "$LOGS/0-windows-engine.log" windows_engine
-                     record "windows/vymazanie kľúča, prepísanie" "$LOGS/0-windows-wipe.log" windows_wipe_shred
-                 fi ;;
+        mac) record "mac/rýchla kontrola" "$LOGS/0-mac.log" mac_smoke ;;
+        linux) record "linux/rýchla kontrola" "$LOGS/0-linux.log" linux_smoke ;;
+        windows) record "windows/jadro (samotesty)" "$LOGS/0-windows-engine.log" windows_engine
+                 record "windows/vymazanie kľúča, prepísanie" "$LOGS/0-windows-wipe.log" windows_wipe_shred ;;
     esac
 }
 if (( SMOKE || SMOKE_ONLY )); then
     print "\nRýchle kolo (systémy súbežne)"
-    pids=()
-    for system in mac linux windows; do
-        wants $system || continue
-        ( RESULTS="$LOGS/0-$system.results"; : > "$RESULTS"; smoke_round $system ) < /dev/null &
-        pids+=($!)
-    done
-    wait $pids
-    smoke_bad=0
-    for system in mac linux windows; do
-        [[ -f "$LOGS/0-$system.results" ]] && grep -q "^FAIL" "$LOGS/0-$system.results" && smoke_bad=1
-        collect "$LOGS/0-$system.results"
-    done
-    if (( smoke_bad )); then
+    parallel 0 smoke_round
+    if (( ${#FAILED} )); then
         print "\nRýchle kolo zlyhalo – celý beh sa nespustil (logy v ${LOGS#$ROOT/})."
         exit 1
     fi
@@ -289,20 +354,15 @@ for round in {1..$REPEAT}; do
     if (( SERIAL )); then
         print "\nKolo $round/$REPEAT (systémy za sebou)"
         for system in mac linux windows; do
-            wants $system && ${system}_round $round
+            wants $system && configured $system || continue
+            RESULTS="$LOGS/$round-$system.results"; : > "$RESULTS"
+            ${system}_round $round
+            [[ -s "$RESULTS" ]] || lost "$system/nezapísal žiadny výsledok (kolo $round)"
+            RESULTS=""
         done
     else
         print "\nKolo $round/$REPEAT (systémy súbežne)"
-        pids=()
-        for system in mac linux windows; do
-            wants $system || continue
-            ( RESULTS="$LOGS/$round-$system.results"; : > "$RESULTS"; ${system}_round $round ) < /dev/null &
-            pids+=($!)
-        done
-        wait $pids   # len kolá systémov (nie caffeinate, ktorý čaká na tento skript)
-        for system in mac linux windows; do
-            collect "$LOGS/$round-$system.results"
-        done
+        parallel $round full_round
     fi
 done
 
@@ -318,5 +378,7 @@ for name in $ORDER; do
         printf "  ✓ %-40s %d/%d\n" "$name" $p $p
     fi
 done
+(( ${#SKIPPED_SYSTEMS} )) && print "\nPreskočené systémy: ${(j:, :)SKIPPED_SYSTEMS}"
+(( ${#ORDER} )) || { print "\nNič sa netestovalo."; exit 1 }
 (( bad )) && print "\nNiečo zlyhalo – logy v ${LOGS#$ROOT/}" || print "\nVšetko prešlo."
 exit $bad
