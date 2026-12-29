@@ -4169,6 +4169,24 @@ enum Translations {
         "\nPrenos neprebehol celý – položky navyše sa v cieli nezmazali.\n": "\nThe transfer did not complete – the extra items at the destination were not deleted.\n",
         "Niektoré zdrojové súbory počas prenosu zmizli – v cieli sa nič nezmazalo.": "Some source files disappeared during the transfer – nothing was deleted at the destination.",
         "Zmazané v cieli: %@\n": "Deleted at the destination: %@\n",
+        "Nenašiel sa rsync, ktorým sa dá bezpečne prenášať (pribalený v appke chýba a novší z Homebrew nie je). Nainštalujte appku znova alebo spustite: brew install rsync":
+            "No rsync that can transfer safely was found (the one bundled in the app is missing and there is no newer one from Homebrew). Install the app again or run: brew install rsync",
+        "Používa sa rsync pribalený v appke (GNU rsync, GPL-3.0). Aktualizuje sa s novou verziou appky; novší z Homebrew má prednosť.":
+            "Using the rsync bundled in the app (GNU rsync, GPL-3.0). It is updated with a new version of the app; a newer one from Homebrew takes precedence.",
+        "Používa sa rsync z Homebrew (je aspoň taký nový ako pribalený). Aktualizuje sa cez Homebrew.":
+            "Using rsync from Homebrew (it is at least as new as the bundled one). It is updated through Homebrew.",
+        "Používa sa vlastný rsync.":
+            "Using your own rsync.",
+        "Prečo nie rsync od Applu: macOS má vstavaný openrsync. Pri presune sa vie navždy zaseknúť a pri zrkadlení s verziami zmaže súbory bez uloženia starších verzií, hoci ohlási úspech. Appka ho preto na prenosy nikdy nepoužíva.":
+            "Why not Apple's rsync: macOS ships openrsync. A move can hang forever with it, and a mirror that keeps versions deletes files without saving the older versions while reporting success. So the app never uses it for transfers.",
+        "Nainštalovať cez Homebrew":
+            "Install with Homebrew",
+        "Nainštalovať rsync z Homebrew?":
+            "Install rsync from Homebrew?",
+        "Appka teraz používa rsync %@. Rsync z Homebrew sa dá aktualizovať aj bez novej verzie appky; použije sa, keď je aspoň taký nový ako pribalený.":
+            "The app now uses rsync %@. rsync from Homebrew can be updated without a new version of the app; it is used when it is at least as new as the bundled one.",
+        "Nenašiel sa rsync, ktorým sa dá bezpečne prenášať. Rsync od Applu (openrsync) appka na prenosy nepoužíva.":
+            "No rsync that can transfer safely was found. The app does not use Apple's rsync (openrsync) for transfers.",
     ]
     static let fr: [String: String] = [
         "Čaká na vašu odpoveď": "En attente de votre réponse",
