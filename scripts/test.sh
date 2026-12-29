@@ -174,6 +174,7 @@ fi
 check "čas naplánovaných prenosov (--schedule-selftest)" "$BIN" --schedule-selftest
 check "zálohy na disk (--disk-backup-selftest)" "$BIN" --disk-backup-selftest
 check "zálohy na disk: pripojenie, štart a koniec behu (--disk-backup-run-selftest)" "$BIN" --disk-backup-run-selftest
+check "staršie verzie po opakovanom spustení rsyncu, po páde a pri zlyhaní (versions_rerun_test.py)" python3 -I scripts/testing/versions_rerun_test.py priečinok "$BIN"
 if [[ $MAC == 1 ]]; then
     # Skutočné dočasné obrazy diskov, ktoré test sám vytvorí, násilne odpojí a zmaže.
     for part in APFS ExFAT MS-DOS FULL; do
@@ -182,6 +183,7 @@ if [[ $MAC == 1 ]]; then
     for part in ExFAT MS-DOS; do
         check "presun súborov s diakritikou z disku $part" python3 -I scripts/testing/exfat_move_test.py $part "$BIN"
         check "zrkadlenie na disk $part s diakritikou a presun z neho" python3 -I scripts/testing/fat_mirror_test.py $part "$BIN"
+        check "staršie verzie po opakovanom spustení rsyncu na disku $part" python3 -I scripts/testing/versions_rerun_test.py $part "$BIN"
     done
 fi
 check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest

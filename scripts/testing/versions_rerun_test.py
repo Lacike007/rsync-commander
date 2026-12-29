@@ -58,8 +58,8 @@ def files(root):
 
 
 class Job:
-    def __init__(self, mode, destination, source, *flags):
-        args = [ENGINE, *APPLE, "--headless", mode, destination, source, "--json", "--no-verify", "--backup-dir", "_verzie/1", *flags]
+    def __init__(self, mode, destination, source, *flags, versions="_verzie/1"):
+        args = [ENGINE, *APPLE, "--headless", mode, destination, source, "--json", "--no-verify", "--backup-dir", versions, *flags]
         self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=ENV)
         self.out = []
         self.reader = threading.Thread(target=lambda: self.out.extend(self.p.stdout), daemon=True)
@@ -99,6 +99,11 @@ class Job:
 BIG = os.urandom(7_000_000)
 
 
+def helpers(target):
+    """Obsah priečinka verzií bez „._“ (údaje systému o súbore na FAT a exFAT)."""
+    return sorted(n for n in os.listdir(target + "/_verzie") if not n.startswith("._"))
+
+
 def fresh(label, base):
     source, target = f"{work}/{label}/Zdroj č", f"{base}/{label}"
     os.makedirs(source)
@@ -132,7 +137,7 @@ def scenario_limit(label, base, changed):
         check(sorted(got.values()) == sorted(["PÔVODNÝ", "PÔVODNÝ VEĽKÝ", "prvý", "druhý obsah"]), f"{label}: ani medzistavy sa nestratili", got)
     else:
         check(sorted(got) == ["a č.txt", "z.bin"], f"{label}: vlastné medzikópie sa nehromadia", got)
-    check(os.listdir(target + "/_verzie") == ["1"], f"{label}: dočasné priečinky sú preč", os.listdir(target + "/_verzie"))
+    check(helpers(target) == ["1"], f"{label}: dočasné priečinky sú preč", helpers(target))
 
 
 def scenario_link_folder(label, base):
@@ -162,6 +167,9 @@ def scenario_reuse(label, base):
         put(source + "/a č.txt", text, 1_700_000_000 + 100 * n)
         job = Job("copy", target, source)
         codes.append(job.finish())
+    # S --partial rsync pri prerušení vie prepísať práve uloženú verziu novým obsahom (náhodne, preto sa overuje príkaz).
+    output = b"".join(job.out).decode(errors="replace")
+    check("--backup" in output and "--partial" not in output, f"{label}: s verziami sa --partial nepoužíva", job.tail())
     got = files(kept)
     check(codes == [0] * 3 and got.get("a č.txt") == "PÔVODNÝ" and sorted(got.values()) == sorted(["PÔVODNÝ", "prvý", "druhý obsah"]),
           f"{label}: ďalší beh do toho istého priečinka nič neprepíše", (codes, got))
@@ -175,8 +183,73 @@ def scenario_leftovers(label, base):
     put(staged + "/a č.txt", "medzistav")
     put(staged + "/len tu č.txt", "zvyšok")
     code, got = Job("copy", target, source).finish(), files(kept)
-    check(code == 0 and got == {"a č.txt": "PÔVODNÝ", "a č (2).txt": "medzistav", "len tu č.txt": "zvyšok"} and os.listdir(target + "/_verzie") == ["1"],
-          f"{label}: zvyšky prerušeného behu sa pripoja", (code, got, os.listdir(target + "/_verzie")))
+    check(code == 0 and got == {"a č.txt": "PÔVODNÝ", "a č (2).txt": "medzistav", "len tu č.txt": "zvyšok"} and helpers(target) == ["1"],
+          f"{label}: zvyšky prerušeného behu sa pripoja", (code, got, helpers(target)))
+
+
+def scenario_kill(label, base):
+    """Jadro zabité počas druhého spustenia; ďalší beh do iného priečinka verzií zvyšok pripojí."""
+    source, target, mirror, kept = fresh(label, base)
+    for name, data in (("a č.txt", "nový a"), ("m.bin", BIG), ("n.txt", "nový n"), ("z.bin", BIG)):
+        put(source + "/" + name, data, 1_700_000_000)
+    for name in ("a č.txt", "m.bin", "n.txt", "z.bin"):
+        put(mirror + "/" + name, "PÔVODNÝ " + name, 1_600_000_000)
+    job = Job("copy", target, source, "--control", "--bw", "1")
+    reached = job.wait_for(mirror + "/a č.txt", "nový a")
+    time.sleep(0.7)
+    job.send("limit 2")
+    reached = job.wait_for(mirror + "/n.txt", "nový n") and reached
+    job.p.kill()
+    # rsync po zabitom jadre beží ďalej: ukončí sa len ten, ktorý píše do tohto priečinka.
+    if os.name != "nt":
+        sh("pkill", "-f", f"{work}/{label}/Zdroj")
+    job.finish()
+    time.sleep(1)
+    # Ďalší beh s iným názvom priečinka verzií (nový termín zálohy).
+    again = Job("copy", target, source, versions="_verzie/2")
+    code = again.finish()
+    got = files(target + "/_verzie/1")
+    originals = ["PÔVODNÝ " + n for n in ("a č.txt", "m.bin", "n.txt", "z.bin")]
+    have = [got.get("Zdroj č/" + n) for n in ("a č.txt", "m.bin", "n.txt", "z.bin")]
+    # z.bin rsync pred zabitím nemusel dokončiť: vtedy ho odloží až ďalší beh, do svojho priečinka.
+    if have[3] is None:
+        have[3] = files(target + "/_verzie").get("2/Zdroj č/z.bin")
+    check(reached and code == 0 and have == originals and helpers(target) in (["1"], ["1", "2"]),
+          f"{label}: po zabití jadra ostali pôvodné obsahy pod svojím menom", (reached, code, have, files(target + "/_verzie"), again.tail()[-100:]))
+
+
+def scenario_merge_fails(label, base):
+    source, target, mirror, kept = fresh(label, base)
+    put(source + "/d é/f.txt", "nový", 1_700_000_000)
+    put(mirror + "/d é/f.txt", "PÔVODNÝ DRUHÝ", 1_600_000_000)
+    put(kept + "/d é/f.txt", "PÔVODNÝ")
+    os.chmod(kept + "/d é", 0o555)
+    try:
+        if os.access(kept + "/d é", os.W_OK):
+            return   # FAT, správca alebo Windows: priečinok sa nedá zamknúť
+        job = Job("copy", target, source)
+        code, got = job.finish(), files(target + "/_verzie")
+        check(code != 0 and "PÔVODNÝ" in got.values() and "PÔVODNÝ DRUHÝ" in got.values() and ".rsc-beh-" in job.tail(),
+              f"{label}: keď sa verzie nedajú pripojiť, ostanú a beh neskončí ako hotový", (code, got, job.tail()))
+    finally:
+        os.chmod(kept + "/d é", 0o755)
+
+
+def scenario_link_out(label, base):
+    source, target, mirror, kept = fresh(label, base)
+    outside = f"{work}/{label}/vonku"
+    put(outside + "/f.txt", "STRÁŽ")
+    put(source + "/d é/f.txt", "nový", 1_700_000_000)
+    put(mirror + "/d é/f.txt", "PÔVODNÝ", 1_600_000_000)
+    os.makedirs(kept)
+    try:
+        os.symlink(outside, kept + "/d é")
+    except OSError:
+        return
+    code = Job("copy", target, source).finish()
+    got = files(kept)
+    check(code == 0 and os.listdir(outside) == ["f.txt"] and read(outside + "/f.txt") == "STRÁŽ" and got.get("d é (2)/f.txt") == "PÔVODNÝ",
+          f"{label}: cez odkaz vo verziách sa nepresúva", (code, got, os.listdir(outside)))
 
 
 def scenario_mirror(label, base):
@@ -209,7 +282,9 @@ try:
         who = f"{FS} {'rsync od Applu' if system else 'rsync'}"
         for i, run in enumerate([lambda l: scenario_limit(l, base, False), lambda l: scenario_limit(l, base, True),
                                  lambda l: scenario_link_folder(l, base), lambda l: scenario_reuse(l, base),
-                                 lambda l: scenario_leftovers(l, base), lambda l: scenario_mirror(l, base)]):
+                                 lambda l: scenario_leftovers(l, base), lambda l: scenario_mirror(l, base),
+                                 lambda l: scenario_kill(l, base), lambda l: scenario_merge_fails(l, base),
+                                 lambda l: scenario_link_out(l, base)]):
             label = f"{who.replace(' ', '-')}-{i}"
             try:
                 run(label)

@@ -14,7 +14,7 @@ import Darwin
 #endif
 
 enum VersionRuns {
-    private static let mark = ".rsc-beh-"
+    static let mark = ".rsc-beh-"
 
     struct Run {
         /// Cieľ, priečinok verzií a dočasný priečinok tohto spustenia (celé cesty).
@@ -84,7 +84,9 @@ enum VersionRuns {
             let versions: String
             if parts.count > 1 {
                 guard found.lowerBound > name.index(after: name.startIndex) else { return nil }
-                versions = folder + "/" + name[name.index(after: name.startIndex)..<found.lowerBound]
+                let own = String(name[name.index(after: name.startIndex)..<found.lowerBound])
+                guard own != "." && own != ".." else { return nil }
+                versions = folder + "/" + own
             } else {
                 guard found.lowerBound == name.startIndex else { return nil }
                 versions = main
@@ -108,6 +110,10 @@ enum VersionRuns {
     /// len vtedy, keď celý priečinok verzií vznikol v tejto úlohe. Vráti false, keď niečo ostalo v dočasnom priečinku.
     static func merge(_ run: Run, options o: JobOptions, partial: Bool) -> Bool {
         guard DiskBackup.type(run.staging) == .typeDirectory else { return true }
+        // rsync v ňom nič neuložil.
+        if DiskBackup.rmdir(run.staging) { return true }
+        // Odkaz alebo súbor na mieste priečinka verzií: cez neho sa nič nepresúva.
+        if let kind = DiskBackup.type(run.versions), kind != .typeDirectory { return false }
         var complete = true
         /// Cesty v zdroji, ktoré zodpovedajú ceste v cieli.
         func sources(_ relative: String) -> [String] {
@@ -157,7 +163,9 @@ enum VersionRuns {
             for name in names {
                 let path = from + "/" + name, target = to + "/" + name
                 let inside = relative.isEmpty ? name : relative + "/" + name
-                let isFolder = DiskBackup.type(path) == .typeDirectory
+                // „._meno“ na FAT a exFAT odíde spolu so svojím súborom. Ak by tu niečo ostalo, priečinok sa nezmaže.
+                guard let kind = DiskBackup.type(path) else { continue }
+                let isFolder = kind == .typeDirectory
                 if DiskBackup.type(target) == nil {
                     if !move(path, target) { complete = false }
                     continue

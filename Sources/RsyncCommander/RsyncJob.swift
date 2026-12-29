@@ -225,11 +225,23 @@ final class RsyncJob {
               RsyncCommand.isRemote(options.destination) || RemoteLocation(options.destination) != nil else { return nil }
         var base = dir
         while base.hasSuffix("/") { base.removeLast() }
-        return base + String(format: "-%02d", writingRuns + 1)
+        // Jednoslovný priečinok: dovnútra, inak by ho zrkadlenie nevylúčilo a pri opakovaní z neho mazalo.
+        return base + (base.contains("/") ? "" : "/rsc-beh") + String(format: "-%02d", writingRuns + 1)
+    }
+
+    /// Odvodený priečinok verzií, ktorý by rsync nedostal (pridlhé meno): bez neho by prepisoval bez verzií.
+    private func refuseUnusableVersions(_ dir: String?) -> Bool {
+        guard let dir, let own = options.backupDir, JobOptions.isSafeBackupDir(own), !JobOptions.isSafeBackupDir(dir) else { return false }
+        finish(.failed(L("Názov priečinka verzií je pridlhý – prenos sa zastavil, aby neprepísal súbory bez uloženia starších verzií.")))
+        return true
+    }
+
+    private static func keptVersions(_ run: VersionRuns.Run) -> String {
+        L("Časť starších verzií ostala v priečinku \(run.staging).")
     }
 
     /// Presunie verzie z dočasných priečinkov k ostatným (v poradí spustení), mimo hlavného vlákna.
-    private func mergeVersions(_ runs: [VersionRuns.Run], then: @escaping () -> Void) {
+    private func mergeVersions(_ runs: [VersionRuns.Run], then: @escaping (_ left: [VersionRuns.Run]) -> Void) {
         versionsMerging = true
         let options = options, partial = !versionsExisted
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -238,8 +250,8 @@ final class RsyncJob {
                 guard let self, self.state.isActive else { return }
                 self.versionsMerging = false
                 runs.forEach(VersionRuns.done)
-                for run in left { self.log(L("Časť starších verzií ostala v priečinku \(run.staging).\n")) }
-                if self.cancelled { self.finish(.cancelled) } else { then() }
+                for run in left { self.log(Self.keptVersions(run) + "\n") }
+                then(left)
             }
         }
     }
@@ -322,8 +334,9 @@ final class RsyncJob {
             versionsExisted = VersionRuns.exists(options)
             runCurrentPhase()
         } else {
-            mergeVersions(leftovers) { [weak self] in
+            mergeVersions(leftovers) { [weak self] _ in
                 guard let self else { return }
+                if self.cancelled { self.finish(.cancelled); return }
                 self.versionsExisted = VersionRuns.exists(self.options)
                 self.runCurrentPhase()
             }
@@ -557,7 +570,10 @@ final class RsyncJob {
         if let plan = pairPlan {
             // Server → server: rsync beží na A; skript ide ako jediný argument ssh, zoznamy súborov cez jeho vstup.
             var launch = phaseOptions
-            if case .transfer = phase, let dir = remoteBackupDir { launch.backupDir = dir }
+            if case .transfer = phase, let dir = remoteBackupDir {
+                if refuseUnusableVersions(dir) { return }
+                launch.backupDir = dir
+            }
             let rsyncArguments = RsyncCommand.arguments(phase: phase, options: launch, tool: plan.tool, pair: plan)
             switch plan.payload(options) {
             case .failure(let message):
@@ -576,7 +592,10 @@ final class RsyncJob {
             if case .transfer = phase {
                 let run = VersionRuns.next(launch)
                 if let run { versionRuns.append(run) }
-                if let dir = run?.relative ?? remoteBackupDir { launch.backupDir = dir }
+                if let dir = run?.relative ?? remoteBackupDir {
+                    if refuseUnusableVersions(dir) { return }
+                    launch.backupDir = dir
+                }
             }
             args = RsyncCommand.arguments(phase: phase, options: launch, tool: tool)
             #if os(macOS)
@@ -759,7 +778,8 @@ final class RsyncJob {
             o.filesFromPath = nil
             o.skipListPath = nil
             // Dorovnanie je druhé nahratie: vlastný priečinok, aby neprepísalo verzie z prvého.
-            o.backupDir = stage == .upload ? options.backupDir : options.backupDir.map { $0 + "-koniec" }
+            // Jednoslovný: dovnútra, inak by ho zrkadlenie nevylúčilo.
+            o.backupDir = stage == .upload ? options.backupDir : options.backupDir.map { $0 + ($0.contains("/") ? "-koniec" : "/rsc-koniec") }
             o.linkDest = options.linkDest
             o.destination = options.destination
             if options.contentsOnly {
@@ -790,6 +810,7 @@ final class RsyncJob {
             o.checksumCompare = true
             o.destination = data
         }
+        if refuseUnusableVersions(o.backupDir) { return }
         let child = RsyncJob(options: o, tool: .current)
         child.onOutput = { [weak self] _, text in self?.log(text) }
         child.onUpdate = { [weak self] job in self?.relayChildUpdated(job) }
@@ -976,6 +997,7 @@ final class RsyncJob {
         let limit = FATMirror.maxDelete(options.extraArgs)
         let versions = purpose == .list ? nil : VersionRuns.next(options)
         var stepOptions = options
+        if refuseUnusableVersions(versions?.relative) { return }
         if let versions {
             versionRuns.append(versions)
             stepOptions.backupDir = versions.relative
@@ -1419,8 +1441,14 @@ final class RsyncJob {
             let runs = versionRuns
             versionRuns = []
             // Zrušenie, ktoré príde počas presúvania, už výsledok nemení.
-            cancelled = false
-            mergeVersions(runs) { [weak self] in self?.finish(newState) }
+            mergeVersions(runs) { [weak self] left in
+                // Verzie ostali bokom: nič sa nestratilo, ale „hotovo“ by to zamlčalo.
+                if let run = left.first, newState == .succeeded {
+                    self?.finish(.failed(Self.keptVersions(run)))
+                } else {
+                    self?.finish(newState)
+                }
+            }
             return
         }
         relayChild?.cancel()
