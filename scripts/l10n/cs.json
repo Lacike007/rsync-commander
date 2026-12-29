@@ -3345,5 +3345,12 @@
  "„%@“ sa nedá otočiť bez straty údajov o fotke (EXIF, poloha, farby). Nainštalujte exiftool.": "„%@“ nelze otočit bez ztráty údajů o fotce (EXIF, poloha, barvy). Nainstalujte exiftool.",
  "„%@“ sa nepodarilo otočiť.": "„%@“ se nepodařilo otočit.",
  "„%@“: tento formát sa nedá otočiť bez straty údajov o fotke (EXIF, poloha, farby).": "„%@“: tento formát nelze otočit bez ztráty údajů o fotce (EXIF, poloha, barvy).",
- "Zoznam sa neotvoril – panel medzitým prešiel inam.": "Seznam se neotevřel – panel mezitím přešel jinam."
+ "Zoznam sa neotvoril – panel medzitým prešiel inam.": "Seznam se neotevřel – panel mezitím přešel jinam.",
+ "\nTieto položky sa nepreniesli: ostali v zdroji a v cieli sa na ich mieste nič nezmenilo:\n": "\nTyto položky se nepřenesly: zůstaly ve zdroji a v cíli se na jejich místě nic nezměnilo:\n",
+ "nepreniesli sa, ostali v zdroji: %@": "nepřenesly se, zůstaly ve zdroji: %@",
+ "Rozšírené atribúty sa neprenášajú: rsync na zdrojovom serveri je na ne príliš starý.": "Rozšířené atributy se nepřenášejí: rsync na zdrojovém serveru je na ně příliš starý.",
+ "Voľba „%@“ sa pri prenose cez tento počítač nedá použiť.": "Volbu „%@“ nelze při přenosu přes tento počítač použít.",
+ "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "Zdroj nelze spolehlivě vypsat, proto se přenos přes tento počítač nespustil%@",
+ "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Názvy „%@“ a „%@“ se liší jen velikostí písmen nebo zápisem diakritiky a na tomto počítači by z nich zůstal jeden. Přenos přes tento počítač se nespustil; použijte přímý přenos mezi servery.",
+ "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Některé položky ze zdroje se na tento počítač nestáhly a v cíli by se smazaly. V cíli se nic nezměnilo; použijte přímý přenos mezi servery."
 }

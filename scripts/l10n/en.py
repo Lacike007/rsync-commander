@@ -2395,4 +2395,11 @@ EN = {
 "odkazy mimo prenášaného stromu sa nepreniesli, ostali v zdroji: %@": "links pointing outside the transferred tree were not transferred and stayed in the source: %@",
 "\nOdkazy mimo prenášaného stromu sa nepreniesli a ostali v zdroji:\n": "\nLinks pointing outside the transferred tree were not transferred and stayed in the source:\n",
 "Zoznam položiek navyše sa nedá celý získať (niečo sa nedá prečítať) – nič sa nezmaže, kopíruje sa ďalej.": "The list of extra items cannot be obtained in full (something cannot be read) – nothing will be deleted, copying continues.",
+"\nTieto položky sa nepreniesli: ostali v zdroji a v cieli sa na ich mieste nič nezmenilo:\n": "\nThese items were not transferred: they stayed in the source and nothing changed in their place at the destination:\n",
+"nepreniesli sa, ostali v zdroji: %@": "not transferred, stayed in the source: %@",
+"Rozšírené atribúty sa neprenášajú: rsync na zdrojovom serveri je na ne príliš starý.": "Extended attributes are not transferred: rsync on the source server is too old for them.",
+"Voľba „%@“ sa pri prenose cez tento počítač nedá použiť.": "The option “%@” cannot be used for a transfer through this computer.",
+"Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "The source cannot be listed reliably, so the transfer through this computer was not started%@",
+"Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "The names “%@” and “%@” differ only in letter case or in how accents are written, and only one of them would remain on this computer. The transfer through this computer was not started; use a direct transfer between the servers.",
+"Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Some items from the source were not downloaded to this computer and would be deleted at the destination. Nothing changed at the destination; use a direct transfer between the servers.",
 }

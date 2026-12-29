@@ -3345,5 +3345,12 @@
  "„%@“ sa nedá otočiť bez straty údajov o fotke (EXIF, poloha, farby). Nainštalujte exiftool.": "„%@” nie można obrócić bez utraty danych zdjęcia (EXIF, lokalizacja, kolory). Zainstaluj exiftool.",
  "„%@“ sa nepodarilo otočiť.": "Nie udało się obrócić „%@”.",
  "„%@“: tento formát sa nedá otočiť bez straty údajov o fotke (EXIF, poloha, farby).": "„%@”: tego formatu nie można obrócić bez utraty danych zdjęcia (EXIF, lokalizacja, kolory).",
- "Zoznam sa neotvoril – panel medzitým prešiel inam.": "Lista nie została otwarta – panel w międzyczasie przeszedł gdzie indziej."
+ "Zoznam sa neotvoril – panel medzitým prešiel inam.": "Lista nie została otwarta – panel w międzyczasie przeszedł gdzie indziej.",
+ "\nTieto položky sa nepreniesli: ostali v zdroji a v cieli sa na ich mieste nič nezmenilo:\n": "\nTe elementy nie zostały przeniesione: pozostały w źródle, a na ich miejscu w celu nic się nie zmieniło:\n",
+ "nepreniesli sa, ostali v zdroji: %@": "nie przeniesiono, pozostały w źródle: %@",
+ "Rozšírené atribúty sa neprenášajú: rsync na zdrojovom serveri je na ne príliš starý.": "Atrybuty rozszerzone nie są przenoszone: rsync na serwerze źródłowym jest na nie za stary.",
+ "Voľba „%@“ sa pri prenose cez tento počítač nedá použiť.": "Opcji „%@” nie można użyć przy przenoszeniu przez ten komputer.",
+ "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "Nie można wiarygodnie wylistować źródła, dlatego przenoszenie przez ten komputer nie zostało uruchomione%@",
+ "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Nazwy „%@” i „%@” różnią się tylko wielkością liter lub zapisem znaków diakrytycznych i na tym komputerze pozostałaby jedna z nich. Przenoszenie przez ten komputer nie zostało uruchomione; użyj bezpośredniego przenoszenia między serwerami.",
+ "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Niektóre elementy ze źródła nie zostały pobrane na ten komputer i zostałyby usunięte w celu. W celu nic się nie zmieniło; użyj bezpośredniego przenoszenia między serwerami."
 }

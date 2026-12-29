@@ -284,9 +284,15 @@ enum OverwriteCheck {
     }
 
     /// Zapíše vzory vynechaných súborov do dočasného súboru pre --exclude-from.
-    static func writeExcludes(_ paths: [String]) -> String? {
+    /// `after`: existujúci zoznam, za ktorý sa pridajú (nový súbor, pôvodný sa nemení).
+    static func writeExcludes(_ paths: [String], after list: String? = nil) -> String? {
+        var before = ""
+        if let list {
+            guard let data = FileManager.default.contents(atPath: list), let text = String(data: data, encoding: .utf8) else { return nil }
+            before = text.isEmpty || text.hasSuffix("\n") ? text : text + "\n"
+        }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-skip-\(UUID().uuidString).txt")
-        let text = paths.map(excludePattern).joined(separator: "\n") + "\n"
+        let text = before + paths.map(excludePattern).joined(separator: "\n") + "\n"
         return FileManager.default.createFile(atPath: url.path, contents: Data(text.utf8),
                                               attributes: [.posixPermissions: 0o600]) ? url.path : nil
     }

@@ -918,7 +918,7 @@ enum TransferGuard {
 
     /// Zrkadlenie zo servera: zdroj sa vypíše s filtrami úlohy. Prázdny, chýbajúci alebo nevypísateľný = text chyby.
     /// Volá sa mimo hlavného vlákna.
-    static func remoteSourceProblem(_ o: JobOptions, tool: RsyncTool) -> String? {
+    static func remoteSourceProblem(_ o: JobOptions, tool: RsyncTool, run: FolderCompare.Run = FolderCompare.Run()) -> String? {
         for source in o.sources where RsyncCommand.isRemote(source) {
             // Aj pri prenose server → server: výpis ide z tohto počítača, so starým rsyncom nie s každým názvom.
             if let problem = RsyncCommand.remoteProblem(in: [source], tool: tool) { return problem.message }
@@ -929,7 +929,6 @@ enum TransferGuard {
                 args += RsyncCommand.excludeArguments(o) + RsyncCommand.filterArguments(fromExtra: o.extraArgs)
                 args += connectionArguments(o.extraArgs)
                 if let host { args += SSH.shellArguments(for: host) + RsyncCommand.protectionArguments(tool: tool) }
-                let run = FolderCompare.Run()
                 let killer = DispatchWorkItem { run.cancel() }
                 DispatchQueue.global().asyncAfter(deadline: .now() + 180, execute: killer)
                 let (status, output, _) = FolderCompare.rsync(args + ["--", path], host: host, tool: tool, run: run)
@@ -956,96 +955,246 @@ enum TransferGuard {
 
     // MARK: - openrsync na prijímajúcej strane
 
-    /// openrsync nahradí súbor alebo odkaz, ktorý stojí na mieste priečinka zo zdroja, aj pri „preskočiť existujúce“,
-    /// „len novšie“ a verziách – a skončí úspechom. Vtedy sa pred prenosom pozrie, či také miesto v cieli je; keď sa to
-    /// nedá spoľahlivo zistiť, prenos sa nespustí. `receiverOpenrsync`: cieľ zapisuje openrsync. Volá sa mimo hlavného vlákna.
-    static func replaceProblem(_ o: JobOptions, tool: RsyncTool, receiverOpenrsync: Bool) -> String? {
-        guard receiverOpenrsync, !o.dryRun, o.mode != .verify, o.viaSSH != true, o.viaMac != true else { return nil }
-        let extra = RsyncCommand.splitArguments(o.extraArgs)
-        let keeps = o.ignoreExisting == true || o.updateOnly == true || o.backupDir.map(JobOptions.isSafeBackupDir) == true
-            || RsyncCommand.usesBackup(o.extraArgs)
-            || extra.contains { $0 == "--ignore-existing" || $0 == "--update" || RsyncCommand.shortFlags($0).contains("u") }
-        guard keeps else { return nil }
-        let unsure = L("Nedá sa spoľahlivo zistiť, či openrsync v cieli nenahradí súbor alebo odkaz priečinkom. Prenos s „preskočiť existujúce“, „len novšie“ alebo verziami sa preto nespustil.")
-        guard let folders = sourceFolders(o, tool: tool), let found = nonFolders(folders, destination: o) else { return unsure }
-        guard !found.isEmpty else { return nil }
-        let names = found.prefix(3).joined(separator: ", ") + (found.count > 3 ? " (+\(found.count - 3))" : "")
-        return L("V cieli stojí súbor alebo odkaz tam, kde má zdroj priečinok: \(names). openrsync v cieli by ho nahradil aj pri „preskočiť existujúce“, „len novšie“ či verziách, preto sa prenos nespustil.")
+    /// Položka z výpisu zdroja; `path` je cesta vzhľadom na cieľ.
+    struct SourceItem {
+        /// Prvý znak práv: `d` priečinok, `-` súbor, `l` odkaz, `p`, `s`, `b`, `c`.
+        let kind: Character
+        let path: String
+        /// Kam ukazuje odkaz; nil, keď sa meno a cieľ nedajú jednoznačne oddeliť (viac „ -> “).
+        var target: String?
+        /// Všetky mená, ktoré by odkaz s nejednoznačným riadkom mohol mať.
+        var candidates: [String] = []
+
+        var unclear: Bool { candidates.count > 1 }
     }
 
-    /// Priečinky, ktoré by prenos v cieli vytvoril (cesty vzhľadom na cieľ), z výpisu zdroja s filtrami úlohy.
-    private static func sourceFolders(_ o: JobOptions, tool: RsyncTool) -> [String]? {
+    enum SourceList {
+        case items([SourceItem])
+        /// Výpis sa nepodaril alebo mu nerozumieme; `status` je kód rsyncu (0 = výpis prebehol).
+        case failed(status: Int32, errors: String)
+    }
+
+    /// Výpis všetkého, čo by prenos preniesol (s filtrami úlohy). Volá sa mimo hlavného vlákna.
+    static func listSource(_ o: JobOptions, tool: RsyncTool, run: FolderCompare.Run) -> SourceList {
+        let unknown = SourceList.failed(status: 0, errors: "")
         let (options, nothingLeft) = RsyncCommand.withoutSkippedSources(o)
-        if nothingLeft { return [] }
+        if nothingLeft { return .items([]) }
         // Výpis sa púšťa pred bežnou kontrolou mien: bez „-s“ by meno zdroja na serveri vykonal jeho shell.
-        guard RsyncCommand.remoteProblem(in: options.sources, tool: tool) == nil else { return nil }
+        guard RsyncCommand.remoteProblem(in: options.sources, tool: tool) == nil else { return unknown }
+        let extra = RsyncCommand.extraOptions(options.extraArgs)
+        // openrsync tu vypisuje nový riadok v mene tak, ako je; bezpečné je to len vtedy, keď ho nemá žiadny priečinok ani odkaz.
+        let raw = tool.version.hasPrefix("openrsync")
+        if raw, !newlinesOnlyInFiles(options, extra: extra) { return unknown }
         var args = [options.archive ? "-a" : "-rlt", "--list-only"]
         if options.noLinks == true { args.append("--no-links") }
         if tool.isModern { args.append("-8") }
         if let skip = options.skipListPath { args.append("--exclude-from=" + Platform.toolPath(skip)) }
         args += RsyncCommand.excludeArguments(options) + RsyncCommand.filterArguments(fromExtra: options.extraArgs)
-        args += RsyncCommand.splitArguments(options.extraArgs).filter {
-            ["--copy-links", "--copy-dirlinks", "--copy-unsafe-links", "--relative"].contains($0)
-                || RsyncCommand.shortFlags($0).contains { "LkR".contains($0) }
+        for option in extra {
+            if ["--copy-links", "--copy-dirlinks", "--copy-unsafe-links", "--relative"].contains(option.long) { args += option.words }
+            args += option.flags.filter { "LkR".contains($0) }.map { "-" + String($0) }
         }
         args += connectionArguments(options.extraArgs)
         if let list = options.filesFromPath { args.append("--files-from=" + Platform.toolPath(list)) }
         let host = options.sources.compactMap { RemoteLocation($0)?.host }.first
         if let host { args += SSH.shellArguments(for: host) + RsyncCommand.protectionArguments(tool: tool) }
-        let run = FolderCompare.Run()
+        // Neexistujúci cieľ: bez neho by rsync posledný z viacerých zdrojov pokladal za cieľ a nevypísal ho. S --list-only
+        // sa nič nevytvorí.
+        args += ["--"] + RsyncCommand.sourceArguments(options) + ["/nonexistent/rsync-commander-list/"]
         let killer = DispatchWorkItem { run.cancel() }
         DispatchQueue.global().asyncAfter(deadline: .now() + 600, execute: killer)
-        let (status, output, _) = FolderCompare.rsync(args + ["--"] + RsyncCommand.sourceArguments(options), host: host, tool: tool, run: run)
+        let (status, output, errors) = FolderCompare.rsync(args, host: host, tool: tool, run: run)
         killer.cancel()
-        guard status == 0 else { return nil }
-        let regex = try! NSRegularExpression(pattern: #"^([-dlbcps])\S{9,10}\s+[\d,.]+\s+\d{4}/\d\d/\d\d \d\d:\d\d:\d\d (.+)$"#, options: .dotMatchesLineSeparators)
-        var folders = Set<String>()
-        for raw in output.split(separator: "\n") {
-            let line = String(raw), ns = line as NSString
-            guard let m = regex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else {
-                // Vynechaná položka je v poriadku; iný neznámy riadok znamená, že výpisu nerozumieme.
-                if line.hasPrefix("skipping ") || line.hasPrefix("ignoring unsafe symlink ") || line.allSatisfy(\.isWhitespace) { continue }
-                return nil
-            }
-            let kind = ns.substring(with: m.range(at: 1))
-            var path = ns.substring(with: m.range(at: 2))
-            if kind == "l", let arrow = path.range(of: " -> ") { path = String(path[..<arrow.lowerBound]) }
-            var parts = path.split(separator: "/").map(String.init).filter { $0 != "." }
-            if kind != "d", !parts.isEmpty { parts.removeLast() }
-            // Aj priečinky nad položkou (pri --files-from a -R nemusia byť vo výpise samostatne).
-            for count in stride(from: 1, through: parts.count, by: 1) { folders.insert(parts.prefix(count).joined(separator: "/")) }
-        }
-        // Názov, ktorý sa z výpisu nedá presne zložiť (nový riadok, neplatné UTF-8), sa overiť nedá.
-        if folders.contains(where: { $0.contains("\\#") || $0.contains("\u{FFFD}") || $0.hasPrefix("..") }) { return nil }
-        return folders.sorted()
+        // 23 a 24: časť zdroja sa nedá prečítať alebo zmizla. Tú neprečíta ani prenos; vypísané sa skontroluje.
+        guard !run.isCancelled, status == 0 || ((status == 23 || status == 24) && onlyReadErrors(errors)),
+              let items = parseList(output, raw: raw) else { return .failed(status: status, errors: errors) }
+        return .items(items)
     }
 
-    /// Ktoré z `folders` sú v cieli niečím iným než skutočným priečinkom. nil = nedá sa zistiť.
-    private static func nonFolders(_ folders: [String], destination o: JobOptions) -> [String]? {
-        if folders.isEmpty { return [] }
+    /// Riadky výpisu `--list-only`. nil = riadok, ktorému nerozumieme. `raw`: nový riadok v mene súboru nie je zapísaný ako
+    /// \#012, takže nerozpoznaný riadok je zvyšok mena (viac riadkov, než je položiek, nič neskryje).
+    static func parseList(_ output: String, raw: Bool = false) -> [SourceItem]? {
+        // openrsync pri rúre veľkosť nevypíše.
+        let regex = try! NSRegularExpression(pattern: #"^([-dlbcps])\S{9,10}\s+(?:[\d,.]+\s+)?\d{4}/\d\d/\d\d \d\d:\d\d:\d\d (.+)$"#,
+                                             options: .dotMatchesLineSeparators)
+        var items: [SourceItem] = []
+        for part in output.split(separator: "\n") {
+            let line = String(part), ns = line as NSString
+            guard let m = regex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else {
+                // Vynechaná položka je v poriadku; iný neznámy riadok znamená, že výpisu nerozumieme.
+                if raw || line.hasPrefix("skipping ") || line.hasPrefix("ignoring unsafe symlink ") || line.allSatisfy(\.isWhitespace) { continue }
+                return nil
+            }
+            func clean(_ path: String) -> String { path.split(separator: "/").filter { $0 != "." }.joined(separator: "/") }
+            let kind = Character(ns.substring(with: m.range(at: 1))), text = ns.substring(with: m.range(at: 2))
+            guard kind == "l" else { items.append(SourceItem(kind: kind, path: clean(text))); continue }
+            let pieces = text.components(separatedBy: " -> ")
+            guard pieces.count > 1 else { return nil }
+            let names = (1..<pieces.count).map { clean(pieces[..<$0].joined(separator: " -> ")) }
+            items.append(SourceItem(kind: kind, path: names[0], target: names.count == 1 ? pieces[1] : nil, candidates: names))
+        }
+        return items
+    }
+
+    /// Všetky chyby rsyncu vo výpise sú o čítaní zdroja (práva, zmiznutý súbor).
+    static func onlyReadErrors(_ errors: String) -> Bool {
+        let lines = errors.split(whereSeparator: { $0 == "\n" || $0 == "\r" }).filter { $0.hasPrefix("rsync") || $0.hasPrefix("file has vanished") }
+        let known = ["Permission denied", "Operation not permitted", "No such file or directory", "Input/output error", "vanished",
+                     "rsync error: some files", "rsync warning: some files", "receiver has empty file list"]
+        return !lines.isEmpty && lines.allSatisfy { line in known.contains { line.contains($0) } }
+    }
+
+    /// Nový riadok má v mene najviac obyčajný súbor (miestne zdroje, bez nasledovania odkazov).
+    private static func newlinesOnlyInFiles(_ o: JobOptions, extra: [RsyncCommand.ExtraOption]) -> Bool {
+        if extra.contains(where: { $0.long.hasPrefix("--copy-") || $0.flags.contains { "Lk".contains($0) } }) { return false }
+        for source in o.sources {
+            if RsyncCommand.isRemote(source) || source.contains("\n") { return false }
+            guard let walk = FileManager.default.enumerator(atPath: stripped(source)) else { continue }
+            while let name = walk.nextObject() as? String {
+                guard (name as NSString).lastPathComponent.contains("\n") else { continue }
+                if walk.fileAttributes?[.type] as? FileAttributeType != .typeRegular { return false }
+            }
+        }
+        return true
+    }
+
+    /// Názov z výpisu, ktorý sa nedá presne zložiť (nový riadok, neplatné UTF-8) alebo mieri nad cieľ.
+    private static func isUnusable(_ path: String) -> Bool {
+        path.contains("\\#") || path.contains("\u{FFFD}") || path.contains("\r") || path.hasPrefix("..")
+    }
+
+    /// openrsync ako príjemca nahradí to, čo stojí v cieli, aj pri „preskočiť existujúce“, „len novšie“ a verziách:
+    /// súbor alebo odkaz na mieste priečinka (prenos sa nespustí) a pri „preskočiť existujúce“ čokoľvek na mieste odkazu
+    /// či rúry zo zdroja (tie sa z prenosu vynechajú, `keep`). Čo sa nedá spoľahlivo zistiť, sa nespustí.
+    /// `receiverOpenrsync`: cieľ zapisuje openrsync. Volá sa mimo hlavného vlákna.
+    static func replaceCheck(_ o: JobOptions, tool: RsyncTool, receiverOpenrsync: Bool,
+                             run: FolderCompare.Run = FolderCompare.Run()) -> (problem: String?, keep: [String]) {
+        guard receiverOpenrsync, !o.dryRun, o.mode != .verify, o.viaSSH != true, o.viaMac != true else { return (nil, []) }
+        guard o.ignoreExisting == true || o.updateOnly == true || o.backupDir.map(JobOptions.isSafeBackupDir) == true
+            || RsyncCommand.usesBackup(o.extraArgs) else { return (nil, []) }
+        let unsure = L("Nedá sa spoľahlivo zistiť, či openrsync v cieli nenahradí súbor alebo odkaz priečinkom. Prenos s „preskočiť existujúce“, „len novšie“ alebo verziami sa preto nespustil.")
+        guard case .items(let items) = listSource(o, tool: tool, run: run) else { return (unsure, []) }
+        var folders = Set<String>(), others: [SourceItem] = []
+        for item in items {
+            // Aj priečinky nad položkou (pri --files-from a -R nemusia byť vo výpise samostatne).
+            for path in item.unclear ? item.candidates : [item.path] {
+                var parts = path.split(separator: "/").map(String.init)
+                if item.kind != "d", !parts.isEmpty { parts.removeLast() }
+                // Od najhlbšieho: čo už v množine je, má v nej aj svojich rodičov.
+                while !parts.isEmpty, folders.insert(parts.joined(separator: "/")).inserted { parts.removeLast() }
+            }
+            if o.ignoreExisting == true, item.kind != "d", item.kind != "-" { others.append(item) }
+        }
+        guard !folders.contains(where: isUnusable), !others.contains(where: { $0.candidates.contains(where: isUnusable) || isUnusable($0.path) }),
+              let found = occupied(folders.sorted(), others, destination: o) else { return (unsure, []) }
+        if !found.folders.isEmpty {
+            let names = found.folders.prefix(3).joined(separator: ", ") + (found.folders.count > 3 ? " (+\(found.folders.count - 3))" : "")
+            return (L("V cieli stojí súbor alebo odkaz tam, kde má zdroj priečinok: \(names). openrsync v cieli by ho nahradil aj pri „preskočiť existujúce“, „len novšie“ či verziách, preto sa prenos nespustil."), [])
+        }
+        // Odkaz, pri ktorom nevieme, ako sa volá, sa vylúčiť nedá.
+        let clear = Set(others.filter { !$0.unclear }.map(\.path))
+        guard found.others.allSatisfy(clear.contains), OverwriteCheck.canExclude(found.others) else { return (unsure, []) }
+        return (nil, found.others)
+    }
+
+    /// Ktoré priečinky zdroja sú v cieli niečím iným a na mieste ktorých ostatných položiek (odkazy, rúry) už niečo iné je –
+    /// odkaz s tým istým cieľom a rúra na mieste rúry sa nerátajú. nil = nedá sa zistiť.
+    private static func occupied(_ folders: [String], _ others: [SourceItem], destination o: JobOptions) -> (folders: [String], others: [String])? {
+        if folders.isEmpty && others.isEmpty { return ([], []) }
+        let asked = others.flatMap { item in (item.unclear ? item.candidates : [item.path]).map { (item.kind, $0, item.target ?? "") } }
         guard let remote = RemoteLocation(o.destination) else {
             guard !RsyncCommand.isRemote(o.destination) else { return nil }
-            let base = RsyncCommand.normalizedDestination(o.destination)
-            return folders.filter { folder in
-                let type = (try? FileManager.default.attributesOfItem(atPath: (base as NSString).appendingPathComponent(folder)))?[.type]
-                return type.map { $0 as? FileAttributeType != .typeDirectory } ?? false
+            let base = RsyncCommand.normalizedDestination(o.destination) as NSString, fm = FileManager.default
+            func type(_ path: String) -> FileAttributeType? {
+                (try? fm.attributesOfItem(atPath: base.appendingPathComponent(path))).map { $0[.type] as? FileAttributeType ?? .typeUnknown }
             }
+            let taken = asked.filter { kind, path, target in
+                guard let type = type(path) else { return false }
+                return !(kind == "l" && type == .typeSymbolicLink && !target.isEmpty
+                         && (try? fm.destinationOfSymbolicLink(atPath: base.appendingPathComponent(path))) == target)
+            }
+            return (folders.filter { type($0).map { $0 != .typeDirectory } ?? false }, taken.map { $0.1 })
         }
         // Vlastné ssh či port: náš príkaz by mohol pozerať inam než prenos.
         let words = connectionArguments(o.extraArgs)
         guard !words.contains(where: { $0 == "-e" || $0.hasPrefix("--rsh") || $0.hasPrefix("--port") }), SSH.isValidHost(remote.host) else { return nil }
         let path = SSHCopy.remotePath(remote.path)
         guard !path.hasPrefix("~") else { return nil }
+        // Na vstupe tri riadky na položku: druh, cesta, cieľ odkazu.
         let script = [
             "d=\(SSH.quote(path))",
             "if ! cd -- \"$d\" 2>/dev/null; then if [ -e \"$d\" ] || [ -L \"$d\" ]; then exit 3; fi; echo RSC:done; exit 0; fi",
-            "while IFS= read -r f; do if [ -L \"./$f\" ] || { [ -e \"./$f\" ] && [ ! -d \"./$f\" ]; }; then printf 'RSC:c:%s\\n' \"$f\"; fi; done",
+            "while IFS= read -r k && IFS= read -r f && IFS= read -r t; do",
+            "if [ -L \"./$f\" ]; then",
+            "if [ \"$k\" = l ] && [ -n \"$t\" ] && [ \"$(readlink \"./$f\" 2>/dev/null)\" = \"$t\" ]; then continue; fi",
+            "elif [ ! -e \"./$f\" ]; then continue",
+            "elif [ \"$k\" = d ] && [ -d \"./$f\" ]; then continue",
+            "elif [ \"$k\" = p ] && [ -p \"./$f\" ]; then continue; fi",
+            "if [ \"$k\" = d ]; then printf 'RSC:c:%s\\n' \"$f\"; else printf 'RSC:k:%s\\n' \"$f\"; fi",
+            "done",
             "echo RSC:done",
         ].joined(separator: "\n") + "\n"
-        let output = RemotePair.runOnServer(remote.host, script: script, input: Data((folders.joined(separator: "\n") + "\n").utf8), timeout: 600)
+        let input = (folders.map { "d\n\($0)\n\n" } + asked.map { "\($0.0)\n\($0.1)\n\($0.2)\n" }).joined()
+        let output = RemotePair.runOnServer(remote.host, script: script, input: Data(input.utf8), timeout: 600)
         let lines = output.out.split(separator: "\n").map(String.init)
         guard output.status == 0, lines.contains("RSC:done") else { return nil }
-        return lines.filter { $0.hasPrefix("RSC:c:") }.map { String($0.dropFirst(6)) }
+        func named(_ prefix: String) -> [String] { lines.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) } }
+        return (named("RSC:c:"), named("RSC:k:"))
+    }
+
+    // MARK: - Prenos cez tento počítač
+
+    /// Voľba navyše, s ktorou by dočasná kópia nebola celá alebo by sa dostala inam: nahratie na cieľ (a mazanie po ňom)
+    /// by vychádzalo z neúplného obsahu.
+    static func relayRefusedOption(_ o: JobOptions) -> String? {
+        let refused: Set<String> = ["--existing", "--ignore-non-existing", "--append", "--append-verify", "--compare-dest", "--relative",
+                                    "--no-checksum", "--no-c", "--remove-source-files", "--remove-sent-files"]
+        let extra = RsyncCommand.extraOptions(o.extraArgs)
+        if let option = extra.first(where: { refused.contains($0.long) || $0.flags.contains("R") }) { return option.words[0] }
+        guard deletes(o) else { return nil }
+        if o.filesFromPath != nil { return "--files-from" }
+        // -FF vynechá súbory s pravidlami, takže nahrávanie by ich už nepoznalo a zmazalo by, čo chránia.
+        return extra.reduce(0) { $0 + $1.flags.filter { $0 == "F" }.count } > 1 ? "-FF" : nil
+    }
+
+    /// Prenos v cieli maže položky navyše (zrkadlenie alebo `--delete…` medzi vlastnými parametrami).
+    static func deletes(_ o: JobOptions) -> Bool {
+        o.mode == .mirror || RsyncCommand.extraOptions(o.extraArgs).contains { $0.long == "--del" || $0.long.hasPrefix("--delete") }
+    }
+
+    /// Dve rôzne mená, z ktorých by na disku bez rozlišovania veľkosti písmen ostalo jedno.
+    static func caseTwins(_ items: [SourceItem]) -> (String, String)? {
+        var seen: [String: String] = [:]
+        for item in items {
+            let key = SSHCopy.foldedName(item.path)
+            if let other = seen[key], !other.utf8.elementsEqual(item.path.utf8) { return (other, item.path) }
+            seen[key] = item.path
+        }
+        return nil
+    }
+
+    /// Rozlišuje disk s priečinkom `folder` veľkosť písmen? (zapíše a zmaže skúšobný súbor)
+    static func isCaseSensitive(_ folder: String) -> Bool {
+        let fm = FileManager.default, probe = folder + "/rsc-pismena"
+        defer { try? fm.removeItem(atPath: probe) }
+        return fm.createFile(atPath: probe, contents: nil) && !fm.fileExists(atPath: folder + "/RSC-PISMENA")
+    }
+
+    /// Čo zo zdroja v dočasnej kópii `data` chýba (odkaz mimo stromu, zariadenie, --max-size…): v cieli sa to nesmie zmazať.
+    /// nil = nedá sa presne povedať, čo chýba.
+    static func missingInCopy(_ items: [SourceItem], data: String) -> [String]? {
+        func exists(_ path: String) -> Bool {
+            (try? FileManager.default.attributesOfItem(atPath: (data as NSString).appendingPathComponent(path))) != nil
+        }
+        var missing: [String] = []
+        for item in items where !item.path.isEmpty {
+            if (item.unclear ? item.candidates : [item.path]).contains(where: exists) { continue }
+            // Nový riadok je vo výpise zapísaný ako \#012.
+            if item.path.contains("\\#"), exists(item.path.replacingOccurrences(of: "\\#012", with: "\n").replacingOccurrences(of: "\\#015", with: "\r")) { continue }
+            if item.unclear || !OverwriteCheck.canExclude([item.path]) { return nil }
+            missing.append(item.path)
+        }
+        return missing
     }
 
     // MARK: - Zrkadlenie z prázdneho miestneho zdroja

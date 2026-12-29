@@ -3345,5 +3345,12 @@
  "„%@“ sa nedá otočiť bez straty údajov o fotke (EXIF, poloha, farby). Nainštalujte exiftool.": "« %@ » ne peut pas être pivoté sans perdre les données de la photo (EXIF, position, couleurs). Installez exiftool.",
  "„%@“ sa nepodarilo otočiť.": "Impossible de faire pivoter « %@ ».",
  "„%@“: tento formát sa nedá otočiť bez straty údajov o fotke (EXIF, poloha, farby).": "« %@ » : ce format ne peut pas être pivoté sans perdre les données de la photo (EXIF, position, couleurs).",
- "Zoznam sa neotvoril – panel medzitým prešiel inam.": "La liste n’a pas été ouverte – le panneau est passé ailleurs entre-temps."
+ "Zoznam sa neotvoril – panel medzitým prešiel inam.": "La liste n’a pas été ouverte – le panneau est passé ailleurs entre-temps.",
+ "\nTieto položky sa nepreniesli: ostali v zdroji a v cieli sa na ich mieste nič nezmenilo:\n": "\nCes éléments n’ont pas été transférés : ils sont restés dans la source et rien n’a changé à leur place dans la destination :\n",
+ "nepreniesli sa, ostali v zdroji: %@": "non transférés, restés dans la source : %@",
+ "Rozšírené atribúty sa neprenášajú: rsync na zdrojovom serveri je na ne príliš starý.": "Les attributs étendus ne sont pas transférés : le rsync du serveur source est trop ancien.",
+ "Voľba „%@“ sa pri prenose cez tento počítač nedá použiť.": "L’option « %@ » ne peut pas être utilisée pour un transfert via cet ordinateur.",
+ "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "La source ne peut pas être listée de façon fiable, le transfert via cet ordinateur n’a donc pas démarré%@",
+ "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Les noms « %@ » et « %@ » ne diffèrent que par la casse ou l’écriture des accents et un seul subsisterait sur cet ordinateur. Le transfert via cet ordinateur n’a pas démarré ; utilisez un transfert direct entre les serveurs.",
+ "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Certains éléments de la source n’ont pas été téléchargés sur cet ordinateur et seraient supprimés dans la destination. Rien n’a changé dans la destination ; utilisez un transfert direct entre les serveurs."
 }

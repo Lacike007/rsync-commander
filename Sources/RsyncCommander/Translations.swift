@@ -4205,6 +4205,13 @@ enum Translations {
         "odkazy mimo prenášaného stromu sa nepreniesli, ostali v zdroji: %@": "links pointing outside the transferred tree were not transferred and stayed in the source: %@",
         "\nOdkazy mimo prenášaného stromu sa nepreniesli a ostali v zdroji:\n": "\nLinks pointing outside the transferred tree were not transferred and stayed in the source:\n",
         "Zoznam položiek navyše sa nedá celý získať (niečo sa nedá prečítať) – nič sa nezmaže, kopíruje sa ďalej.": "The list of extra items cannot be obtained in full (something cannot be read) – nothing will be deleted, copying continues.",
+        "\nTieto položky sa nepreniesli: ostali v zdroji a v cieli sa na ich mieste nič nezmenilo:\n": "\nThese items were not transferred: they stayed in the source and nothing changed in their place at the destination:\n",
+        "nepreniesli sa, ostali v zdroji: %@": "not transferred, stayed in the source: %@",
+        "Rozšírené atribúty sa neprenášajú: rsync na zdrojovom serveri je na ne príliš starý.": "Extended attributes are not transferred: rsync on the source server is too old for them.",
+        "Voľba „%@“ sa pri prenose cez tento počítač nedá použiť.": "The option “%@” cannot be used for a transfer through this computer.",
+        "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "The source cannot be listed reliably, so the transfer through this computer was not started%@",
+        "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "The names “%@” and “%@” differ only in letter case or in how accents are written, and only one of them would remain on this computer. The transfer through this computer was not started; use a direct transfer between the servers.",
+        "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Some items from the source were not downloaded to this computer and would be deleted at the destination. Nothing changed at the destination; use a direct transfer between the servers.",
     ]
     static let fr: [String: String] = [
         "Čaká na vašu odpoveď": "En attente de votre réponse",
@@ -6919,6 +6926,13 @@ enum Translations {
         "Nový slovník nahradí priradenie; doterajší súbor ostane.": "Un nouveau glossaire remplace l’attribution ; le fichier actuel est conservé.",
         "Upraviť ho": "Le modifier",
         "Vytvoriť nový": "En créer un nouveau",
+        "\nTieto položky sa nepreniesli: ostali v zdroji a v cieli sa na ich mieste nič nezmenilo:\n": "\nCes éléments n’ont pas été transférés : ils sont restés dans la source et rien n’a changé à leur place dans la destination :\n",
+        "nepreniesli sa, ostali v zdroji: %@": "non transférés, restés dans la source : %@",
+        "Rozšírené atribúty sa neprenášajú: rsync na zdrojovom serveri je na ne príliš starý.": "Les attributs étendus ne sont pas transférés : le rsync du serveur source est trop ancien.",
+        "Voľba „%@“ sa pri prenose cez tento počítač nedá použiť.": "L’option « %@ » ne peut pas être utilisée pour un transfert via cet ordinateur.",
+        "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "La source ne peut pas être listée de façon fiable, le transfert via cet ordinateur n’a donc pas démarré%@",
+        "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Les noms « %@ » et « %@ » ne diffèrent que par la casse ou l’écriture des accents et un seul subsisterait sur cet ordinateur. Le transfert via cet ordinateur n’a pas démarré ; utilisez un transfert direct entre les serveurs.",
+        "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Certains éléments de la source n’ont pas été téléchargés sur cet ordinateur et seraient supprimés dans la destination. Rien n’a changé dans la destination ; utilisez un transfert direct entre les serveurs.",
     ]
     static let es: [String: String] = [
         "Čaká na vašu odpoveď": "Esperando su respuesta",
@@ -9633,6 +9647,13 @@ enum Translations {
         "Nový slovník nahradí priradenie; doterajší súbor ostane.": "Un glosario nuevo sustituye la asignación; el archivo actual se conserva.",
         "Upraviť ho": "Editarlo",
         "Vytvoriť nový": "Crear uno nuevo",
+        "\nTieto položky sa nepreniesli: ostali v zdroji a v cieli sa na ich mieste nič nezmenilo:\n": "\nEstos elementos no se han transferido: siguen en el origen y en su lugar en el destino no ha cambiado nada:\n",
+        "nepreniesli sa, ostali v zdroji: %@": "no transferidos, siguen en el origen: %@",
+        "Rozšírené atribúty sa neprenášajú: rsync na zdrojovom serveri je na ne príliš starý.": "Los atributos extendidos no se transfieren: el rsync del servidor de origen es demasiado antiguo.",
+        "Voľba „%@“ sa pri prenose cez tento počítač nedá použiť.": "La opción «%@» no se puede usar en una transferencia a través de este ordenador.",
+        "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "El origen no se puede listar de forma fiable, por lo que la transferencia a través de este ordenador no se ha iniciado%@",
+        "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Los nombres «%@» y «%@» solo se diferencian en mayúsculas o en la forma de escribir los acentos y en este ordenador solo quedaría uno. La transferencia a través de este ordenador no se ha iniciado; use una transferencia directa entre los servidores.",
+        "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Algunos elementos del origen no se han descargado en este ordenador y se borrarían en el destino. En el destino no ha cambiado nada; use una transferencia directa entre los servidores.",
     ]
     static let cs: [String: String] = [
         "Čaká na vašu odpoveď": "Čeká na vaši odpověď",
@@ -12338,6 +12359,13 @@ enum Translations {
         "Nový slovník nahradí priradenie; doterajší súbor ostane.": "Nový slovník nahradí přiřazení; dosavadní soubor zůstane.",
         "Upraviť ho": "Upravit ho",
         "Vytvoriť nový": "Vytvořit nový",
+        "\nTieto položky sa nepreniesli: ostali v zdroji a v cieli sa na ich mieste nič nezmenilo:\n": "\nTyto položky se nepřenesly: zůstaly ve zdroji a v cíli se na jejich místě nic nezměnilo:\n",
+        "nepreniesli sa, ostali v zdroji: %@": "nepřenesly se, zůstaly ve zdroji: %@",
+        "Rozšírené atribúty sa neprenášajú: rsync na zdrojovom serveri je na ne príliš starý.": "Rozšířené atributy se nepřenášejí: rsync na zdrojovém serveru je na ně příliš starý.",
+        "Voľba „%@“ sa pri prenose cez tento počítač nedá použiť.": "Volbu „%@“ nelze při přenosu přes tento počítač použít.",
+        "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "Zdroj nelze spolehlivě vypsat, proto se přenos přes tento počítač nespustil%@",
+        "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Názvy „%@“ a „%@“ se liší jen velikostí písmen nebo zápisem diakritiky a na tomto počítači by z nich zůstal jeden. Přenos přes tento počítač se nespustil; použijte přímý přenos mezi servery.",
+        "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Některé položky ze zdroje se na tento počítač nestáhly a v cíli by se smazaly. V cíli se nic nezměnilo; použijte přímý přenos mezi servery.",
     ]
     static let pl: [String: String] = [
         "Čaká na vašu odpoveď": "Czeka na Twoją odpowiedź",
@@ -15043,6 +15071,13 @@ enum Translations {
         "Nový slovník nahradí priradenie; doterajší súbor ostane.": "Nowy słownik zastąpi przypisanie; dotychczasowy plik pozostanie.",
         "Upraviť ho": "Edytuj go",
         "Vytvoriť nový": "Utwórz nowy",
+        "\nTieto položky sa nepreniesli: ostali v zdroji a v cieli sa na ich mieste nič nezmenilo:\n": "\nTe elementy nie zostały przeniesione: pozostały w źródle, a na ich miejscu w celu nic się nie zmieniło:\n",
+        "nepreniesli sa, ostali v zdroji: %@": "nie przeniesiono, pozostały w źródle: %@",
+        "Rozšírené atribúty sa neprenášajú: rsync na zdrojovom serveri je na ne príliš starý.": "Atrybuty rozszerzone nie są przenoszone: rsync na serwerze źródłowym jest na nie za stary.",
+        "Voľba „%@“ sa pri prenose cez tento počítač nedá použiť.": "Opcji „%@” nie można użyć przy przenoszeniu przez ten komputer.",
+        "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "Nie można wiarygodnie wylistować źródła, dlatego przenoszenie przez ten komputer nie zostało uruchomione%@",
+        "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Nazwy „%@” i „%@” różnią się tylko wielkością liter lub zapisem znaków diakrytycznych i na tym komputerze pozostałaby jedna z nich. Przenoszenie przez ten komputer nie zostało uruchomione; użyj bezpośredniego przenoszenia między serwerami.",
+        "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Niektóre elementy ze źródła nie zostały pobrane na ten komputer i zostałyby usunięte w celu. W celu nic się nie zmieniło; użyj bezpośredniego przenoszenia między serwerami.",
     ]
 
     static func table(_ language: String) -> [String: String] {

@@ -113,7 +113,10 @@ enum FolderCompare {
         fileprivate func set(_ p: Process?) {
             lock.lock()
             process = p
+            let late = cancelled
             lock.unlock()
+            // Zrušené skôr, než sa proces spustil.
+            if late, p?.isRunning == true { p?.terminateTree() }
         }
     }
 
