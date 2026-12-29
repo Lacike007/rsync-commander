@@ -195,6 +195,11 @@ _worker.start()
 _worker.join()
 check(not gc.isenabled() and not _freed, f"pamäť: vlákno na pozadí neupratuje ({_freed})")
 check(wait(lambda: len(_freed) == 3, 20) and all(_freed), f"pamäť: upratuje hlavné vlákno ({_freed})")
+# Na Windowse je Kôš spoločný pre všetky disky: test ho nikdy nesmie spočítať ani vysypať naozaj.
+if rc.ON_WINDOWS:
+    _recycle_bin = [1]
+    rc.windows_recycle_bin_count = lambda: _recycle_bin[0]
+    rc.windows_empty_recycle_bin = lambda: _recycle_bin.__setitem__(0, 0) is None
 window = rc.MainWindow()
 window.show()
 check(rc.ENGINE is not None, f"jadro nájdené: {rc.ENGINE}")

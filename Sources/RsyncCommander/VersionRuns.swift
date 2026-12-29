@@ -300,8 +300,10 @@ enum VersionRuns {
     private static func alive(_ pid: Int32) -> Bool {
         #if os(Windows)
         guard let handle = OpenProcess(DWORD(PROCESS_QUERY_LIMITED_INFORMATION), false, DWORD(pid)) else { return false }
-        CloseHandle(handle)
-        return true
+        defer { CloseHandle(handle) }
+        // OpenProcess uspeje aj na skončený proces; beží len ten, ktorý ešte nemá návratový kód.
+        var code = DWORD(0)
+        return GetExitCodeProcess(handle, &code) && code == 259   // STILL_ACTIVE
         #else
         return kill(pid, 0) == 0 || errno == EPERM
         #endif

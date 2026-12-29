@@ -1698,7 +1698,7 @@ except rsc_wipe.WipeError:
 check(all("USB kľúč alebo kartu" not in t for t in rsc_wipe.warning_text()), "žiadny starý názov „USB kľúč alebo kartu“ v texte jadra")
 
 # skripty na kontrolu syntaxe v skutočnom Windowse
-SCRATCH = Path("/private/tmp/claude-501/-Users-phantas-projects-personal-rs-commander/4e5d36b6-9967-427b-9cb2-2d494695fb8e/scratchpad")
+SCRATCH = Path(os.environ.get("RSC_PS_OUT") or "/nonexistent")   # sem sa skripty uložia na kontrolu
 if SCRATCH.is_dir():
     (SCRATCH / "list.ps1").write_text(rsc_wipe.WINDOWS_LIST_SCRIPT, encoding="utf-8-sig")
     (SCRATCH / "wipe.ps1").write_text(rsc_wipe.windows_script(
