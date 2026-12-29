@@ -282,7 +282,7 @@ enum AIAPI {
     }
 
     /// Odošle požiadavku s vlastnou reláciou (limit veľkosti odpovede, bez presmerovaní). Úlohu sa dá zrušiť.
-    private static func fetch(_ request: URLRequest, completion: @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionDataTask {
+    static func fetch(_ request: URLRequest, completion: @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionDataTask {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 600
         configuration.timeoutIntervalForResource = 900
@@ -429,8 +429,8 @@ enum AIAPI {
     /// Odošle otázku; completion na hlavnom vlákne. Vráti úlohu, ktorú sa dá zrušiť.
     @discardableResult
     static func send(system: String, prompt: String, attachments: [Attachment], schema: [String: Any]? = nil,
-                     provider: Provider = AIAPI.provider, model: String? = nil,
-                     completion: @escaping (Result<String, Error>) -> Void) -> URLSessionDataTask? {
+                     provider: Provider = AIAPI.provider, model: String? = nil, starting: ((Bool) -> Void)? = nil,
+                     completion: @escaping (Result<String, Error>) -> Void) -> AITask? {
         let request: URLRequest
         do {
             request = try self.request(provider: provider, model: model ?? self.model(provider), key: key(provider),
@@ -439,7 +439,8 @@ enum AIAPI {
             completion(.failure(error))
             return nil
         }
-        let task = fetch(request) { data, response, error in
+        let handle = AITask()
+        deliver(request, provider: provider, handle: handle, starting: starting) { data, response, error in
             let result: Result<String, Error>
             if let error {
                 result = (error as NSError).code == NSURLErrorCancelled ? .failure(CancellationError()) : .failure(error)
@@ -448,11 +449,12 @@ enum AIAPI {
             }
             DispatchQueue.main.async { completion(result) }
         }
-        return task
+        return handle
     }
 
     /// Zoznam modelov, ktoré služba ponúka (na výber v Nastaveniach).
-    static func listModels(provider: Provider, completion: @escaping (Result<[String], Error>) -> Void) {
+    static func listModels(provider: Provider, starting: ((Bool) -> Void)? = nil,
+                           completion: @escaping (Result<[String], Error>) -> Void) {
         var request: URLRequest
         switch provider {
         case .anthropic:
@@ -472,7 +474,7 @@ enum AIAPI {
             request.setValue(key(provider) ?? "", forHTTPHeaderField: "x-goog-api-key")
         }
         request.timeoutInterval = 30
-        _ = fetch(request) { data, response, error in
+        deliver(request, provider: provider, handle: AITask(), starting: starting) { data, response, error in
             let result: Result<[String], Error> = Result {
                 if let error { throw error }
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -551,9 +553,9 @@ enum AIAPI {
 
     /// Pošle vetu používateľa (a nič iné, čo nie je v prompte) a vráti JSON objekt podľa schémy.
     @discardableResult
-    static func fill(system: String, prompt: String, schema: [String: Any],
-                     completion: @escaping (Result<[String: Any], Error>) -> Void) -> URLSessionDataTask? {
-        send(system: system, prompt: prompt, attachments: [], schema: schema) { result in
+    static func fill(system: String, prompt: String, schema: [String: Any], starting: ((Bool) -> Void)? = nil,
+                     completion: @escaping (Result<[String: Any], Error>) -> Void) -> AITask? {
+        send(system: system, prompt: prompt, attachments: [], schema: schema, starting: starting) { result in
             completion(result.flatMap { text in
                 if let object = jsonObject(text) { return .success(object) }
                 return .failure(Failure(message: L("AI neodpovedala v očakávanom tvare – skúste to opísať inak.")))
@@ -803,7 +805,7 @@ final class AIAnswerController: NSObject, NSWindowDelegate {
     private let stopButton = NSButton()
     private let sendButton = NSButton()
     private var pending: (system: String, prompt: String)?
-    private var task: URLSessionDataTask?
+    private var task: AITask?
     private let folder: String
     private static var open: [AIAnswerController] = []
 
@@ -924,7 +926,9 @@ final class AIAnswerController: NSObject, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
         busy(true)
         status.stringValue = L("Čakám na odpoveď…")
-        task = AIAPI.send(system: system, prompt: prompt, attachments: attachments) { [weak self] result in
+        task = AIAPI.send(system: system, prompt: prompt, attachments: attachments, starting: { [weak self] on in
+            self?.status.stringValue = on ? L("Spúšťam Ollamu…") : L("Čakám na odpoveď…")
+        }) { [weak self] result in
             guard let self else { return }
             self.busy(false)
             switch result {
@@ -1137,13 +1141,16 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
         let p = provider
         status.stringValue = L("Načítavam…")
         status.textColor = .secondaryLabelColor
-        AIAPI.listModels(provider: p) { [weak self] result in
+        AIAPI.listModels(provider: p, starting: { [weak self] on in
+            guard let self, self.provider == p else { return }
+            self.status.stringValue = on ? L("Spúšťam Ollamu…") : L("Načítavam…")
+        }) { [weak self] result in
             guard let self, self.provider == p else { return }
             switch result {
             case .success(let names):
                 self.modelBox.removeAllItems()
                 self.modelBox.addItems(withObjectValues: names)
-                self.status.stringValue = names.isEmpty ? L("Služba nevrátila žiadne modely.") : L("Modelov: \(names.count). Vyberte jeden zo zoznamu.")
+                self.status.stringValue = names.isEmpty ? AIAPI.emptyModelsText(p) : L("Modelov: \(names.count). Vyberte jeden zo zoznamu.")
                 if AIAPI.model(p).isEmpty, let first = names.first {
                     self.modelBox.stringValue = first
                     AIAPI.setModel(first, for: p)
@@ -1164,7 +1171,9 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
         }
         status.stringValue = L("Pýtam sa \(p.short)…")
         status.textColor = .secondaryLabelColor
-        AIAPI.send(system: "You are a connection test.", prompt: "Reply with the single word OK.", attachments: [], provider: p) { [weak self] result in
+        AIAPI.send(system: "You are a connection test.", prompt: "Reply with the single word OK.", attachments: [], provider: p, starting: { [weak self] on in
+            self?.status.stringValue = on ? L("Spúšťam Ollamu…") : L("Pýtam sa \(p.short)…")
+        }) { [weak self] result in
             guard let self else { return }
             switch result {
             case .success(let text):
@@ -1212,7 +1221,7 @@ final class AIFillRow: NSStackView, NSTextFieldDelegate {
     private let button = NSButton()
     private let spinner = StackSpinner()
     private let note = NSTextField(wrappingLabelWithString: "")
-    private var task: URLSessionDataTask?
+    private var task: AITask?
     private let system: String
     private let prompt: (String) -> String
     private let schema: [String: Any]
@@ -1264,7 +1273,9 @@ final class AIFillRow: NSStackView, NSTextFieldDelegate {
         spinner.startAnimation(nil)
         note.textColor = .secondaryLabelColor
         note.stringValue = L("Čakám na odpoveď…")
-        task = AIAPI.fill(system: system, prompt: prompt(String(sentence.prefix(500))), schema: schema) { [weak self] result in
+        task = AIAPI.fill(system: system, prompt: prompt(String(sentence.prefix(500))), schema: schema, starting: { [weak self] on in
+            self?.note.stringValue = on ? L("Spúšťam Ollamu…") : L("Čakám na odpoveď…")
+        }) { [weak self] result in
             guard let self else { return }
             self.task = nil
             self.button.isEnabled = true

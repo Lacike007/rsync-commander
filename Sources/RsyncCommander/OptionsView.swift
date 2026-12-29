@@ -55,7 +55,8 @@ struct AIExcludeButton: View {
         model.busy = true
         model.note = L("Čakám na odpoveď…")
         AIAPI.fill(system: "You write rsync exclude patterns for a file manager.", prompt: AIAPI.excludePrompt(String(text.prefix(500))),
-                   schema: AIAPI.excludeSchema) { result in
+                   schema: AIAPI.excludeSchema,
+                   starting: { model.note = $0 ? L("Spúšťam Ollamu…") : L("Čakám na odpoveď…") }) { result in
             model.busy = false
             switch result {
             case .success(let object):

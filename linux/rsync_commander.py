@@ -1434,6 +1434,18 @@ EN = {
         "Connection to the service failed: %s",
     "Správca poverení Windowsu":
         "Windows Credential Manager",
+    "Spúšťam Ollamu…":
+        "Starting Ollama…",
+    "Ollama nemá stiahnutý žiadny model. Stiahnite ho v Termináli príkazom ollama pull gemma3 alebo v Nastaveniach → Preklad a dajte znova Načítať zoznam.":
+        "Ollama has no model downloaded. Download one in Terminal with ollama pull gemma3 or in Settings → Translation, then click Load List again.",
+    "Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.":
+        "The server returned no model. Download or load a model in it, then click Load List again.",
+    "Na adrese %s nikto neodpovedá. Spustite server na tejto adrese (napr. v LM Studio „Local Server“) a skúste znova.":
+        "Nothing answers at %s. Start the server at this address (e.g. “Local Server” in LM Studio) and try again.",
+    "Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %s a potom to skúste znova.":
+        "Ollama is not installed on this computer. Download it from %s and then try again.",
+    "Ollama nebeží a jej automatické spúšťanie je vypnuté (Nastavenia → Preklad). Spustite ju a skúste znova.":
+        "Ollama is not running and starting it automatically is turned off (Settings → Translation). Start it and try again.",
     "Stiahnuť Ollama":
         "Download Ollama",
     "Súbory sa posielajú len vtedy, keď kliknete na Odoslať, a len na adresu zvolenej služby. Vlastný server (napr. Ollama na tomto počítači) nechá súbory doma. Citlivé a firemné súbory posielajte len tam, kde to smiete.":
@@ -16417,7 +16429,8 @@ class MultiRenameDialog(QDialog):
                     if not any(i[1] != "skipped" for i in items):
                         continue
                     text = AIAPI.send("You name files by their content for a file manager.", AIAPI.rename_prompt(names, hint),
-                                      items, AIAPI.RENAME_SCHEMA, provider)
+                                      items, AIAPI.RENAME_SCHEMA, provider,
+                                      starting=lambda on, b=batch: self.ai_batch.emit(-2 if on else -1, True, (b[0] + 1, b[-1] + 1)))
                     if self.ai_cancelled:
                         break
                     found = {batch[i]: name for i, name in AIAPI.rename_results(text, names).items()}
@@ -16438,6 +16451,9 @@ class MultiRenameDialog(QDialog):
 
     def _ai_batch_done(self, number: int, ok: bool, result) -> None:
         if self.renaming is not None:
+            return
+        if number == -2:
+            self.status.setText(T("Spúšťam Ollamu…"))
             return
         if number == -1:
             self.status.setText(T("AI číta súbory %s–%s z %s…") % (result[0], result[1], len(self.names)))
@@ -18526,6 +18542,7 @@ class AIAPI:
     poverení Windowsu. Pred odoslaním appka vždy ukáže, čo a kam pôjde. To isté ako AIAPI.swift na macOS."""
     PROVIDERS = ["anthropic", "openai", "gemini", "custom"]
     MAX_RESPONSE = 8 * 1024 * 1024
+    OLLAMA_PORT = rsc_translate.DEFAULT_PORT   # mení sa len v testoch
     TITLES = {"anthropic": "Claude (Anthropic)", "openai": "OpenAI", "gemini": "Gemini (Google)"}
     SHORT = {"anthropic": "Claude", "openai": "OpenAI", "gemini": "Gemini"}
     DEFAULT_MODELS = {"anthropic": "claude-opus-5-5"}
@@ -18832,7 +18849,7 @@ class AIAPI:
             return None
 
     @staticmethod
-    def _open(request: urllib.request.Request, timeout: int) -> tuple[int, bytes]:
+    def _open(request: urllib.request.Request, timeout: int, local_server: bool = False) -> tuple[int, bytes]:
         opener = urllib.request.build_opener(AIAPI._NoRedirects)
         try:
             with opener.open(request, timeout=timeout) as response:  # noqa: S310 – adresa overená (https alebo miestna sieť)
@@ -18843,19 +18860,40 @@ class AIAPI:
         except urllib.error.HTTPError as error:
             return error.code, error.read(1024 * 1024)
         except (OSError, ValueError, http.client.HTTPException) as error:
+            if local_server and isinstance(getattr(error, "reason", None), (ConnectionRefusedError, socket.gaierror)):
+                raise AIAPI.Failure(T("Na adrese %s nikto neodpovedá. Spustite server na tejto adrese (napr. v LM Studio „Local Server“) a skúste znova.")
+                                    % urllib.parse.urlsplit(request.full_url).netloc) from None
             raise AIAPI.Failure(T("Spojenie so službou zlyhalo: %s") % (getattr(error, "reason", None) or error or type(error).__name__))
 
     @staticmethod
-    def send(system: str, prompt: str, items: list, schema: dict | None = None, provider: str | None = None) -> str:
+    def _open_custom(request: urllib.request.Request, timeout: int, starting=None) -> tuple[int, bytes]:
+        """Vlastný server: predvolená Ollama sa spustí, ak nebeží; iný nedostupný server dostane zrozumiteľnú správu."""
+        try:
+            with rsc_translate.ollama_for_url(request.full_url, translate_ollama_auto(), starting, AIAPI.OLLAMA_PORT) as url:
+                request.full_url = url
+                return AIAPI._open(request, timeout, local_server=True)
+        except rsc_translate.TranslateError as error:
+            raise AIAPI.Failure(str(error)) from None
+
+    @staticmethod
+    def empty_models_text(provider: str) -> str:
+        if provider != "custom":
+            return T("Služba nevrátila žiadne modely.")
+        if rsc_translate.is_default_ollama_url(AIAPI.custom_base(), AIAPI.OLLAMA_PORT):
+            return T("Ollama nemá stiahnutý žiadny model. Stiahnite ho v Termináli príkazom ollama pull gemma3 alebo v Nastaveniach → Preklad a dajte znova Načítať zoznam.")
+        return T("Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.")
+
+    @staticmethod
+    def send(system: str, prompt: str, items: list, schema: dict | None = None, provider: str | None = None, starting=None) -> str:
         """Odošle otázku a vráti text odpovede (blokuje – volať mimo hlavného vlákna)."""
         provider = provider or AIAPI.provider()
         url, headers, body = AIAPI.request(provider, AIAPI.model(provider), AIAPI.key(provider), system, prompt, items, schema)
         request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
-        status, data = AIAPI._open(request, 600)
+        status, data = AIAPI._open_custom(request, 600, starting) if provider == "custom" else AIAPI._open(request, 600)
         return AIAPI.parse(provider, status, data)
 
     @staticmethod
-    def list_models(provider: str) -> list[str]:
+    def list_models(provider: str, starting=None) -> list[str]:
         key = AIAPI.key(provider) or ""
         if provider == "anthropic":
             request = urllib.request.Request("https://api.anthropic.com/v1/models?limit=100",
@@ -18868,7 +18906,7 @@ class AIAPI:
             if provider == "custom" and not AIAPI.base_allowed(base):
                 raise AIAPI.Failure(T("Adresa servera musí začínať https:// (http:// len pre tento počítač alebo miestnu sieť)."))
             request = urllib.request.Request(base.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"} if key else {})
-        status, data = AIAPI._open(request, 30)
+        status, data = AIAPI._open_custom(request, 30, starting) if provider == "custom" else AIAPI._open(request, 30)
         if status != 200:
             AIAPI.parse(provider, status, data)
         return AIAPI.model_names(provider, data)
@@ -18945,9 +18983,9 @@ class AIAPI:
     # Vyplnenie formulára z vety (hľadanie, výnimky, plán, roztriedenie) – to isté ako v AIAPI.swift
 
     @staticmethod
-    def fill(system: str, prompt: str, schema: dict) -> dict:
+    def fill(system: str, prompt: str, schema: dict, starting=None) -> dict:
         """Pošle vetu používateľa (a nič iné, čo nie je v prompte) a vráti JSON objekt podľa schémy (blokuje)."""
-        found = AIAPI.json_object(AIAPI.send(system, prompt, [], schema))
+        found = AIAPI.json_object(AIAPI.send(system, prompt, [], schema, starting=starting))
         if found is None:
             raise AIAPI.Failure(T("AI neodpovedala v očakávanom tvare – skúste to opísať inak."))
         return found
@@ -19171,6 +19209,7 @@ class AIAPI:
 class AIAnswerDialog(QDialog):
     """Samostatné okno s odpoveďou AI: otázka, čo sa odoslalo, odpoveď; dá sa zastaviť, skopírovať a uložiť."""
     done = Signal(bool, object)
+    starting = Signal(bool)
     open_dialogs: list = []
 
     @staticmethod
@@ -19248,6 +19287,7 @@ class AIAnswerDialog(QDialog):
         layout.addWidget(self.answer, 1)
         layout.addLayout(bottom)
         self.done.connect(self._finished)
+        self.starting.connect(self._starting)
 
     def _register(self) -> None:
         if self not in AIAnswerDialog.open_dialogs:
@@ -19269,7 +19309,7 @@ class AIAnswerDialog(QDialog):
 
         def work() -> None:
             try:
-                text, ok = AIAPI.send(system, prompt, items), True
+                text, ok = AIAPI.send(system, prompt, items, starting=self.starting.emit), True
             except AIAPI.Failure as error:
                 text, ok = str(error), False
             try:
@@ -19277,6 +19317,10 @@ class AIAnswerDialog(QDialog):
             except RuntimeError:
                 pass  # okno je už zavreté
         threading.Thread(target=work, daemon=True).start()
+
+    def _starting(self, on: bool) -> None:
+        if not self.cancelled:
+            self.status.setText(T("Spúšťam Ollamu…") if on else T("Čakám na odpoveď…"))
 
     def _busy(self, on: bool) -> None:
         self.stop_button.setVisible(on)
@@ -19320,6 +19364,7 @@ class AIFillRow(QWidget):
     """Riadok „Opíšte slovami“: AI z vety vyplní formulár. Odošle sa len veta (poznámka pod poľom to hovorí);
     bez zapnutej AI cez API je riadok skrytý. To isté ako AIFillRow na macOS."""
     answered = Signal(bool, object)
+    starting = Signal(bool)
 
     def __init__(self, placeholder: str, system: str, schema: dict, prompt, sends: str | None = None,
                  parent: QWidget | None = None) -> None:
@@ -19349,6 +19394,7 @@ class AIFillRow(QWidget):
         layout.addLayout(row)
         layout.addWidget(self.note)
         self.answered.connect(self._answered)
+        self.starting.connect(lambda on: self.note.setText(T("Spúšťam Ollamu…") if on else T("Čakám na odpoveď…")))
         self.setVisible(AIAPI.ready())
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
@@ -19370,7 +19416,7 @@ class AIFillRow(QWidget):
 
         def work() -> None:
             try:
-                result = (True, AIAPI.fill(self.system, prompt, self.schema))
+                result = (True, AIAPI.fill(self.system, prompt, self.schema, self.starting.emit))
             except Exception as error:  # noqa: BLE001 – chyba služby aj nečakaná sa ukáže v poznámke
                 result = (False, str(error))
             try:
@@ -19401,6 +19447,7 @@ class TidyDialog(QDialog):
     To isté ako TidyController na macOS."""
     LIMIT = 300
     suggested = Signal(int, bool, object)
+    starting = Signal(bool)
     changed = Signal()
 
     @staticmethod
@@ -19495,6 +19542,7 @@ class TidyDialog(QDialog):
         layout.addWidget(self.status)
         layout.addLayout(bottom)
         self.suggested.connect(self._suggested)
+        self.starting.connect(lambda on: self._say(T("Spúšťam Ollamu…") if on else T("Čakám na odpoveď…")))
         self.fill()
         self.hint.setFocus()
         self._read_folder(folder, show_hidden)
@@ -19576,7 +19624,7 @@ class TidyDialog(QDialog):
 
         def work() -> None:
             try:
-                result = (True, AIAPI.fill("You organize files into folders for a file manager.", prompt, AIAPI.TIDY_SCHEMA))
+                result = (True, AIAPI.fill("You organize files into folders for a file manager.", prompt, AIAPI.TIDY_SCHEMA, self.starting.emit))
             except Exception as error:  # noqa: BLE001 – chyba sa ukáže v stavovom riadku
                 result = (False, str(error))
             try:
@@ -19962,6 +20010,7 @@ class AIPlanDialog(QDialog):
     """AI → „Čo s označenými? (AI)“: AI navrhne kroky (AIPlan), používateľ ich skontroluje a odznačí; vykonajú sa až
     po kliknutí, jeden po druhom, mimo hlavného vlákna. Nič sa nemaže ani neprepisuje. To isté ako AIPlanController na macOS."""
     suggested = Signal(int, bool, object)
+    starting = Signal(bool)
     finished_run = Signal(object, object, object)
     changed = Signal()
     copy_requested = Signal(object)
@@ -20038,6 +20087,7 @@ class AIPlanDialog(QDialog):
         layout.addWidget(self.status)
         layout.addLayout(bottom)
         self.suggested.connect(self._suggested)
+        self.starting.connect(lambda on: self._say(T("Spúšťam Ollamu…") if on else T("Čakám na odpoveď…")))
         self.finished_run.connect(self._finished_run)
         self.hint.setFocus()
         self._read_items()
@@ -20113,7 +20163,7 @@ class AIPlanDialog(QDialog):
 
         def work() -> None:
             try:
-                result = (True, AIAPI.fill("You suggest safe, useful actions for selected files in a file manager.", prompt, AIPlan.SCHEMA))
+                result = (True, AIAPI.fill("You suggest safe, useful actions for selected files in a file manager.", prompt, AIPlan.SCHEMA, self.starting.emit))
             except Exception as error:  # noqa: BLE001 – chyba sa ukáže v stavovom riadku
                 result = (False, str(error))
             try:
@@ -20194,6 +20244,7 @@ class AIPlanDialog(QDialog):
 class AIAPISettingsTab(QWidget):
     """Karta „AI s kľúčom“ v Nastaveniach: služba, kľúč, model, vyskúšanie."""
     finished = Signal(object, bool, object)
+    starting = Signal(str, bool)
 
     def __init__(self) -> None:
         super().__init__()
@@ -20276,6 +20327,7 @@ class AIAPISettingsTab(QWidget):
         layout.addWidget(CollapsibleNote(T("Súbory sa posielajú len vtedy, keď kliknete na Odoslať, a len na adresu zvolenej služby. Vlastný server (napr. Ollama na tomto počítači) nechá súbory doma. Citlivé a firemné súbory posielajte len tam, kde to smiete.")))
         layout.addStretch(1)
         self.finished.connect(self._finished)
+        self.starting.connect(self._starting)
         self.refresh()
 
     def chosen(self) -> str:
@@ -20365,7 +20417,7 @@ class AIAPISettingsTab(QWidget):
     def _load_models(self) -> None:
         provider = self.chosen()
         self._status(T("Načítavam…"))
-        self._run("models:" + provider, lambda: AIAPI.list_models(provider))
+        self._run("models:" + provider, lambda: AIAPI.list_models(provider, self._start_report("models", provider)))
 
     def _test(self) -> None:
         provider = self.chosen()
@@ -20374,7 +20426,22 @@ class AIAPISettingsTab(QWidget):
             self._status(T("Najprv vyberte model."))
             return
         self._status(T("Pýtam sa %s…") % AIAPI.short(provider))
-        self._run("test:" + provider, lambda: AIAPI.send("You are a connection test.", "Reply with the single word OK.", [], provider=provider))
+        self._run("test:" + provider, lambda: AIAPI.send("You are a connection test.", "Reply with the single word OK.", [], provider=provider,
+                                                       starting=self._start_report("test", provider)))
+
+    def _start_report(self, action: str, provider: str):
+        """Hlásenie z pracovného vlákna, že sa spúšťa Ollama."""
+        def report(on: bool) -> None:
+            try:
+                self.starting.emit(f"{action}:{provider}", on)
+            except RuntimeError:
+                pass  # okno je už zavreté
+        return report
+
+    def _starting(self, kind: str, on: bool) -> None:
+        action, provider = kind.split(":", 1)
+        if provider == self.chosen():
+            self._status(T("Spúšťam Ollamu…") if on else T("Pýtam sa %s…") % AIAPI.short(provider) if action == "test" else T("Načítavam…"))
 
     def _finished(self, kind: str, ok: bool, result) -> None:
         action, provider = kind.split(":", 1)
@@ -20393,7 +20460,7 @@ class AIAPISettingsTab(QWidget):
             self.model_box.blockSignals(False)
             if not current and result:
                 Prefs.set(f"aiApiModel.{provider}", result[0])
-            self._status(T("Modelov: %s. Vyberte jeden zo zoznamu.") % len(result) if result else T("Služba nevrátila žiadne modely."))
+            self._status(T("Modelov: %s. Vyberte jeden zo zoznamu.") % len(result) if result else AIAPI.empty_models_text(provider))
 
 
 class FileDiff:

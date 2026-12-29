@@ -3,6 +3,12 @@
 // Súbor generuje scripts/l10n/wrap.py z scripts/l10n/en.py – needitovať ručne.
 enum Translations {
     static let en: [String: String] = [
+        "Spúšťam Ollamu…": "Starting Ollama…",
+        "Ollama nemá stiahnutý žiadny model. Stiahnite ho v Termináli príkazom ollama pull gemma3 alebo v Nastaveniach → Preklad a dajte znova Načítať zoznam.": "Ollama has no model downloaded. Download one in Terminal with ollama pull gemma3 or in Settings → Translation, then click Load List again.",
+        "Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "The server returned no model. Download or load a model in it, then click Load List again.",
+        "Na adrese %@ nikto neodpovedá. Spustite server na tejto adrese (napr. v LM Studio „Local Server“) a skúste znova.": "Nothing answers at %@. Start the server at this address (e.g. “Local Server” in LM Studio) and try again.",
+        "Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %@ a potom to skúste znova.": "Ollama is not installed on this computer. Download it from %@ and then try again.",
+        "Ollama nebeží a jej automatické spúšťanie je vypnuté (Nastavenia → Preklad). Spustite ju a skúste znova.": "Ollama is not running and starting it automatically is turned off (Settings → Translation). Start it and try again.",
         "Staršiu verziu sa nepodarilo uložiť, preto sa nič neprenieslo: %@": "The older version could not be saved, so nothing was transferred: %@",
         "Na mieste priečinka zo zdroja je v cieli súbor alebo odkaz. Počas prenosu je jeho kópia v %@.": "The destination has a file or a link where the source has a folder. During the transfer a copy of it is in %@.",
         "Ochrana starších verzií tento prenos nepokrýva celý (zdroj na serveri, --files-from alebo voľby -R, -L, -k): súbor alebo odkaz na mieste priečinka môže rsync zmazať.": "The protection of older versions does not cover all of this transfer (a source on a server, --files-from or the options -R, -L, -k): rsync may delete a file or a link that stands where a folder goes.",

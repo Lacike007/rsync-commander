@@ -2562,6 +2562,31 @@ else:
     check(not alive(pid_a) and rt.ollama_probe(port) == "absent", "Ollama: po výdrži sa naša Ollama zastaví")
     check(states[:1] == ["starting"] and "started_by_us" in states and states[-2:] == ["stopping", "stopped"], f"Ollama: stavy starting → started_by_us → stopping → stopped {states}")
 
+    # AI na predvolenú Ollamu (okno „AI s kľúčom“): spustí ju pre požiadavku, drží ju a potom uvoľní; iná adresa sa nemení
+    port = free_port()
+    ai_host, ai_states = make_host(port), []
+    ai_url = f"http://localhost:{port}/v1/models"
+    with rt.ollama_for_url(ai_url, True, ai_states.append, port, ai_host) as used:
+        check(used == f"http://127.0.0.1:{port}/v1/models" and ai_host.ours and ai_states == [True, False],
+              f"AI: nebežiaca Ollama sa spustí {used} {ai_states}")
+    pid_ai = seen()["pid"]
+    time.sleep(2.5)
+    check(not alive(pid_ai), "AI: po požiadavke sa naša Ollama zastaví")
+    for other in (f"http://localhost:{port + 1}/v1", f"http://192.168.1.2:{port}/v1", f"https://localhost:{port}/v1"):
+        with rt.ollama_for_url(other, True, ai_states.append, port, ai_host) as used:
+            check(used == other and not ai_host.ours, f"AI: iná adresa sa nemení a nič sa nespúšťa {other}")
+    for host_args, auto, part, message in (
+            (dict(finder=lambda: None), True, "nainštalovaná", rt.T("Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %s a potom to skúste znova.") % rt.OLLAMA_DOWNLOAD_URL),
+            ({}, False, "vypnuté", rt.T("Ollama nebeží a jej automatické spúšťanie je vypnuté (Nastavenia → Preklad). Spustite ju a skúste znova."))):
+        found_app, rt.ollama_app_only = rt.ollama_app_only, lambda found=None: False
+        try:
+            with rt.ollama_for_url(ai_url, auto, ai_states.append, port, make_host(port, **host_args)):
+                check(False, f"AI: chyba {part}")
+        except rt.OllamaDown as error:
+            check(str(error) == message and rt.ollama_probe(port) == "absent", f"AI: {part} → správa, nič sa nespustí")
+        finally:
+            rt.ollama_app_only = found_app
+
     # dve úlohy: zastaví sa až po druhej
     port = free_port()
     host_b = make_host(port)

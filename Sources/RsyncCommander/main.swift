@@ -5544,6 +5544,75 @@ if let flag = modeFlag("--ai-api-selftest"), flag + 1 < CommandLine.arguments.co
             finish()
         }
     }
+    // Predvolená Ollama, ktorá nebeží: falošné jadro (namiesto `rscc translate-serve`) ju „spustí“ na skúšobnom porte, nie na 11434.
+    if let python = TerminalCommand.python() {
+        let port = 20000 + Int(Platform.pid) % 20000
+        let core = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-ai-core-\(Platform.pid).py")
+        let log = core.path + ".log"
+        try? """
+        import sys, json, threading, http.server
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(self):
+                data = b'{"object":"list","data":null}'
+                self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+        def out(o):
+            sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+        server = None
+        for line in sys.stdin:
+            open(sys.argv[1], "a").write(line)
+            cmd = json.loads(line).get("cmd")
+            if cmd == "ollama_acquire":
+                if server is None:
+                    out({"event": "ollama", "state": "starting"})
+                    server = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), H)
+                    threading.Thread(target=server.serve_forever, daemon=True).start()
+                out({"event": "ollama", "state": "started_by_us"})
+            elif cmd == "quit":
+                break
+        """.write(to: core, atomically: true, encoding: .utf8)
+        let previous = TranslateConnection.testCommand, installed = AIAPI.ollamaInstalled, auto = Translate.autoOllama
+        TranslateConnection.testCommand = (python, ["-I", core.path, log, String(port)])
+        AIAPI.ollamaPort = port
+        func commands() -> String { (try? String(contentsOfFile: log, encoding: .utf8)) ?? "" }
+        var states: [Bool] = []
+        func models(_ base: String, _ what: String, _ ok: @escaping (Result<[String], Error>) -> Bool) {
+            AIAPI.customBase = base
+            wait { finish in
+                AIAPI.listModels(provider: .custom, starting: { states.append($0) }) { result in
+                    expect(ok(result), "\(what): \(result)")
+                    finish()
+                }
+            }
+        }
+        func failed(_ result: Result<[String], Error>, _ part: String) -> Bool {
+            if case .failure(let error) = result { return error.localizedDescription.contains(part) }
+            return false
+        }
+        let local = "http://localhost:\(port)/v1"
+        Translate.autoOllama = true
+        AIAPI.ollamaInstalled = { false }
+        models(local, "Ollama nie je nainštalovaná: správa s odkazom", { failed($0, OllamaInstall.page) })
+        AIAPI.ollamaInstalled = { true }
+        Translate.autoOllama = false
+        models(local, "automatické spúšťanie vypnuté: nič sa nespustí", { failed($0, "Ollama") })
+        Translate.autoOllama = true
+        models("http://127.0.0.1:1/v1", "iný miestny server: správa, čo urobiť", { failed($0, "127.0.0.1:1") })
+        expect(commands().isEmpty && states.isEmpty, "v týchto prípadoch sa nič nespúšťa")
+        models(local, "Ollama nebeží: spustí sa a zoznam (prázdny) sa načíta", { (try? $0.get()) == [] })
+        expect(states == [true, false] && commands().contains("ollama_acquire"), "stav „Spúšťam Ollamu“ a jadro dostalo ollama_acquire \(states)")
+        let until = Date().addingTimeInterval(5)
+        while !commands().contains("ollama_release"), Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        expect(commands().contains("ollama_release") && !OllamaKeeper.shared.isHeld, "po odpovedi sa Ollama uvoľní")
+        expect(AIAPI.emptyModelsText(.custom).contains("ollama pull"), "prázdny zoznam: ako stiahnuť model")
+        OllamaKeeper.shared.shutdownForQuit()
+        TranslateConnection.testCommand = previous
+        AIAPI.ollamaInstalled = installed
+        AIAPI.ollamaPort = 11434
+        Translate.autoOllama = auto
+        try? FileManager.default.removeItem(at: core)
+        try? FileManager.default.removeItem(atPath: log)
+    }
     try? FileManager.default.removeItem(at: file)
     for (key, value) in zip(keys, saved) {
         if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }

@@ -25,7 +25,7 @@ final class TidyController: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private weak var parent: NSWindow?
     private let folder: String
     private var rows: [Row] = []
-    private var task: URLSessionDataTask?
+    private var task: AITask?
     /// Vykonané presuny (odkiaľ, kam) a priečinky, ktoré appka vytvorila – pre „Vrátiť späť“.
     private var done: [(from: String, to: String)] = []
     private var created: [String] = []
@@ -162,7 +162,9 @@ final class TidyController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         status.stringValue = L("Čakám na odpoveď…")
         let wishes = String(hint.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
         task = AIAPI.fill(system: "You organize files into folders for a file manager.",
-                          prompt: AIAPI.tidyPrompt(names: names, hint: wishes), schema: AIAPI.tidySchema) { [weak self] result in
+                          prompt: AIAPI.tidyPrompt(names: names, hint: wishes), schema: AIAPI.tidySchema, starting: { [weak self] on in
+            self?.status.stringValue = on ? L("Spúšťam Ollamu…") : L("Čakám na odpoveď…")
+        }) { [weak self] result in
             guard let self else { return }
             self.task = nil
             self.spinner.stopAnimation(nil)

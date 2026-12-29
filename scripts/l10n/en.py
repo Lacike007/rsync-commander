@@ -1,4 +1,10 @@
 EN = {
+"Spúšťam Ollamu…": "Starting Ollama…",
+"Ollama nemá stiahnutý žiadny model. Stiahnite ho v Termináli príkazom ollama pull gemma3 alebo v Nastaveniach → Preklad a dajte znova Načítať zoznam.": "Ollama has no model downloaded. Download one in Terminal with ollama pull gemma3 or in Settings → Translation, then click Load List again.",
+"Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "The server returned no model. Download or load a model in it, then click Load List again.",
+"Na adrese %@ nikto neodpovedá. Spustite server na tejto adrese (napr. v LM Studio „Local Server“) a skúste znova.": "Nothing answers at %@. Start the server at this address (e.g. “Local Server” in LM Studio) and try again.",
+"Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %@ a potom to skúste znova.": "Ollama is not installed on this computer. Download it from %@ and then try again.",
+"Ollama nebeží a jej automatické spúšťanie je vypnuté (Nastavenia → Preklad). Spustite ju a skúste znova.": "Ollama is not running and starting it automatically is turned off (Settings → Translation). Start it and try again.",
 "Čaká na vašu odpoveď": "Waiting for your answer",
 "čaká na vašu odpoveď": "waiting for your answer",
 "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Could not check again what is already at the destination – the transfer was not started and nothing was overwritten.",

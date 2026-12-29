@@ -18,7 +18,7 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
     private let spinner = StackSpinner()
     private let suggest = NSButton()
     private let run = NSButton()
-    private var task: URLSessionDataTask?
+    private var task: AITask?
     private var running = false
     var onChange: (() -> Void)?
     /// Kopírovanie do druhého panela robí okno s panelmi (bežný prenos s overením).
@@ -158,7 +158,9 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
         let wish = String(hint.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
         let items = items, other = otherPane
         task = AIAPI.fill(system: "You suggest safe, useful actions for selected files in a file manager.",
-                          prompt: AIPlan.prompt(items: items, hint: wish, otherPane: other), schema: AIPlan.schema) { [weak self] result in
+                          prompt: AIPlan.prompt(items: items, hint: wish, otherPane: other), schema: AIPlan.schema, starting: { [weak self] on in
+            self?.status.stringValue = on ? L("Spúšťam Ollamu…") : L("Čakám na odpoveď…")
+        }) { [weak self] result in
             guard let self else { return }
             self.task = nil
             self.spinner.stopAnimation(nil)

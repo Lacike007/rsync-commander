@@ -69,7 +69,7 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
     private let aiHint = NSTextField(string: "")
     private let aiButton = NSButton()
     private let aiSpinner = NSProgressIndicator()
-    private var aiTask: URLSessionDataTask?
+    private var aiTask: AITask?
     private var aiCancelled = false
     private var aiConfirmed = false
 
@@ -444,6 +444,7 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
         aiButton.title = L("Zastaviť")
         var found = 0
         var failure: String?
+        let total = names.count
         func finish() {
             aiTask = nil
             aiSpinner.stopAnimation(nil)
@@ -473,7 +474,10 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
                     guard !self.aiCancelled, attachments.contains(where: \.sent) else { return run(next + 1) }
                     self.aiTask = AIAPI.send(system: "You name files by their content for a file manager.",
                                              prompt: AIAPI.renamePrompt(names: batchNames, hint: hint),
-                                             attachments: attachments, schema: AIAPI.renameSchema) { [weak self] result in
+                                             attachments: attachments, schema: AIAPI.renameSchema, starting: { [weak self] on in
+                                                 self?.status.stringValue = on ? L("Spúšťam Ollamu…")
+                                                     : L("AI číta súbory \(batch[0] + 1)–\(batch[batch.count - 1] + 1) z \(total)…")
+                                             }) { [weak self] result in
                         guard let self else { return }
                         switch result {
                         case .success(let text):

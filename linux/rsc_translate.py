@@ -47,6 +47,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.parse
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -919,6 +920,8 @@ EN_TEXTS.update({
     "Ollama je nainštalovaná ako aplikácia, ale nebeží – spustite ju sami (appka ju ako aplikáciu nespúšťa).":
         "Ollama is installed as an app but is not running – start it yourself (the app does not launch it as an app).",
     "Ollamu sa nepodarilo spustiť: %s": "Ollama could not be started: %s",
+    "Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %s a potom to skúste znova.": "Ollama is not installed on this computer. Download it from %s and then try again.",
+    "Ollama nebeží a jej automatické spúšťanie je vypnuté (Nastavenia → Preklad). Spustite ju a skúste znova.": "Ollama is not running and starting it automatically is turned off (Settings → Translation). Start it and try again.",
     "Ollama sa nespustila včas.": "Ollama did not start in time.",
     "Ollama skončila hneď po spustení.": "Ollama exited right after it was started.",
     "Spúšťam Ollamu na čas prekladu…": "Starting Ollama for the time of the translation…",
@@ -1834,6 +1837,46 @@ def ollama_lease(port: int | None = None, cancel: threading.Event | None = None,
     mode = item.acquire(cancel, auto)
     try:
         yield mode
+    finally:
+        item.release()
+
+
+def is_default_ollama_url(url: str, port: int = DEFAULT_PORT) -> bool:
+    """Adresa predvolenej Ollamy na tomto počítači (http, localhost / 127.0.0.1 / ::1, port Ollamy)."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return parts.scheme == "http" and parts.port == port and parts.hostname in ("localhost", "127.0.0.1", "::1")
+    except ValueError:
+        return False
+
+
+@contextlib.contextmanager
+def ollama_for_url(url: str, auto: bool = True, starting: Callable[[bool], None] | None = None, port: int = DEFAULT_PORT,
+                   host: "OllamaHost | None" = None):
+    """Požiadavka AI na predvolenú Ollamu: spustí ju, ak nebeží (rovnako ako preklad), drží ju počas požiadavky a potom uvoľní
+    (zastaví sa len tá, ktorú spustila appka). Dáva adresu, na ktorú sa má požiadavka poslať. Iná adresa sa nemení a nič sa
+    nespúšťa. `starting(True/False)` = práve sa spúšťa / už beží."""
+    found = ollama_probe(port) if is_default_ollama_url(url, port) else None
+    if found not in ("ollama", "absent"):
+        yield url
+        return
+    item = host or ollama_host(port)
+    start = found == "absent"
+    if start and not item.ours:
+        if not item.finder() and not ollama_app_only():
+            raise OllamaDown(T("Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %s a potom to skúste znova.") % OLLAMA_DOWNLOAD_URL)
+        if not auto:
+            raise OllamaDown(T("Ollama nebeží a jej automatické spúšťanie je vypnuté (Nastavenia → Preklad). Spustite ju a skúste znova."))
+    if start and starting:
+        starting(True)
+    item.acquire(None, auto)   # ui-ok: volá sa len z pracovných vlákien (AIAPI.send / list_models)
+    try:
+        if start and starting:
+            starting(False)
+        if item.ours:   # naša Ollama počúva na 127.0.0.1 (adresa [::1] by ju nenašla)
+            parts = urllib.parse.urlsplit(url)
+            url = urllib.parse.urlunsplit(parts._replace(netloc=f"{HOST}:{port}"))
+        yield url
     finally:
         item.release()
 
