@@ -20252,7 +20252,7 @@ class AIPlanDialog(QDialog):
 class AIAPISettingsTab(QWidget):
     """Karta „AI s kľúčom“ v Nastaveniach: služba, kľúč, model, vyskúšanie."""
     finished = Signal(object, bool, object)
-    starting = Signal(str, bool)
+    starting = Signal(object, bool)
 
     def __init__(self) -> None:
         super().__init__()
