@@ -107,7 +107,8 @@ enum RemotePair {
         }
 
         /// Skript pre `sh` na A. Každý text z názvov súborov či volieb ide len cez `SSH.quote`.
-        func script(arguments: [String], options: JobOptions) -> String {
+        /// `control: false` – krátky beh bez riadenia cez vstup (kontrola pred prepísaním).
+        func script(arguments: [String], options: JobOptions, control: Bool = true) -> String {
             var lines = [
                 "umask 077",
                 "kh=$(mktemp \"${TMPDIR:-/tmp}/rsc-kh.XXXXXX\") || exit 97",
@@ -130,7 +131,9 @@ enum RemotePair {
                     lines.append("rd > \"$l2\"")
                 }
             }
-            lines.append("rsync " + arguments.map(RemotePair.scriptWord).joined(separator: " ") + " </dev/null &")
+            let command = "rsync " + arguments.map(RemotePair.scriptWord).joined(separator: " ") + " </dev/null"
+            if !control { return (lines + [command]).joined(separator: "\n") + "\n" }
+            lines.append(command + " &")
             lines.append("pid=$!")
             // Riadenie cez vstup ssh: „p“ pozastaví, „c“ pustí ďalej; koniec vstupu (zrušenie, spadnuté spojenie)
             // rsync ukončí. sshd bez terminálu nepošle signál, takže bez toho by rsync na A bežal ďalej.

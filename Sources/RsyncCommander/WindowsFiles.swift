@@ -8,6 +8,12 @@ import WinSDK
 /// sa nedá prečítať jediná položka – a v domovskom priečinku také sú vždy (staré odkazy „Application
 /// Data“, „My Documents“…, do ktorých bežný účet nesmie). Tu sa položka bez prístupu len vypíše bez údajov.
 enum WindowsFiles {
+    static func replace(_ source: String, with target: String) -> Bool {
+        longPath(source).withCString(encodedAs: UTF16.self) { from in
+            longPath(target).withCString(encodedAs: UTF16.self) { MoveFileExW(from, $0, DWORD(MOVEFILE_REPLACE_EXISTING)) }
+        }
+    }
+
     /// Zmaže prázdny priečinok (s obsahom zlyhá). rmdir() z C berie cestu v kódovej stránke ANSI, takže
     /// priečinky s diakritikou, emoji či písmom CJK by po presune v zdroji ostali.
     static func removeEmptyDirectory(_ path: String) -> Bool {

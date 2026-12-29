@@ -653,7 +653,85 @@ enum TransferGuard {
         return nil
     }
 
+    // MARK: - Rovnaké názvy zdrojov
+
+    /// Názov, ktorý majú dva zdroje z rôznych priečinkov – v cieli by z nich ostal len jeden (a presun by zmazal oba).
+    /// Obsah priečinkov sa zlučuje, ten sem nepatrí; s `-R` ostávajú celé cesty.
+    static func duplicateName(_ o: JobOptions) -> String? {
+        guard o.mode != .verify, o.filesFromPath == nil, o.sources.count > 1, !RsyncCommand.usesRelative(o.extraArgs) else { return nil }
+        var seen: [String: String] = [:]
+        for source in o.sources {
+            let remote = RsyncCommand.isRemote(source)
+            if remote && (o.contentsOnly || source.hasSuffix("/")) { continue }
+            if !remote && o.contentsOnly && RsyncCommand.isDirectory(source) { continue }
+            let path = remote ? source : stripped(source)
+            let name = remote ? RemoteLocation(path)?.lastComponent ?? (path as NSString).lastPathComponent
+                              : (path as NSString).lastPathComponent
+            let key = SSHCopy.foldedName(name)
+            if let other = seen[key], other != path { return name }
+            seen[key] = path
+        }
+        return nil
+    }
+
     // MARK: - Zrkadlenie z (efektívne) prázdneho zdroja
+
+    /// Z volieb navyše len tie, ktoré menia spôsob pripojenia (výpis bez nich by na server nedosiahol).
+    static func connectionArguments(_ extra: String) -> [String] {
+        let words = RsyncCommand.splitArguments(extra)
+        var out: [String] = [], i = 0
+        while i < words.count {
+            let word = words[i]
+            if ["-e", "--rsh", "--rsync-path", "--port", "--password-file"].contains(word), i + 1 < words.count {
+                out += [word, words[i + 1]]
+                i += 1
+            } else if ["--rsh=", "--rsync-path=", "--port=", "--password-file="].contains(where: { word.hasPrefix($0) }) {
+                out.append(word)
+            }
+            i += 1
+        }
+        return out
+    }
+
+    /// Zrkadlenie zo servera: zdroj sa vypíše s filtrami úlohy. Prázdny, chýbajúci alebo nevypísateľný = text chyby.
+    /// Volá sa mimo hlavného vlákna.
+    static func remoteSourceProblem(_ o: JobOptions, tool: RsyncTool) -> String? {
+        for source in o.sources where RsyncCommand.isRemote(source) {
+            // Aj pri prenose server → server: výpis ide z tohto počítača, so starým rsyncom nie s každým názvom.
+            if let problem = RsyncCommand.remoteProblem(in: [source], tool: tool) { return problem.message }
+            let host = RemoteLocation(source)?.host
+            func list(_ path: String) -> [String]? {
+                var args = ["-d", "--list-only"]
+                if let skip = o.skipListPath { args.append("--exclude-from=" + Platform.toolPath(skip)) }
+                args += RsyncCommand.excludeArguments(o) + RsyncCommand.filterArguments(fromExtra: o.extraArgs)
+                args += connectionArguments(o.extraArgs)
+                if let host { args += SSH.shellArguments(for: host) + RsyncCommand.protectionArguments(tool: tool) }
+                let run = FolderCompare.Run()
+                let killer = DispatchWorkItem { run.cancel() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 180, execute: killer)
+                let (status, output, _) = FolderCompare.rsync(args + ["--", path], host: host, tool: tool, run: run)
+                killer.cancel()
+                return status == 0 ? output.split(separator: "\n").map(String.init) : nil
+            }
+            var path = o.contentsOnly ? RemoteLocation(source)?.contentsArgument ?? source : source
+            var lines = list(path)
+            // Priečinok ako položka: rozhoduje, čo je v ňom.
+            if !path.hasSuffix("/"), lines?.first?.hasPrefix("d") == true {
+                path += "/"
+                lines = list(path)
+            }
+            let name = (source as NSString).lastPathComponent
+            guard let lines, !lines.isEmpty else {
+                return L("Zdroj „\(name)“ sa nedá vypísať (chýba, alebo je server nedostupný) – zrkadlenie sa nespustilo, aby nič nezmazalo v cieli.")
+            }
+            if path.hasSuffix("/"), lines.count == 1 {
+                return L("Zdrojový priečinok „\(name)“ je prázdny – zrkadlenie by zmazalo všetko v cieli. Prenos sa nespustil (odpojený disk alebo nesynchronizovaný cloudový priečinok?).")
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Zrkadlenie z prázdneho miestneho zdroja
 
     /// Názov (priečinok len s `isDir`) zhoduje s jednoduchým vzorom `--exclude`: obyčajné názvy a `*` / `?`. Vzor s
     /// `[…]`, `\`, lomkou vo vnútri alebo čímkoľvek, čo nevieme vyhodnotiť, sa nezhoduje (položka „prežije“).
@@ -738,7 +816,10 @@ enum TransferGuard {
         for source in o.sources where RemoteLocation(source) == nil && !RsyncCommand.isRemote(source) {
             let raw = stripped(source)
             guard let src = physicalLimited(raw)?.path else { return unresolvableMessage }
-            guard RsyncCommand.isDirectory(src), let names = try? FileManager.default.contentsOfDirectory(atPath: src) else { continue }
+            guard RsyncCommand.isDirectory(src) else { continue }
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: src) else {
+                return L("Priečinok sa nedá prečítať: \(src) – nič sa neprenieslo.")
+            }
             if !names.isEmpty {
                 if let count = survivingTopLevelCount(o, directory: src) {
                     guard count == 0 else { continue }

@@ -6962,21 +6962,31 @@ if modeFlag("--guard-selftest") != nil {
         mkfifo(top + "/fifo", 0o600)
         #endif
         let log = ArchiveLog()
-        var shrunk = false
+        var grown = false
         let writer = TarWriter(excludes: [], write: { data in
-            // Hlavička súboru „s“: skrátiť ho skôr, než sa začne čítať (veľkosť v hlavičke už platí).
-            if data.count == 512, !shrunk, String(decoding: data.prefix(5), as: UTF8.self) == "top/s" {
-                shrunk = true
-                try? Data("kratky".utf8).write(to: URL(fileURLWithPath: top + "/s"))
+            // Hlavička súboru „s“: predĺžiť ho skôr, než sa začne čítať (veľkosť v hlavičke už platí).
+            if data.count == 512, !grown, String(decoding: data.prefix(5), as: UTF8.self) == "top/s" {
+                grown = true
+                if let h = FileHandle(forWritingAtPath: top + "/s") { h.seekToEndOfFile(); h.write(Data("viac".utf8)); try? h.close() }
             }
         }, log: log)
         try? writer.archive(TarWriter.roots([top], contentsOnly: false))
-        check(shrunk && log.entries.contains { $0.path == top + "/s" && !$0.stable }, "súbor skrátený počas čítania je nestabilný")
+        check(grown && log.entries.contains { $0.path == top + "/s" && !$0.stable }, "súbor meniaci sa počas čítania je nestabilný")
+        // Súbor, ktorý sa počas čítania skráti: chyba s jeho menom, nie doplnenie nulami.
+        let short = root + "/skratit/s"
+        put(short, String(repeating: "s", count: 3 << 20))
+        var message = ""
+        do {
+            try TarWriter(excludes: [], write: { data in
+                if data.count == 512, let h = FileHandle(forWritingAtPath: short) { try? h.truncate(atOffset: 10); try? h.close() }
+            }).archive([(short, "s")])
+        } catch { message = error.localizedDescription }
+        check(message.contains(short), "súbor skrátený počas čítania zastaví prenos a menuje sa (\(message))")
         // Po archivovaní: b narástol, vznikol nový súbor.
         if let h = FileHandle(forWritingAtPath: top + "/b") { h.seekToEndOfFile(); h.write(Data("viac".utf8)); try? h.close() }
         put(top + "/novy.txt")
-        let message = SSHCopy.removeLocal([top], contentsOnly: false, log: log, dropJunk: false)
-        check(message != nil, "presun s kýmsi zmeneným skončí chybou")
+        let removal = SSHCopy.removeLocal([top], contentsOnly: false, log: log, dropJunk: false)
+        check(removal != nil, "presun s kýmsi zmeneným skončí chybou")
         check(!fm.fileExists(atPath: top + "/a"), "nezmenený súbor sa zmazal")
         check(!fm.fileExists(atPath: top + "/n") && !fm.fileExists(atPath: top + "/sub"), "prázdne priečinky po zmazaní zmizli")
         check(fm.fileExists(atPath: top + "/b"), "zmenený súbor ostal")
@@ -6999,6 +7009,60 @@ if modeFlag("--guard-selftest") != nil {
         check(SSHCopy.removeLocal([root + "/obsah"], contentsOnly: true, log: log3, dropJunk: false) == nil
               && fm.fileExists(atPath: root + "/obsah") && !fm.fileExists(atPath: root + "/obsah/m.txt"), "obsah priečinka sa zmazal, priečinok ostal")
     }
+    // Zrušenie uprostred presunu na miesto: skončí medzi dvoma celými súbormi, dočasný priečinok zmizne.
+    do {
+        let dst = root + "/stop-dst"
+        for i in 0..<10 { put(dst + "/d/f\(i)", "staré") }
+        let staging = Staging(destination: dst, names: ["d"])
+        _ = staging.create()
+        for i in 0..<10 { put(staging.folder + "/d/f\(i)", "nové") }
+        var asked = 0
+        let error = staging.finish(true, stop: { asked += 1; return asked > 4 })
+        let texts = (0..<10).compactMap { try? String(contentsOfFile: dst + "/d/f\($0)", encoding: .utf8) }
+        check(error == nil && texts.count == 10 && texts.filter { $0 == "nové" }.count == 3 && texts.filter { $0 == "staré" }.count == 7
+              && !fm.fileExists(atPath: staging.folder), "zrušenie počas presunu na miesto skončí na celom súbore")
+    }
+    check(SSHCopy.unchanged("4 100", size: 4, stored: 100, sent: 100) && SSHCopy.unchanged("4 101", size: 4, stored: 102, sent: 101)
+          && SSHCopy.unchanged("4 102", size: 4, stored: 102, sent: nil) && !SSHCopy.unchanged("4 103", size: 4, stored: 102, sent: 101)
+          && !SSHCopy.unchanged("5 101", size: 4, stored: 102, sent: 101) && !SSHCopy.unchanged("4 90", size: 4, stored: 102, sent: 90),
+          "čas zaokrúhlený diskom nie je zmena, iný čas na serveri áno")
+    check(!SSHCopy.unchanged("4 1", size: 4, stored: .max, sent: .min) && !SSHCopy.unchanged("4 1", size: 4, stored: .min, sent: .max)
+          && !SSHCopy.unchanged("4 1", size: 4, stored: 0, sent: .min), "nezmyselné časy zo servera nezhodia appku")
+    // Veľa ponechaných položiek: vyhodnotenie nesmie rásť so štvorcom ich počtu.
+    do {
+        let dir = root + "/vela"
+        put(dir + "/x/y", "y")
+        let log4 = ArchiveLog()
+        for i in 0..<20000 { log4.entries.append(.init(path: dir + "/subor\(i % 2)", name: "rovnaké", kind: .file)) }
+        for _ in 0..<20000 { log4.entries.append(.init(path: dir + "/x", name: "x", kind: .directory)) }
+        let start = Date()
+        let message = SSHCopy.removeLocal([dir], contentsOnly: false, log: log4, dropJunk: false)
+        check(message != nil && fm.fileExists(atPath: dir + "/x/y") && Date().timeIntervalSince(start) < 20, "veľa ponechaných položiek sa vyhodnotí rýchlo")
+    }
+    // Ani ukladanie zo sťahovania: veľký zoznam už prenesených sa pri ďalšom súbore nesmie kopírovať.
+    do {
+        let dst = root + "/vela-dst"
+        try? fm.createDirectory(atPath: dst + "/d", withIntermediateDirectories: true)
+        let staging = Staging(destination: dst, names: ["d"])
+        _ = staging.create()
+        for i in 0..<1000 { put(staging.folder + "/d/f\(i)", "x") }
+        for i in 0..<1_000_000 { staging.log.items["ine/\(i)"] = .init(kind: .file, size: 0, mtime: 0, link: "") }
+        let start = Date()
+        let error = staging.finish(true)
+        check(error == nil && staging.log.items.count == 1_001_001 && Date().timeIntervalSince(start) < 3, "ukladanie veľa súborov je lineárne")
+    }
+    check(SSHCopy.foldedName("Σ") == SSHCopy.foldedName("ς") && SSHCopy.foldedName("σ") == SSHCopy.foldedName("ς")
+          && SSHCopy.foldedName("A\u{301}") == SSHCopy.foldedName("á"), "mená sa porovnávajú ako na disku")
+    check(Staging.unquote("a\\303\\241\\nb\\\\") == "aá\nb\\", "meno z hlásenia tar")
+    for (path, expected) in [("~//etc/x", "etc/x"), ("~///", "."), ("~/", "."), ("~", "."), ("~/../x", "../x"), ("~/a//b", "a//b"),
+                             ("~user/x", "~user/x"), ("/etc/x", "/etc/x")] {
+        check(SSHCopy.remotePath(path) == expected, "cesta na serveri \(path) → \(SSHCopy.remotePath(path))")
+    }
+    for path in ["~///", "~/", "~", "~/../x", "~/./", "~/.", "~//..", ".", "/"] {
+        check(RsyncJob.remotePrune(path, contentsOnly: false) == nil && RsyncJob.remotePrune(path, contentsOnly: true) == nil,
+              "po presune sa na serveri neupratuje \(path)")
+    }
+    check(RsyncJob.remotePrune("~//etc/x", contentsOnly: false)?.contains("find './etc/x' -depth") == true, "~//etc/x ostáva v domovskom priečinku")
     check(SSHCopy.isUnsafeRemoteRoot("") && SSHCopy.isUnsafeRemoteRoot("/") && SSHCopy.isUnsafeRemoteRoot(".")
           && SSHCopy.isUnsafeRemoteRoot("~") && SSHCopy.isUnsafeRemoteRoot("..") && SSHCopy.isUnsafeRemoteRoot("a/../..")
           && SSHCopy.isUnsafeRemoteRoot("//") && SSHCopy.isUnsafeRemoteRoot("x/."), "nebezpečné koreňové cesty na serveri")
@@ -7455,6 +7519,8 @@ if let flag = modeFlag("--overwrite-check"), flag + 2 < CommandLine.arguments.co
     options.sources = Array(rest[1...]) + listed
     OverwriteCheck.run(options) { result in
         guard let result else { print("chyba"); exit(1) }
+        // Prvý riadok navyše len pri neúplnej kontrole; „chyba“ (kód 1) = nedá sa zistiť nič.
+        if result.incomplete { print("incomplete") }
         print("new=\(result.newFiles) conflicts=\(result.conflicts.count) other=\(result.otherChanges)")
         OverwriteCheck.details(result, options: options) { target, source in
             for (index, conflict) in result.conflicts.enumerated() {

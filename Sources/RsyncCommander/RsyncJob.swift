@@ -106,6 +106,9 @@ final class RsyncJob {
     private var pairControl: PairControl?
     /// Pri prenose cez SSH druhý proces (ten, ktorý dáta posiela).
     private var helper: Process?
+    /// Prenos cez SSH ešte dobieha (aj presun na miesto a mazanie zdroja) – výsledok ohlási sám.
+    private var sshRunning = false
+    private var sshLimit: Double = 0
     private var logHandle: FileHandle?
     private var buffer = Data()
     /// Nedokončený riadok zo stderr rsyncu (chyby sa zbierajú len odtiaľ, nie z výpisu názvov súborov).
@@ -226,6 +229,28 @@ final class RsyncJob {
             return
         }
 
+        if let name = TransferGuard.duplicateName(options) {
+            finish(.failed(L("Viac zdrojov sa volá „\(name)“ – v cieli by sa prepísali navzájom. Prenos sa nespustil; preneste ich po jednom alebo do rôznych priečinkov.")))
+            return
+        }
+
+        // Zrkadlenie zo servera: najprv sa zdroj vypíše – prázdny či nedostupný by zmazal všetko v cieli.
+        if options.mode == .mirror, options.filesFromPath == nil, options.viaSSH != true,
+           options.sources.contains(where: { RsyncCommand.isRemote($0) }) {
+            let checked = options, current = tool
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let problem = TransferGuard.remoteSourceProblem(checked, tool: current)
+                DispatchQueue.main.async {
+                    guard let self, self.state.isActive, !self.cancelled else { return }
+                    if let problem { self.finish(.failed(problem)) } else { self.startChecked() }
+                }
+            }
+            return
+        }
+        startChecked()
+    }
+
+    private func startChecked() {
         // Prenos z jedného servera na druhý: priamo (rsync na A) alebo cez tento počítač.
         switch RemotePair.layout(options) {
         case .invalid(let message):
@@ -285,7 +310,7 @@ final class RsyncJob {
         // Koniec vstupu skript na A chápe ako zrušenie (aj keby sa ssh ukončiť nepodarilo).
         pairControl?.close()
         if let h = helper, h.isRunning { h.terminateTree() }
-        if let p = process, p.isRunning { stop(p) } else if helper?.isRunning != true { finish(.cancelled) }
+        if let p = process, p.isRunning { stop(p) } else if helper?.isRunning != true, !sshRunning { finish(.cancelled) }
     }
 
     /// Proces, ktorý už dostal žiadosť o koniec (okno zrušenie opakuje, kým prenos beží).
@@ -327,12 +352,13 @@ final class RsyncJob {
     func setSpeedLimit(_ mb: Double) {
         guard state.isActive, mb != options.bwlimitMB else { return }
         options.bwlimitMB = mb
+        sshLimit = mb
         log(L("\n[zmena limitu rýchlosti: \(mb > 0 ? "\(mb) MB/s" : L("bez limitu"))]\n"))
         if options.viaMac == true {
             relayChild?.setSpeedLimit(mb)
             return
         }
-        guard case .transfer = phase, let p = process, p.isRunning else { return }
+        guard options.viaSSH != true, case .transfer = phase, let p = process, p.isRunning else { return }
         pendingRestart = true
         if state == .paused {
             setFrozen(false)
@@ -344,7 +370,7 @@ final class RsyncJob {
     /// Vyradí jeden zo zdrojov (prenos viacerých súborov naraz). Čakajúci prenos ho len odoberie; bežiaci sa
     /// preruší a hneď naviaže bez neho – už prenesené súbory rsync preskočí, rozrobený dokončí (--partial).
     func skip(source: String) {
-        guard state.isActive, options.viaMac != true, options.sources.count > 1, options.sources.contains(source) else { return }
+        guard state.isActive, options.viaMac != true, options.viaSSH != true, options.sources.count > 1, options.sources.contains(source) else { return }
         options.sources.removeAll { $0 == source }
         log(L("\n[vynechané z prenosu: \((source as NSString).lastPathComponent)]\n"))
         onUpdate?(self)
@@ -628,6 +654,11 @@ final class RsyncJob {
         o.filesFromPath = relayFilesFrom
         o.skipListPath = relaySkipList
         let stage = relayStages[index]
+        // Mazanie zdroja ide len po overení, že všetko v cieli sa zhoduje: s preskakovaním by nezmazalo nič.
+        if stage == .checkSource || stage == .removeSource {
+            o.ignoreExisting = nil
+            o.updateOnly = nil
+        }
         switch stage {
         case .download:
             relayStageTitle = L("Zo servera na tento počítač")
@@ -651,7 +682,10 @@ final class RsyncJob {
                 o.sources = [data]
             } else {
                 // Každá položka zo servera A ako samostatný zdroj, aby `--delete` pri zrkadlení platil len v nej.
-                let names = ((try? FileManager.default.contentsOfDirectory(atPath: data)) ?? []).sorted()
+                guard let names = (try? FileManager.default.contentsOfDirectory(atPath: data))?.sorted() else {
+                    finish(.failed(L("Priečinok sa nedá prečítať: \(data) – nič sa neprenieslo.")))
+                    return
+                }
                 if names.isEmpty {
                     log(L("\nNič sa neprenieslo – dočasný priečinok je prázdny.\n"))
                     runRelayStage(index + 1)
@@ -718,6 +752,13 @@ final class RsyncJob {
                 verified = child.verified
                 differences = child.differences
                 differenceCount = child.differenceCount
+            }
+            if options.mode == .move, stage == .upload || stage == .finalUpload, child.differenceCount > 0 {
+                // Preskočené súbory (existovali už pred prenosom) do cieľa neprišli – zdroj sa nezmaže.
+                differences = child.differences
+                differenceCount = child.differenceCount
+                finish(.failed(L("Skopírované, ale zdroj ostal nedotknutý: \(child.differenceCount) súborov v cieli sa líši od zdroja (existovali už pred prenosom)")))
+                return
             }
             if stage == .checkSource, child.differenceCount > 0 {
                 differences = child.differences
@@ -882,14 +923,23 @@ final class RsyncJob {
         producer?.standardOutput = data
         producer?.standardError = errors[0]
         consumer.standardInput = feed
-        consumer.standardOutput = errors[1]
+        // Pri nahrávaní server na výstupe hlási, čo nechal tak.
+        let out = plan.report.map { _ in Pipe() }
+        consumer.standardOutput = out ?? errors[1]
         consumer.standardError = errors[1]
         if producer == nil {
             // Rúry pre proces, ktorý nebeží, sa hneď zavrú – inak by sa na ich koniec čakalo naveky.
             try? errors[0].fileHandleForWriting.close()
             try? data.fileHandleForWriting.close()
         }
-        let errorReaders = errors.map { pipe in OrderedPipe(pipe.fileHandleForReading) { [weak self] in self?.sshErrorOutput($0) } }
+        // Celé chybové výstupy oboch strán (s rozumným stropom) rozhodujú, či sa dá časť položiek dať na miesto.
+        let collected = [SSHErrorText(), SSHErrorText()]
+        let errorReaders = errors.enumerated().map { side, pipe in
+            OrderedPipe(pipe.fileHandleForReading) { [weak self] in
+                collected[side].append($0)
+                self?.sshErrorOutput($0)
+            }
+        }
         errorReaders.forEach { $0.start() }
         do {
             try consumer.run()
@@ -897,9 +947,9 @@ final class RsyncJob {
         } catch {
             if consumer.isRunning { consumer.terminateTree() }
             // Zavrieme naše konce rúr na zápis; čítače uvoľníme mimo hlavného vlákna, keby ešte dobiehal ukončený proces.
-            for pipe in [data, feed] + errors { try? pipe.fileHandleForWriting.close() }
+            for pipe in [data, feed] + errors + (out.map { [$0] } ?? []) { try? pipe.fileHandleForWriting.close() }
             DispatchQueue.global(qos: .utility).async { errorReaders.forEach { $0.finish() } }
-            _ = plan.complete?(false)
+            _ = plan.complete?(false, { false })
             finish(.failed(L("Prenos cez SSH sa nepodarilo spustiť: \(error.localizedDescription)")))
             return
         }
@@ -909,17 +959,40 @@ final class RsyncJob {
         let removal = plan.removal
         let complete = plan.complete
         let roots = plan.tarRoots
-        let excludes = plan.excludes
+        let rules = plan.rules
+        let marker = plan.marker
+        let scan = plan.scan
+        let unread = plan.unread
+        let partialCheck = plan.partial
         let archiveLog = plan.archiveLog
+        let report = plan.report
+        sshRunning = true
+        sshLimit = options.bwlimitMB
+        let reported = DispatchGroup()
+        if let out {
+            reported.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                report?.data = out.fileHandleForReading.readDataToEndOfFile()
+                reported.leave()
+            }
+        }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let writer = feed.fileHandleForWriting
             var sent: Int64 = 0
             let begin = Date()
             var lastUpdate = Date.distantPast
             var archiveError: String?
+            var paced = (time: Date(), bytes: Int64(0))
             func forward(_ chunk: Data) throws {
                 try writer.write(contentsOf: chunk)
                 sent += Int64(chunk.count)
+                // Limit rýchlosti: tar žiadny nemá, brzdí sa odovzdávanie dát.
+                while let limit = self?.sshLimit, limit > 0, self?.cancelled == false {
+                    let ahead = Double(sent - paced.bytes) / (limit * 1_048_576) - Date().timeIntervalSince(paced.time)
+                    if ahead < -1 { paced = (Date(), sent) }   // po pauze sa nedobieha nárazom
+                    if ahead <= 0.01 { break }
+                    Thread.sleep(forTimeInterval: min(ahead, 0.2))
+                }
                 if Date().timeIntervalSince(lastUpdate) > 0.5 {
                     lastUpdate = Date()
                     let elapsed = max(0.1, Date().timeIntervalSince(begin))
@@ -929,35 +1002,54 @@ final class RsyncJob {
             }
             if producer == nil {
                 do {
-                    try TarWriter(excludes: excludes, write: forward, log: archiveLog).archive(roots)
+                    try TarWriter(excludes: [], write: forward, log: archiveLog,
+                                  skip: { rules.excludes($0, isDirectory: $1) }, marker: marker,
+                                  onUnreadable: { unread?.paths.append($0) }).archive(roots)
                 } catch {
-                    if consumer.isRunning { archiveError = error.localizedDescription }
+                    archiveError = error.localizedDescription
                 }
             } else {
                 let reader = data.fileHandleForReading
                 while true {
                     let chunk = reader.availableData
                     if chunk.isEmpty { break }
-                    do { try forward(chunk) } catch { break }
+                    scan?.feed(chunk)   // pred zápisom: koncové nuly už tar nemusí prevziať
+                    do { try forward(chunk) } catch {
+                        // Zvyšok sa dočíta, inak by odosielateľ ostal visieť na plnej rúre.
+                        while case let rest = reader.availableData, !rest.isEmpty { scan?.feed(rest) }
+                        break
+                    }
                 }
             }
             try? writer.close()
             producer?.waitUntilExit()
             consumer.waitUntilExit()
+            reported.wait()
             errorReaders.forEach { $0.finish() }
             let producerStatus = producer?.terminationStatus ?? (archiveError == nil ? 0 : 1)
             var ok = producerStatus == 0 && consumer.terminationStatus == 0
-            let completeError = complete?(ok && self?.cancelled == false)
-            if completeError != nil { ok = false }
-            let removeError = ok && self?.cancelled == false ? removal?() : nil
+            let stop: () -> Bool = { self?.cancelled != false }
+            // Hlásenia sa zbierajú na hlavnom vlákne; všetky už zaradené tam týmto dobehnú.
+            let texts = DispatchQueue.main.sync { collected.map { $0.text } }
+            var partial: String?
+            if !stop(), let first = texts[0], let second = texts[1] {
+                partial = partialCheck?(producerStatus, consumer.terminationStatus, first, second)
+            }
+            let completeError = complete?((ok || partial != nil) && !stop(), stop)
+            if completeError != nil || partial != nil { ok = false }
+            let removeError = ok && !stop() ? removal?(stop) : nil
             let status = consumer.terminationStatus != 0 ? consumer.terminationStatus : producerStatus
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.process = nil
                 self.helper = nil
+                self.sshRunning = false
                 if self.cancelled { self.finish(.cancelled); return }
                 if let archiveError { self.sshErrorOutput(Data((archiveError + "\n").utf8)) }
                 if let completeError { self.sshErrorOutput(Data((completeError + "\n").utf8)) }
+                if let partial { self.finish(.failed(partial)); return }
+                // Obe strany prešli, zlyhalo až ukladanie: kód 0 by nič nepovedal.
+                if status == 0, let completeError { self.finish(.failed(completeError)); return }
                 guard ok else {
                     let detail = self.errorDetail.map { " – \($0)" } ?? ""
                     self.finish(.failed(L("Prenos cez SSH skončil s kódom \(status)\(detail)")))
@@ -973,6 +1065,16 @@ final class RsyncJob {
                 self.finish(.succeeded)
             }
         }
+    }
+
+    private final class SSHErrorText {
+        private var data = Data()
+        private var overflow = false
+        func append(_ chunk: Data) {
+            if data.count + chunk.count > 4 << 20 { overflow = true } else { data += chunk }
+        }
+        /// nil = prišlo toho priveľa, nedá sa posúdiť.
+        var text: String? { overflow ? nil : String(decoding: data, as: UTF8.self) }
     }
 
     private func sshProgress(sent: Int64, total: Int64?, elapsed: Double) {
@@ -1163,6 +1265,16 @@ final class RsyncJob {
     }
     #endif
 
+    /// Príkaz pre server, ktorý po presune zmaže prázdne priečinky; nil, keď by mohol siahnuť na domovský priečinok,
+    /// koreň alebo nad ne. Server to overí ešte raz (cesta môže na ne ukazovať aj cez odkaz).
+    static func remotePrune(_ raw: String, contentsOnly: Bool) -> String? {
+        guard !SSHCopy.isUnsafeRemoteRoot(raw) else { return nil }
+        let path = SSHCopy.remotePath(raw)
+        let root = SSH.quote(path.hasPrefix("/") ? path : "./" + path)
+        return "r=$(cd -P -- \(root) 2>/dev/null && pwd -P); h=$(cd 2>/dev/null && pwd -P); [ -n \"$r\" ] && [ \"$r\" != / ] && [ \"$r\" != \"$h\" ] "
+            + "&& find \(root) -depth\(contentsOnly ? " -mindepth 1" : "") -type d -empty -delete 2>/dev/null"
+    }
+
     /// Po presune zmaže prázdne priečinky, ktoré po --remove-source-files ostali v zdroji (aj na serveri).
     private func runCleanup() {
         log("\n=== \(phase.title) ===\n")
@@ -1176,10 +1288,10 @@ final class RsyncJob {
             for dir in dirs { RsyncJob.pruneEmpty(dir, removeSelf: !contentsOnly, dropJunk: dropDSStore) }
             // Na serveri to isté jedným príkazom find; čo nie je priečinok alebo už neexistuje, find len preskočí.
             let group = DispatchGroup()
-            for remote in remotes where !remote.path.isEmpty && remote.path != "/" {
-                let root = remote.path.hasPrefix("/") ? remote.path : "./" + remote.path
+            for remote in remotes {
+                guard let command = RsyncJob.remotePrune(remote.path, contentsOnly: contentsOnly) else { continue }
                 group.enter()
-                SSH.run(host: remote.host, command: "find \(SSH.quote(root)) -depth\(contentsOnly ? " -mindepth 1" : "") -type d -empty -delete 2>/dev/null") { _, _ in
+                SSH.run(host: remote.host, command: command) { _, _ in
                     group.leave()
                 }
             }

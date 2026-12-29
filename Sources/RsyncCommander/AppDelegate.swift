@@ -569,13 +569,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 }
                 return
             }
-            guard let result else {
-                // Kontrola zlyhala: prenos to ohlási sám. Ak má najprv čakať vo fronte, cieľ sa pred spustením skontroluje znova.
-                self.start(options, choice: choice, check: QueuedCheck(since: checked, shown: [:], skipped: []))
+            if result == nil || result?.incomplete == true {
+                // Nevieme, čo by sa prepísalo: bez odpovede sa nič nespustí.
+                self.askInTurn(options.shortTitle) { [weak self] in
+                    guard let self else { return }
+                    NSApp.activate(ignoringOtherApps: true)
+                    let alert = NSAlert()
+                    alert.alertStyle = .warning
+                    alert.messageText = L("Nepodarilo sa skontrolovať, čo sa v cieli prepíše")
+                    alert.informativeText = L("Kontrola zlyhala alebo nevidela všetko (napríklad nečitateľný priečinok alebo nedostupný server). Prenos by mohol prepísať súbory v cieli bez opýtania.\n\n\(options.shortTitle)")
+                    alert.addButton(withTitle: L("Neprepisovať existujúce"))
+                    alert.addButton(withTitle: L("Preniesť aj tak"))
+                    alert.addButton(withTitle: L("Zrušiť"))
+                    switch alert.runKeyed() {
+                    case .alertFirstButtonReturn:
+                        var keeping = options
+                        keeping.ignoreExisting = true
+                        self.start(keeping, choice: choice)
+                    case .alertSecondButtonReturn:
+                        self.proceed(options, choice: choice, result: result ?? .init(), since: checked, unknownAccepted: true)
+                    default:
+                        self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
+                    }
+                }
                 return
             }
+            self.proceed(options, choice: choice, result: result ?? .init(), since: checked, unknownAccepted: false)
+        }
+        return true
+    }
+
+    /// Po kontrole: pri odlišných súboroch sa opýta a spustí prenos.
+    private func proceed(_ options: JobOptions, choice: StartChoice?, result: OverwriteCheck.Result, since checked: Date,
+                         unknownAccepted: Bool) {
             guard !result.conflicts.isEmpty else {
-                self.startChecked(options, choice: choice, shown: [:], skipped: [], since: checked)
+                startChecked(options, choice: choice, shown: [:], skipped: [], since: checked, unknownAccepted: unknownAccepted)
                 return
             }
             // K odlišným súborom ešte zistíme veľkosti na oboch stranách, aby bolo vidno, čo sa čím prepíše.
@@ -590,16 +618,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                         self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
                         return
                     }
-                    self.startChecked(options, choice: choice, shown: seen, skipped: skipped, since: checked)
+                    self.startChecked(options, choice: choice, shown: seen, skipped: skipped, since: checked,
+                                      unknownAccepted: unknownAccepted)
                 }
             }
-        }
-        return true
     }
 
     /// Spustí skontrolovaný prenos. Ak od kontroly do cieľa písal iný prenos (fronta beží aj počas otázok),
     /// skontroluje sa znova a opýta sa na to, čo pribudlo.
-    private func startChecked(_ options: JobOptions, choice: StartChoice?, shown: [String: String], skipped: [String], since: Date) {
+    private func startChecked(_ options: JobOptions, choice: StartChoice?, shown: [String: String], skipped: [String], since: Date,
+                              unknownAccepted: Bool) {
         // Otázka „hneď alebo do fronty“ ešte pred kontrolou: aj počas nej sa do cieľa zapisuje.
         if choice == nil, Preferences.whenBusy == .ask, jobs.contains(where: { $0.state.isActive }) {
             askInTurn(options.shortTitle) { [weak self] in
@@ -608,7 +636,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                     self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
                     return
                 }
-                self.startChecked(options, choice: decided, shown: shown, skipped: skipped, since: since)
+                self.startChecked(options, choice: decided, shown: shown, skipped: skipped, since: since,
+                                  unknownAccepted: unknownAccepted)
             }
             return
         }
@@ -622,7 +651,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             ended: { [weak self] in self?.writes.ended(options.destination, since: $0) ?? false },
             check: { done in
                 OverwriteCheck.run(options) { result in
-                    guard let result else { return done(nil) }
+                    // Neznámy výsledok prejde len vtedy, keď s ním používateľ už raz súhlasil.
+                    guard unknownAccepted || result?.incomplete == false else { return done(nil) }
+                    let result = result ?? .init()
                     OverwriteCheck.details(result, options: options) { done(.init(result: result, target: $0, source: $1)) }
                 }
             },
@@ -639,10 +670,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 }
                 // Medzitým sa rozbehol iný prenos a treba sa opýtať, ako tento spustiť – a potom znova skontrolovať.
                 if choice == nil, Preferences.whenBusy == .ask, self.jobs.contains(where: { $0.state.isActive }) {
-                    self.startChecked(options, choice: nil, shown: seen, skipped: skipped, since: checked)
+                    self.startChecked(options, choice: nil, shown: seen, skipped: skipped, since: checked,
+                                      unknownAccepted: unknownAccepted)
                     return
                 }
-                self.start(options, choice: choice, check: QueuedCheck(since: checked, shown: seen, skipped: skipped))
+                self.start(options, choice: choice,
+                           check: QueuedCheck(since: checked, shown: seen, skipped: skipped, unknownAccepted: unknownAccepted))
             })
     }
 
@@ -692,6 +725,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         var since: Date
         var shown: [String: String]
         var skipped: [String]
+        /// Používateľ súhlasil s prenosom, hoci sa nedalo zistiť, čo sa prepíše.
+        var unknownAccepted = false
     }
     private var queueChecks: [UUID: QueuedCheck] = [:]
     /// Prenosy z fronty, ktorých cieľ sa práve kontroluje znova alebo čakajú na odpoveď. Kým tu nejaký je, fronta stojí.
@@ -869,7 +904,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 let finish: (OverwriteRecheck.Snapshot?) -> Void = { failed = $0 == nil; done($0) }
                 if let recheck = self.queueRecheck { return recheck(options, finish) }
                 OverwriteCheck.run(options) { result in
-                    guard let result else { return finish(nil) }
+                    guard check.unknownAccepted || result?.incomplete == false else { return finish(nil) }
+                    let result = result ?? .init()
                     OverwriteCheck.details(result, options: options) { finish(.init(result: result, target: $0, source: $1)) }
                 }
             },
@@ -891,7 +927,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                         self.runQueued(job, skipped: skipped, inTurn: inTurn)
                     } else {
                         // Počas kontroly sa na to isté miesto rozbehol iný prenos: ostáva vo fronte, odpovede si pamätá.
-                        self.queueChecks[job.id] = QueuedCheck(since: checked, shown: seen, skipped: skipped)
+                        self.queueChecks[job.id] = QueuedCheck(since: checked, shown: seen, skipped: skipped,
+                                                               unknownAccepted: check.unknownAccepted)
                     }
                 } else if failed {
                     job.refuse(L("Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo."))
