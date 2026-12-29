@@ -426,7 +426,7 @@ enum RemoteLister {
 
     static func shellList(_ location: RemoteLocation, showHidden: Bool,
                           completion: @escaping ([FileEntry]?, String?) -> Void) {
-        let folder = location.path.isEmpty ? "." : location.path
+        let folder = SSHCopy.remotePath(location.path)
         let command = "sh -c " + SSH.quote(shellListScript) + " sh " + SSH.quote(folder)
         SSH.run(host: location.host, command: command) { status, output in
             guard status == 0 else {

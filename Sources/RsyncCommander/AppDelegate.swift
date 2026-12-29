@@ -118,12 +118,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             self?.transfers?.reload()
             self?.updateStatus()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { scheduler.begin() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            scheduler.begin()
+            RemoteEditor.shared.offerUnsent()   // úpravy zo servera, ktoré sa minule neodoslali
+        }
         // Sieťové disky pripojené appkou: pri uspaní a zmene siete sa odpoja (okrem tých, ktoré používa prenos).
         let mounts = NetworkMountTracker.shared
         mounts.busyPaths = { [weak self] in
             (self?.jobs ?? []).filter { $0.state.isActive }
-                .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) } + ShredTasks.activePaths + Deletions.activePaths
+                .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) } + ShredTasks.activePaths + Deletions.activePaths + TransferScheduler.cleaningPaths
         }
         mounts.status = { [weak self] text in self?.commander?.showStatus(text) }
         mounts.begin()

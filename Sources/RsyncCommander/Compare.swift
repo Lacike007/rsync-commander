@@ -386,11 +386,14 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     @objc private func toPanesTapped() {
-        let l = Self.panePaths(items, root: left, left: true)
-        let r = Self.panePaths(items, root: right, left: false)
-        guard !l.isEmpty || !r.isEmpty else { return }
-        panel.sheetParent?.endSheet(panel)
-        onPanes?(l, r)
+        let items = items, left = left, right = right
+        FileWork.run("compare-panes", abandon: true, {
+            (Self.panePaths(items, root: left, left: true), Self.panePaths(items, root: right, left: false))
+        }) { [weak self] l, r in
+            guard let self, self.panel.sheetParent != nil, !l.isEmpty || !r.isEmpty else { return }
+            self.panel.sheetParent?.endSheet(self.panel)
+            self.onPanes?(l, r)
+        }
     }
 
     @objc private func summarizeTapped() {

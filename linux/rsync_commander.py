@@ -81,7 +81,8 @@ from rsc_trash import com_apartment, item_identity, qt_safe, same_identity
 import rsc_tips  # tipy na začiatok a „Čo je nové“ (tips.json, rozhodovanie, spoločné s appkou pre macOS)
 import rsc_paths  # prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, spoločné s rscc
 
-from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QPointF, QRect, QRectF, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
+from shiboken6 import isValid
+from PySide6.QtCore import (QBuffer, QIODevice, QAbstractTableModel, QEvent, QPoint, QPointF, QRect, QRectF, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
                             QItemSelection, QItemSelectionRange, QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths,
                             Qt, QTimer,
                             QUrl, SLOT, Signal, Slot)
@@ -1050,7 +1051,32 @@ EN = {
     "(treba Microsoft Office alebo LibreOffice)": "(needs Microsoft Office or LibreOffice)",
     "dokumenty (docx, xlsx, pptx, odt…) v rýchlej akcii Vytvoriť PDF": "documents (docx, xlsx, pptx, odt…) in the Create PDF quick action",
     "Vytvoriť PDF": "Create PDF", "Otočiť doľava": "Rotate Left", "Otočiť doprava": "Rotate Right",
-    "Pracujem…": "Working…", "Rýchla akcia sa nepodarila": "The quick action failed",
+    "Pracujem…": "Working…",
+    "Staré snímky sa nemažú: pri presune sú v nich jediné kópie súborov.": "Old snapshots are not deleted: with Move they hold the only copies of the files.",
+    "Snímky sa pri presune použiť nedajú: v starších by boli jediné kópie presunutých súborov.": "Snapshots cannot be used with Move: the older ones would hold the only copies of the moved files.",
+    "Do cieľa sa nedá zapisovať: %s": "Cannot write to the destination: %s",
+    "Nepodarilo sa skontrolovať, čo sa v cieli prepíše": "Could not check what will be overwritten at the destination",
+    "Kontrola zlyhala alebo nevidela všetko (napríklad nečitateľný priečinok alebo nedostupný server). Prenos by mohol prepísať súbory v cieli bez opýtania.\n\n%s": "The check failed or did not see everything (for example an unreadable folder or an unreachable server). The transfer could overwrite files at the destination without asking.\n\n%s",
+    "Vopred sa nedá zistiť, čo sa v cieli prepíše": "What will be overwritten cannot be found out in advance",
+    "Prenos medzi servermi cez tento počítač sa vopred skontrolovať nedá. Súbory, ktoré v cieli už sú, by sa mohli prepísať bez opýtania.\n\n%s": "A transfer between servers through this computer cannot be checked in advance. Files that already exist at the destination could be overwritten without asking.\n\n%s",
+    "V cieli už sú a líšia sa:": "Already at the destination and different:",
+    "Neprepisovať existujúce": "Do not overwrite existing",
+    "Preniesť aj tak": "Transfer anyway",
+    "nahradí položku iného druhu": "will replace an item of a different kind",
+    "Nenahratá úprava súboru zo servera": "Edited server file not uploaded",
+    "Upravený súbor sa minule na server nenahral:": "An edited file was not uploaded to the server last time:",
+    "Nahrať znova": "Upload again", "Uložiť inam…": "Save elsewhere…", "Zahodiť úpravu": "Discard changes",
+    "Súbor sa na serveri zmenil": "The file has changed on the server",
+    "Súbor na serveri už nie je ten, ktorý sa stiahol (alebo sa to nedá overiť). Prepísať ho vašou úpravou?": "The file on the server is no longer the one that was downloaded (or this cannot be checked). Overwrite it with your changes?",
+    "Prepísať na serveri": "Overwrite on server", "Nenahrávať": "Do not upload",
+    "Súbor sa nepodarilo uložiť": "Could not save the file",
+    "„%s“ má viac strán alebo snímok – po otočení by ostala len prvá, preto sa nemení.": "“%s” has several pages or frames – rotating would keep only the first one, so it is left unchanged.",
+    "„%s“: tento formát sa nedá otočiť bez straty údajov o fotke (EXIF, poloha, farby).": "“%s”: this format cannot be rotated without losing photo data (EXIF, location, colours).",
+    "„%s“ sa nedá otočiť bez straty údajov o fotke (EXIF, poloha, farby). Nainštalujte exiftool.": "“%s” cannot be rotated without losing photo data (EXIF, location, colours). Install exiftool.",
+    "„%s“ sa nepodarilo otočiť.": "Could not rotate “%s”.", "Rýchla akcia sa nepodarila": "The quick action failed",
+    "Disk zatiaľ neodpovedá – čaká sa naň.": "The disk has not answered yet – still waiting for it.",
+    "Peňaženka zatiaľ neodpovedá – čaká sa na ňu.": "The keyring has not answered yet – still waiting for it.",
+    "Premenovanie ešte beží – okno sa zavrie, keď skončí.": "Renaming is still running – the window will close when it is done.",
     "Nové súbory vzniknú vedľa originálov, originály ostanú.": "The new files are created next to the originals; the originals stay.",
     "Konvertovať": "Convert", "Najviac %d px na dlhšej strane": "At most %d px on the longer side",
     "Pôvodná veľkosť": "Original size", "Formát:": "Format:", "Kvalita:": "Quality:", "Veľkosť:": "Size:",
@@ -2993,7 +3019,7 @@ def archive_root(path: str) -> str | None:
         prefix = "\\\\" if path.startswith(("\\\\", "//")) else ""
         for index, part in enumerate(parts):
             prefix += part if index == 0 else "\\" + part
-            if looks_like_archive(part) and (DISK_ANSWERS.silent(prefix) or os.path.isfile(prefix)):
+            if looks_like_archive(part) and is_file_or_silent(prefix, None):
                 return prefix
         return None
     if not path.startswith("/"):
@@ -3002,9 +3028,23 @@ def archive_root(path: str) -> str | None:
     for part in [p for p in path.split("/") if p]:
         prefix += "/" + part
         # Disk práve neodpovedá: nepýta sa ho, berie sa ako archív (len na čítanie – bezpečnejšia možnosť).
-        if looks_like_archive(part) and (DISK_ANSWERS.silent(prefix) or os.path.isfile(prefix)):
+        if looks_like_archive(part) and is_file_or_silent(prefix, system_mounts()):
             return prefix
     return None
+
+
+def is_file_or_silent(path: str, mounts: list | None) -> bool:
+    """os.isfile, ktoré nezastaví okno: na inom než systémovom disku sa čaká najviac DiskAnswers.WAIT; disk, ktorý
+    neodpovedá, platí za „je to súbor“ (archív sa len číta – bezpečnejšia možnosť)."""
+    return DISK_ANSWERS.ask(path, mounts, lambda _at: os.path.isfile(path)) is not False
+
+
+def rename_unless_exists(source: str, target: str, old_name: str, name: str) -> bool:
+    """Premenuje, ak cieľ neexistuje (pri zmene len veľkosti písmen smie „existovať“ tá istá položka). False = existuje."""
+    if os.path.lexists(target) and not (name.lower() == old_name.lower() and same_item(source, target)):
+        return False
+    os.rename(source, target)
+    return True
 
 
 def parent_of(path: str) -> str | None:
@@ -3091,10 +3131,7 @@ _DF_LINE = re.compile(r"^\s*(\S.*?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(?:\d+%|-)\s+\S.*$
 
 def df_command(path: str) -> str:
     """Príkaz pre shell na serveri; cesta ide ako jediný argument v úvodzovkách (aj s medzerami, $() či novým riadkom)."""
-    if path in ("", "~"):
-        path = "."
-    elif path.startswith("~/"):
-        path = path[2:] or "."
+    path = rsc_shred.remote_path(path)   # cesta od domova sa nikdy nesmie stať absolútnou („~//x“)
     return "df -Pk -- " + shlex.quote(path) + " 2>/dev/null"
 
 
@@ -4183,6 +4220,38 @@ def images_to_pdf(images: list, target: str) -> None:
             raise RuntimeError(T("Súbor sa nepodarilo uložiť do „%s“.") % os.path.dirname(target))
 
 
+def kept_mode(original: int, made: int, same_owner: bool, same_group: bool) -> int:
+    """Práva nového súboru (ako na macOS): setuid a setgid nikdy; po cudzom vlastníkovi najviac prienik s tým, čo nový
+    súbor má; v inej skupine dostane skupina len to, čo ostatní."""
+    mode = original & 0o777
+    if not same_owner:
+        mode &= made
+    if not same_group:
+        mode &= 0o707 | ((mode & 0o007) << 3)
+    return mode
+
+
+def apply_mode(made: str, original: os.stat_result, limit: bool = False) -> bool:
+    """Práva a skupina pre `made` v našom pracovnom priečinku; `limit` = nový súbor, stačí nebyť prístupnejší.
+    False = nepodarilo sa a súbor by bol prístupnejší než smie. Rozhoduje skutočný výsledok: na disku bez práv sa
+    nastaviť nedajú, ale sú rovnaké ako pri origináli. Vo Windowse práva chráni priečinok, chmod je len „len na čítanie“."""
+    if ON_WINDOWS:
+        with contextlib.suppress(OSError):
+            os.chmod(made, stat.S_IMODE(original.st_mode) | (stat.S_IWRITE if limit else 0))
+        return True
+    info = os.lstat(made)
+    same_group = info.st_gid == original.st_gid
+    if not same_group:
+        with contextlib.suppress(OSError):
+            os.chown(made, -1, original.st_gid)
+            same_group = True
+    mode = original.st_mode | (0o600 if limit else 0)
+    wanted = kept_mode(mode, info.st_mode, not limit and info.st_uid == original.st_uid, same_group)
+    with contextlib.suppress(OSError):
+        os.chmod(made, wanted)
+    return not os.lstat(made).st_mode & 0o777 & ~wanted
+
+
 def convert_images(paths: list[str], key: str, quality: int, max_side: int) -> list[str]:
     ext = next(e for k, _, e, _ in CONVERT_FORMATS if k == key)
     made = []
@@ -4192,6 +4261,7 @@ def convert_images(paths: list[str], key: str, quality: int, max_side: int) -> l
             image = image.scaled(max_side, max_side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         base = os.path.splitext(os.path.basename(path))[0]
         folder = os.path.dirname(path)
+        original = os.stat(path)   # práva sa zisťujú pred prevodom; bez nich sa nový súbor nevytvorí
         # Zápis do vlastného skrytého priečinka a až hotový súbor na voľné meno (place_free): meno vybrané vopred by mohol
         # medzitým podstrčiť odkaz v zdieľanom priečinku a zápis by ho nasledoval.
         sweep_stale_work(folder)
@@ -4199,6 +4269,9 @@ def convert_images(paths: list[str], key: str, quality: int, max_side: int) -> l
         try:
             built = os.path.join(work, "image." + ext)
             write_image(image, built, key, quality)
+            # Prevedený súbor nesmie byť prístupnejší než originál (súkromná fotka ostane súkromná).
+            if not apply_mode(built, original, limit=True):
+                raise RuntimeError(T("„%s“ sa nepodarilo previesť.") % os.path.basename(path))
             made.append(place_free(built, folder, base, ext))
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -5553,29 +5626,132 @@ class TranscribeWindow(LiveTextWindow):
         self.copy_button.setEnabled(bool(segments))
 
 
+# Orientácia EXIF po otočení o 90° v smere hodín.
+ORIENTATION_CW = {1: 6, 6: 3, 3: 8, 8: 1, 2: 7, 7: 4, 4: 5, 5: 2}
+
+
+def turned_orientation(orientation: int, degrees: int) -> int:
+    value = orientation if orientation in ORIENTATION_CW else 1
+    for _ in range(degrees % 360 // 90):
+        value = ORIENTATION_CW[value]
+    return value
+
+
+def jpeg_turned(data: bytes, degrees: int) -> bytes | None:
+    """JPEG otočený len príznakom EXIF: obraz ani ostatné údaje (poloha, profil, náhľad) sa nemenia. None = v údajoch
+    EXIF príznak otočenia chýba a doplniť ho sem bez prestavby nejde."""
+    if data[:2] != b"\xff\xd8":
+        return None
+    at, insert = 2, 2
+    while at + 4 <= len(data) and data[at] == 0xFF and data[at + 1] != 0xDA:
+        marker, length = data[at + 1], int.from_bytes(data[at + 2:at + 4], "big")
+        body = data[at + 4:at + 2 + length]
+        if marker == 0xE0 and at == insert:
+            insert = at + 2 + length
+        if marker == 0xE1 and body.startswith(b"Exif\0\0"):
+            tiff = at + 10
+            order = {b"II": "little", b"MM": "big"}.get(data[tiff:tiff + 2])
+            if order is None:
+                return None
+            first = tiff + int.from_bytes(data[tiff + 4:tiff + 8], order)
+            for i in range(int.from_bytes(data[first:first + 2], order)):
+                entry = first + 2 + 12 * i
+                if entry + 12 > at + 2 + length:
+                    return None
+                if int.from_bytes(data[entry:entry + 2], order) == 0x0112:
+                    if int.from_bytes(data[entry + 2:entry + 4], order) != 3:   # SHORT
+                        return None
+                    value = turned_orientation(int.from_bytes(data[entry + 8:entry + 10], order), degrees)
+                    return data[:entry + 8] + value.to_bytes(2, order) + data[entry + 10:]
+            return None
+        at += 2 + length
+    # Bez údajov EXIF: doplní sa len príznak otočenia.
+    tiff = (b"MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01"
+            + turned_orientation(1, degrees).to_bytes(2, "big") + b"\0\0\0\0\0\0")
+    body = b"Exif\0\0" + tiff
+    return data[:insert] + b"\xff\xe1" + (len(body) + 2).to_bytes(2, "big") + body + data[insert:]
+
+
+def reencoding_loses(path: str, ext: str) -> bool:
+    """PNG a WebP: je v súbore niečo, čo by nové uloženie obrázka zahodilo (EXIF, animácia)?"""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if ext == "png":
+        at = 8
+        while at + 8 <= len(data):
+            if data[at + 4:at + 8] in (b"eXIf", b"acTL"):
+                return True
+            at += 12 + int.from_bytes(data[at:at + 4], "big")
+        return False
+    if ext == "webp":
+        at = 12
+        while at + 8 <= len(data):
+            if data[at:at + 4] in (b"EXIF", b"XMP ", b"ANIM"):
+                return True
+            size = int.from_bytes(data[at + 4:at + 8], "little")
+            at += 8 + size + (size & 1)
+    return False
+
+
+def exiftool_turn(tool: str, path: str, degrees: int, name: str) -> None:
+    """Otočenie príznakom orientácie cez exiftool (súbor je naša dočasná kópia)."""
+    def run(*arguments: str) -> str:
+        result = subprocess.run([tool, *arguments, path], capture_output=True, text=True, timeout=300, **NO_WINDOW)
+        if result.returncode != 0:
+            raise RuntimeError(T("„%s“ sa nepodarilo otočiť.") % name + " " + result.stderr.strip()[:200])
+        return result.stdout.strip()
+    current = run("-n", "-s3", "-IFD0:Orientation")
+    value = turned_orientation(int(current) if current.isdigit() else 1, degrees)
+    run("-n", "-q", "-overwrite_original", f"-IFD0:Orientation={value}")
+
+
 def rotate_images(paths: list[str], degrees: int) -> list[str]:
-    from PySide6.QtGui import QTransform
+    from PySide6.QtGui import QImageReader, QTransform
     for path in paths:
-        image = read_image(path).transformed(QTransform().rotate(degrees), Qt.TransformationMode.SmoothTransformation)
         ext = os.path.splitext(path)[1][1:].lower()
-        key = {"jpg": "jpeg", "jpeg": "jpeg", "jpe": "jpeg", "png": "png", "heic": "heic", "heif": "heic",
-               "tif": "tiff", "tiff": "tiff"}.get(ext)
-        # Zápis do vlastného dočasného priečinka vedľa súboru a až potom výmena: pri chybe (aj pri formáte, ktorý
-        # sa nedá zapísať) ostane originál celý a podstrčený súbor či odkaz s predvídateľným menom nič nezmení.
+        name = os.path.basename(path)
+        key = {"jpg": "jpeg", "jpeg": "jpeg", "jpe": "jpeg", "png": "png", "tif": "tiff", "tiff": "tiff"}.get(ext)
         real = os.path.realpath(path)
         require_qt_path(real)
+        original = os.stat(real)
+        with open(real, "rb") as handle:
+            head = handle.read(2)
+        if head == b"\xff\xd8":
+            key = "jpeg"
+        if QImageReader(real).imageCount() > 1:
+            raise RuntimeError(T("„%s“ má viac strán alebo snímok – po otočení by ostala len prvá, preto sa nemení.") % name)
+        if is_heic(real):
+            raise RuntimeError(T("„%s“: tento formát sa nedá otočiť bez straty údajov o fotke (EXIF, poloha, farby).") % name)
         sweep_stale_work(os.path.dirname(real))
         work = tempfile.mkdtemp(prefix=".rsc-rotate-", dir=os.path.dirname(real))
         temp = os.path.join(work, "image." + (ext or "png"))
+        # Zápis do vlastného dočasného priečinka vedľa súboru a až potom výmena: pri chybe ostane originál celý a
+        # podstrčený súbor či odkaz s predvídateľným menom nič nezmení.
         try:
-            if key:
-                write_image(image, temp, key, 95)
-            elif not image.save(temp) or not os.path.getsize(temp):
-                raise RuntimeError(T("„%s“ sa nepodarilo previesť.") % os.path.basename(path))
-            try:
-                shutil.copymode(real, temp)
-            except OSError:
-                pass
+            tool = which_safe("exiftool")
+            if key == "jpeg":
+                with open(real, "rb") as handle:
+                    turned = jpeg_turned(handle.read(), degrees)
+                if turned is not None:
+                    with open(temp, "wb") as out:
+                        out.write(turned)
+            if key in ("jpeg", "tiff") and not os.path.exists(temp):
+                if not tool:
+                    raise RuntimeError(T("„%s“ sa nedá otočiť bez straty údajov o fotke (EXIF, poloha, farby). Nainštalujte exiftool.") % name)
+                shutil.copyfile(real, temp)
+                exiftool_turn(tool, temp, degrees, name)
+            elif key != "jpeg":
+                if reencoding_loses(real, ext):
+                    raise RuntimeError(T("„%s“: tento formát sa nedá otočiť bez straty údajov o fotke (EXIF, poloha, farby).") % name)
+                source = read_image(real)
+                image = source.transformed(QTransform().rotate(degrees), Qt.TransformationMode.SmoothTransformation)
+                image.setColorSpace(source.colorSpace())
+                if key:
+                    write_image(image, temp, key, 95)
+                elif not image.save(temp) or not os.path.getsize(temp):
+                    raise RuntimeError(T("„%s“ sa nepodarilo previesť.") % name)
+            if not apply_mode(temp, original):
+                raise RuntimeError(T("„%s“ sa nepodarilo previesť.") % name)
             os.replace(temp, real)
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -6518,6 +6694,38 @@ class Secrets:
         return done
 
 
+def keyring_call(parent: QWidget, work, done) -> None:
+    """`work()` s peňaženkou (secret-tool čaká na odomknutie aj 30 s) mimo vlákna okna, `done(výsledok)` v ňom. Kým
+    neodpovie, okno žije a malé okienko povie, na čo sa čaká; druhá práca s peňaženkou sa zatiaľ nezačne."""
+    waiting = T("Peňaženka zatiaľ neodpovedá – čaká sa na ňu.")
+    if off_window.busy("keyring"):
+        QMessageBox.information(parent, "Rsync Commander", waiting)
+        return
+    note: list = []
+
+    def say(text: str) -> None:
+        if not text:
+            if note:
+                note.pop().close()
+            return
+        if not note:
+            label = QLabel(parent, Qt.WindowType.Tool)
+            label.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            label.setWindowTitle("Rsync Commander")
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setContentsMargins(20, 16, 20, 16)
+            note.append(label)
+        note[0].setText(text)
+        note[0].adjustSize()
+        note[0].show()
+
+    def finished(value, error) -> None:
+        if error is not None:
+            raise error
+        done(value)
+    off_window(parent, work, finished, key="keyring", say=say, waiting=waiting)
+
+
 class CloudKeys:
     """Kľúčenka pre heslo ku konfigurácii cloudu: tá istá peňaženka a rovnaké pravidlá (zákaz uložených hesiel, secret-tool,
     Správca poverení vo Windowse) ako pri heslách k serverom. Bez nej sa cloud nepoužije (nikdy nešifrovaná konfigurácia)."""
@@ -6537,6 +6745,31 @@ rsc_cloudui.set_factory(make_cloud)
 
 
 HOME_PREFIX = re.compile(r"^(?:/Users/[^/]+|/home/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)(?=$|[\\/])(.*)$")
+
+
+def network_form(path: str) -> bool:
+    """Tvar sieťovej či zariadeniovej cesty Windowsu: dva oddeľovače na začiatku v ľubovoľnej kombinácii
+    (\\\\server, \\/server, \\\\?\\…) alebo \\??\\."""
+    text = path.replace("\\", "/")
+    return text.startswith(("//", "/??/"))
+
+
+def safe_foreign_path(raw: str, final: str, relative: bool = False, windows: bool | None = None) -> bool:
+    """Smie appka sama siahnuť (existuje? je to priečinok?) na cestu z cudzieho súboru? `raw` = ako je v súbore,
+    `final` = po preklade domovského priečinka a „~“. Vo Windowse by už taký dotaz na cudzí server poslal odtlačok
+    hesla, preto len cesta s písmenom disku (`relative`: aj relatívna bez dvojbodky) alebo v našom domovskom priečinku."""
+    windows = ON_WINDOWS if windows is None else windows
+    if not raw or not final or any(ord(c) < 32 for c in raw + final) or network_form(raw):
+        return False
+    text = final.replace("\\", "/")
+    home = os.path.expanduser("~").replace("\\", "/").rstrip("/")
+    if home and (text.lower() if windows else text).startswith((home.lower() if windows else home) + "/"):
+        return True   # náš vlastný domovský priečinok (aj presmerovaný na server, ktorý už používame)
+    if network_form(final):
+        return False
+    if not windows or re.match(r"[A-Za-z]:(/|$)", text):
+        return True
+    return relative and not text.startswith("/") and ":" not in text
 
 
 def local_home_path(path: str, home: str) -> str:
@@ -7071,12 +7304,28 @@ class FileZilla:
         return sites
 
     @staticmethod
-    def run(include_passwords: bool, path: Path | None = None) -> dict:
-        outcome = {"imported": [], "updated": [], "skipped": [], "warnings": [], "passwords": 0}
+    def read(path: Path | None = None) -> tuple:
+        """Všetko, čo import číta z disku (beží mimo vlákna okna): (miesta, stavy kľúčových súborov, chyba)."""
         try:
             sites = FileZilla.load(path or FileZilla.site_manager())
         except (OSError, ElementTree.ParseError) as error:
-            outcome["warnings"].append(str(error))
+            return [], {}, str(error)
+        keys = {}
+        for site in sites:
+            if site["key"]:
+                expanded = os.path.expanduser(site["key"])
+                keys[site["key"]] = ("missing" if not safe_foreign_path(site["key"], expanded, relative=True)
+                                     or not os.path.isfile(expanded)   # ui-ok: len z vlákna (off_window)
+                                     else "putty" if is_putty_key(expanded) else "")
+        return sites, keys, None
+
+    @staticmethod
+    def run(include_passwords: bool, path: Path | None = None, loaded: tuple | None = None) -> dict:
+        # "secrets": (server, heslo) na uloženie do peňaženky – uloží ich volajúci mimo vlákna okna.
+        outcome = {"imported": [], "updated": [], "skipped": [], "warnings": [], "passwords": 0, "secrets": []}
+        sites, keys, problem = loaded or FileZilla.read(path)
+        if problem:
+            outcome["warnings"].append(problem)
             return outcome
         for site in sites:
             label = site["name"] or site["host"]
@@ -7092,10 +7341,10 @@ class FileZilla:
             key = site["key"]
             if key:
                 expanded = os.path.expanduser(key)
-                if not os.path.isfile(expanded):
+                if keys.get(key) == "missing":
                     outcome["warnings"].append(T("%s: kľúčový súbor sa nenašiel (%s)") % (label, key))
                     key = None
-                elif is_putty_key(expanded):
+                elif keys.get(key) == "putty":
                     outcome["warnings"].append(T("%s: kľúč je vo formáte PuTTY (.ppk), ktorý ssh nevie čítať – treba ho previesť") % label)
                     key = None
             Servers.remember(host, site["port"], key or Servers.key(host))
@@ -7104,8 +7353,8 @@ class FileZilla:
                 outcome["imported"].append(label)
             else:
                 outcome["updated"].append(label)
-            if include_passwords and site["password"] and Secrets.available() and Secrets.set(host, site["password"]):
-                outcome["passwords"] += 1
+            if include_passwords and site["password"] and Secrets.available():
+                outcome["secrets"].append((host, site["password"]))
         return outcome
 
 
@@ -10561,7 +10810,25 @@ def open_external(target: str) -> None:
     if not address and not qt_safe(target):
         QMessageBox.warning(QApplication.activeWindow(), "Rsync Commander", unsafe_name_text(target))
         return
+    if ON_WINDOWS and not address and touch_unsafe(target, None):
+        # Sieťový alebo nemý disk: ShellExecute by okno zastavil, kým neodpovie.
+        threading.Thread(target=shell_open, args=(target,), daemon=True).start()
+        return
     QDesktopServices.openUrl(QUrl(target) if address else QUrl.fromLocalFile(target))
+
+
+def shell_open(target: str) -> None:
+    """Windows: otvorí súbor či priečinok v predvolenej aplikácii z vedľajšieho vlákna (ShellExecute chce COM)."""
+    import ctypes
+    ole32 = ctypes.windll.ole32
+    initialized = ole32.CoInitializeEx(None, 0x2 | 0x4) >= 0   # apartment threaded, bez DDE
+    try:
+        os.startfile(target)  # noqa: S606 – len Windows
+    except OSError:
+        pass
+    finally:
+        if initialized:
+            ole32.CoUninitialize()
 
 
 def desktop_entry(name: str) -> dict | None:
@@ -11016,19 +11283,31 @@ class Favorites:
         if not target:
             return
         target = target if target.endswith(".rscfav") else target + ".rscfav"
-        try:
-            payload, skipped = Favorites.exportable(Favorites.collect(secrets.isChecked()))
-            data = Favorites.encrypt(payload, password.text())
-            descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            if hasattr(os, "fchmod"):
-                os.fchmod(descriptor, 0o600)  # aj keď súbor už bol a mal voľnejšie práva
-            with os.fdopen(descriptor, "wb") as handle:
-                handle.write(data)
-        except (OSError, ImportError) as error:
-            QMessageBox.warning(parent, T("Export sa nepodaril"), str(error))
+        phrase = password.text()
+
+        def write(collected: dict) -> None:
+            try:
+                payload, skipped = Favorites.exportable(collected)
+                data = Favorites.encrypt(payload, phrase)
+                write_atomic(target, data, mode=0o600)   # 0600 aj keď súbor už bol a mal voľnejšie práva
+            except (OSError, ImportError) as error:
+                QMessageBox.warning(parent, T("Export sa nepodaril"), str(error))
+                return
+            note = "" if not skipped else "\n\n" + T("Vynechané položky: %d. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.") % skipped
+            QMessageBox.information(parent, "Rsync Commander", T("Obľúbené sú uložené v súbore %s") % target + note)
+
+        collected = Favorites.collect(False)
+        if not (secrets.isChecked() and Secrets.available()):
+            write(collected)
             return
-        note = "" if not skipped else "\n\n" + T("Vynechané položky: %d. Ich meno má znaky mimo UTF-8, pre ktoré by appka na Macu súbor neprečítala.") % skipped
-        QMessageBox.information(parent, "Rsync Commander", T("Obľúbené sú uložené v súbore %s") % target + note)
+        hosts = [split_remote(e["path"])[0] for e in collected["items"] if is_remote(e["path"])]
+
+        def add(found: dict) -> None:
+            for entry in collected["items"]:
+                if is_remote(entry["path"]) and found.get(split_remote(entry["path"])[0]):
+                    entry["password"] = found[split_remote(entry["path"])[0]]
+            write(collected)
+        keyring_call(parent, lambda: {host: Secrets.get(host) for host in dict.fromkeys(hosts)}, add)
 
     @staticmethod
     def load() -> list[dict]:
@@ -11123,8 +11402,38 @@ class Favorites:
         if confirm.clickedButton() is not do_import:
             return
         save_passwords = secrets > 0 and keep.isChecked()
-        added = existing = skipped = passwords = 0
         home = str(Path.home())
+
+        def look() -> "tuple[set, set]":
+            # Či priečinky a kľúčové súbory zo zoznamu tu sú (cesta môže viesť na mŕtvy disk) – mimo vlákna okna.
+            folders, keys = set(), set()
+            for item in payload.get("items", [])[:2000]:
+                raw = item.get("path") if isinstance(item, dict) else None
+                if not isinstance(raw, str) or not raw or any(ord(c) < 32 for c in raw) or network_form(raw) \
+                        or (is_windows_local(raw) and not ON_WINDOWS and local_home_path(raw, home) == raw):
+                    continue
+                if not is_remote(raw) or (is_windows_local(raw) and not ON_WINDOWS):
+                    local = local_home_path(raw, home)
+                    if safe_foreign_path(raw, local) and os.path.isabs(local) and os.path.isdir(local):
+                        folders.add(local)
+                elif isinstance(item.get("key"), str):
+                    key = local_home_path(item["key"], home)
+                    if safe_foreign_path(item["key"], os.path.expanduser(key)) and os.path.isfile(os.path.expanduser(key)):
+                        keys.add(key)
+            return folders, keys
+
+        def proceed(found, error) -> None:
+            if error is not None:
+                QMessageBox.warning(parent, "Rsync Commander", str(error))
+                return
+            Favorites.merge_import(parent, payload, home, save_passwords, *found)
+        off_window(parent, look, proceed, say=lambda text: text and parent.status(text) if hasattr(parent, "status") else None)
+
+    @staticmethod
+    def merge_import(parent: QWidget, payload: dict, home: str, save_passwords: bool, folders: set, keys: set) -> None:
+        """Druhá časť importu: disku sa už nepýta (čo existuje, je vo `folders` a `keys`)."""
+        added = existing = skipped = 0
+        secrets_found: list = []   # (server, heslo) – do peňaženky až na konci, mimo vlákna okna
         for item in payload.get("items", [])[:2000]:
             raw = item.get("path") if isinstance(item, dict) else None
             if not isinstance(raw, str) or not raw or any(ord(c) < 32 for c in raw):
@@ -11133,7 +11442,7 @@ class Favorites:
             # Sieťová cesta Windowsu (\\\\server\\share) sa z cudzieho súboru nepridáva: už len overenie, či existuje,
             # by sa hlásilo cudziemu serveru. Cesta z Windowsu („C:\\…“) inde nie je server „C“.
             foreign = is_windows_local(raw) and not ON_WINDOWS and local_home_path(raw, home) == raw
-            if raw.startswith(("\\\\", "//")) or foreign:
+            if network_form(raw) or foreign:
                 skipped += 1
                 continue
             windows_path = is_windows_local(raw) and not ON_WINDOWS
@@ -11146,7 +11455,7 @@ class Favorites:
                 # Priečinok v domovskom priečinku na inom počítači (macOS, Linux, Windows) sa preloží na ten tu.
                 path_here = local_home_path(raw, home)
                 # Len absolútna cesta (ako na macOS): relatívna by v rscc a MCP znamenala iný priečinok.
-                if not os.path.isabs(path_here) or not os.path.isdir(path_here):
+                if not os.path.isabs(path_here) or path_here not in folders:
                     skipped += 1
                     continue
                 path_here = os.path.abspath(path_here)
@@ -11154,18 +11463,18 @@ class Favorites:
             if is_remote(raw) and not windows_path:
                 # Port a kľúč patria k serveru; čo už je nastavené tu, sa neprepíše.
                 port, key = item.get("port"), item.get("key")
-                if isinstance(key, str) and key.startswith(("\\\\", "//")):
+                if isinstance(key, str) and network_form(key):
                     key = None
                 if isinstance(key, str):
                     # Kľúč z iného počítača (…/.ssh/…) platí len vtedy, ak je ten istý súbor aj tu.
                     key = local_home_path(key, home)
-                    key = key if os.path.isfile(os.path.expanduser(key)) else None
+                    key = key if key in keys else None
                 Servers.remember(split_remote(raw)[0], port if isinstance(port, int) else None,
                                  key if isinstance(key, str) else None, overwrite=False)
                 # Heslo zo súboru ide do peňaženky systému; čo tam už je, sa neprepíše.
                 secret, host = item.get("password"), split_remote(raw)[0]
-                if save_passwords and isinstance(secret, str) and secret and Secrets.available() and not Secrets.exists(host):
-                    passwords += 1 if Secrets.set(host, secret) else 0
+                if save_passwords and isinstance(secret, str) and secret and Secrets.available():
+                    secrets_found.append((host, secret))
             if Favorites.add(path_here, name[:200]):
                 added += 1
                 # Farba a ikona zo súboru idú s položkou.
@@ -11173,12 +11482,21 @@ class Favorites:
                 Favorites.save([marked if i["path"] == path_here else i for i in Favorites.load()])
             else:
                 existing += 1
-        text = T("Pridané: %d, už ste mali: %d, preskočené: %d") % (added, existing, skipped)
-        if passwords:
-            text += "\n\n" + T("Heslá uložené do peňaženky: %d") % passwords
-        elif not Secrets.available() and any(isinstance(i, dict) and i.get("password") for i in payload.get("items", [])):
-            text += "\n\n" + T("Heslá k serverom zo súboru sa neuložili – chýba secret-tool. ssh sa na ne opýta.")
-        QMessageBox.information(parent, "Rsync Commander", text)
+        def report(passwords: int) -> None:
+            text = T("Pridané: %d, už ste mali: %d, preskočené: %d") % (added, existing, skipped)
+            if passwords:
+                text += "\n\n" + T("Heslá uložené do peňaženky: %d") % passwords
+            elif not Secrets.available() and any(isinstance(i, dict) and i.get("password") for i in payload.get("items", [])):
+                text += "\n\n" + T("Heslá k serverom zo súboru sa neuložili – chýba secret-tool. ssh sa na ne opýta.")
+            QMessageBox.information(parent, "Rsync Commander", text)
+
+        if not secrets_found:
+            report(0)
+            return
+
+        def store() -> int:   # čo v peňaženke už je, sa neprepíše
+            return sum(1 for host, secret in secrets_found if not Secrets.exists(host) and Secrets.set(host, secret))
+        keyring_call(parent, store, report)
 
 
 class IconPalette(QWidget):
@@ -11299,7 +11617,8 @@ class FavoriteEditDialog(QDialog):
         form.setAlignment(self.color, Qt.AlignmentFlag.AlignLeft)
 
         buttons = QDialogButtonBox()
-        buttons.addButton(T("Uložiť"), QDialogButtonBox.ButtonRole.AcceptRole).setDefault(True)
+        self.save_button = buttons.addButton(T("Uložiť"), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.save_button.setDefault(True)
         buttons.addButton(T("Zrušiť"), QDialogButtonBox.ButtonRole.RejectRole).setAutoDefault(False)
         buttons.accepted.connect(self.save)
         buttons.rejected.connect(self.reject)
@@ -11307,6 +11626,10 @@ class FavoriteEditDialog(QDialog):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.addWidget(note)
         layout.addLayout(form)
+        self.busy_note = QLabel()
+        self.busy_note.setWordWrap(True)
+        self.busy_note.hide()
+        layout.addWidget(self.busy_note)
         layout.addWidget(buttons)
         self.name.setFocus()
 
@@ -11346,16 +11669,26 @@ class FavoriteEditDialog(QDialog):
                 self.fail(T("Neplatný port"), T("Port je číslo od 1 do 65535. Prázdne pole znamená 22."))
                 return
             key = self.value(self.key).strip()
-            if key:
-                if not os.path.isfile(os.path.expanduser(key)) or not Servers.safe_key(key):
-                    self.fail(T("Kľúčový súbor sa nenašiel"), key)
-                    return
-                if is_putty_key(os.path.expanduser(key)):
-                    self.fail(T("Kľúč je vo formáte PuTTY (.ppk)"),
-                              T("ssh tento formát nevie čítať. Preveďte ho na formát OpenSSH:\n\nsudo apt install putty-tools\nputtygen kluc.ppk -O private-openssh -o ~/.ssh/kluc\n\na potom vyberte prevedený súbor."))
-                    return
             entered = self.value(self.folder)
             location = f"{target}:{entered if entered == self.originals[self.folder] else entered.strip()}"
+            if not key:
+                self._store(old, location, target, number, key)
+                return
+
+            def check_key() -> str:
+                if not os.path.isfile(os.path.expanduser(key)) or not Servers.safe_key(key):
+                    return "missing"
+                return "putty" if is_putty_key(os.path.expanduser(key)) else ""
+
+            def key_checked(problem: str) -> None:
+                if problem == "missing":
+                    self.fail(T("Kľúčový súbor sa nenašiel"), key)
+                elif problem == "putty":
+                    self.fail(T("Kľúč je vo formáte PuTTY (.ppk)"),
+                              T("ssh tento formát nevie čítať. Preveďte ho na formát OpenSSH:\n\nsudo apt install putty-tools\nputtygen kluc.ppk -O private-openssh -o ~/.ssh/kluc\n\na potom vyberte prevedený súbor."))
+                else:
+                    self._store(old, location, target, number, key)
+            self._check_disk(check_key, key_checked, key)
         else:
             entered = self.value(self.folder).strip()
             if not entered:
@@ -11363,9 +11696,44 @@ class FavoriteEditDialog(QDialog):
                 return
             unchanged = self.value(self.folder) == self.originals[self.folder]
             location = old if unchanged else os.path.normpath(os.path.expanduser(entered))
-            if not os.path.isdir(location):
-                self.fail(T("Priečinok sa nenašiel"), location)
-                return
+
+            def folder_checked(found: bool) -> None:
+                if not found:
+                    self.fail(T("Priečinok sa nenašiel"), location)
+                    return
+                self._store(old, location, "", "", "")
+            self._check_disk(lambda: os.path.isdir(location), folder_checked, location)
+
+    def _check_disk(self, work, then, shown: str) -> None:
+        """Overenie na disku pred uložením: beží mimo vlákna okna, kým neskončí, „Uložiť“ sa nedá stlačiť znova."""
+        def ready() -> None:
+            self.save_button.setEnabled(True)
+
+        def done(value, error) -> None:
+            ready()
+            if error is not None:
+                raise error
+            if not self.closed:   # zrušený dialóg už nič neukladá
+                then(value)
+
+        def silent() -> None:
+            ready()
+            if not self.closed:
+                self.fail(T("Disk neodpovedá"), shown)
+
+        def say(text: str) -> None:
+            self.save_button.setEnabled(not text and self.save_button.isEnabled())
+            self.busy_note.setText(text)
+            self.busy_note.setVisible(bool(text))
+        off_window(self, work, done, key=("favourite", shown), say=say, give_up=silent)
+
+    closed = False
+
+    def done(self, result: int) -> None:
+        self.closed = True
+        super().done(result)
+
+    def _store(self, old: str, location: str, target: str, number: str, key: str) -> None:
         if location != old and any(i["path"] == location for i in Favorites.load()):
             self.fail(T("Taká položka už v obľúbených je"), location)
             return
@@ -11883,6 +12251,100 @@ class DiskAnswers:
 
 
 DISK_ANSWERS = DiskAnswers()
+
+
+# Práca s diskom, peňaženkou či pomocným programom mimo vlákna okna
+OFF_WAIT = 0.1    # s: odpoveď do tohto času sa spracuje hneď ako po priamom volaní – okno ani neblikne
+OFF_SLOW = 5.0    # s: potom okno povie, že sa stále čaká
+
+
+class OffWindow:
+    """off_window(owner, work, done): `work()` beží vo vlákne (na okná nesiaha), `done(výsledok, chyba)` vo vlákne okna.
+
+    Rýchla práca (do OFF_WAIT) sa dokončí ešte pred návratom. Inak okno žije ďalej: `say` dostane „Pracujem…“, po
+    OFF_SLOW `waiting`, na konci "". Kým sa výsledok neodovzdá, druhá práca s rovnakým `key` sa nezačne (vráti False).
+    `give_up` je len pre práce, ktoré nič nemenia: po `limit` sekundách sa zavolá namiesto `done` a neskorá odpoveď sa
+    zahodí. Bez neho (práca niečo mení) sa čaká, kým neskončí – nikdy sa neopakuje ani nehlási ako nevykonaná.
+    Zaniknuté okno (`owner`) výsledok nedostane. Nad iným modálnym dialógom sa výsledok neodovzdá, kým sa nezavrie."""
+
+    def __init__(self) -> None:
+        self.jobs: dict = {}   # kľúč -> [vlákno, vzdané]
+
+    def busy(self, key) -> bool:
+        job = self.jobs.get(key)
+        if job is not None and job[1] and not job[0].is_alive():
+            del self.jobs[key]
+            return False
+        return job is not None
+
+    def __call__(self, owner, work, done, *, key=None, say=None, waiting: str | None = None, give_up=None,
+                 limit: float = 30.0, over_dialogs: bool = False, daemon: bool = True) -> bool:
+        key = object() if key is None else key
+        waiting = waiting or T("Disk zatiaľ neodpovedá – čaká sa naň.")
+        if self.busy(key):
+            if self.jobs[key][1] and give_up is not None:
+                give_up()
+            elif say is not None:
+                say(waiting)
+            return False
+        box: list = []
+
+        def run() -> None:
+            try:
+                box.append((work(), None))
+            except BaseException as error:  # noqa: BLE001 – odovzdá sa vláknu okna
+                box.append((None, error))
+        thread = threading.Thread(target=run, daemon=daemon)
+        thread.start()
+        thread.join(OFF_WAIT)
+        if not thread.is_alive():
+            done(*box[0])
+            return True
+        job = self.jobs[key] = [thread, False]
+        # Časovač patrí aplikácii, nie oknu: po zániku okna sa kľúč aj tak uvoľní.
+        timer = QTimer(QApplication.instance())
+        started, told = time.monotonic(), []
+        if say is not None:
+            say(T("Pracujem…"))
+
+        def finish_timer() -> None:
+            timer.stop()
+            timer.deleteLater()
+
+        def tick() -> None:
+            if job[1]:   # vzdané: kľúč sa uvoľní, keď vlákno skončí; neskorá odpoveď sa zahodí
+                if not thread.is_alive():
+                    finish_timer()
+                    if self.jobs.get(key) is job:
+                        del self.jobs[key]
+                return
+            if thread.is_alive():
+                waited = time.monotonic() - started
+                if give_up is not None and waited >= limit:
+                    job[1] = True
+                    if isValid(owner):
+                        if say is not None:
+                            say("")
+                        give_up()
+                elif waited >= OFF_SLOW and not told and say is not None and isValid(owner):
+                    told.append(True)
+                    say(waiting)
+                return
+            if isValid(owner) and not over_dialogs and QApplication.activeModalWidget() not in (None, owner):
+                return
+            finish_timer()
+            self.jobs.pop(key, None)
+            if not isValid(owner):
+                return
+            if say is not None:
+                say("")
+            done(*box[0])
+        timer.timeout.connect(tick)
+        timer.start(30)
+        return True
+
+
+off_window = OffWindow()
 
 
 def link_resolved(path: str, mounts: list, hops: int = 0, at: list | None = None) -> str:
@@ -14100,18 +14562,24 @@ class OverwriteCheck:
 
     @staticmethod
     def parse(lines: list[str]) -> dict | None:
-        """{"new", "other", "conflicts": [(cesta, čo sa líši, v cieli, v zdroji)]}; None, keď kontrola zlyhala."""
+        """{"new", "other", "conflicts": [(cesta, čo sa líši, v cieli, v zdroji)]}; None, keď kontrola zlyhala.
+        "incomplete": kontrola nevidela všetko, konfliktov môže byť viac."""
         result = None
+        incomplete = bool(lines) and lines[0] == "incomplete"
         for line in lines:
             match = re.match(r"^new=(\d+) conflicts=(\d+)(?: other=(\d+))?$", line)
             if match:
                 result = {"new": int(match.group(1)), "other": int(match.group(3) or 0), "conflicts": []}
+                if incomplete:
+                    result["incomplete"] = True
             elif result is not None and line.startswith("  "):
                 # „  cesta | čo sa líši | veľkosť, čas v cieli -> veľkosť, čas v zdroji“; cesta môže obsahovať „ | “.
                 parts = line[2:].rsplit(" | ", 2)
                 if len(parts) == 3:
                     target, _, source = parts[2].rpartition(" -> ")
-                    result["conflicts"].append((parts[0], parts[1], target or "?", source or "?"))
+                    # Jadro tento dôvod zatiaľ nemusí mať preložený – okno ho pozná.
+                    reason = T("nahradí položku iného druhu") if parts[1] == "nahradí položku iného druhu" else parts[1]
+                    result["conflicts"].append((parts[0], reason, target or "?", source or "?"))
                 else:
                     result["conflicts"].append((line[2:], T("líši sa"), "?", "?"))
         return result
@@ -14181,6 +14649,9 @@ class OverwriteCheck:
             return name
         except OSError:
             return None
+
+
+TARGET_STATE_LIMIT = 60.0   # s: tak dlho sa čaká na stav súborov v cieli pred otázkou o prepísaní
 
 
 class OverwriteDialog(QDialog):
@@ -14448,6 +14919,7 @@ class SavedJobs:
 WEEKDAY_NAMES = ("Po", "Ut", "St", "Št", "Pi", "So", "Ne")
 SCHEDULE_RETRY_DELAY = 5 * 60   # po zlyhaní spojenia ďalší pokus o 5 minút
 SCHEDULE_MAX_RETRIES = 3
+SCHEDULE_CHECK_LIMIT = 60.0   # s: tak dlho sa pred naplánovaným prenosom čaká na disk (môže sa len prebúdzať)
 # Kódy rsyncu/ssh, pri ktorých má zmysel skúsiť to znova (ako rscc a macOS): ssh, prerušené spojenie, protokol,
 # soket, časový limit.
 CONNECTION_STATUSES = {255, 12, 5, 10, 35}
@@ -14586,6 +15058,9 @@ class Scheduler(QObject):
         super().__init__(window)
         self.window_ = window
         self.running: dict[int, str] = {}   # id(Job) → id naplánovaného prenosu
+        self.checking: set[str] = set()     # prenosy, pri ktorých sa práve kontrolujú disky
+        self.removing = 0                   # práve mazané staré snímky
+        self.cleaners: dict = {}            # priečinok zálohy → zámok práce so snímkami
         self.jobs: dict[int, Job] = {}
         self.announced: set[str] = set()
         self.guard = SleepGuard()
@@ -14615,7 +15090,7 @@ class Scheduler(QObject):
         return sorted((i for i in self.items if i.get("nextRun")), key=lambda i: i["nextRun"])
 
     def is_running(self, item_id: str) -> bool:
-        return item_id in self.running.values()
+        return item_id in self.running.values() or item_id in self.checking
 
     def begin(self) -> None:
         """Pri štarte: zmeškané prenosy (appka vtedy nebežala) sa opýta, potom kontrola každých 15 s, kým je niečo
@@ -14670,7 +15145,7 @@ class Scheduler(QObject):
 
     def awake_wanted(self) -> bool:
         transfers = self.window_.transfers
-        return bool(self.pending) or bool(self.running) or transfers.busy or transfers.working or bool(ACTIVE_WIPES) or bool(ACTIVE_CASTS)
+        return bool(self.pending) or bool(self.running) or bool(self.checking) or self.removing > 0 or transfers.busy or transfers.working or bool(ACTIVE_WIPES) or bool(ACTIVE_CASTS)
 
     def update_awake(self) -> None:
         self.guard.hold(self.awake_wanted())
@@ -14750,7 +15225,7 @@ class Scheduler(QObject):
                 continue
             if ON_WINDOWS:
                 drive = os.path.splitdrive(path)[0]
-                if drive and not os.path.exists(drive + "\\"):
+                if drive and not os.path.exists(drive + "\\"):   # ui-ok: z okna sa volá len z vlákna (Scheduler.run)
                     return drive
                 continue
             # /media/používateľ/disk, /run/media/používateľ/disk, /mnt/disk
@@ -14758,22 +15233,82 @@ class Scheduler(QObject):
             for prefix, depth in ((("/", "media"), 4), (("/", "run", "media"), 5), (("/", "mnt"), 3)):
                 if parts[:len(prefix)] == prefix and len(parts) >= depth:
                     mount = str(Path(*parts[:depth]))
-                    if not os.path.isdir(mount):
+                    if not os.path.isdir(mount):   # ui-ok: z okna sa volá len z vlákna (Scheduler.run)
                         return mount
         return None
 
+    def _clean_snapshots(self, base: str, work, done=None) -> None:
+        """Práca so snímkami na miestnom disku mimo vlákna okna, v jednom priečinku vždy len jedna."""
+        lock = self.cleaners.setdefault(base, threading.Lock())
+        self.removing += 1
+
+        def finished(value, _error) -> None:
+            self.removing -= 1
+            self.update_awake()
+            if done is not None and value is not None:
+                done(value)
+
+        def locked():
+            with lock:
+                return work()
+        # Nie démon: ukončenie appky mazanie nepreruší v polovici.
+        off_window(self, locked, finished, over_dialogs=True, daemon=False)
+
     def remove_snapshots(self, base: str, names: list[str]) -> None:
-        """Staré snímky – len tie, ktoré appka sama vytvorila (zoznam v nastaveniach), na disku aj na serveri."""
+        """Staré snímky – len tie, ktoré appka sama vytvorila (zoznam v nastaveniach), na disku aj na serveri.
+        Najprv sa premenujú na `_mazanie_…`, takže prerušené mazanie nenechá neúplnú snímku, ktorá vyzerá ako celá."""
         names = [n for n in names if isinstance(n, str) and SNAPSHOT_NAME_RE.fullmatch(n)]
-        if not names:
-            return
         if is_remote(base):
+            if not names:
+                return
             host, path = split_remote(base)
-            targets = " ".join(shlex.quote(posixpath.join(path, n) if path else n) for n in names)
-            threading.Thread(target=lambda: self.window_._ssh(host, "rm -rf -- " + targets), daemon=True).start()
-        else:
+            path = rsc_shred.remote_path(path)
+
+            def quoted(name: str) -> str:
+                return MainWindow._remote_arg(posixpath.join(path, name) if path != "." else name)
+            commands = []
             for name in names:
-                shutil.rmtree(os.path.join(base, name), ignore_errors=True)
+                old, gone = quoted(name), quoted(rsc_shred.DISCARD_PREFIX + name)
+                commands.append(f"rm -rf -- {gone} && {{ [ ! -e {old} ] && [ ! -L {old} ] || mv -- {old} {gone}; }} && rm -rf -- {gone}")
+            command = "sh -c " + shlex.quote("; ".join(commands))
+            threading.Thread(target=lambda: self.window_._ssh(host, command), daemon=True).start()
+        elif base:
+            self._clean_snapshots(base, lambda: rsc_shred.discard_snapshots(base, names, SNAPSHOT_NAME_RE.fullmatch))
+
+    def prune(self, item_id: str, base: str, completed: str | None, delete: bool) -> None:
+        """Po skončení behu: odstráni značku dokončenej snímky a zmaže nadbytočné. O miestnych rozhoduje značka
+        v snímke, o snímkach na serveri história behov v pláne. `delete=False` (presun): nič sa nemaže."""
+        item = next((i for i in self.items if i["id"] == item_id), None)
+        backup = dict((item or {}).get("backup") or {})
+        if not backup:
+            return
+
+        def forget(names: list) -> None:
+            def change(i: dict) -> None:
+                current = i.get("backup")
+                if isinstance(current, dict):
+                    forget_snapshots(current, names)
+            if names:
+                self.update(item_id, change)
+        if is_remote(base):
+            if delete:
+                open_ = set(backup.get("unfinished") or [])
+                outdated = outdated_snapshots(backup, lambda n: "unfinished" if n in open_ else "good")
+                self.remove_snapshots(base, outdated)
+                forget(outdated)
+            return
+
+        def work() -> list:
+            if completed and SNAPSHOT_NAME_RE.fullmatch(completed):
+                with contextlib.suppress(OSError):
+                    os.unlink(os.path.join(base, completed, UNFINISHED_MARKER))   # ui-ok: len z vlákna práce so snímkami
+            if not delete or not os.path.isdir(base):   # nepripojený disk: o snímkach sa nič nevie   # ui-ok: len z vlákna práce so snímkami
+                return []
+            outdated = outdated_snapshots(backup, lambda n: snapshot_state(base, n))
+            rsc_shred.discard_snapshots(base, [n for n in outdated if SNAPSHOT_NAME_RE.fullmatch(n)],
+                                        SNAPSHOT_NAME_RE.fullmatch)
+            return [n for n in backup.get("snapshots") or [] if snapshot_state(base, n) == "gone"]
+        self._clean_snapshots(base, work, forget)
 
     def run(self, item_id: str) -> None:
         """Spustí naplánovaný prenos hneď (aj ručne z okna Prenosy)."""
@@ -14781,15 +15316,59 @@ class Scheduler(QObject):
         if item is None or self.is_running(item_id):
             return
         job = item["job"]
-        mount = self.missing_mount(job)
-        if mount:
-            self.finish(item_id, False, T("Disk %s nie je pripojený.") % mount, retry=True)
-            return
-        missing = next((s for s in job["sources"] if not is_remote(s) and not os.path.lexists(s)), None)
-        if missing:
-            self.finish(item_id, False, T("Zdroj sa nenašiel: %s") % missing, retry=False)
-            return
-        job, extra, snapshot = backup_run(item)
+        planned = backup_run(item)
+        snapshot, base = planned[2], job["destination"]
+        local_snapshot = snapshot if snapshot and not is_remote(base) else None
+
+        def check() -> "tuple[str, str] | None":
+            mount = self.missing_mount(job)
+            if mount:
+                return "mount", mount
+            missing = next((s for s in job["sources"] if not is_remote(s) and not os.path.lexists(s)), None)
+            if missing:
+                return "source", missing
+            # Značka nedokončenej snímky vznikne pred prenosom.
+            problem = mark_unfinished(base, local_snapshot, job) if local_snapshot else None
+            return ("marker", problem) if problem else None
+
+        def unmark() -> None:
+            if local_snapshot:
+                folder = os.path.join(base, local_snapshot)
+
+                def remove() -> None:
+                    with contextlib.suppress(OSError):
+                        os.unlink(os.path.join(folder, UNFINISHED_MARKER))   # ui-ok: len z vlákna práce so snímkami
+                        os.rmdir(folder)   # ui-ok: len z vlákna práce so snímkami
+                self._clean_snapshots(base, remove)
+
+        def checked(problem, error) -> None:
+            self.checking.discard(item_id)
+            if error is not None:
+                raise error
+            current = next((i for i in self.items if i["id"] == item_id), None)
+            # Medzitým zmazaný či upravený prenos sa podľa starej kontroly nespustí (upravený spustí časovač).
+            if current is None or current["job"] != job or current.get("nextRun") != item.get("nextRun") or item_id in self.running.values():
+                unmark()
+                return
+            if problem and problem[0] == "mount":
+                self.finish(item_id, False, T("Disk %s nie je pripojený.") % problem[1], retry=True)
+            elif problem:
+                self.finish(item_id, False, T("Zdroj sa nenašiel: %s") % problem[1], retry=False)
+            elif problem and problem[0] == "marker":
+                self.finish(item_id, False, T("Do cieľa sa nedá zapisovať: %s") % problem[1], retry=True)
+            else:
+                self.start(current, planned)
+
+        def silent() -> None:
+            self.checking.discard(item_id)
+            self.finish(item_id, False, T("Disk neodpovedá"), retry=True)
+        self.checking.add(item_id)
+        off_window(self, check, checked, key=("schedule", item_id), give_up=silent, limit=SCHEDULE_CHECK_LIMIT, over_dialogs=True)
+
+    def start(self, item: dict, planned: tuple | None = None) -> None:
+        """Skontrolovaný naplánovaný prenos ide do fronty."""
+        item_id = item["id"]
+        job, extra, snapshot = planned or backup_run(item)
         flags = (["--contents"] if job.get("contents") else []) + [f for f in job.get("flags", []) if isinstance(f, str)
                                                                     and f != "--dry-run"] + extra
         title = "⏰ " + (item.get("name") or SavedJobs.summary(job))
@@ -14799,7 +15378,12 @@ class Scheduler(QObject):
                                     if isinstance(k, str) and isinstance(v, str)}
         self.running[id(transfer)] = item_id
         self.jobs[id(transfer)] = transfer
-        self.update(item_id, lambda i: i.update(lastRun=time.time(), runningSnapshot=snapshot))
+        def started(i: dict) -> None:
+            i.update(lastRun=time.time(), runningSnapshot=snapshot)
+            # Kým beh neskončí úspechom, snímka je nedokončená (platí aj po ukončení appky uprostred behu).
+            if snapshot and isinstance(i.get("backup"), dict):
+                record_snapshot(i["backup"], snapshot, False)
+        self.update(item_id, started)
         # Pri naplánovanom prenose nikto nemusí sedieť pri počítači: bez otázky, „Opýtať sa“ = spustiť hneď.
         self.window_.transfers.add(transfer, "queue" if Prefs.when_busy() == "queue" else "now")
 
@@ -14831,28 +15415,26 @@ class Scheduler(QObject):
         attempt = int(item.get("attempt") or 0)
         if not succeeded and retry and attempt < SCHEDULE_MAX_RETRIES:
             self.update(item_id, lambda i: i.update(attempt=attempt + 1, nextRun=time.time() + SCHEDULE_RETRY_DELAY,
-                                                     lastResult=text, lastSucceeded=False))
+                                                     lastResult=text, lastSucceeded=False, runningSnapshot=None))
             self.notify(T("Prenos „%s“ zlyhal – skúsim to znova o 5 minút") % name,
                         T("Pokus %d zo %d: %s") % (attempt + 2, SCHEDULE_MAX_RETRIES + 1, text))
             return
-        outdated: list[str] = []
+        # Pri presune sú v starších snímkach jediné kópie súborov: nikdy sa nemažú.
+        backup = item.get("backup") or {}
+        snapshots = backup.get("style") == "snapshots"
+        keeps_all = snapshots and item["job"].get("mode") == "move"
+        if keeps_all:
+            text += " · " + T("Staré snímky sa nemažú: pri presune sú v nich jediné kópie súborov.")
+        snapshot = item.get("runningSnapshot")
 
         def done(i: dict) -> None:
             i.update(attempt=0, lastResult=text, lastSucceeded=succeeded, nextRun=self.next_epoch(i))
-            # Snímky: aj nedokončená sa eviduje (upratovanie ju neskôr zmaže), prepája sa len z úspešnej.
-            snapshot, backup = i.pop("runningSnapshot", None), i.get("backup")
-            if snapshot and isinstance(backup, dict):
-                names = [n for n in backup.get("snapshots") or [] if isinstance(n, str)]
-                if snapshot not in names:
-                    names.append(snapshot)
-                if succeeded:
-                    backup["lastGood"] = snapshot
-                keep = max(1, int(backup.get("keep") or 10))
-                while len(names) > keep and names[0] != backup.get("lastGood"):
-                    outdated.append(names.pop(0))
-                backup["snapshots"] = names
+            name_ = i.pop("runningSnapshot", None)
+            if name_ and isinstance(i.get("backup"), dict):
+                record_snapshot(i["backup"], name_, succeeded)
         self.update(item_id, done)
-        self.remove_snapshots(item["job"]["destination"], outdated)
+        if snapshots:
+            self.prune(item_id, item["job"]["destination"], snapshot if succeeded else None, delete=not keeps_all)
         # Jednorazový prenos, ktorý prebehol úspešne, už nie je naplánovaný: zo zoznamu zmizne (výsledok ostáva
         # v riadku prenosu a v oznámení). Zlyhaný ostane s ✗, aby sa dal spustiť znova.
         if succeeded and not next((i for i in self.items if i["id"] == item_id), {}).get("nextRun", 1):
@@ -14864,6 +15446,125 @@ SCHEDULER: Scheduler | None = None
 BACKUP_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 # Len názvy, aké appka sama vytvára – nič iné sa pri upratovaní snímok nezmaže, ani keby niekto upravil nastavenia.
 SNAPSHOT_NAME_RE = re.compile(r"\d{4}-\d{2}-\d{2}_\d{4}(-\d{1,2})?")
+
+
+# Práva nového súboru: umask sa dá len prečítať prepísaním, preto raz pri štarte, kým beží jediné vlákno.
+_UMASK = os.umask(0o077)
+os.umask(_UMASK)
+
+
+def write_atomic(path, data: bytes, mode: int | None = None) -> None:
+    """Zápis cez dočasný súbor v tom istom priečinku a výmenu: chyba uprostred nenechá polovičný súbor ani nezničí
+    pôvodný. Odkaz sa nasleduje a práva ostávajú ako doteraz (`mode` ich určí); zariadenie či rúra sa píše priamo."""
+    target = os.path.realpath(os.fspath(path))   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
+    try:
+        found = os.stat(target)   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
+    except FileNotFoundError:
+        found = None
+    if found is not None and not stat.S_ISREG(found.st_mode):
+        with open(target, "wb") as out:   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
+            out.write(data)
+        return
+    if found is not None and not os.access(target, os.W_OK):   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), target)
+    temporary = os.path.join(os.path.dirname(target), f".rsc-write-{uuid.uuid4().hex}")
+    final = mode if mode is not None else stat.S_IMODE(found.st_mode) if found is not None else 0o666 & ~_UMASK
+    # Kým sa píše, súbor smie čítať len vlastník; konečné práva dostane tesne pred výmenou.
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
+    try:
+        with os.fdopen(descriptor, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+            if hasattr(os, "fchmod"):
+                os.fchmod(out.fileno(), final)
+        if not hasattr(os, "fchmod"):
+            os.chmod(temporary, final)   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
+        os.replace(temporary, target)   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)   # ui-ok: súbory používateľa zapisuje len vlákno; z okna sa zapisuje iba vlastná cache
+        raise
+
+
+# Prázdny súbor v koreni nedokončenej snímky na miestnom disku – rovnako na macOS (Schedule.swift).
+UNFINISHED_MARKER = ".rsync-commander-nedokoncene"
+
+
+def record_snapshot(backup: dict, name: str, succeeded: bool) -> None:
+    """Zapíše snímku do histórie a či sa jej beh podaril."""
+    names = [n for n in backup.get("snapshots") or [] if isinstance(n, str)]
+    if name not in names:
+        names.append(name)
+    backup["snapshots"] = names
+    open_ = [n for n in backup.get("unfinished") or [] if n != name]
+    if succeeded:
+        backup["lastGood"] = name
+    else:
+        open_.append(name)
+    backup.pop("unfinished", None)
+    if open_:
+        backup["unfinished"] = open_
+
+
+def forget_snapshots(backup: dict, names: list) -> None:
+    backup["snapshots"] = [n for n in backup.get("snapshots") or [] if n not in names]
+    open_ = [n for n in backup.pop("unfinished", None) or [] if n not in names]
+    if open_:
+        backup["unfinished"] = open_
+
+
+def outdated_snapshots(backup: dict, state) -> list[str]:
+    """Čo upratať: keď je dokončených snímok aspoň `keep`, zmaže sa všetko staršie ako najstaršia z ponechaných
+    (aj nedokončené). Posledná úspešná sa nezmaže nikdy, nedokončená nevytlačí dokončenú. state(názov) =
+    "good" | "unfinished" | "gone" | "unknown"."""
+    states = [(n, state(n)) for n in backup.get("snapshots") or [] if isinstance(n, str)]
+    good = [i for i, (_, kind) in enumerate(states) if kind == "good"]
+    keep = max(1, int(backup.get("keep") or 10))
+    if len(good) < keep:
+        return []
+    return [n for n, kind in states[:good[len(good) - keep]]
+            if kind in ("good", "unfinished") and n != backup.get("lastGood")]
+
+
+def snapshot_state(base: str, name: str) -> str:
+    """Stav miestnej snímky (pýta sa disku – len z vlákna)."""
+    if not SNAPSHOT_NAME_RE.fullmatch(name):
+        return "unknown"
+    path = os.path.join(base, name)
+    try:
+        if not stat.S_ISDIR(os.lstat(path).st_mode):   # ui-ok: len z vlákna práce so snímkami
+            return "unknown"
+    except FileNotFoundError:
+        return "gone"
+    except OSError:
+        return "unknown"
+    try:
+        os.lstat(os.path.join(path, UNFINISHED_MARKER))   # ui-ok: len z vlákna práce so snímkami
+        return "unfinished"
+    except FileNotFoundError:
+        return "good"
+    except OSError:
+        return "unknown"
+
+
+def mark_unfinished(base: str, snapshot: str, job: dict) -> str | None:
+    """Značka nedokončenej snímky (len z vlákna). None = je na mieste (alebo disk chýba a prenos to ohlási sám),
+    inak text chyby."""
+    # Na nepripojený sieťový disk sa nič nevytvára.
+    roots = [r for r in job.get("networkRoots") or [] if isinstance(r, str)]
+    if roots and network_guard(roots, sources=job.get("networkSources") or {}):
+        return None
+    folder = os.path.join(base, snapshot)
+    try:
+        for path in (base, folder):
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(path)
+        flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        os.close(os.open(os.path.join(folder, UNFINISHED_MARKER), flags, 0o666))
+    except OSError as error:
+        return error.strerror or str(error)
+    return None
 
 
 def backup_run(item: dict, now: datetime.datetime | None = None) -> tuple[dict, list[str], str | None]:
@@ -14922,6 +15623,7 @@ class ScheduleDialog(QDialog):
             self.mode.addItem(T(title), key)
         self.mode.setCurrentIndex(max(0, self.mode.findData(job.get("mode", "copy"))))
         self.mode.setEnabled(existing is None)
+        self.saved_snapshots = ((existing or {}).get("backup") or {}).get("style") == "snapshots"
         self.kind = QComboBox()
         for title, _key in self.KINDS:
             self.kind.addItem(T(title))
@@ -15047,7 +15749,7 @@ class ScheduleDialog(QDialog):
             self.style.setCurrentIndex(max(0, self.style.findData(backup.get("style", "update"))))
             self.keep.setValue(int(backup.get("keep") or 10))
         for signal_ in (self.kind.currentIndexChanged, self.minutes.valueChanged, self.when.dateTimeChanged,
-                        self.hours.valueChanged, self.style.currentIndexChanged):
+                        self.hours.valueChanged, self.style.currentIndexChanged, self.mode.currentIndexChanged):
             signal_.connect(self.update_preview)
         self.resize(560, self.sizeHint().height())
         self.update_preview()
@@ -15116,9 +15818,21 @@ class ScheduleDialog(QDialog):
         self.when.setDisplayFormat("HH:mm" if key in ("daily", "weekdays") else "d. M. yyyy HH:mm")
         # Časový formát zúži rozsah na dnešok a po návrate na dátum by sa iný deň nedal zvoliť.
         self.when.setDateTimeRange(QDateTime(QDate(2000, 1, 1), QTime(0, 0)), QDateTime(QDate(7999, 12, 31), QTime(23, 59)))
+        # Pri presune sú v starších snímkach jediné kópie: nové sa zapnúť nedajú, uložené sa nemažú.
+        moving = self.mode.currentData() == "move"
+        index = self.style.findData("snapshots")
+        self.style.model().item(index).setEnabled(not moving or self.saved_snapshots)
+        if moving and not self.saved_snapshots and self.style.currentIndex() == index:
+            self.style.blockSignals(True)
+            self.style.setCurrentIndex(0)
+            self.style.blockSignals(False)
         style = self.style.currentData()
-        self.style_note.setText(T(self.STYLE_NOTES[style]))
-        self.form.setRowVisible(self.keep, style == "snapshots")
+        note = T(self.STYLE_NOTES[style])
+        if moving:
+            note += "\n" + (T("Staré snímky sa nemažú: pri presune sú v nich jediné kópie súborov.") if style == "snapshots"
+                            else T("Snímky sa pri presune použiť nedajú: v starších by boli jediné kópie presunutých súborov."))
+        self.style_note.setText(note)
+        self.form.setRowVisible(self.keep, style == "snapshots" and not moving)
         schedule = self.schedule()
         first = schedule_next(schedule, datetime.datetime.now()) if schedule else None
         if first:
@@ -15159,7 +15873,7 @@ class ScheduleDialog(QDialog):
             ssh = getattr(self.parent(), "_ssh", None)
             if ssh is None:
                 return
-            folder = shlex.quote(inner if inner.startswith("/") else "./" + inner) if inner else "."
+            folder = MainWindow._remote_arg(inner)
             self.test_button.setEnabled(False)
             self.test_status.setText(T("Pripájam sa k %s…") % host)
             self._show_test()
@@ -15172,14 +15886,32 @@ class ScheduleDialog(QDialog):
                     pass  # okno je už zavreté
             threading.Thread(target=work, daemon=True).start()
             return
-        if os.path.isdir(path) and os.access(path, os.W_OK):
-            self.test_status.setStyleSheet("color: #2e9d4a")
-            self.test_status.setText(T("✓ Priečinok existuje a dá sa doň zapisovať."))
-            self._show_test()
-        else:
-            self.test_status.setStyleSheet("color: #c0392b")
-            self.test_status.setText(T("✗ Priečinok neexistuje alebo sa doň nedá zapisovať."))
-            self._show_test()
+        def checked(writable, error) -> None:
+            self.test_button.setEnabled(True)
+            if error is not None:
+                raise error
+            if path != self.chosen_target():   # medzitým iný cieľ
+                return
+            if writable:
+                self.test_status.setStyleSheet("color: #2e9d4a")
+                self.test_status.setText(T("✓ Priečinok existuje a dá sa doň zapisovať."))
+                self._show_test()
+            else:
+                self.test_status.setStyleSheet("color: #c0392b")
+                self.test_status.setText(T("✗ Priečinok neexistuje alebo sa doň nedá zapisovať."))
+                self._show_test()
+
+        def say(text: str) -> None:
+            self.test_button.setEnabled(not text)
+            self.test_status.setText(text)
+            if text:
+                self._show_test()
+
+        def silent() -> None:
+            self.test_button.setEnabled(True)
+            self.test_status.setText(T("Disk neodpovedá"))
+        off_window(self, lambda: os.path.isdir(path) and os.access(path, os.W_OK), checked, key=("target", path),
+                   say=say, give_up=silent)
 
     def _tested(self, code: int, output: str) -> None:
         self.test_button.setEnabled(True)
@@ -15378,7 +16110,11 @@ def rename_script(steps: list[tuple[str, str]], undo: list[tuple[str, str]], quo
     """Premenovanie na serveri: nič neprepíše (existujúci nový názov = koniec s kódom 17) a po zlyhaní vráti dočasné názvy."""
     back = " ".join(f"if [ -e {quote(t)} ] || [ -L {quote(t)} ]; then [ -e {quote(o)} ] || [ -L {quote(o)} ] || mv -- {quote(t)} {quote(o)}; fi;"
                     for t, o in undo) or ":;"
-    body = " ".join(("" if a.lower() == b.lower() else f"if [ -e {quote(b)} ] || [ -L {quote(b)} ]; then undo; exit 17; fi; ")
+    def taken(a: str, b: str) -> str:
+        if a.lower() == b.lower():
+            return rsc_shred.remote_taken(quote(b), quote(a))
+        return f"[ -e {quote(b)} ] || [ -L {quote(b)} ]"
+    body = " ".join(f"if {taken(a, b)}; then undo; exit 17; fi; "
                     + f"mv -- {quote(a)} {quote(b)} || {{ undo; exit 1; }};" for a, b in steps)
     return f"undo() {{ {back} }}; {body}"
 
@@ -15706,9 +16442,17 @@ class MultiRenameDialog(QDialog):
     def reject(self) -> None:
         # Skript na serveri sa v polovici prerušiť nedá (ostali by dočasné názvy a chyba by sa nezobrazila): okno počká
         # na výsledok, najdlhšie po časový limit ssh.
-        if self.renaming is not None:
+        run = self.renaming
+        if run is not None and not run.get("local"):
             self.status.setText(T("Premenovanie na serveri ešte beží – okno sa zavrie, keď skončí."))
             return
+        if run is not None:
+            # Prvé zavretie len povie, že sa čaká; druhé (disk neodpovedá) okno zavrie – premenovanie beží ďalej.
+            if "asked" not in run or time.monotonic() - run["asked"] < 0.5:
+                run.setdefault("asked", time.monotonic())
+                self.status.setText(T("Premenovanie ešte beží – okno sa zavrie, keď skončí."))
+                return
+            run["hidden"] = True
         self.ai_cancelled = True
         super().reject()
 
@@ -15730,24 +16474,58 @@ class MultiRenameDialog(QDialog):
                                    lambda name: MainWindow._remote_arg(split_remote(child_of(self.folder, name))[1]))
             self._rename_remote(host, "sh -c " + shlex.quote(script))
             return
-        else:
+        self._rename_local(pairs, steps)
+
+    def _rename_local(self, pairs: list, steps: list) -> None:
+        """Premenovanie vo vlákne (disk nemusí odpovedať). Kým beží, ovládanie je vypnuté a druhý štart nejde."""
+        window, folder = self.parent(), self.folder
+        if off_window.busy(("multirename", folder)):   # predošlé premenovanie tu ešte čaká na disk
+            self.status.setText(T("Disk zatiaľ neodpovedá – čaká sa naň."))
+            self.rename_button.setEnabled(True)
+            return
+
+        def work() -> "str | None":
             for old, new in steps:
                 try:
-                    source, target = os.path.join(self.folder, old), os.path.join(self.folder, new)
+                    source, target = os.path.join(folder, old), os.path.join(folder, new)
                     # Zmena len veľkosti písmen: cieľ „existuje“ len vtedy, keď je to tá istá položka.
                     if os.path.lexists(target) and not (old.lower() == new.lower() and same_item(source, target)):
                         raise FileExistsError(new)
                     os.rename(source, target)
                 except OSError as error:
-                    self.failure = f"{old}: {error}"
                     for temp, original in rename_undo(pairs, steps):
-                        if os.path.lexists(os.path.join(self.folder, temp)) and not os.path.lexists(os.path.join(self.folder, original)):
+                        if os.path.lexists(os.path.join(folder, temp)) and not os.path.lexists(os.path.join(folder, original)):
                             try:
-                                os.rename(os.path.join(self.folder, temp), os.path.join(self.folder, original))
+                                os.rename(os.path.join(folder, temp), os.path.join(folder, original))
                             except OSError:
                                 pass
-                    break
-        self.accept()
+                    return f"{old}: {error}"
+            return None
+
+        def say(text: str) -> None:
+            if not text or not isValid(self):
+                return
+            self.status.setText(text)
+            for widget in self.findChildren(QWidget):
+                if isinstance(widget, (QLineEdit, QComboBox, QCheckBox, QPushButton)):
+                    widget.setEnabled(False)
+
+        def finished(failure, error) -> None:
+            run, self.renaming = self.renaming, None
+            if error is not None:
+                raise error
+            self.failure = failure
+            if run.get("hidden"):   # okno medzitým používateľ zavrel: výsledok povie hlavné okno
+                window.left.reload()
+                window.right.reload()
+                if failure:
+                    window.warn(T("Premenovanie sa nedokončilo"), failure)
+            else:
+                self.accept()
+        self.renaming = {"local": True}
+        # Vlastníkom je hlavné okno: po zavretí dialógu sa výsledok nestratí. Nie démon – ukončenie appky nesmie nechať
+        # dočasné názvy.
+        off_window(window, work, finished, key=("multirename", folder), say=say, over_dialogs=True, daemon=False)
 
     def _rename_remote(self, host: str, command: str) -> None:
         """Príkaz na serveri vo vlákne (pomalý či nedostupný server okno nezastaví); ovládanie je zatiaľ vypnuté."""
@@ -15926,7 +16704,8 @@ class SearchDialog(QDialog):
             wild = "*" in query or "?" in query
             patterns = [t if "*" in t or "?" in t else f"*{t}*" for t in query.split()] if wild else [f"*{query}*"]
             # Relatívna cesta (domovský priečinok) dostane „./“, aby ju find nikdy nevzal ako prepínač.
-            root = "." if not path else (path if path.startswith("/") else "./" + path)
+            path = rsc_shred.remote_path(path)
+            root = "." if path == "." else (path if path.startswith("/") else "./" + path)
             # Hľadá sa z priečinka („find .“), aby sa pravidlo o skrytých položkách netýkalo cesty k nemu.
             command = f"cd -- {shlex.quote(root)} && find . -mindepth 1"
             if not hidden:
@@ -16508,20 +17287,33 @@ class ChecksumDialog(QDialog):
             threading.Thread(target=lambda: self.list_loaded.emit(name, window._ssh(host, command, want_output=True)[1]),
                              daemon=True).start()
             return
-        try:
-            if not Checksum.regular(self.local_path(name)):  # rúra či zariadenie by okno zasekli
-                raise OSError
-            with open(self.local_path(name), "rb") as handle:
-                data = handle.read((1 << 20) + 1)
-        except OSError:
-            data = b""
-        if len(data) > 1 << 20:
-            data = b""
-        try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError:
-            text = data.decode("latin-1")
-        self._apply_list(name, text)
+        path = self.local_path(name)
+
+        def read() -> bytes:
+            try:
+                if not Checksum.regular(path):  # rúra či zariadenie by vlákno zasekli navždy
+                    raise OSError
+                with open(path, "rb") as handle:
+                    return handle.read((1 << 20) + 1)
+            except OSError:
+                return b""
+
+        def apply(data, error) -> None:
+            self.list_button.setEnabled(True)
+            if error is not None:
+                raise error
+            if len(data) > 1 << 20:
+                data = b""
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                text = data.decode("latin-1")
+            self._apply_list(name, text)
+
+        def silent() -> None:
+            self.list_button.setEnabled(True)
+            self.status.setText(T("Disk neodpovedá"))
+        off_window(self, read, apply, key=("sums", path), say=self.status.setText, give_up=silent)
 
     def _apply_list(self, name: str, text: str) -> None:
         items = Checksum.parse_list(text, Checksum.default_name(name))
@@ -16565,13 +17357,9 @@ class ChecksumDialog(QDialog):
         path, _ = QFileDialog.getSaveFileName(self, T("Uložiť…"), os.path.join(self.folder, suggested))
         if not path:
             return
-        try:
-            with open(path, "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(Checksum.format(lines))
-        except OSError as error:
-            self.status.setText(str(error))
-            return
-        self.status.setText(T("Uložené do „%s“.") % os.path.basename(path))
+        def saved(_value, error) -> None:
+            self.status.setText(str(error) if error else T("Uložené do „%s“.") % os.path.basename(path))
+        off_window(self, lambda: write_atomic(path, Checksum.format(lines).encode("utf-8")), saved, daemon=False)
 
     def open_virustotal(self) -> None:
         chosen = self.selected_rows()
@@ -16793,7 +17581,8 @@ class AskAIDialog(QDialog):
     def __init__(self, parent: QWidget, paths: list[str]) -> None:
         super().__init__(parent)
         self.paths = paths
-        self.inline = AI.inline_text(paths)
+        self.inline: str | None = None   # doplní _read_files
+        self.reading = True   # kým sa súbory neprečítajú, nič iné na ne nesiaha
         self.wants_settings = False
         self.wants_api_settings = False
         self.setWindowTitle(T("Spýtať sa AI"))
@@ -16872,6 +17661,7 @@ class AskAIDialog(QDialog):
         QShortcut(QKeySequence("Ctrl+Return"), self, activated=self.go)
         self.prompt.setFocus()
         self.update_hint()
+        self._read_files()
 
     def chosen(self) -> str:
         return self.service.currentData() or "claude"
@@ -16897,7 +17687,28 @@ class AskAIDialog(QDialog):
     def is_api(self) -> bool:
         return self.service.currentData() == "api"
 
+    def _read_files(self) -> None:
+        """Obsah textových súborov sa číta mimo vlákna okna; kým disk neodpovie, „Otvoriť“ sa nedá stlačiť."""
+        paths = list(self.paths)
+
+        def read(value, error) -> None:
+            self.reading = False
+            if error is not None:
+                raise error
+            self.inline = value
+            self.inline_box.setChecked(value is not None)
+            self.go_button.setEnabled(True)
+            self.update_hint()
+
+        def silent() -> None:
+            self.hint.setText(T("Disk neodpovedá"))
+        self.reading = True
+        self.go_button.setEnabled(False)
+        off_window(self, lambda: AI.inline_text(paths), read, say=lambda text: self.hint.setText(text), give_up=silent)
+
     def api_items(self) -> list:
+        if self.reading:   # disk ešte neodpovedal
+            return []
         if self.items is None:
             self.items = AIAPI.attachments(self.paths, AIAPI.provider())
         return self.items
@@ -16941,6 +17752,8 @@ class AskAIDialog(QDialog):
         self.hint.setStyleSheet("color: #d93a3a; font-weight: bold;" if on else "color: palette(placeholder-text)")
 
     def go(self) -> None:
+        if self.reading:
+            return
         if self.service.currentData() == "api-setup":
             self.open_api_setup()
             return
@@ -18472,10 +19285,12 @@ class AIAnswerDialog(QDialog):
     def _save(self) -> None:
         target, _ = QFileDialog.getSaveFileName(self, T("Uložiť…"), os.path.join(self.folder, T("Odpoveď AI") + ".md"))
         if target:
-            try:
-                Path(target).write_text(self.answer.toPlainText(), encoding="utf-8")
-            except OSError as error:
-                self.status.setText(str(error))
+            text = self.answer.toPlainText()
+
+            def saved(_value, error) -> None:
+                if error:
+                    self.status.setText(str(error))
+            off_window(self, lambda: write_atomic(target, text.encode("utf-8")), saved, daemon=False)
 
 
 FILL_GREEN = "color: #2e9d55"
@@ -18598,8 +19413,8 @@ class TidyDialog(QDialog):
         # Vykonané presuny (odkiaľ, kam) a priečinky, ktoré appka vytvorila – pre „Vrátiť späť“.
         self.moved: list[tuple[str, str]] = []
         self.created: list[str] = []
-        names, more = self.files(folder, show_hidden)
-        self.rows = [{"name": n, "folder": "", "checked": False} for n in names]
+        self.moving: dict | None = None   # beží presun či jeho vrátenie (disk nemusí odpovedať)
+        self.rows: list = []   # doplní _read_folder
         self.setWindowTitle(T("Roztriediť priečinok (AI)"))
         self.resize(720, 520)
         title = QLabel(T("Roztriediť priečinok (AI)"))
@@ -18614,7 +19429,7 @@ class TidyDialog(QDialog):
         self.hint.setClearButtonEnabled(True)
         self.suggest = QPushButton(T("Navrhnúť"))
         self.suggest.setAutoDefault(False)
-        self.suggest.setEnabled(bool(self.rows))
+        self.suggest.setEnabled(False)
         self.suggest.clicked.connect(self.suggest_tapped)
         self.hint.returnPressed.connect(self.suggest_tapped)
         hint_row = QHBoxLayout()
@@ -18633,10 +19448,7 @@ class TidyDialog(QDialog):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         header.resizeSection(2, 260)
         self.table.itemChanged.connect(self._item_changed)
-        self.status = QLabel(T("V priečinku nie sú žiadne súbory.") if not self.rows else
-                             T("Navrhnúť odošle len názvy týchto súborov (%d) do %s, nie ich obsah.")
-                             % (len(self.rows), AIAPI.endpoint_host(AIAPI.provider()))
-                             + (" " + T("Priečinok má viac súborov – berie sa prvých %d.") % self.LIMIT if more else ""))
+        self.status = QLabel()
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         self.status.setStyleSheet(FILL_DIM)
@@ -18667,6 +19479,22 @@ class TidyDialog(QDialog):
         self.suggested.connect(self._suggested)
         self.fill()
         self.hint.setFocus()
+        self._read_folder(folder, show_hidden)
+
+    def _read_folder(self, folder: str, show_hidden: bool) -> None:
+        def listed(result, error) -> None:
+            if error is not None:
+                raise error
+            names, more = result
+            self.rows = [{"name": n, "folder": "", "checked": False} for n in names]
+            self.suggest.setEnabled(bool(self.rows))
+            self.status.setText(T("V priečinku nie sú žiadne súbory.") if not self.rows else
+                                T("Navrhnúť odošle len názvy týchto súborov (%d) do %s, nie ich obsah.")
+                                % (len(self.rows), AIAPI.endpoint_host(AIAPI.provider()))
+                                + (" " + T("Priečinok má viac súborov – berie sa prvých %d.") % self.LIMIT if more else ""))
+            self.fill()
+        off_window(self, lambda: self.files(folder, show_hidden), listed, say=self.status.setText,
+                   give_up=lambda: self._say(T("Disk neodpovedá"), FILL_RED))
 
     # Tabuľka
 
@@ -18717,7 +19545,7 @@ class TidyDialog(QDialog):
     # Návrh od AI
 
     def suggest_tapped(self) -> None:
-        if self.running or not self.rows:
+        if self.running or self.moving is not None or not self.rows:
             return
         names = [r["name"] for r in self.rows]
         wishes = self.hint.text().strip()[:300]
@@ -18758,15 +19586,53 @@ class TidyDialog(QDialog):
 
     # Presun a vrátenie späť
 
+    def _in_thread(self, work, then) -> None:
+        """Presun či vrátenie vo vlákne: tlačidlá sú zatiaľ vypnuté a druhý štart nejde. Nie démon – ukončenie appky
+        ho nepreruší v polovici."""
+        if self.moving is not None:
+            return
+        run = self.moving = {}
+        window = self.parent()
+
+        def say(text: str) -> None:
+            if text and isValid(self):
+                for button in (self.move_button, self.undo, self.suggest):
+                    button.setEnabled(False)
+                self._say(text)
+
+        def finished(value, error) -> None:
+            self.moving = None
+            self.undo.setEnabled(True)
+            if error is not None:
+                raise error
+            then(value)
+            if run.get("hidden") and isinstance(value, list) and value:   # okno je zavreté: zlyhania povie hlavné
+                window.warn(T("Nepresunuté: %d") % len(value), "; ".join(value[:8]))
+        off_window(window, work, finished, key=("tidy", self.folder), say=say, over_dialogs=True, daemon=False)
+
+    def reject(self) -> None:
+        run = self.moving
+        if run is not None:
+            # Prvé zavretie len povie, že sa čaká; druhé (disk neodpovedá) okno zavrie – presun beží ďalej.
+            if "asked" not in run or time.monotonic() - run["asked"] < 0.5:
+                run.setdefault("asked", time.monotonic())
+                self._say(T("Disk zatiaľ neodpovedá – čaká sa naň."))
+                return
+            run["hidden"] = True
+        super().reject()
+
     def move_tapped(self) -> None:
+        chosen = [(row["name"], AIAPI.tidy_folder(row["folder"])) for row in self.rows if row["checked"]]
+        self._in_thread(lambda: self._move(chosen), self._moved_all)
+
+    def _move(self, chosen: list) -> list[str]:
         failures: list[str] = []
-        for row in self.rows:
-            target = AIAPI.tidy_folder(row["folder"])
-            if not row["checked"] or target is None:
+        for name, target in chosen:
+            if target is None:
                 continue
             directory = os.path.join(self.folder, *target.split("/"))
-            source = os.path.join(self.folder, row["name"])
-            destination = os.path.join(directory, row["name"])
+            source = os.path.join(self.folder, name)
+            destination = os.path.join(directory, name)
             try:
                 # Každá úroveň musí byť skutočný priečinok (nie odkaz, ktorý by viedol mimo); chýbajúce sa vytvoria
                 # a zapamätajú (Fotky aj Fotky/2024).
@@ -18784,11 +19650,14 @@ class TidyDialog(QDialog):
                     raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), target)
                 # Nič sa neprepíše: rovnaký názov v cieli = súbor ostane na mieste.
                 if os.path.lexists(destination):
-                    raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), row["name"])
+                    raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), name)
                 os.rename(source, destination)
                 self.moved.append((source, destination))
             except OSError as error:
-                failures.append(f"{row['name']}: {error.strerror or error}")
+                failures.append(f"{name}: {error.strerror or error}")
+        return failures
+
+    def _moved_all(self, failures: list) -> None:
         self.changed.emit()
         self.suggest.setEnabled(False)
         self.undo.setVisible(bool(self.moved))
@@ -18799,6 +19668,9 @@ class TidyDialog(QDialog):
         self._say(text, FILL_GREEN if not failures else "color: #c77700")
 
     def undo_tapped(self) -> None:
+        self._in_thread(self._undo_moves, self._undone)
+
+    def _undo_moves(self) -> int:
         failed = 0
         for source, destination in reversed(self.moved):
             try:
@@ -18813,6 +19685,9 @@ class TidyDialog(QDialog):
                 os.rmdir(directory)
             except OSError:
                 pass
+        return failed
+
+    def _undone(self, failed: int) -> None:
         self.moved, self.created = [], []
         self.undo.setVisible(False)
         self.suggest.setEnabled(bool(self.rows))
@@ -19074,14 +19949,7 @@ class AIPlanDialog(QDialog):
         self.paths = paths[:AIPlan.LIMIT]
         self.folder = os.path.dirname(self.paths[0]) if self.paths else ""
         self.other_pane = other_pane
-        self.items = []
-        for path in self.paths:
-            try:
-                info = os.stat(path)
-                is_folder, size = stat.S_ISDIR(info.st_mode), info.st_size
-            except OSError:
-                is_folder, size = False, 0
-            self.items.append(AIPlan.Item(os.path.basename(path), is_folder, 0 if is_folder else size))
+        self.items = []   # doplní sa po prečítaní z disku (_read_items)
         self.steps: list = []
         self.run = 0
         self.running = False
@@ -19092,7 +19960,7 @@ class AIPlanDialog(QDialog):
         font = title.font()
         font.setBold(True)
         title.setFont(font)
-        place = QLabel(T("Označené: %s v %s") % (len(self.items), self.folder)
+        place = QLabel(T("Označené: %s v %s") % (len(self.paths), self.folder)
                        + (" " + T("(berie sa prvých %s z %s)") % (AIPlan.LIMIT, self.total) if self.total > AIPlan.LIMIT else ""))
         place.setTextFormat(Qt.TextFormat.PlainText)
         place.setStyleSheet(FILL_DIM)
@@ -19123,7 +19991,7 @@ class AIPlanDialog(QDialog):
         self.table.itemChanged.connect(lambda _item: self.refresh_buttons())
         self.status = QLabel(T("Navrhnúť odošle do %s len mená, druhy a veľkosti označených položiek (%s), nie ich obsah. "
                                "Kroky nič nemažú ani neprepisujú a vykonajú sa až po kliknutí.")
-                             % (AIAPI.endpoint_host(AIAPI.provider()), len(self.items)))
+                             % (AIAPI.endpoint_host(AIAPI.provider()), len(self.paths)))
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         self.status.setStyleSheet(FILL_DIM)
@@ -19149,6 +20017,32 @@ class AIPlanDialog(QDialog):
         self.suggested.connect(self._suggested)
         self.finished_run.connect(self._finished_run)
         self.hint.setFocus()
+        self._read_items()
+
+    def _read_items(self) -> None:
+        paths = list(self.paths)
+
+        def read() -> list:
+            items = []
+            for path in paths:
+                try:
+                    info = os.stat(path)
+                    is_folder, size = stat.S_ISDIR(info.st_mode), info.st_size
+                except OSError:
+                    is_folder, size = False, 0
+                items.append(AIPlan.Item(os.path.basename(path), is_folder, 0 if is_folder else size))
+            return items
+        intro = self.status.text()
+
+        def show(items, error) -> None:
+            if error is not None:
+                raise error
+            self.items = items
+            self.suggest.setEnabled(bool(items))
+            self._say(intro)
+        self.suggest.setEnabled(False)
+        off_window(self, read, show, say=lambda text: self._say(text) if text else None,
+                   give_up=lambda: self._say(T("Disk neodpovedá")))
 
     def _say(self, text: str, style: str = FILL_DIM) -> None:
         self.status.setStyleSheet(style)
@@ -19255,7 +20149,7 @@ class AIPlanDialog(QDialog):
         self.suggest.setEnabled(False)
         self.changed.emit()
         # Položky mohol predchádzajúci krok presunúť: kopíruje sa len to, čo na pôvodnom mieste ešte je.
-        present = [p for p in copies if os.path.lexists(p)]
+        present = [p for p in copies if os.path.lexists(p)]   # ui-ok: disk práve odpovedal na kroky vo vlákne
         if len(present) < len(copies):
             failed.append(T("Skopírovať do druhého panela: položky sa medzitým presunuli (%s).") % (len(copies) - len(present)))
         if present:
@@ -19409,17 +20303,29 @@ class AIAPISettingsTab(QWidget):
         if not Secrets.available():
             self._status(T("Kľúč sa nepodarilo uložiť – chýba secret-tool (sudo apt install libsecret-tools)."), "#e5484d")
             return
-        if Secrets.set(AIAPI.key_account(self.chosen()), key):
-            if not AIAPI.enabled():
-                Prefs.set("aiApiEnabled", True)
-                self.enable_box.setChecked(True)
-            self.refresh()
-        else:
-            self._status(T("Kľúč sa nepodarilo uložiť (%s).") % self.store(), "#e5484d")
+        account = AIAPI.key_account(self.chosen())
+
+        def saved(done: bool) -> None:
+            if done:
+                if not AIAPI.enabled():
+                    Prefs.set("aiApiEnabled", True)
+                    self.enable_box.setChecked(True)
+                self.refresh()
+            else:
+                self._status(T("Kľúč sa nepodarilo uložiť (%s).") % self.store(), "#e5484d")
+        self._with_keyring(lambda: Secrets.set(account, key), saved)
 
     def _delete_key(self) -> None:
-        Secrets.delete(AIAPI.key_account(self.chosen()))
-        self.refresh()
+        account = AIAPI.key_account(self.chosen())
+        self._with_keyring(lambda: Secrets.delete(account), lambda _done: self.refresh())
+
+    def _with_keyring(self, work, done) -> None:
+        def finished(value, error) -> None:
+            if error is not None:
+                raise error
+            done(value)
+        off_window(self, work, finished, key="keyring", say=lambda text: self._status(text) if text else None,
+                   waiting=T("Peňaženka zatiaľ neodpovedá – čaká sa na ňu."))
 
     def _run(self, kind: str, job) -> None:
         def work() -> None:
@@ -21635,10 +22541,8 @@ class AttributesDialog(QDialog):
         self.when = QDateTimeEdit()
         self.when.setCalendarPopup(True)
         self.when.setDisplayFormat("yyyy-MM-dd HH:mm:ss")
-        try:
-            self.when.setDateTime(QDateTime.fromSecsSinceEpoch(int(os.path.getmtime(paths[0]))))
-        except OSError:
-            self.when.setDateTime(QDateTime.currentDateTime())
+        self.when.setDateTime(QDateTime.currentDateTime())
+        self.reading = False   # dátum a druh položiek sa ešte čítajú z disku
         date_row = QHBoxLayout()
         date_row.addWidget(self.date)
         date_row.addWidget(self.when)
@@ -21652,7 +22556,7 @@ class AttributesDialog(QDialog):
         self.switches["hidden"].setEnabled(ON_WINDOWS or sys.platform == "darwin")
         self.switches["executable"].setEnabled(not ON_WINDOWS)
         self.recursive = QCheckBox(T("Aj všetko v označených priečinkoch"))
-        self.recursive.setEnabled(any(os.path.isdir(p) for p in paths))
+        self.recursive.setEnabled(False)
         self.date.currentIndexChanged.connect(self.update_state)
         form = QFormLayout()
         form.addRow(T("Dátum zmeny:"), date_row)
@@ -21681,13 +22585,41 @@ class AttributesDialog(QDialog):
         layout.addWidget(self.status)
         layout.addLayout(bottom)
         self.update_state()
+        self._read_items()
+
+    def _read_items(self) -> None:
+        paths = list(self.paths)
+
+        def read() -> tuple:
+            try:
+                changed = int(os.path.getmtime(paths[0]))
+            except OSError:
+                changed = None
+            return changed, any(os.path.isdir(p) for p in paths)
+
+        def show(result, error) -> None:
+            self.reading = False
+            if error is not None:
+                raise error
+            changed, folders = result
+            if changed is not None:
+                self.when.setDateTime(QDateTime.fromSecsSinceEpoch(changed))
+            self.recursive.setEnabled(folders)
+            self.update_state()
+
+        def say(text: str) -> None:
+            self.status.setText(text)
+        self.reading = True
+        off_window(self, read, show, say=say, give_up=lambda: self.status.setText(T("Disk neodpovedá")))
+        self.update_state()
 
     def choice(self, key: str) -> str:
         return ("keep", "on", "off")[self.switches[key].currentIndex()]
 
     def update_state(self, *_args) -> None:
         self.when.setEnabled(self.date.currentIndex() == 3)
-        self.apply_button.setEnabled(self.date.currentIndex() != 0 or any(c.currentIndex() for c in self.switches.values()))
+        self.apply_button.setEnabled(not self.reading and (self.date.currentIndex() != 0
+                                                            or any(c.currentIndex() for c in self.switches.values())))
 
     def apply(self) -> None:
         """Zmena beží vo vlákne (pomalý alebo mŕtvy disk okno nezastaví); počas nej sa dá len zastaviť."""
@@ -22262,8 +23194,8 @@ class RemoteEditor(QObject):
     def __init__(self, parent: QObject) -> None:
         super().__init__(parent)
         self.root = (rsc_paths.folder("cache") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "rsync-commander") / "edit"
-        # Zvyšky z minulého behu už nikto nesleduje.
-        shutil.rmtree(self.root, ignore_errors=True)
+        # Zvyšky z minulého behu už nikto nesleduje; kópie, ktoré sa na server nenahrali, ostávajú a ohlásia sa.
+        self.pending: list[dict] = self.collect_pending()
         self.sessions: list[dict] = []
         self.open_editor = open_in_editor
         self.timer = QTimer(self)
@@ -22280,6 +23212,106 @@ class RemoteEditor(QObject):
         if not stat.S_ISREG(info.st_mode):
             return None
         return info.st_mtime_ns, info.st_size
+
+    def collect_pending(self) -> list[dict]:
+        """Priečinky po minulom behu: nenahraté úpravy vráti, všetko ostatné zmaže. Číta len vlastný priečinok cache."""
+        pending = []
+        try:
+            folders = [f for f in self.root.iterdir() if f.is_dir() and not f.is_symlink()]   # ui-ok: cache appky
+        except OSError:
+            return pending
+        for folder in folders:
+            try:
+                note = json.loads((self.root / (folder.name + ".json")).read_text(encoding="utf-8"))   # ui-ok: vlastná cache appky
+                remote, name = str(note["remote"]), os.path.basename(str(note["name"]))
+                local = folder / name
+                state = self.state(local)
+                if state is not None and list(state) != note["synced"] and is_remote(remote):
+                    stamp = note.get("server")
+                    pending.append({"remote": remote, "local": local, "state": state, "synced": note["synced"],
+                                    "server": tuple(stamp) if stamp else None, "uploading": False})
+                    continue
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+            self.discard(folder)
+        return pending
+
+    def discard(self, folder: Path) -> None:
+        """Vlastný pracovný priečinok v cache aj so záznamom."""
+        shutil.rmtree(folder, ignore_errors=True)   # ui-ok: vlastná cache appky
+        with contextlib.suppress(OSError):
+            os.unlink(self.root / (folder.name + ".json"))   # ui-ok: vlastná cache appky
+
+    def remember(self, session: dict) -> None:
+        """Záznam vedľa priečinka: podľa neho sa po štarte pozná nenahratá úprava."""
+        folder = session["local"].parent
+        note = {"remote": session["remote"], "name": session["local"].name, "synced": list(session["synced"]),
+                "server": list(session["server"]) if session["server"] else None}
+        try:
+            write_atomic(self.root / (folder.name + ".json"), json.dumps(note).encode("utf-8"))
+        except OSError as error:
+            self.failure.emit(T("Zmeny sa nepodarilo nahrať na server"), str(error))
+
+    def server_stamp(self, remote: str) -> tuple:
+        """(kód ssh, veľkosť a čas | "missing" | None, správa) o súbore na serveri. Blokuje – len z vlákna."""
+        host, path = split_remote(remote)
+        quoted = MainWindow._remote_arg(path)
+        command = (f"stat -c '%s %Y' -- {quoted} 2>/dev/null || stat -f '%z %m' -- {quoted} 2>/dev/null "
+                   f"|| {{ [ -e {quoted} ] || echo missing; }}")
+        code, output = self.parent()._ssh(host, "sh -c " + shlex.quote(command), want_output=True, timeout=30)
+        if code != 0:
+            return code, None, output
+        words = output.split()
+        if words == ["missing"]:
+            return 0, "missing", ""
+        if len(words) == 2 and all(w.isdigit() for w in words):
+            return 0, (int(words[0]), int(words[1])), ""
+        return 0, None, ""
+
+    def stamped(self, remote: str, then) -> None:
+        def done(value, error) -> None:
+            then(*(value if error is None else (1, None, str(error))))
+        off_window(self, lambda: self.server_stamp(remote), done, over_dialogs=True)
+
+    def announce(self) -> None:
+        """Po štarte: nenahraté úpravy z minulého behu – nahrať znova, uložiť inam alebo zahodiť."""
+        pending, self.pending = self.pending, []
+        for session in pending:
+            choice = self.ask_pending(session)
+            if choice == "upload":
+                self.sessions.append(session)
+                self.timer.start()
+                self.upload(session)
+            elif choice == "save":
+                self.save_elsewhere(session)
+            elif choice == "discard":
+                self.discard(session["local"].parent)
+
+    def ask_pending(self, session: dict) -> str:
+        box = QMessageBox(QMessageBox.Icon.Warning, T("Nenahratá úprava súboru zo servera"),
+                          T("Upravený súbor sa minule na server nenahral:") + "\n\n" + shown_name(session["remote"]),
+                          parent=self.parent())
+        buttons = {box.addButton(T("Nahrať znova"), QMessageBox.ButtonRole.AcceptRole): "upload",
+                   box.addButton(T("Uložiť inam…"), QMessageBox.ButtonRole.ActionRole): "save",
+                   box.addButton(T("Zahodiť úpravu"), QMessageBox.ButtonRole.DestructiveRole): "discard"}
+        later = box.addButton(T("Neskôr"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(later)
+        box.setEscapeButton(later)
+        box.exec()
+        return buttons.get(box.clickedButton(), "later")
+
+    def save_elsewhere(self, session: dict) -> None:
+        local = session["local"]
+        target, _ = QFileDialog.getSaveFileName(self.parent(), T("Uložiť inam…"), str(Path.home() / local.name))   # ui-ok: dialóg na uloženie
+        if not target:
+            return
+
+        def done(_value, error) -> None:
+            if error is None:
+                self.discard(local.parent)
+            else:
+                self.failure.emit(T("Súbor sa nepodarilo uložiť"), str(error))
+        off_window(self, lambda: shutil.copy2(local, target), done, over_dialogs=True, daemon=False)
 
     def _engine(self, arguments: list[str], done) -> None:
         """Jeden súbor tam alebo späť cez jadro (to isté ssh, port aj kľúč ako pri prenosoch)."""
@@ -22318,7 +23350,7 @@ class RemoteEditor(QObject):
         name = os.path.basename(split_remote(remote)[1])
         self.status.emit(T("Sťahujem %s zo servera…") % name)
 
-        def downloaded(ok: bool, message: str) -> None:
+        def downloaded(ok: bool, message: str, stamp) -> None:
             local = folder / name
             state = self.state(local)
             if not ok or state is None:
@@ -22327,14 +23359,19 @@ class RemoteEditor(QObject):
                 shutil.rmtree(folder, ignore_errors=True)
                 self.failure.emit(T("Súbor sa nepodarilo stiahnuť"), message)
                 return
-            self.sessions.append({"remote": remote, "local": local, "state": state, "uploading": False})
+            session = {"remote": remote, "local": local, "state": state, "synced": state, "server": stamp, "uploading": False}
+            self.sessions.append(session)
+            self.remember(session)
             self.timer.start()
             problem = self.open_editor([str(local)])
             if problem:
                 self.failure.emit(T("Súbor sa nepodarilo otvoriť"), problem)
                 return
             self.status.emit(T("%s: otvorené v editore. Po každom uložení sa nahrá späť na server.") % name)
-        self._engine([str(folder), remote], downloaded)
+        # Stav na serveri sa zistí pred stiahnutím: aj zmena počas sťahovania sa potom pred nahraním ohlási.
+        def stamped(_code, stamp, _message) -> None:
+            self._engine([str(folder), remote], lambda ok, message: downloaded(ok, message, stamp if stamp != "missing" else None))
+        self.stamped(remote, stamped)
 
     def check(self) -> None:
         # Časovač namiesto sledovania súboru: editory často ukladajú tak, že súbor nahradia novým.
@@ -22353,16 +23390,49 @@ class RemoteEditor(QObject):
         parent = os.path.dirname(path)
         target = f"{host}:{parent}" if parent else f"{host}:"
 
-        def uploaded(ok: bool, message: str) -> None:
+        sent = session["state"]
+
+        def failed(message: str) -> None:
             session["uploading"] = False
-            if ok:
+            self.status.emit(T("✗ %s sa nepodarilo nahrať na server") % name)
+            self.failure.emit(T("Zmeny sa nepodarilo nahrať na server"), f"{session['remote']}\n\n{message}\n\n"
+                              + T("Súbor ostáva otvorený v editore – po ďalšom uložení sa nahrávanie skúsi znova."))
+
+        def uploaded(ok: bool, message: str) -> None:
+            if not ok:
+                failed(message)
+                return
+
+            def stamped(_code, stamp, _message) -> None:
+                session.update(uploading=False, synced=sent, server=stamp if stamp != "missing" else None)
+                self.remember(session)
                 self.status.emit(T("✓ %s nahrané na server (%s)") % (name, time.strftime("%H:%M:%S")))
+            self.stamped(session["remote"], stamped)
+
+        def send() -> None:
+            # --ignore-times: nahrať vždy, aj keď má súbor po úprave rovnakú veľkosť a čas v tej istej sekunde.
+            self._engine([target, str(session["local"]), "--extra-args", "--ignore-times"], uploaded)
+
+        def stamped(code: int, stamp, message: str) -> None:
+            if code != 0:
+                failed(message or str(code))
+            elif (stamp is not None and stamp == session["server"]) or self.ask_overwrite(session):
+                send()
             else:
+                session["uploading"] = False
                 self.status.emit(T("✗ %s sa nepodarilo nahrať na server") % name)
-                self.failure.emit(T("Zmeny sa nepodarilo nahrať na server"), f"{session['remote']}\n\n{message}\n\n"
-                                  + T("Súbor ostáva otvorený v editore – po ďalšom uložení sa nahrávanie skúsi znova."))
-        # --ignore-times: nahrať vždy, aj keď má súbor po úprave rovnakú veľkosť a čas v tej istej sekunde.
-        self._engine([target, str(session["local"]), "--extra-args", "--ignore-times"], uploaded)
+        self.stamped(session["remote"], stamped)
+
+    def ask_overwrite(self, session: dict) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Warning, T("Súbor sa na serveri zmenil"),
+                          T("Súbor na serveri už nie je ten, ktorý sa stiahol (alebo sa to nedá overiť). Prepísať ho vašou úpravou?")
+                          + "\n\n" + shown_name(session["remote"]), parent=self.parent())
+        go = box.addButton(T("Prepísať na serveri"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(T("Nenahrávať"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is go
 
 
 class FileList:
@@ -22391,6 +23461,9 @@ class FileList:
                 missing += 1
                 continue
             path = os.path.expanduser(line)
+            if not safe_foreign_path(line, path, relative=True):
+                missing += 1
+                continue
             if not os.path.isabs(path):
                 path = os.path.join(base, path)
             path = os.path.normpath(path)
@@ -23511,6 +24584,9 @@ class CastWindow(QDialog):
 class PreviewWindow(QDialog):
     """Rýchly náhľad označenej položky (medzerník): obrázok, začiatok textového súboru, inak ikona a údaje."""
     TEXT_LIMIT = 256 * 1024
+    IMAGE_LIMIT = 256 * 1024 * 1024   # väčší obrázok sa nečíta celý do pamäte, ukážu sa len údaje
+    READS = 4                         # najviac toľko čítaní naraz čaká na disk, ktorý neodpovedá
+    reading_path: "str | None" = None
 
     def __init__(self, window: "MainWindow") -> None:
         super().__init__(window)
@@ -23557,15 +24633,20 @@ class PreviewWindow(QDialog):
             self._count()
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        self.reading_path = None
         self.panel.stop()
         super().closeEvent(event)
 
-    def show_entry(self, pane: "Pane", entry: "Entry | None") -> None:
+    def _reset(self) -> None:
         self.pixmap, self.kind = None, "info"
         self.panel.stop()
         self.panel.hide()
         self.info.show()
+
+    def show_entry(self, pane: "Pane", entry: "Entry | None") -> None:
+        self.reading_path = None
         if entry is None or entry.is_parent:
+            self._reset()
             self.image.clear()
             self.image.show()
             self.text.hide()
@@ -23580,15 +24661,81 @@ class PreviewWindow(QDialog):
             T("Priečinok") if entry.is_dir else mime.comment(),
             human_size(size) if size is not None else "",
             QLocale().toString(QDateTime.fromSecsSinceEpoch(entry.mtime), QLocale.FormatType.ShortFormat) if entry.mtime else ""])))
-        local = pane.plain and not pane.remote and not entry.is_dir
-        if local and not Checksum.regular(entry.path):
-            local = False  # rúra či zariadenie: čítanie by okno zaseklo
-        if local and not qt_safe(entry.path):
+        if pane.plain and not pane.remote and not entry.is_dir:
+            self._read(pane, entry, details, entry.path.rpartition(".")[2].lower().encode("utf-8", "replace") in
+                       {bytes(f) for f in QImageReader.supportedImageFormats()})
+        else:
+            self._present(pane, entry, details, None)
+
+    def _read(self, pane: "Pane", entry: "Entry", details: list, whole: bool) -> None:
+        """Súbor sa číta mimo vlákna okna (disk nemusí odpovedať). Obrázok Qt dekóduje až z pamäte: QImageReader nad
+        súborom by aj vo vlákne držal celú appku. Kým sa číta, okno ukazuje predošlý obsah."""
+        path = self.reading_path = entry.path
+        limit = self.IMAGE_LIMIT if whole else self.TEXT_LIMIT
+
+        def read() -> "bytes | None":
+            try:
+                if not Checksum.regular(path):
+                    return None   # rúra či zariadenie: čítanie by vlákno zaseklo navždy
+                with open(path, "rb") as handle:
+                    return handle.read(limit + 1)
+            except OSError:
+                return b"\0"
+
+        def done(data, error) -> None:
+            if self.reading_path != path:   # medzitým iná položka alebo zavreté okno
+                return
+            if error is not None:
+                raise error
+            self.reading_path = None
+            if data is not None and not whole and len(data) > limit and qt_safe(path) and self._reader(data, path)[0].canRead():
+                self._read(pane, entry, details, True)   # obrázok bez obvyklej prípony: treba ho celý
+                return
+            self._present(pane, entry, details, data)
+
+        def waiting(text: str) -> None:
+            if self.reading_path == path:
+                self._reset()
+                self.image.clear()
+                self.image.show()
+                self.text.hide()
+                self.info.setText(text)
+
+        def silent() -> None:
+            waiting(T("Disk neodpovedá"))
+        if sum(1 for key in list(off_window.jobs) if isinstance(key, tuple) and key[0] == "preview" and off_window.busy(key)) >= self.READS:
+            silent()
+            return
+        off_window(self, read, done, key=("preview", path, whole), give_up=silent, limit=10.0)
+        if self.reading_path == path:
+            later = QTimer(self)
+            later.setSingleShot(True)
+            later.timeout.connect(lambda: (waiting(T("Načítavam…")), later.deleteLater()))
+            later.start(500)
+
+    @staticmethod
+    def _reader(data: bytes, path: str) -> tuple:
+        """(QImageReader nad bajtmi, zásobník, ktorý musí žiť s ním)."""
+        buffer = QBuffer()
+        buffer.setData(data)
+        buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+        reader = QImageReader(buffer)   # ui-ok: číta z pamäte, na disk nesiaha
+        if not reader.canRead():   # formát, ktorý sa z obsahu nepozná (TGA…): podľa prípony
+            buffer.seek(0)
+            suffix = path.rpartition(".")[2].lower().encode("utf-8", "replace")
+            if suffix in {bytes(f) for f in QImageReader.supportedImageFormats()}:
+                reader = QImageReader(buffer, suffix)   # ui-ok: číta z pamäte
+        return reader, buffer
+
+    def _present(self, pane: "Pane", entry: "Entry", details: list, data: "bytes | None") -> None:
+        """`data`: začiatok (pri obrázku celý obsah) miestneho súboru; None = nečíta sa."""
+        self._reset()
+        if data is not None and not qt_safe(entry.path):
             details.append(unsafe_name_text(entry.path))   # obrázok by Qt čítalo z iného súboru; text číta Python
-        elif local:
-            reader = QImageReader(entry.path)
+        elif data is not None:
+            reader, _buffer = self._reader(data, entry.path)
             reader.setAutoTransform(True)
-            if reader.canRead():
+            if len(data) <= self.IMAGE_LIMIT and reader.canRead():
                 size_px = reader.size()
                 # Veľký obrázok sa číta zmenšený, aby náhľad nezabral pamäť.
                 if size_px.isValid() and max(size_px.width(), size_px.height()) > 2400:
@@ -23599,11 +24746,6 @@ class PreviewWindow(QDialog):
                     if size_px.isValid():
                         details.append(f"{size_px.width()} × {size_px.height()}")
             if self.kind != "image":
-                try:
-                    with open(entry.path, "rb") as handle:
-                        data = handle.read(self.TEXT_LIMIT + 1)
-                except OSError:
-                    data = b"\0"
                 if data and b"\0" not in data[:8192]:
                     shown = data[:self.TEXT_LIMIT].decode("utf-8", "replace")
                     if len(data) > self.TEXT_LIMIT:
@@ -24483,9 +25625,18 @@ class ShredDialog(QDialog):
             waiter.timeout.connect(finished)
             waiter.start(50)
             return
-        if dialog.trash_box.isChecked():
-            plan = rsc_shred.plan(paths, include=trash[0])
-        ShredDialog.run(window, plan, reload, paths)
+        if not dialog.trash_box.isChecked():
+            ShredDialog.run(window, plan, reload, paths)
+            return
+        say = getattr(window, "status", None)
+        say = say if callable(say) else None
+
+        def planned(with_trash, error) -> None:
+            if error is not None:
+                raise error
+            ShredDialog.run(window, with_trash, reload, paths)
+        off_window(window, lambda: rsc_shred.plan(paths, include=trash[0]), planned, key="shred-plan", say=say,
+                   give_up=lambda: say(T("Disk neodpovedá")) if say else None, limit=120.0)
 
     @staticmethod
     def run(window: QWidget, plan: "rsc_shred.Plan", reload, paths: list[str] | None = None) -> None:
@@ -24914,7 +26065,8 @@ class SettingsDialog(QDialog):
         box.addButton(T("Nechať"), QMessageBox.ButtonRole.RejectRole)
         box.exec()
         if box.clickedButton() is delete:
-            QMessageBox.information(self, "Rsync Commander", T("Zmazané heslá k serverom: %d") % Secrets.delete_server_passwords())
+            keyring_call(self, Secrets.delete_server_passwords,
+                         lambda count: QMessageBox.information(self, "Rsync Commander", T("Zmazané heslá k serverom: %d") % count))
 
     def _machine_clicked(self) -> None:
         allow = not machine_passwords_allowed()
@@ -31487,6 +32639,8 @@ class MainWindow(QMainWindow):
         self.remote_editor = RemoteEditor(self)
         self.remote_editor.status.connect(self.status)
         self.remote_editor.failure.connect(self.warn)
+        if self.remote_editor.pending:
+            QTimer.singleShot(0, self.remote_editor.announce)
         self.transfers = Transfers()
         self.deletions = Deletions(self)
         self.transfers.delete_note.clicked.connect(self.deletions.show_windows)
@@ -31910,10 +33064,19 @@ class MainWindow(QMainWindow):
     def run_saved(self, job: dict) -> None:
         """Spustí uloženú úlohu. Zrkadlenie a presun si potvrdenie pýtajú samy."""
         sources = [s for s in job["sources"] if isinstance(s, str)]
-        missing = next((s for s in sources if not is_remote(s) and not os.path.lexists(s)), None)
-        if not sources or missing:
-            self.warn(T("Zdroj úlohy sa nenašiel"), missing or "")
-            return
+
+        def checked(missing: "str | None", error) -> None:
+            if error is not None:
+                raise error
+            if not sources or missing:
+                self.warn(T("Zdroj úlohy sa nenašiel"), missing or "")
+                return
+            self._run_saved_checked(job, sources)
+        off_window(self, lambda: next((s for s in sources if not is_remote(s) and not os.path.lexists(s)), None), checked,
+                   key=("saved", json.dumps(job, sort_keys=True, default=str)), say=self.status,
+                   give_up=lambda: self.warn(T("Disk neodpovedá"), "\n".join(sources[:5])))
+
+    def _run_saved_checked(self, job: dict, sources: list) -> None:
         if job["mode"] not in ("mirror", "move"):
             box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Spustiť úlohu „%s“?") % job.get("name", ""), parent=self)
             box.setInformativeText(SavedJobs.summary(job))
@@ -32368,7 +33531,14 @@ class MainWindow(QMainWindow):
         if not chosen:
             current = pane.current_entry()
             chosen = [current] if current is not None and not current.is_parent else []
-        items, skipped = cast_collect(chosen)
+        def collected(result, error) -> None:
+            if error is not None:
+                raise error
+            self._send_collected(*result)
+        off_window(self, lambda: cast_collect(chosen), collected, key="tv", say=self.status,
+                   give_up=lambda: self.warn(T("Disk neodpovedá"), pane.path))
+
+    def _send_collected(self, items: list, skipped: int) -> None:
         if not items:
             QMessageBox.information(self, "Rsync Commander", T("Nie je čo poslať – označte video, hudbu, obrázky alebo prezentáciu (PDF, PPTX, ODP)."))
             return
@@ -32627,7 +33797,23 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() is not go:
             return
-        outcome = FileZilla.run(passwords.isChecked(), path)
+        include = passwords.isChecked()
+
+        def loaded(value, error) -> None:
+            if error is not None:
+                raise error
+            outcome = FileZilla.run(include, path, value)
+            if not outcome["secrets"]:
+                self._report_filezilla(outcome)
+                return
+
+            def stored(count: int) -> None:
+                outcome["passwords"] = count
+                self._report_filezilla(outcome)
+            keyring_call(self, lambda: sum(1 for host, secret in outcome["secrets"] if Secrets.set(host, secret)), stored)
+        off_window(self, lambda: FileZilla.read(path), loaded)
+
+    def _report_filezilla(self, outcome: dict) -> None:
         lines = []
         if outcome["imported"]:
             lines.append(T("Pridané do obľúbených (%d): ") % len(outcome["imported"]) + ", ".join(outcome["imported"]))
@@ -33324,10 +34510,27 @@ class MainWindow(QMainWindow):
         if source_remote and target_remote and not all(is_remote(s) for s in sources):
             self.warn(T("Medzi dvoma servermi sa prenášať nedá"), T("rsync vie prenášať len medzi týmto počítačom a serverom."))
             return
+        rest = lambda: self._transfer_checked(mode, sources, destination, option_flags, flags, source_remote,  # noqa: E731
+                                              target_remote, source_archive)
+        if not source_remote and not target_remote and "--contents" in flags:
+            # Cez odkazy to isté miesto: realpath siaha na disk, preto mimo vlákna okna.
+            def compared(same: "bool | None", error) -> None:
+                if error is not None:
+                    raise error
+                if same:
+                    self.warn(T("Zdroj a cieľ sú rovnaké"))
+                    return
+                rest()
+            off_window(self, lambda: os.path.realpath(destination) == os.path.realpath(sources[0]), compared,
+                       key=("transfer", mode, sources[0], destination), say=self.status,
+                       give_up=lambda: self.warn(T("Disk neodpovedá"), destination))
+            return
+        rest()
+
+    def _transfer_checked(self, mode: str, sources: list[str], destination: str, option_flags: "list[str] | None",
+                          flags: list[str], source_remote: bool, target_remote: bool, source_archive: "str | None") -> None:
+        """Zvyšok transfer() po kontrolách, ktoré siahajú na disk."""
         if not source_remote and not target_remote:
-            if "--contents" in flags and os.path.realpath(destination) == os.path.realpath(sources[0]):
-                self.warn(T("Zdroj a cieľ sú rovnaké"))
-                return
             # Porovnáva sa v tvare systému (na Windowse „\\“ a bez ohľadu na veľkosť písmen).
             def canon(path: str) -> str:
                 return os.path.normcase(os.path.normpath(path))
@@ -33377,8 +34580,9 @@ class MainWindow(QMainWindow):
             if host:
                 self.offer_ssh(job, host)
                 return
-            # Medzi servermi sa cieľ nekontroluje vopred (jadro by sa pýtalo na oboch koncoch); prepisovanie rieši rsync.
-            if mode in ("copy", "move") and Prefs.flag("askBeforeOverwrite") and not between_servers:
+            # Ako na macOS: s voľbou, ktorá existujúce necháva (alebo nič nezapisuje), sa nekontroluje.
+            if mode in ("copy", "move") and Prefs.flag("askBeforeOverwrite") \
+                    and not {"--dry-run", "--skip-existing", "--update-only"} & set(job.flags):
                 self.check_overwrite(job)
             else:
                 self.transfers.add(job)
@@ -33510,13 +34714,17 @@ class MainWindow(QMainWindow):
 
     def query_overwrite(self, job: Job, done) -> str | None:
         """Spustí kontrolu cieľa; `done(výsledok alebo None)` po skončení. Vráti chybu, keď sa nedá ani spustiť."""
+        if "--via-mac" in job.flags:   # medzi servermi cez tento počítač sa vopred skontrolovať nedá
+            QTimer.singleShot(0, lambda: done(None))
+            return None
         process = QProcess(self)
         process.setProcessEnvironment(engine_environment())
 
         def finished(*_):
             output = bytes(process.readAllStandardOutput()).decode("utf-8", "replace").splitlines()
+            failed = process.exitStatus() != QProcess.ExitStatus.NormalExit or process.exitCode() != 0
             process.deleteLater()
-            done(OverwriteCheck.parse(output))
+            done(None if failed else OverwriteCheck.parse(output))
 
         process.finished.connect(finished)
         process.errorOccurred.connect(lambda error: finished() if error == QProcess.ProcessError.FailedToStart else None)
@@ -33545,10 +34753,15 @@ class MainWindow(QMainWindow):
         def waiting() -> bool:
             return job.asking and job in self.transfers.queue
 
+        accepted = bool(job.check.get("unknown"))   # používateľ už súhlasil s neznámym výsledkom
+
+        def record(since: float, shown: dict, skipped: list) -> dict:
+            return {"since": since, "shown": shown, "skipped": skipped, **({"unknown": True} if accepted else {})}
+
         def round_(shown: dict, skipped: list, since: float, ended_only: bool) -> None:
             changed = self.transfers.ended if ended_only else self.transfers.touched
             if not changed(job.destination, since):
-                job.check = {"since": since, "shown": shown, "skipped": skipped}
+                job.check = record(since, shown, skipped)
                 reply(skipped, False)
                 return
             started = time.time()
@@ -33556,15 +34769,25 @@ class MainWindow(QMainWindow):
             def checked(check: "dict | None") -> None:
                 if not waiting():
                     return
-                if check is None:
+                if (check is None or check.get("incomplete")) and not accepted:
                     reply(None, True)
                     return
-                fresh = OverwriteCheck.unshown(check["conflicts"], shown, skipped, job.destination,
-                                               self.transfers.ended(job.destination, since))
-                if not fresh:
-                    round_(shown, skipped, started, True)
+                if check is None:
+                    job.check = record(started, shown, skipped)
+                    reply(skipped, False)
                     return
-                ask(fresh, shown, skipped, started)
+                ended = self.transfers.ended(job.destination, since)
+
+                def compared(fresh: list) -> None:
+                    if not waiting():
+                        return
+                    if not fresh:
+                        round_(shown, skipped, started, True)
+                        return
+                    ask(fresh, shown, skipped, started)
+
+                self._with_target(job, lambda: OverwriteCheck.unshown(check["conflicts"], shown, skipped, job.destination, ended),
+                                  compared, lambda: reply(None, True))
 
             if self.query_overwrite(job, checked) is not None:
                 reply(None, True)
@@ -33578,23 +34801,40 @@ class MainWindow(QMainWindow):
                 return
             if not self.isVisible():
                 self.show_window()
-            seen = OverwriteCheck.seen(job.destination, fresh, answered=True)
-            answer = OverwriteDialog.ask_each(self, fresh, job.destination, job.title)
-            if not waiting():
-                return
-            if answer is None:
-                reply(None, False)
-                return
-            round_({**shown, **seen}, skipped + answer, started, False)
+
+            def asked(seen: dict) -> None:
+                if not waiting():
+                    return
+                answer = OverwriteDialog.ask_each(self, fresh, job.destination, job.title)
+                if not waiting():
+                    return
+                if answer is None:
+                    reply(None, False)
+                    return
+                round_({**shown, **seen}, skipped + answer, started, False)
+
+            self._with_target(job, lambda: OverwriteCheck.seen(job.destination, fresh, answered=True), asked,
+                              lambda: reply(None, True))
 
         check = job.check
         round_(check["shown"], check["skipped"], check["since"], False)
 
     def overwrite_answered(self, job: Job, check: "dict | None", since: float | None = None) -> None:
-        """Ako na macOS: všetko už v cieli je → povie to; súbory, čo sa líšia → otázka pri každom zvlášť."""
-        if check is None:
-            # Kontrola zlyhala: prenos to ohlási sám. Ak má najprv čakať vo fronte, cieľ sa pred spustením skontroluje znova.
-            self.transfers.add(job, None, {"since": time.time() if since is None else since, "shown": {}, "skipped": []})
+        """Ako na macOS: všetko už v cieli je → povie to; súbory, čo sa líšia → otázka pri každom zvlášť; keď sa to
+        nedá zistiť (celé), bez odpovede sa nič nespustí."""
+        since = time.time() if since is None else since
+        if check is None or check.get("incomplete"):
+            conflicts = check["conflicts"] if check else []
+            choice = self.ask_unknown_overwrite(job, conflicts)
+            if choice == "keep":
+                job.flags = [*job.flags, "--skip-existing"]
+                self.transfers.add(job)
+            elif choice != "go":
+                self.status(T("Prenos zrušený – nič sa nezmenilo."))
+            elif conflicts:
+                self.overwrite_conflicts(job, conflicts, since, unknown=True)
+            else:
+                self.start_checked(job, {}, [], None, since, unknown=True)
             return
         if job.mode == "copy" and check["new"] == 0 and check["other"] == 0 and not check["conflicts"]:
             self.status(T("V cieli už všetko je – nebolo čo kopírovať."))
@@ -33610,37 +34850,95 @@ class MainWindow(QMainWindow):
                 self.transfers.add(Job("verify", job.destination, list(job.sources), flags,
                                        job.title.replace(job.title.split(":")[0], T("Overiť →").split(" ")[0], 1)))
             return
-        since = time.time() if since is None else since
         if not check["conflicts"]:
             self.start_checked(job, {}, [], None, since)
             return
-        seen = OverwriteCheck.seen(job.destination, check["conflicts"])   # pred otázkou: stav, ktorý ukazuje
-        skipped = OverwriteDialog.ask_each(self, check["conflicts"], job.destination)
-        if skipped is None:
-            self.status(T("Prenos zrušený – nič sa nezmenilo."))
-            return
-        self.start_checked(job, seen, skipped, None, since)
+        self.overwrite_conflicts(job, check["conflicts"], since)
+
+    def overwrite_conflicts(self, job: Job, conflicts: list, since: float, unknown: bool = False) -> None:
+        def asked(seen: dict) -> None:
+            skipped = OverwriteDialog.ask_each(self, conflicts, job.destination)
+            if skipped is None:
+                self.status(T("Prenos zrušený – nič sa nezmenilo."))
+                return
+            self.start_checked(job, seen, skipped, None, since, unknown=unknown)
+
+        # Pred otázkou: stav, ktorý otázka ukazuje.
+        self._with_target(job, lambda: OverwriteCheck.seen(job.destination, conflicts), asked)
+
+    def ask_unknown_overwrite(self, job: Job, conflicts: list) -> str | None:
+        """„keep“ = neprepisovať existujúce, „go“ = preniesť aj tak, None = zrušiť (predvolené)."""
+        if "--via-mac" in job.flags:
+            title = T("Vopred sa nedá zistiť, čo sa v cieli prepíše")
+            text = T("Prenos medzi servermi cez tento počítač sa vopred skontrolovať nedá. Súbory, ktoré v cieli už sú, by sa "
+                     "mohli prepísať bez opýtania.\n\n%s") % job.title
+        else:
+            title = T("Nepodarilo sa skontrolovať, čo sa v cieli prepíše")
+            text = T("Kontrola zlyhala alebo nevidela všetko (napríklad nečitateľný priečinok alebo nedostupný server). Prenos "
+                     "by mohol prepísať súbory v cieli bez opýtania.\n\n%s") % job.title
+        if conflicts:
+            text += "\n\n" + T("V cieli už sú a líšia sa:") + "\n" + "\n".join("• " + shown_name(c[0]) for c in conflicts[:8]) \
+                    + ("\n…" if len(conflicts) > 8 else "")
+        box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", title, parent=self)
+        box.setInformativeText(text)
+        keep = box.addButton(T("Neprepisovať existujúce"), QMessageBox.ButtonRole.AcceptRole)
+        go = box.addButton(T("Preniesť aj tak"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return "keep" if box.clickedButton() is keep else "go" if box.clickedButton() is go else None
+
+    def _with_target(self, job: Job, work, then, failed=None) -> None:
+        """`work()` číta stav súborov v cieli (lstat) mimo vlákna okna, `then(výsledok)` v ňom. Kým disk neodpovie, prenos
+        sa počíta medzi rozrobené (`pending`); keď neodpovie vôbec, neprepíše sa nič."""
+        self.pending += 1
+
+        def done(value, error) -> None:
+            self.pending -= 1
+            if error is not None:
+                raise error
+            then(value)
+
+        def silent() -> None:
+            self.pending -= 1
+            if failed is not None:
+                failed()
+            else:
+                self.status(T("Prenos zrušený – nič sa nezmenilo."))
+                self.warn(T("Disk neodpovedá"), job.destination)
+        off_window(self, work, done, say=self.status, give_up=silent, limit=TARGET_STATE_LIMIT)
 
     def overwrite_rechecked(self, job: Job, check: "dict | None", started: float, shown: dict, skipped: list,
-                            how: str | None, since: float) -> None:
-        if check is None:
+                            how: str | None, since: float, unknown: bool = False) -> None:
+        if (check is None or check.get("incomplete")) and not unknown:
             self.status(T("Prenos zrušený – nič sa nezmenilo."))   # bez novej kontroly sa nič neprepíše
             return
-        fresh = OverwriteCheck.unshown(check["conflicts"], shown, skipped, job.destination,
-                                       self.transfers.ended(job.destination, since))
-        if not fresh:
-            # Zápis, ktorý počas tejto kontroly skončil, mohla minúť: ešte raz. Stále bežiace sa tu nerátajú.
-            self.start_checked(job, shown, skipped, how, started, ended_only=True)
+        if check is None:
+            self.start_checked(job, shown, skipped, how, started, ended_only=True, unknown=True)
             return
-        seen = OverwriteCheck.seen(job.destination, fresh, answered=True)
-        answer = OverwriteDialog.ask_each(self, fresh, job.destination)
-        if answer is None:
-            self.status(T("Prenos zrušený – nič sa nezmenilo."))
-            return
-        self.start_checked(job, {**shown, **seen}, skipped + answer, how, started)
+        ended = self.transfers.ended(job.destination, since)
+
+        def compare() -> tuple[list, dict]:
+            fresh = OverwriteCheck.unshown(check["conflicts"], shown, skipped, job.destination, ended)
+            return fresh, OverwriteCheck.seen(job.destination, fresh, answered=True)
+
+        def compared(result: tuple) -> None:
+            fresh, seen = result
+            if not fresh:
+                # Zápis, ktorý počas tejto kontroly skončil, mohla minúť: ešte raz. Stále bežiace sa tu nerátajú.
+                self.start_checked(job, shown, skipped, how, started, ended_only=True, unknown=unknown)
+                return
+            answer = OverwriteDialog.ask_each(self, fresh, job.destination)
+            if answer is None:
+                self.status(T("Prenos zrušený – nič sa nezmenilo."))
+                return
+            self.start_checked(job, {**shown, **seen}, skipped + answer, how, started, unknown=unknown)
+
+        self._with_target(job, compare, compared)
 
     def start_checked(self, job: Job, shown: dict, skipped: list, how: str | None, since: float,
-                      ended_only: bool = False) -> None:
+                      ended_only: bool = False, unknown: bool = False) -> None:
         """Po kontrole prepísania: ak od nej do cieľa písal iný prenos (fronta beží aj počas otázok), skontroluje sa
         znova. Otázka „hneď alebo do fronty“ ide ešte pred tým, aj počas nej sa zapisuje."""
         if how is None and (self.transfers.active or self.transfers.queue):
@@ -33651,9 +34949,9 @@ class MainWindow(QMainWindow):
             ended_only = False   # otázka trvala: posledná kontrola až po nej
         changed = self.transfers.ended if ended_only else self.transfers.touched
         if changed(job.destination, since):
-            self.check_overwrite(job, (shown, skipped, how, since))
+            self.check_overwrite(job, (shown, skipped, how, since, unknown))
             return
-        self.add_checked(job, {"since": since, "shown": shown, "skipped": skipped}, how)
+        self.add_checked(job, {"since": since, "shown": shown, "skipped": skipped, **({"unknown": True} if unknown else {})}, how)
 
     def add_checked(self, job: Job, check: dict, how: str | None) -> None:
         # Bez zoznamu by sa preskočené súbory prepísali – vtedy radšej prenos nespustiť.
@@ -33989,6 +35287,7 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _remote_arg(path: str) -> str:
         # Relatívna cesta (v domovskom priečinku) dostane „./“, aby ju príkaz nevzal ako prepínač.
+        path = rsc_shred.remote_path(path)
         return shlex.quote(path if path.startswith("/") else "./" + path)
 
     def new_folder(self) -> None:
@@ -34021,12 +35320,16 @@ class MainWindow(QMainWindow):
                 pane.navigate(pane.path, {parts[0]}, remember=False)
             self._ssh_async(host, ("mkdir -p -- " if len(parts) > 1 else "mkdir -- ") + self._remote_arg(path), created)
             return
-        else:
-            try:
-                os.makedirs(target, exist_ok=True)
-            except OSError as error:
+        folder = pane.path
+
+        def made(_value, error) -> None:
+            if error is not None:
+                if not isinstance(error, OSError):
+                    raise error
                 self.warn(T("Nepodarilo sa"), str(error))
-        pane.navigate(pane.path, {parts[0]}, remember=False)
+            if pane.path == folder:   # panel medzitým mohol odísť inam
+                pane.navigate(folder, {parts[0]}, remember=False)
+        off_window(self, lambda: os.makedirs(target, exist_ok=True), made, key=("mkdir", target), say=self.status)
 
     def rename(self) -> None:
         pane = self.active
@@ -34041,6 +35344,9 @@ class MainWindow(QMainWindow):
         if pane.cloud:
             self.cloud_rename(pane, entry)
             return
+        if off_window.busy(("rename", entry.path)):   # predošlé premenovanie ešte čaká na disk
+            self.status(T("Disk zatiaľ neodpovedá – čaká sa naň."))
+            return
         if pane.is_virtual:
             # Vo virtuálnom paneli je názov s cestou (pod/súbor.txt) – premenúva sa len súbor v jeho priečinku.
             old_name = os.path.basename(entry.path)
@@ -34051,15 +35357,17 @@ class MainWindow(QMainWindow):
             if not name or name == old_name or "/" in name or os.sep in name or name in (".", ".."):
                 return
             target = os.path.join(os.path.dirname(entry.path), name)
-            if os.path.lexists(target) and not (name.lower() == old_name.lower() and same_item(entry.path, target)):
-                self.warn(T("Nepodarilo sa"), quoted(name) + " – " + T("už existuje"))
-                return
-            try:
-                os.rename(entry.path, target)
-            except OSError as error:
-                self.warn(T("Nepodarilo sa"), str(error))
-                return
-            pane.virtual_renamed(entry.path, target)
+            def virtual_done(renamed: "bool | None", error) -> None:
+                if error is not None:
+                    if not isinstance(error, OSError):
+                        raise error
+                    self.warn(T("Nepodarilo sa"), str(error))
+                elif not renamed:
+                    self.warn(T("Nepodarilo sa"), quoted(name) + " – " + T("už existuje"))
+                else:
+                    pane.virtual_renamed(entry.path, target)
+            off_window(self, lambda: rename_unless_exists(entry.path, target, old_name, name), virtual_done,
+                       key=("rename", entry.path), say=self.status)
             return
         typed, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=shown_name(entry.name))
         if not ok or unchanged_or(typed, entry.name) == entry.name:
@@ -34072,22 +35380,31 @@ class MainWindow(QMainWindow):
             host, old = split_remote(entry.path)
             new = split_remote(target)[1]
             # Zmena len veľkosti písmen sa nekontroluje: na serveri, ktorý ju nerozlišuje, by názov „existoval“.
-            check = "" if name.lower() == entry.name.lower() else f"if [ -e {self._remote_arg(new)} ] || [ -L {self._remote_arg(new)} ]; then exit 17; fi; "
+            quoted_new, quoted_old = self._remote_arg(new), self._remote_arg(old)
+            # Zmena veľkosti písmen: na serveri, ktorý ich rozlišuje, môže pod novým názvom ležať iný súbor.
+            taken = (rsc_shred.remote_taken(quoted_new, quoted_old) if name.lower() == entry.name.lower()
+                     else f"[ -e {quoted_new} ] || [ -L {quoted_new} ]")
+            check = f"if {taken}; then exit 17; fi; "
             def renamed(code: int, message: str) -> None:
                 if code != 0:
                     self.warn(T("Nepodarilo sa"), quoted(name) + " – " + T("už existuje") if code == 17 else (message or str(code)))
                 pane.navigate(pane.path, {name}, remember=False)
             self._ssh_async(host, "sh -c " + shlex.quote(f"{check}mv -- {self._remote_arg(old)} {self._remote_arg(new)}"), renamed)
             return
-        else:
-            if os.path.lexists(target) and not (name.lower() == entry.name.lower() and same_item(entry.path, target)):
+        folder = pane.path
+
+        def done(renamed: "bool | None", error) -> None:
+            if error is not None:
+                if not isinstance(error, OSError):
+                    raise error
+                self.warn(T("Nepodarilo sa"), str(error))
+            elif not renamed:
                 self.warn(T("Nepodarilo sa"), quoted(name) + " – " + T("už existuje"))
                 return
-            try:
-                os.rename(entry.path, target)
-            except OSError as error:
-                self.warn(T("Nepodarilo sa"), str(error))
-        pane.navigate(pane.path, {name}, remember=False)
+            if pane.path == folder:   # panel medzitým mohol odísť inam
+                pane.navigate(folder, {name}, remember=False)
+        off_window(self, lambda: rename_unless_exists(entry.path, target, entry.name, name), done,
+                   key=("rename", entry.path), say=self.status)
 
     def delete(self) -> None:
         pane = self.active
@@ -34125,13 +35442,15 @@ class MainWindow(QMainWindow):
         if pane.remote:
             host = split_remote(pane.path)[0]
             paths = [split_remote(e.path)[1] for e in entries]
-            if any(p.strip("/") in ("", ".", "~") for p in paths):
+            if not all(rsc_shred.remote_deletable(p) for p in paths):
                 return
+
             def deleted(code: int, message: str) -> None:
                 if code != 0:
                     self.warn(T("Nepodarilo sa"), message[:800])
                 pane.reload()
-            self._ssh_async(host, "rm -rf -- " + " ".join(self._remote_arg(p) for p in paths), deleted)
+            script = rsc_shred.remote_delete_script([self._remote_arg(p) for p in paths])
+            self._ssh_async(host, "sh -c " + shlex.quote(script), deleted)
             return
         self.deletions.trash([e.path for e in entries], offer_permanent=True, identities=approved)
 
@@ -34432,43 +35751,60 @@ class MainWindow(QMainWindow):
         if (up and any(from_cloud)) or (not up and not all(from_cloud)):
             self.warn(title, refusals.between())
             return
-        try:
-            if up:
-                remote, dest_arg = rsc_cloud.parse_address(destination)
-                if any(is_remote(s) for s in sources):
-                    self.warn(title, refusals.between())
-                    return
-                if any(archive_root(s) for s in sources):
-                    self.warn(title, T("Z archívu sa do cloudu zatiaľ kopírovať nedá. Najprv ho rozbaľte."))
-                    return
-                missing = next((s for s in sources if not os.path.lexists(s)), None)
-                if missing:
-                    self.warn(title, T("Zdroj „%s“ neexistuje na tomto počítači.") % rsc_cloudui.display_text(os.path.basename(missing), 80))
-                    return
-                items = list(sources)
-            else:
+
+        def local_checks() -> tuple:
+            """(názov a text odmietnutia alebo None, položky, vzdialené úložisko, cieľ) – siaha na disk, beží mimo okna."""
+            try:
+                if up:
+                    remote, dest_arg = rsc_cloud.parse_address(destination)
+                    if any(is_remote(s) for s in sources):
+                        return (title, refusals.between()), [], "", ""
+                    if any(archive_root(s) for s in sources):
+                        return (title, T("Z archívu sa do cloudu zatiaľ kopírovať nedá. Najprv ho rozbaľte.")), [], "", ""
+                    missing = next((s for s in sources if not os.path.lexists(s)), None)
+                    if missing:
+                        return (title, T("Zdroj „%s“ neexistuje na tomto počítači.")
+                                % rsc_cloudui.display_text(os.path.basename(missing), 80)), [], "", ""
+                    return None, list(sources), remote, dest_arg
                 parsed = [rsc_cloud.parse_address(s) for s in sources]
                 if len({name for name, _ in parsed}) > 1:
-                    self.warn(title, refusals.between())
-                    return
+                    return (title, refusals.between()), [], "", ""
                 remote, dest_arg = parsed[0][0], destination
                 items = [path for _, path in parsed]
                 if any(not path for path in items):
-                    self.warn(title, T("Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
-                    return
+                    return (title, T("Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku).")), [], "", ""
                 if is_remote(destination):
-                    self.warn(title, refusals.between())
-                    return
+                    return (title, refusals.between()), [], "", ""
                 if archive_root(destination):
-                    self.warn(T("Archív je len na čítanie"), T("Z archívu sa dá len kopírovať von."))
-                    return
+                    return (T("Archív je len na čítanie"), T("Z archívu sa dá len kopírovať von.")), [], "", ""
                 if not os.path.isdir(destination):
-                    self.warn(title, T("Cieľový priečinok na tomto počítači neexistuje."))
-                    return
-        except rsc_cloud.CloudError as problem:
-            self.warn(title, str(problem))
-            return
-        direction = "up" if up else "down"
+                    return (title, T("Cieľový priečinok na tomto počítači neexistuje.")), [], "", ""
+                return None, items, remote, dest_arg
+            except rsc_cloud.CloudError as problem:
+                return (title, str(problem)), [], "", ""
+
+        def released() -> None:
+            self.cloud_checking = False
+            self.pending -= 1
+
+        def checked_here(result, error) -> None:
+            released()
+            if error is not None:
+                raise error
+            refusal, items, remote, dest_arg = result
+            if refusal:
+                self.warn(*refusal)
+                return
+            self._cloud_check_target("up" if up else "down", items, dest_arg, remote, destination)
+
+        def silent() -> None:
+            released()
+            self.warn(T("Disk neodpovedá"), destination if not up else "\n".join(sources[:5]))
+        self.cloud_checking = True   # miesto je zabraté už počas kontroly (dva F5 za sebou)
+        self.pending += 1
+        off_window(self, local_checks, checked_here, say=self.status, give_up=silent)
+
+    def _cloud_check_target(self, direction: str, items: list, dest_arg: str, remote: str, destination: str) -> None:
         self.status(T("Kontrolujem cieľ…"))
         self.cloud_checking = True   # miesto je zabraté už počas kontroly cieľa na pozadí (dva F5 za sebou)
 

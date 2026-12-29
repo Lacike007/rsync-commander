@@ -102,8 +102,39 @@ struct BackupSettings: Codable, Equatable {
     var snapshots: [String] = []
     /// Posledná úspešná snímka – z nej sa prepájajú nezmenené súbory.
     var lastGood: String?
+    /// Snímky, ktorých beh sa nedokončil (zlyhal, zrušený, práve beží). Do počtu `keep` sa nerátajú.
+    var unfinished: [String]?
 
     static let versionsFolder = "_verzie"
+    /// Prázdny súbor v koreni nedokončenej snímky na miestnom disku (rovnako v okne Qt). Snímka bez neho je celá.
+    static let unfinishedMarker = ".rsync-commander-nedokoncene"
+
+    enum SnapshotState { case good, unfinished, gone, unknown }
+
+    /// Zapíše snímku do histórie a či sa jej beh podaril.
+    mutating func record(_ name: String, succeeded: Bool) {
+        if !snapshots.contains(name) { snapshots.append(name) }
+        var open = (unfinished ?? []).filter { $0 != name }
+        if succeeded { lastGood = name } else { open.append(name) }
+        unfinished = open.isEmpty ? nil : open
+    }
+
+    mutating func forget(_ names: [String]) {
+        snapshots.removeAll { names.contains($0) }
+        let open = (unfinished ?? []).filter { !names.contains($0) }
+        unfinished = open.isEmpty ? nil : open
+    }
+
+    /// Čo upratať: keď je dokončených snímok aspoň `keep`, zmaže sa všetko staršie ako najstaršia z ponechaných
+    /// (aj nedokončené). Posledná úspešná sa nezmaže nikdy, nedokončená nevytlačí dokončenú.
+    func outdated(state: (String) -> SnapshotState) -> [String] {
+        let states = snapshots.map { (name: $0, state: state($0)) }
+        let good = states.indices.filter { states[$0].state == .good }
+        let keep = max(1, self.keep)
+        guard good.count >= keep else { return [] }
+        return states[..<good[good.count - keep]]
+            .filter { ($0.state == .good || $0.state == .unfinished) && $0.name != lastGood }.map(\.name)
+    }
 
     /// Názov priečinka zálohy podľa času spustenia (2026-12-12_1500).
     static func stamp(_ date: Date = Date()) -> String {
@@ -232,6 +263,8 @@ final class TransferScheduler {
     private var running: [UUID: UUID] = [:]
     /// Zmeškané prenosy, na ktoré sa appka ešte pýta: pravidelná kontrola ich medzitým nespustí.
     private var asking: Set<UUID> = []
+    /// Prenosy, pri ktorých sa pred spustením čaká na odpoveď disku.
+    private var checking: Set<UUID> = []
     /// Už oznámené „o 2 minúty sa spustí“.
     private var announced: Set<String> = []
 
@@ -342,17 +375,89 @@ final class TransferScheduler {
     /// Spustí naplánovaný prenos hneď (aj ručne z okna prenosov). Bez otázok – používateľ pri počítači byť nemusí.
     func run(_ id: UUID) {
         guard let item = items.first(where: { $0.id == id }), !isRunning(id) else { return }
-        if let missing = item.options.sources.first(where: { !RsyncCommand.isRemote($0) && !FileManager.default.fileExists(atPath: $0)
-                                                              && ScheduledTransfers.missingVolume(item.options) == nil }) {
-            finish(id, succeeded: false, text: L("Zdroj sa nenašiel: \(missing)"), retry: false)
+        let options = item.options
+        let silent = { [weak self] () -> Void in
+            self?.finish(id, succeeded: false, text: L("Disk neodpovedá"), retry: true)
+        }
+        // Disky sa pýtajú mimo hlavného vlákna; kým predošlá otázka na ten istý prenos visí, ide to ako mlčiaci disk.
+        let key = "schedule:\(id)"
+        if FileWork.isRunning(key) {
+            // Otázka, ktorá ešte len beží (klik dvakrát po sebe), sa nepočíta ako zlyhanie.
+            if !checking.contains(id) { silent() }
             return
         }
-        if let volume = ScheduledTransfers.missingVolume(item.options) {
-            finish(id, succeeded: false, text: L("Disk \(volume) nie je pripojený."), retry: true)
+        checking.insert(id)
+        FileWork.run(key, abandon: true, { () -> (source: String?, volume: String?) in
+            let volume = ScheduledTransfers.missingVolume(options)
+            let source = volume != nil ? nil : options.sources.first {
+                !RsyncCommand.isRemote($0) && !FileManager.default.fileExists(atPath: $0)
+            }
+            return (source, volume)
+        }, silent: { [weak self] in
+            self?.checking.remove(id)
+            silent()
+        }, done: { [weak self] found in
+            guard let self else { return }
+            self.checking.remove(id)
+            // Kým disk odpovedal, mohol sa prenos zmazať, upraviť alebo spustiť.
+            guard let current = self.items.first(where: { $0.id == id }), current.options == options, !self.isRunning(id) else { return }
+            self.start(current, missingSource: found.source, missingVolume: found.volume)
+        })
+    }
+
+    private func start(_ item: ScheduledTransfer, missingSource: String?, missingVolume: String?) {
+        let id = item.id
+        if let missingSource {
+            finish(id, succeeded: false, text: L("Zdroj sa nenašiel: \(missingSource)"), retry: false)
+            return
+        }
+        if let missingVolume {
+            finish(id, succeeded: false, text: L("Disk \(missingVolume) nie je pripojený."), retry: true)
             return
         }
         let (options, snapshot) = item.optionsForRun()
+        let base = item.options.destination
+        guard let snapshot, !RsyncCommand.isRemote(base) else { return launch(item, options, snapshot) }
+        // Značka nedokončenej snímky vznikne pred prenosom (mimo hlavného vlákna).
+        checking.insert(id)
+        FileWork.run("marker:\(id)", { Self.markUnfinished(snapshot, in: base, options: options) }, done: { [weak self] problem in
+            guard let self else { return }
+            self.checking.remove(id)
+            guard let current = self.items.first(where: { $0.id == id }), current.options == item.options, !self.isRunning(id) else {
+                Self.cleaner(for: base) {
+                    let folder = BackupSettings.join(base, snapshot)
+                    unlink(folder + "/" + BackupSettings.unfinishedMarker)
+                    rmdir(folder)   // len prázdny
+                }
+                return
+            }
+            if let problem {
+                self.finish(id, succeeded: false, text: L("Do cieľa sa nedá zapisovať: \(problem)"), retry: true)
+            } else {
+                self.launch(current, options, snapshot)
+            }
+        })
+    }
+
+    /// nil = značka je na mieste (alebo cieľ nie je pripojený a prenos to ohlási sám), inak text chyby.
+    private static func markUnfinished(_ snapshot: String, in base: String, options: JobOptions) -> String? {
+        // Na nepripojený sieťový disk sa nič nevytvára.
+        if NetworkVolumes.missingRoot(options) != nil { return nil }
+        let folder = BackupSettings.join(base, snapshot)
+        for path in [base, folder] where mkdir(path, 0o777) != 0 && errno != EEXIST {
+            return String(cString: strerror(errno))
+        }
+        let fd = open(folder + "/" + BackupSettings.unfinishedMarker, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o666)
+        if fd < 0 { return String(cString: strerror(errno)) }
+        close(fd)
+        return nil
+    }
+
+    private func launch(_ item: ScheduledTransfer, _ options: JobOptions, _ snapshot: String?) {
+        let id = item.id
         guard let job = start?(options) else {
+            // Priečinok snímky so značkou už môže existovať: zapíše sa ako nedokončený.
+            if let snapshot { update(id) { $0.backup?.record(snapshot, succeeded: false) } }
             finish(id, succeeded: false, text: L("Prenos sa nepodarilo spustiť."), retry: false)
             return
         }
@@ -360,6 +465,8 @@ final class TransferScheduler {
         update(id) {
             $0.lastRun = Date()
             $0.runningSnapshot = snapshot
+            // Kým beh neskončí úspechom, snímka je nedokončená (platí aj po ukončení appky uprostred behu).
+            if let snapshot { $0.backup?.record(snapshot, succeeded: false) }
         }
     }
 
@@ -398,31 +505,27 @@ final class TransferScheduler {
                 $0.nextRun = Date().addingTimeInterval(ScheduledTransfers.retryDelay)
                 $0.lastResult = text
                 $0.lastSucceeded = false
+                $0.runningSnapshot = nil
             }
             notify?(L("Prenos „\(item.name)“ zlyhal – skúsim to znova o 5 minút"),
                     L("Pokus \(attempt + 1) zo \(ScheduledTransfers.maxRetries + 1): \(text)"))
             return
         }
-        var outdated: [String] = []
+        // Pri presune sú v starších snímkach jediné kópie súborov: nikdy sa nemažú.
+        let keepsAll = item.options.mode == .move && item.backup?.style == .snapshots
+        let text = keepsAll ? text + " · " + L("Staré snímky sa nemažú: pri presune sú v nich jediné kópie súborov.") : text
+        let snapshot = item.runningSnapshot
         update(id) {
             $0.attempt = 0
             $0.lastResult = text
             $0.lastSucceeded = succeeded
             $0.nextRun = $0.schedule.next(after: Date())
-            // Snímky: aj nedokončená sa eviduje (upratovanie ju neskôr zmaže), prepája sa len z úspešnej.
-            if let snapshot = $0.runningSnapshot, var backup = $0.backup {
-                if !backup.snapshots.contains(snapshot) { backup.snapshots.append(snapshot) }
-                if succeeded { backup.lastGood = snapshot }
-                while backup.snapshots.count > max(1, backup.keep), let oldest = backup.snapshots.first,
-                      oldest != backup.lastGood {
-                    outdated.append(oldest)
-                    backup.snapshots.removeFirst()
-                }
-                $0.backup = backup
-            }
+            if let snapshot = $0.runningSnapshot { $0.backup?.record(snapshot, succeeded: succeeded) }
             $0.runningSnapshot = nil
         }
-        removeSnapshots(outdated, in: item.options.destination)
+        if let backup = items.first(where: { $0.id == id })?.backup, item.backup?.style == .snapshots {
+            prune(id, backup, base: item.options.destination, completed: succeeded ? snapshot : nil, delete: !keepsAll)
+        }
         // Jednorazový prenos, ktorý prebehol úspešne, už nie je naplánovaný: zo zoznamu zmizne (výsledok ostáva
         // v riadku prenosu a v oznámení). Zlyhaný ostane s ✗, aby sa dal spustiť znova.
         if succeeded, items.first(where: { $0.id == id })?.nextRun == nil { remove(id) }
@@ -433,17 +536,109 @@ final class TransferScheduler {
         }
     }
 
-    /// Staré snímky (len tie, ktoré appka sama vytvorila) – na disku aj na serveri.
-    private func removeSnapshots(_ names: [String], in base: String) {
-        let safe = names.filter { BackupSettings.isSnapshotName($0) }
-        guard !safe.isEmpty else { return }
-        if let remote = RemoteLocation(base) {
-            let paths = safe.map { "'" + BackupSettings.join(remote.path, $0).replacingOccurrences(of: "'", with: "'\\''") + "'" }
-            SSH.run(host: remote.host, command: "rm -rf -- " + paths.joined(separator: " ")) { _, _ in }
-        } else {
-            for name in safe {
-                try? FileManager.default.removeItem(atPath: BackupSettings.join(base, name))
+    /// Po skončení behu: odstráni značku dokončenej snímky a zmaže nadbytočné. O miestnych rozhoduje značka
+    /// v snímke, o snímkach na serveri história behov v pláne.
+    private func prune(_ id: UUID, _ backup: BackupSettings, base: String, completed: String?, delete: Bool) {
+        let forget = { [weak self] (names: [String]) in
+            guard !names.isEmpty else { return }
+            self?.update(id) { $0.backup?.forget(names) }
+        }
+        if RsyncCommand.isRemote(base) {
+            guard delete else { return }
+            let outdated = backup.outdated { (backup.unfinished ?? []).contains($0) ? .unfinished : .good }
+            removeSnapshots(outdated, in: base)
+            forget(outdated)
+            return
+        }
+        Self.cleaner(for: base) {
+            if let completed, BackupSettings.isSnapshotName(completed) {
+                _ = unlink(BackupSettings.join(base, completed) + "/" + BackupSettings.unfinishedMarker)
             }
+            var info = stat()
+            // Nepripojený disk: o snímkach sa nič nevie.
+            guard delete, stat(base, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return }
+            let state = { Self.state(of: $0, in: base) }
+            let outdated = backup.outdated(state: state)
+            Self.discard(outdated.filter(BackupSettings.isSnapshotName), in: base)
+            let gone = backup.snapshots.filter { state($0) == .gone }
+            DispatchQueue.main.async { forget(gone) }
+        }
+    }
+
+    private static func state(of name: String, in base: String) -> BackupSettings.SnapshotState {
+        guard BackupSettings.isSnapshotName(name) else { return .unknown }
+        var info = stat()
+        let path = BackupSettings.join(base, name)
+        if lstat(path, &info) != 0 { return errno == ENOENT ? .gone : .unknown }
+        guard (info.st_mode & S_IFMT) == S_IFDIR else { return .unknown }
+        if lstat(path + "/" + BackupSettings.unfinishedMarker, &info) == 0 { return .unfinished }
+        return errno == ENOENT ? .good : .unknown
+    }
+
+    /// Priečinok snímky, ktorý sa práve maže (alebo sa mazanie nedokončilo): pod týmto menom nevyzerá ako záloha.
+    static let discardPrefix = "_mazanie_"
+    /// Práca so snímkami beží na pozadí, pre každý cieľ po jednom (mŕtvy disk zdrží len svoj).
+    private static var cleaners: [String: DispatchQueue] = [:]
+    private static var cleaning: [String: Int] = [:]
+    /// Ciele, v ktorých sa práve maže: disk pod nimi sa nesmie vysunúť.
+    static var cleaningPaths: [String] { Array(cleaning.keys) }
+    /// Pre testy: beží vo vlákne mazania pred ním.
+    static var beforeCleaning: ((String) -> Void)?
+
+    private static func cleaner(for base: String, _ work: @escaping () -> Void) {
+        let queue = cleaners[base] ?? DispatchQueue(label: "rsc.snapshots", qos: .utility)
+        cleaners[base] = queue
+        cleaning[base, default: 0] += 1
+        let before = beforeCleaning
+        queue.async {
+            before?(base)
+            work()
+            DispatchQueue.main.async {
+                cleaning[base, default: 1] -= 1
+                if cleaning[base] == 0 { cleaning[base] = nil }
+            }
+        }
+    }
+
+    /// Staré snímky (len tie, ktoré appka sama vytvorila) – na disku aj na serveri. Najprv sa premenujú, takže
+    /// prerušené mazanie (ukončenie appky) nenechá neúplnú snímku, ktorá vyzerá ako celá.
+    func removeSnapshots(_ names: [String], in base: String) {
+        let safe = names.filter { BackupSettings.isSnapshotName($0) }
+        if RsyncCommand.isRemote(base) {
+            guard !safe.isEmpty, let remote = RemoteLocation(base) else { return }
+            func quoted(_ name: String) -> String { SSH.quote(SSHCopy.remotePath(BackupSettings.join(remote.path, name))) }
+            let commands = safe.map { name -> String in
+                let old = quoted(name), gone = quoted(Self.discardPrefix + name)
+                return "rm -rf -- \(gone) && { [ ! -e \(old) ] && [ ! -L \(old) ] || mv -- \(old) \(gone); } && rm -rf -- \(gone)"
+            }
+            SSH.run(host: remote.host, command: commands.joined(separator: "; ")) { _, _ in }
+            return
+        }
+        guard !base.isEmpty else { return }
+        Self.cleaner(for: base) { Self.discard(safe, in: base) }
+    }
+
+    /// Len z vlákna mazania. Zmaže aj zvyšky po prerušenom mazaní z minula. Priečinok zálohy sa otvorí raz a všetko
+    /// ide cez jeho popisovač.
+    private static func discard(_ names: [String], in base: String) {
+        let folder = open(base, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard folder >= 0 else { return }
+        defer { close(folder) }
+        for name in names {
+            let gone = discardPrefix + name
+            var info = stat()
+            guard fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+            // Zvyšok s rovnakým menom ide prv preč; keď sa premenovať nedá, snímka ostane celá.
+            _ = SafeTree.remove(folder, gone)
+            if renameatx_np(folder, name, folder, gone, UInt32(RENAME_EXCL)) != 0,
+               errno != ENOTSUP || fstatat(folder, gone, &info, AT_SYMLINK_NOFOLLOW) == 0 || renameat(folder, name, folder, gone) != 0 {
+                continue
+            }
+            _ = SafeTree.remove(folder, gone)
+        }
+        for name in SafeTree.names(in: folder) ?? []
+        where name.hasPrefix(discardPrefix) && BackupSettings.isSnapshotName(String(name.dropFirst(discardPrefix.count))) {
+            _ = SafeTree.remove(folder, name)
         }
     }
 
@@ -480,6 +675,8 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
     private let preview = NSTextField(labelWithString: "")
     private let style = NSPopUpButton()
     private let styleNote = NSTextField(wrappingLabelWithString: "")
+    /// Upravuje sa plán, ktorý už snímky má (pri presune ich nemožno zapnúť nanovo).
+    private var savedSnapshots = false
     private let keep = NSTextField(string: "10")
     private let updateOnly = NSButton(checkboxWithTitle: L("Prepísať len staršie súbory (novšie v cieli nechať)"), target: nil, action: nil)
     private let skipExisting = NSButton(checkboxWithTitle: L("Neprepisovať súbory, ktoré v cieli už sú"), target: nil, action: nil)
@@ -511,6 +708,12 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
         (L("O chvíľu"), nil), (L("Jednorazovo v čase"), .once), (L("Každý deň"), .daily),
         (L("Vo vybrané dni"), .weekdays), (L("Opakovane každých N hodín"), .interval),
     ]
+
+    var selftestSnapshots: (offered: Bool, selected: BackupSettings.Style, keepShown: Bool, note: String) {
+        let index = Self.styles.firstIndex { $0.style == .snapshots } ?? 0
+        return (style.item(at: index)?.isEnabled == true, Self.styles[max(0, style.indexOfSelectedItem)].style,
+                keepRowView.flatMap { grid.cell(for: $0)?.row }.map { !$0.isHidden } ?? false, styleNote.stringValue)
+    }
 
     /// Pre test rozloženia: zvolí položku „Kedy“ (0 = o chvíľu … 4 = každých N hodín) a štýl zálohy.
     func select(kind index: Int, style styleIndex: Int = 0) {
@@ -545,7 +748,7 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
         if let remote = RemoteLocation(path) {
             testButton.isEnabled = false
             showTest(L("Pripájam sa k \(remote.host)…"), .secondaryLabelColor)
-            let folder = remote.path.isEmpty ? "." : remote.path
+            let folder = SSHCopy.remotePath(remote.path)
             SSH.run(host: remote.host, command: "test -d \(SSH.quote(folder)) && test -w \(SSH.quote(folder)) && echo rsc-ok") { [weak self] status, output in
                 guard let self else { return }
                 self.testButton.isEnabled = true
@@ -561,15 +764,29 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
             }
             return
         }
-        var isDirectory: ObjCBool = false
-        if let volume = ScheduledTransfers.missingVolume(JobOptions(sources: [], destination: path)) {
-            showTest(L("✗ Disk \(volume) nie je pripojený."), .systemRed)
-        } else if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue,
-                  FileManager.default.isWritableFile(atPath: path) {
-            showTest(L("✓ Priečinok existuje a dá sa doň zapisovať."), .systemGreen)
-        } else {
-            showTest(L("✗ Priečinok neexistuje alebo sa doň nedá zapisovať."), .systemRed)
+        testButton.isEnabled = false
+        testStatus.stringValue = ""
+        let answered = { [weak self] (text: String, color: NSColor) in
+            guard let self else { return }
+            self.testButton.isEnabled = true
+            // Medzitým zvolený iný cieľ: odpoveď mu nepatrí.
+            if self.chosenTarget == path { self.showTest(text, color) }
         }
+        let started = FileWork.run("schedule-test:" + path, abandon: true, { () -> (String, NSColor) in
+            var isDirectory: ObjCBool = false
+            if let volume = ScheduledTransfers.missingVolume(JobOptions(sources: [], destination: path)) {
+                return (L("✗ Disk \(volume) nie je pripojený."), .systemRed)
+            } else if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue,
+                      FileManager.default.isWritableFile(atPath: path) {
+                return (L("✓ Priečinok existuje a dá sa doň zapisovať."), .systemGreen)
+            }
+            return (L("✗ Priečinok neexistuje alebo sa doň nedá zapisovať."), .systemRed)
+        }, slow: { [weak self] in
+            self?.showTest(L("Načítavam…"), .secondaryLabelColor)
+        }, silent: {
+            answered(L("Disk neodpovedá"), .systemRed)
+        }, done: { answered($0.0, $0.1) })
+        if !started { answered(L("Disk neodpovedá"), .systemRed) }
     }
 
     /// Vyplní formulár z odpovede AI (len známe hodnoty; nezmyselné sa preskočia). Vráti popis pre poznámku.
@@ -650,6 +867,10 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
         mode.addItems(withTitles: JobMode.allCases.map { $0.title })
         mode.selectItem(at: JobMode.allCases.firstIndex(of: options.mode) ?? 0)
         mode.isEnabled = existing == nil
+        mode.target = self
+        mode.action = #selector(changed)
+        savedSnapshots = existing?.backup?.style == .snapshots
+        style.autoenablesItems = false
         kind.addItems(withTitles: Self.kinds.map { $0.title })
         kind.target = self
         kind.action = #selector(changed)
@@ -840,8 +1061,14 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
         show(pickerRowView, selected != nil)
         show(dayRowView, selected == .weekdays)
         show(hourRowView, selected == .interval)
+        // Pri presune sú v starších snímkach jediné kópie: nové sa zapnúť nedajú, uložené sa nemažú.
+        let moving = JobMode.allCases[max(0, mode.indexOfSelectedItem)] == .move
+        if let index = Self.styles.firstIndex(where: { $0.style == .snapshots }) {
+            style.item(at: index)?.isEnabled = !moving || savedSnapshots
+            if moving && !savedSnapshots && style.indexOfSelectedItem == index { style.selectItem(at: 0) }
+        }
         let chosen = Self.styles[max(0, style.indexOfSelectedItem)].style
-        show(keepRowView, chosen == .snapshots)
+        show(keepRowView, chosen == .snapshots && !moving)
         switch chosen {
         case .update:
             styleNote.stringValue = L("Cieľ je vždy jedna aktuálna kópia. Zmenené súbory sa prepíšu, nedokončený súbor sa pri ďalšom behu dokončí.")
@@ -849,6 +1076,11 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
             styleNote.stringValue = L("Pred prepísaním alebo zmazaním sa stará verzia súboru presunie do priečinka _verzie/dátum v cieli – nič sa nestratí. Staré verzie zaberajú miesto; zmazať ich môžete kedykoľvek.")
         case .snapshots:
             styleNote.stringValue = L("Každá záloha je v novom priečinku s dátumom a časom. Nezmenené súbory sa len prepoja s predošlou zálohou (nezaberajú miesto znova). Funguje na diskoch s pevnými odkazmi (APFS, ext4, NTFS) a na serveroch; na FAT/exFAT sa kopíruje všetko.")
+        }
+        if moving {
+            styleNote.stringValue += "\n" + (chosen == .snapshots
+                ? L("Staré snímky sa nemažú: pri presune sú v nich jediné kópie súborov.")
+                : L("Snímky sa pri presune použiť nedajú: v starších by boli jediné kópie presunutých súborov."))
         }
         picker.datePickerElements = (selected == .daily || selected == .weekdays) ? [.hourMinute] : [.yearMonthDay, .hourMinute]
         if let schedule = schedule(), let first = schedule.next(after: Date()) {

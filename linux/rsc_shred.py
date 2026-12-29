@@ -18,8 +18,11 @@ Texty pre používateľa idú cez T(); volajúci si nastaví vlastný preklad (r
 """
 from __future__ import annotations
 
+import contextlib
+import errno
 import os
 import secrets
+import shutil
 import stat
 import subprocess
 import sys
@@ -106,6 +109,175 @@ def _other_reparse(st: os.stat_result) -> bool:
     (súbor len v cloude) alebo deduplikácia. Taký sa neprepisuje ani nemaže, len sa ohlási."""
     tag = getattr(st, "st_reparse_tag", 0)
     return _is_reparse(st) and tag not in (0xA000000C, 0xA0000003)   # SYMLINK, MOUNT_POINT (junction)
+
+
+def remote_path(path: str) -> str:
+    """Cesta na serveri pre príkaz v domovskom priečinku – ako SSHCopy.remotePath na macOS („~“ by v úvodzovkách
+    ostala doslova)."""
+    if path in ("", "~"):
+        return "."
+    if path.startswith("~/"):
+        return path[2:].lstrip("/") or "."
+    return path
+
+
+def remote_deletable(path: str) -> bool:
+    """Smie sa táto cesta na serveri mazať? Nie, keď z nej neostane nič (domovský priečinok, koreň) alebo obsahuje
+    „..“ – takou sa dá dostať domov či nad neho (meno domovského priečinka na serveri nepoznáme, odkazy tiež nie)."""
+    parts = [part for part in remote_path(path).split("/") if part not in ("", ".")]
+    return bool(parts) and ".." not in parts
+
+
+def remote_delete_script(quoted: list[str]) -> str:
+    """Skript pre sh na serveri: zmaže položky a úspech hlási, len keď naozaj zmizli (a predtým tam boli)."""
+    paths = " ".join(quoted)
+    # Domovský priečinok ani priečinok nad ním sa nemaže, ani zapísaný celou cestou – to vie overiť len server.
+    home = ("CDPATH=; h=$(cd -P -- \"$HOME\" && pwd -P); for p in " + paths + "; do [ -d \"$p\" ] && [ ! -L \"$p\" ] || continue; "
+            "r=$(cd -P -- \"$p\" 2>/dev/null && pwd -P) || continue; case \"$h/\" in \"${r%/}/\"*) "
+            "printf '%s: home folder\\n' \"$p\" >&2; exit 1;; esac; done; ")
+    return (home + "rc=0; for p in " + paths + "; do if [ -e \"$p\" ] || [ -L \"$p\" ]; then rm -rf -- \"$p\"; "
+            "if [ -e \"$p\" ] || [ -L \"$p\" ]; then rc=1; fi; else echo \"not found: $p\" >&2; rc=1; fi; done; exit $rc")
+
+
+def remote_taken(new: str, old: str) -> str:
+    """Podmienka pre sh: pod názvom `new` je iná položka než `old` (na serveri bez rozlíšenia veľkosti písmen je to
+    pri zmene veľkosti písmen tá istá). Oba argumenty sú už v úvodzovkách."""
+    number = "$(ls -di -- {} 2>/dev/null | awk '{{print $1}}')"
+    return f"{{ [ -e {new} ] || [ -L {new} ]; }} && [ \"{number.format(new)}\" != \"{number.format(old)}\" ]"
+
+
+# Staré snímky zálohy. Cieľ môže byť zdieľaný: priečinok sa medzi kontrolou a výpisom nesmie dať vymeniť za odkaz.
+DISCARD_PREFIX = "_mazanie_"   # rovnako ako na macOS (Schedule.swift): pod týmto menom snímka nevyzerá ako záloha
+SAFE_RMTREE = not ON_WINDOWS and shutil.rmtree.avoids_symlink_attacks and sys.version_info >= (3, 11)
+
+
+def _redirects(info) -> bool:
+    """Odkaz alebo bod, ktorý vedie inam (junction, symlink, neznámy). Iné body opätovného analyzovania (priečinok
+    OneDrive, deduplikácia) nikam nevedú a mažú sa ako obyčajné položky."""
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    tag = getattr(info, "st_reparse_tag", 0)
+    return _is_reparse(info) and (not tag or bool(tag & 0x20000000))   # IsReparseTagNameSurrogate
+
+
+def delete_tree(path: str) -> None:
+    """Zmazanie položky, ktorú vybral používateľ: priečinok aj s obsahom, odkaz len sám."""
+    if SAFE_RMTREE and os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    elif SAFE_RMTREE:
+        os.remove(path)
+    else:
+        remove_tree_checked(path)
+
+
+def remove_tree_checked(path: str) -> None:
+    """Zmaže strom bez dir_fd (Windows): tesne pred každou položkou sa overí, že priečinok je stále ten istý a nie je to
+    odkaz ani spojenie. Odkaz či spojenie vnútri sa zmaže len samo."""
+    info = os.lstat(path)   # ui-ok: len z vlákna mazania snímok
+    if _redirects(info):
+        try:
+            os.unlink(path)   # ui-ok: len z vlákna mazania snímok
+        except OSError:
+            os.rmdir(path)   # spojenie či odkaz na priečinok vo Windowse   # ui-ok: len z vlákna mazania snímok
+        return
+    if not stat.S_ISDIR(info.st_mode):
+        try:
+            os.unlink(path)   # ui-ok: len z vlákna mazania snímok
+        except PermissionError:
+            if not ON_WINDOWS:
+                raise
+            _unlink_readonly(path, info)
+        return
+
+    def unchanged() -> None:
+        now = os.lstat(path)   # ui-ok: len z vlákna mazania snímok
+        if not stat.S_ISDIR(now.st_mode) or _redirects(now) or (now.st_dev, now.st_ino) != (info.st_dev, info.st_ino):
+            raise OSError(errno.ESTALE, "folder was replaced", path)
+    with os.scandir(path) as scan:   # ui-ok: len z vlákna mazania snímok
+        names = [entry.name for entry in scan]
+    for name in names:
+        unchanged()
+        remove_tree_checked(os.path.join(path, name))
+    unchanged()
+    os.rmdir(path)   # ui-ok: len z vlákna mazania snímok
+
+
+def _unlink_readonly(path: str, info) -> None:
+    """Windows: súbor len na čítanie sa zmazať nedá, kým má tento príznak. Zruší sa len na tej istej položke ako
+    `info` (nie na odkaze či podstrčenom súbore) a keď sa zmazanie ani potom nepodarí, vráti sa."""
+    def same():
+        now = os.lstat(path)   # ui-ok: len z vlákna mazania snímok
+        if _redirects(now) or stat.S_ISDIR(now.st_mode) or (now.st_dev, now.st_ino) != (info.st_dev, info.st_ino):
+            raise OSError(errno.ESTALE, "file was replaced", path)
+        return now
+    mode = stat.S_IMODE(same().st_mode)
+    os.chmod(path, mode | stat.S_IWRITE)   # ui-ok: len z vlákna mazania snímok
+    try:
+        os.unlink(path)   # ui-ok: len z vlákna mazania snímok
+    except OSError:
+        with contextlib.suppress(OSError):
+            same()
+            os.chmod(path, mode)   # ui-ok: len z vlákna mazania snímok
+        raise
+
+
+def discard_snapshots(base: str, names: list[str], is_snapshot) -> None:
+    """Staré snímky v `base`: najprv premenovať na `_mazanie_…`, potom zmazať; dočistí aj zvyšky po prerušenom mazaní.
+    Len z vlákna mazania. Čo sa zmazať nedá, ostane (pod `_mazanie_…` ďalší beh to skúsi znova)."""
+    descriptor = None
+    if SAFE_RMTREE:
+        try:
+            descriptor = os.open(base, os.O_RDONLY | os.O_DIRECTORY)   # ui-ok: len z vlákna mazania snímok
+        except OSError:
+            return
+    at = {} if descriptor is None else {"dir_fd": descriptor}
+
+    def place(name: str) -> str:
+        return name if descriptor is not None else os.path.join(base, name)
+
+    def info(name: str):
+        try:
+            return os.stat(place(name), follow_symlinks=False, **at)   # ui-ok: len z vlákna mazania snímok
+        except OSError:
+            return None
+
+    def zap(name: str) -> None:
+        found = info(name)
+        if found is None:
+            return
+        with contextlib.suppress(OSError):
+            if descriptor is None:
+                remove_tree_checked(place(name))
+            elif stat.S_ISDIR(found.st_mode):
+                shutil.rmtree(name, ignore_errors=True, dir_fd=descriptor)   # ui-ok: len z vlákna mazania snímok
+            else:
+                os.unlink(name, dir_fd=descriptor)   # ui-ok: len z vlákna mazania snímok
+    try:
+        for name in names:
+            gone = DISCARD_PREFIX + name
+            if info(name) is None:
+                continue
+            zap(gone)
+            if info(gone) is not None:   # nedá sa zmazať: snímka ostane celá
+                continue
+            try:
+                if descriptor is None:
+                    os.rename(place(name), place(gone))   # ui-ok: len z vlákna mazania snímok
+                else:
+                    os.rename(name, gone, src_dir_fd=descriptor, dst_dir_fd=descriptor)   # ui-ok: len z vlákna mazania snímok
+            except OSError:
+                continue
+            zap(gone)
+        try:
+            found = os.listdir(descriptor if descriptor is not None else base)   # ui-ok: len z vlákna mazania snímok
+        except OSError:
+            return
+        for name in found:
+            if name.startswith(DISCARD_PREFIX) and is_snapshot(name[len(DISCARD_PREFIX):]):
+                zap(name)
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
 
 
 def _classify(path: str, st: os.stat_result, parent: tuple[int, int]) -> Item:

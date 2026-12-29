@@ -627,7 +627,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     /// Cesty bežiacich prenosov a prepisovania (bez panelov, tie sa pri vysúvaní vrátia domov).
     private func activeTaskPaths() -> [String] {
         (jobs?() ?? []).filter { $0.state.isActive }
-            .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) } + ShredTasks.activePaths + Deletions.activePaths
+            .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) } + ShredTasks.activePaths + Deletions.activePaths + TransferScheduler.cleaningPaths
     }
 
     private func offerEject(_ root: String) {
@@ -949,7 +949,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     /// Prepísať a zmazať (okrem vymazaní zariadení, tie stráži zámok disku), otvorené porovnanie priečinkov, rozbaľovanie z archívu.
     private func deviceWorkActivity() -> (paths: [String], unknown: Bool, any: Bool) {
         let active = (jobs?() ?? []).filter { $0.state.isActive }
-        var paths = Deletions.activePaths
+        var paths = Deletions.activePaths + TransferScheduler.cleaningPaths
         for job in active { paths += job.options.sources + [job.options.destination] }
         let shredding = ShredTasks.all.contains { $0.isActive && !$0.isDeviceWipe }
         let comparing = compare?.isComparing == true
@@ -1192,20 +1192,26 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         open.message = L("Vyberte textový súbor so zoznamom ciest (jedna na riadok) alebo zoznam kontrolných súčtov.")
         open.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .OK, let url = open.url else { return }
-            guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= 16 * 1024 * 1024,
-                  let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else {
-                self.warn(L("Zoznam sa nedá prečítať"), L("Čaká sa textový súbor v UTF-8 (najviac 16 MB)."))
-                return
-            }
+            // Zoznam aj cesty v ňom môžu ležať na disku, ktorý neodpovedá: číta sa mimo hlavného vlákna.
             let base = url.deletingLastPathComponent().path
-            let found = FileList.paths(fromText: text, base: base)
-            guard !found.paths.isEmpty else {
-                self.warn(L("V zozname nie je žiadna existujúca položka"), L("Cesty sa berú ako absolútne alebo vzhľadom na priečinok so zoznamom. Chýba: \(found.missing)"))
-                return
+            self.onDisk("list:" + url.path, changes: false, { () -> (paths: [String], missing: Int)? in
+                guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= 16 * 1024 * 1024,
+                      let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { return nil }
+                return FileList.paths(fromText: text, base: base)
+            }) { [weak self] found, _ in
+                guard let self else { return }
+                guard let found else {
+                    self.warn(L("Zoznam sa nedá prečítať"), L("Čaká sa textový súbor v UTF-8 (najviac 16 MB)."))
+                    return
+                }
+                guard !found.paths.isEmpty else {
+                    self.warn(L("V zozname nie je žiadna existujúca položka"), L("Cesty sa berú ako absolútne alebo vzhľadom na priečinok so zoznamom. Chýba: \(found.missing)"))
+                    return
+                }
+                pane.showVirtual(title: url.lastPathComponent, folder: base, paths: found.paths)
+                pane.focus()
+                self.statusLabel.stringValue = L("Zo zoznamu: \(found.paths.count) položiek") + (found.missing > 0 ? " · " + L("chýba: \(found.missing)") : "")
             }
-            pane.showVirtual(title: url.lastPathComponent, folder: base, paths: found.paths)
-            pane.focus()
-            self.statusLabel.stringValue = L("Zo zoznamu: \(found.paths.count) položiek") + (found.missing > 0 ? " · " + L("chýba: \(found.missing)") : "")
         }
     }
 
@@ -1455,7 +1461,13 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         }
         // Kopírovanie len do priečinka na tomto počítači – súbory nesmú odísť na server z návrhu AI.
         let other = Self.aiPlanTarget(path: passive.path, isArchive: passive.isArchive, isVirtual: passive.isVirtual, isRemote: passive.isRemote, isCloud: passive.isCloud)
-        let controller = AIPlanController(paths: selection, otherPane: other)
+        onDisk("aiplan:" + pane.path, changes: false, { AIPlanController.items(for: selection) }) { [weak self] items, _ in
+            self?.showPlan(selection, items: items, other: other)
+        }
+    }
+
+    private func showPlan(_ selection: [String], items: [AIPlan.Item], other: String?) {
+        let controller = AIPlanController(paths: selection, otherPane: other, items: items)
         controller.onChange = { [weak self] in
             self?.left.reloadIfLocal()
             self?.right.reloadIfLocal()
@@ -1522,14 +1534,18 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             return
         }
         let others = passive.isRemote ? [] : passive.selectedEntries
-        guard let pair = FileDiff.pair(active: active.selectedEntries, passive: others,
-                                       passiveFolder: passive.isRemote ? "" : passive.path) else {
-            warn(L("Ktoré súbory porovnať?"), L("Označte dva súbory v jednom paneli, alebo súbor v každom paneli (prípadne rovnomenný súbor v druhom paneli)."))
-            return
+        let chosen = active.selectedEntries, folder = passive.isRemote ? "" : passive.path
+        // Rovnomenný súbor v druhom priečinku sa hľadá mimo hlavného vlákna (disk nemusí odpovedať).
+        onDisk("diff:" + folder, changes: false, { FileDiff.pair(active: chosen, passive: others, passiveFolder: folder) }) { [weak self] pair, _ in
+            guard let self else { return }
+            guard let pair else {
+                self.warn(L("Ktoré súbory porovnať?"), L("Označte dva súbory v jednom paneli, alebo súbor v každom paneli (prípadne rovnomenný súbor v druhom paneli)."))
+                return
+            }
+            let controller = FileDiffController(left: pair.0, right: pair.1)
+            self.differ = controller
+            controller.begin(on: self.window)
         }
-        let controller = FileDiffController(left: pair.0, right: pair.1)
-        differ = controller
-        controller.begin(on: window)
     }
 
     /// Označené súbory do Claude, ChatGPT či Gemini s otázkou (okno služby v prehliadači, súbory v schránke).
@@ -1603,7 +1619,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         if let port = SSH.port(for: remote.host) { arguments += ["-p", "\(port)"] }
         if let key = SSH.keyFile(for: remote.host) { arguments += ["-i", (key as NSString).expandingTildeInPath] }
         let shell = "exec \"$SHELL\" -l"
-        arguments += ["--", remote.host, remote.path.isEmpty ? shell : "cd -- \(SSH.quote(remote.path)) && \(shell)"]
+        arguments += ["--", remote.host, remote.path.isEmpty ? shell : "cd -- \(SSH.quote(SSHCopy.remotePath(remote.path))) && \(shell)"]
         let script = "#!/bin/zsh\nrm -f -- \"$0\"\nclear\nexec " + arguments.map(RsyncCommand.shellQuote).joined(separator: " ") + "\n"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-ssh-\(UUID().uuidString.prefix(8)).command")
         do {
@@ -1718,10 +1734,16 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     /// Spustí uloženú úlohu. Zrkadlenie a presun si potvrdenie pýtajú samy.
     func runSaved(_ job: SavedJob) {
         let options = job.options
-        if let missing = options.sources.first(where: { !RsyncCommand.isRemote($0) && !FileManager.default.fileExists(atPath: $0) }) {
-            warn(L("Zdroj úlohy sa nenašiel"), missing)
-            return
+        onDisk("saved-job:\(job.name)", changes: false, {
+            options.sources.first { !RsyncCommand.isRemote($0) && !FileManager.default.fileExists(atPath: $0) }
+        }) { [weak self] missing, _ in
+            guard let self else { return }
+            if let missing { self.warn(L("Zdroj úlohy sa nenašiel"), missing) } else { self.confirmSaved(job) }
         }
+    }
+
+    private func confirmSaved(_ job: SavedJob) {
+        let options = job.options
         if let problem = RsyncCommand.remoteProblem(in: options.sources + [options.destination]) {
             warn(problem.title, problem.message)
             return
@@ -1810,7 +1832,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             if let remote {
                 let first = name.split(separator: "/").first.map(String.init) ?? name
                 let path = RemoteLocation(remote.child(name))?.path ?? name
-                SSH.run(host: remote.host, command: "mkdir -p -- \(SSH.quote(path))") { status, output in
+                SSH.run(host: remote.host, command: "mkdir -p -- \(SSH.quote(SSHCopy.remotePath(path)))") { status, output in
                     if status == 0 {
                         pane.navigate(to: pane.path, select: [first])
                         pane.focus()
@@ -1821,17 +1843,72 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 return
             }
             // Lomky v názve vytvoria vnorené priečinky (napr. „2026/december“).
-            let target = URL(fileURLWithPath: pane.path).appendingPathComponent(name)
-            do {
-                try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+            let folder = pane.path
+            let target = URL(fileURLWithPath: folder).appendingPathComponent(name)
+            self.onDisk("folder:" + target.path, changes: true, { Self.makeFolder(target) }) { [weak self] problem, late in
+                guard let self else { return }
+                if let problem {
+                    DispatchQueue.main.async { self.warn(L("Priečinok sa nepodarilo vytvoriť"), problem) }
+                    return
+                }
+                // Po dlhom čakaní môže byť panel inde: používateľa to nikam neprenesie.
+                if late && pane.path != folder {
+                    if self.passive.path == folder { self.passive.reload() }
+                    return
+                }
                 let first = name.split(separator: "/").first.map(String.init) ?? name
                 pane.reload()
                 pane.navigate(to: pane.path, select: [first])
                 self.passive.reload()
                 pane.focus()
-            } catch {
-                DispatchQueue.main.async { self.warn(L("Priečinok sa nepodarilo vytvoriť"), error.localizedDescription) }
             }
+        }
+    }
+
+    /// nil = vytvorený, inak text chyby.
+    static func makeFolder(_ target: URL) -> String? {
+        do {
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    enum RenameResult: Equatable { case done, taken, failed(String) }
+
+    /// Zmena iba veľkosti písmen (`caseOnly`) je na bežnom (case-insensitive) disku ten istý súbor – tú povolíme.
+    static func renameItem(_ source: URL, to target: URL, caseOnly: Bool) -> RenameResult {
+        if FileManager.default.fileExists(atPath: target.path) && !caseOnly { return .taken }
+        do {
+            try FileManager.default.moveItem(at: source, to: target)
+            return .done
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    /// Operácia so súbormi mimo hlavného vlákna: kým disk neodpovedá, stavový riadok to hovorí a rovnaká operácia sa
+    /// nespustí znova. Čo niečo mení (`changes`), na to sa čaká, kým neodpovie; otázka sa po čase vzdá.
+    /// `done` dostane výsledok a či sa naň čakalo.
+    func onDisk<T>(_ key: String, changes: Bool, _ work: @escaping () -> T, done: @escaping (T, Bool) -> Void) {
+        let waiting = L("Čakám na disk…"), silentText = L("Disk neodpovedá")
+        var late = false
+        let started = FileWork.run(key, abandon: !changes, work, slow: { [weak self] in
+            late = true
+            self?.statusLabel.stringValue = waiting
+        }, silent: { [weak self] in
+            self?.statusLabel.stringValue = changes ? L("Disk zatiaľ neodpovedá – operácia ešte beží.") : silentText
+        }, done: { [weak self] value in
+            if late, let label = self?.statusLabel,
+               [waiting, silentText, L("Disk zatiaľ neodpovedá – operácia ešte beží.")].contains(label.stringValue) {
+                label.stringValue = ""
+            }
+            done(value, late)
+        })
+        if !started {
+            NSSound.beep()
+            statusLabel.stringValue = waiting
         }
     }
 
@@ -1873,7 +1950,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             }
             if let remoteItem, let folder = RemoteLocation(pane.path) {
                 let newPath = RemoteLocation(folder.child(name))?.path ?? name
-                let command = "{ [ -e \(SSH.quote(newPath)) ] || [ -L \(SSH.quote(newPath)) ]; } && exit 17; mv -- \(SSH.quote(remoteItem.path)) \(SSH.quote(newPath))"
+                let new = SSH.quote(SSHCopy.remotePath(newPath))
+                let command = "{ [ -e \(new) ] || [ -L \(new) ]; } && exit 17; mv -- \(SSH.quote(SSHCopy.remotePath(remoteItem.path))) \(new)"
                 SSH.run(host: folder.host, command: command) { status, output in
                     if status == 0 {
                         pane.navigate(to: pane.path, select: [name])
@@ -1887,25 +1965,30 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 return
             }
             let target = source.deletingLastPathComponent().appendingPathComponent(name)
-            // Zmena iba veľkosti písmen je na bežnom (case-insensitive) disku ten istý súbor – tú povolíme.
+            let folderPath = pane.path
             let caseOnly = name.lowercased() == oldName.lowercased()
-            if FileManager.default.fileExists(atPath: target.path) && !caseOnly {
-                DispatchQueue.main.async { self.warn(L("Názov je už použitý"), L("V tomto priečinku už existuje položka „\(name)“.")) }
-                return
-            }
-            do {
-                try FileManager.default.moveItem(at: source, to: target)
-                if pane.isVirtual {
-                    pane.virtualRenamed(from: source.path, to: target.path)
-                    self.passive.reloadIfLocal()
+            self.onDisk("rename:" + source.path, changes: true, { Self.renameItem(source, to: target, caseOnly: caseOnly) }) { [weak self] result, late in
+                guard let self else { return }
+                switch result {
+                case .taken:
+                    DispatchQueue.main.async { self.warn(L("Názov je už použitý"), L("V tomto priečinku už existuje položka „\(name)“.")) }
+                case .failed(let problem):
+                    DispatchQueue.main.async { self.warn(L("Premenovanie zlyhalo"), problem) }
+                case .done:
+                    if pane.isVirtual {
+                        pane.virtualRenamed(from: source.path, to: target.path)
+                        self.passive.reloadIfLocal()
+                        pane.focus()
+                        return
+                    }
+                    if late && pane.path != folderPath {
+                        if self.passive.path == folderPath { self.passive.reload() }
+                        return
+                    }
+                    pane.navigate(to: pane.path, select: [name])
+                    self.passive.reload()
                     pane.focus()
-                    return
                 }
-                pane.navigate(to: pane.path, select: [name])
-                self.passive.reload()
-                pane.focus()
-            } catch {
-                DispatchQueue.main.async { self.warn(L("Premenovanie zlyhalo"), error.localizedDescription) }
             }
         }
         // Predvyberieme názov bez prípony, aby sa dal hneď prepísať.
@@ -2018,7 +2101,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         alert.beginKeyedSheet(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
             self.statusLabel.stringValue = L("Mažem \(paths.count == 1 ? names[0] : L("položky (\(paths.count))"))…")
-            let command = "rm -rf -- " + remotePaths.map { SSH.quote($0) }.joined(separator: " ")
+            guard let command = Self.remoteDeleteCommand(remotePaths) else {
+                self.warn(L("Niektoré položky sa nepodarilo zmazať"), remotePaths.joined(separator: "\n"))
+                return
+            }
             SSH.run(host: folder.host, command: command) { status, output in
                 pane.reload()
                 if status == 0 {
@@ -2029,6 +2115,28 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 pane.focus()
             }
         }
+    }
+
+    /// Zmazanie na serveri. Úspech len vtedy, keď každá položka predtým bola a potom už nie je („rm -f“ o chybnej
+    /// ceste mlčí). „~/x“ sa berie ako „x“ od domovského priečinka. nil = niektorá cesta je koreň, domovský priečinok,
+    /// obsahuje „..“ alebo je za „~/“ absolútna. Či absolútna cesta nie je domovský priečinok či nad ním, overí server.
+    static func remoteDeleteCommand(_ paths: [String]) -> String? {
+        var real: [String] = []
+        for path in paths {
+            let atHome = path == "~" || path.hasPrefix("~/")
+            let rest = atHome ? String(path.dropFirst(2)) : path
+            let absolute = rest.hasPrefix("/")
+            let parts = rest.split(separator: "/").filter { $0 != "." }
+            guard !parts.isEmpty, !parts.contains(".."), !(atHome && absolute), !(!absolute && parts == ["~"]) else { return nil }
+            real.append((absolute ? "/" : "") + parts.joined(separator: "/"))
+        }
+        guard !real.isEmpty else { return nil }
+        let list = real.map { SSH.quote($0) }.joined(separator: " ")
+        return "CDPATH=; h=$(cd -P -- \"$HOME\" && pwd -P); for p in \(list); do [ -d \"$p\" ] && [ ! -L \"$p\" ] || continue; "
+            + "r=$(cd -P -- \"$p\" 2>/dev/null && pwd -P) || continue; case \"$h/\" in \"${r%/}/\"*) printf '%s: home folder\\n' \"$p\" >&2; exit 1;; esac; done; "
+            + "m=0; for p in \(list); do [ -e \"$p\" ] || [ -L \"$p\" ] || { printf '%s: not found\\n' \"$p\" >&2; m=1; }; done; "
+            + "rm -rf -- \(list) || m=1; "
+            + "for p in \(list); do if [ -e \"$p\" ] || [ -L \"$p\" ]; then printf '%s\\n' \"$p\" >&2; m=1; fi; done; [ $m = 0 ]"
     }
 
     // MARK: - Pripojenie k serveru
@@ -2368,14 +2476,6 @@ extension CommanderWindowController {
             remote = parsed.name
             target = destination
             if sources.contains(where: { RsyncCommand.isRemote($0) || !Platform.isAbsoluteLocal($0) }) { warn(title, CloudRefusal.between); return }
-            if sources.contains(where: { Archives.isInside($0) }) {
-                warn(title, L("Z archívu sa do cloudu zatiaľ kopírovať nedá. Najprv ho rozbaľte."))
-                return
-            }
-            if let missing = sources.first(where: { (try? FileManager.default.attributesOfItem(atPath: $0)) == nil }) {
-                warn(title, L("Zdroj „\(CloudAddress.display((missing as NSString).lastPathComponent, limit: 80))“ neexistuje na tomto počítači."))
-                return
-            }
         } else {
             let parsed = sources.compactMap { CloudAddress.parse($0) }
             guard parsed.count == sources.count, let first = parsed.first else { warn(title, L("Neplatná cesta v cloude.")); return }
@@ -2385,18 +2485,35 @@ extension CommanderWindowController {
                 return
             }
             if RsyncCommand.isRemote(destination) || !Platform.isAbsoluteLocal(destination) { warn(title, CloudRefusal.between); return }
-            if Archives.isInside(destination) {
-                warn(L("Archív je len na čítanie"), L("Z archívu sa dá len kopírovať von."))
-                return
-            }
-            if !RsyncCommand.isDirectory(destination) {
-                warn(title, L("Cieľový priečinok na tomto počítači neexistuje."))
-                return
-            }
             remote = first.name
             target = destination
         }
-        let direction = up ? "up" : "down"
+        // Miestna strana sa overuje mimo hlavného vlákna: disk, ktorý neodpovedá, okno nezastaví.
+        onDisk("cloud-check:" + destination, changes: false, { () -> (String, String)? in
+            if up {
+                if sources.contains(where: { Archives.isInside($0) }) {
+                    return (title, L("Z archívu sa do cloudu zatiaľ kopírovať nedá. Najprv ho rozbaľte."))
+                }
+                if let missing = sources.first(where: { (try? FileManager.default.attributesOfItem(atPath: $0)) == nil }) {
+                    return (title, L("Zdroj „\(CloudAddress.display((missing as NSString).lastPathComponent, limit: 80))“ neexistuje na tomto počítači."))
+                }
+            } else {
+                if Archives.isInside(destination) {
+                    return (L("Archív je len na čítanie"), L("Z archívu sa dá len kopírovať von."))
+                }
+                if !RsyncCommand.isDirectory(destination) {
+                    return (title, L("Cieľový priečinok na tomto počítači neexistuje."))
+                }
+            }
+            return nil
+        }) { [weak self] problem, _ in
+            guard let self else { return }
+            if let problem { self.warn(problem.0, problem.1); return }
+            self.cloudCheckTargets(title: title, direction: up ? "up" : "down", sources: sources, remote: remote, target: target)
+        }
+    }
+
+    private func cloudCheckTargets(title: String, direction: String, sources: [String], remote: String, target: String) {
         statusLabel.stringValue = L("Kontrolujem cieľ…")
         CloudController.shared.existingTargets(direction: direction, items: sources, remote: remote, destination: target) { [weak self] result in
             guard let self else { return }

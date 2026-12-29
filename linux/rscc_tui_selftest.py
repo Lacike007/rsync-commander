@@ -551,9 +551,14 @@ async def main() -> int:
             await pilot.press("f5")  # F-klávesy v dialógu nespúšťajú panelové funkcie
             await pilot.pause()
             check(isinstance(app.screen, rscc_tui.Confirm), "F5 v dialógu nič nespustí")
+            import rsc_shred
+            delete_tree, deleted = rsc_shred.delete_tree, []
+            rsc_shred.delete_tree = lambda path: (deleted.append(os.path.basename(path)), delete_tree(path))
             app.screen.query_one("#yes", rscc_tui.Button).press()
             await wait_for(pilot, lambda: not (left / "Documents").exists())
+            rsc_shred.delete_tree = delete_tree
             check(not (left / "Documents").exists(), "F8 zmaže")
+            check(deleted == ["Documents"], f"F8 maže cez mazanie odolné voči odkazom {deleted}")
 
             # Shift+šípky: označiť dve položky, Shift+↑ jednu vráti, F8 zmaže označené
             (left / "x1.txt").write_text("1", encoding="utf-8")

@@ -521,7 +521,7 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
             self.onDone?(selection, failure)
         }
         if let remote = RemoteLocation(folder) {
-            func path(_ name: String) -> String { RemoteLocation(remote.child(name))?.path ?? name }
+            func path(_ name: String) -> String { RemoteLocation(remote.child(name)).map { SSHCopy.remotePath($0.path) } ?? name }
             // mv by existujúcu položku prepísal (aj skrytú, ktorá v zozname nie je) alebo by premenúvanú
             // presunul do priečinka s tým názvom – preto pred každým krokom kontrola. Zmena len veľkosti
             // písmen sa nekontroluje: na serveri, ktorý veľkosť písmen nerozlišuje, by „existovala“.
@@ -818,7 +818,8 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
             let patterns = wild ? query.split(separator: " ").map { $0.contains("*") || $0.contains("?") ? String($0) : "*\($0)*" }
                 : ["*\(query)*"]
             // Relatívna cesta (domovský priečinok) dostane „./“, aby ju find nikdy nevzal ako prepínač.
-            let root = remote.path.isEmpty ? "." : (remote.path.hasPrefix("/") ? remote.path : "./" + remote.path)
+            let folderPath = SSHCopy.remotePath(remote.path)
+            let root = folderPath == "." || folderPath.hasPrefix("/") ? folderPath : "./" + folderPath
             // Hľadá sa z priečinka („find .“), aby sa pravidlo o skrytých položkách netýkalo cesty k nemu
             // (priečinok pod „.config“ by inak nenašiel nič).
             var command = "cd -- \(SSH.quote(root)) && find . -mindepth 1"

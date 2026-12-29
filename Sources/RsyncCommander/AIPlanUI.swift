@@ -25,17 +25,22 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
     var onCopy: (([String]) -> Void)?
 
     /// `paths` = označené položky v jednom priečinku na tomto počítači (najviac `AIPlan.limit`).
-    init(paths: [String], otherPane: String?) {
-        self.paths = Array(paths.prefix(AIPlan.limit))
-        total = paths.count
-        folder = (self.paths.first.map { ($0 as NSString).deletingLastPathComponent }) ?? ""
-        self.otherPane = otherPane
-        items = self.paths.map { path in
+    /// Druh a veľkosť položiek (pýta sa disku).
+    static func items(for paths: [String]) -> [AIPlan.Item] {
+        paths.prefix(AIPlan.limit).map { path in
             var isDir: ObjCBool = false
             FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
             let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)??.int64Value ?? 0
             return AIPlan.Item(name: (path as NSString).lastPathComponent, isFolder: isDir.boolValue, size: size)
         }
+    }
+
+    init(paths: [String], otherPane: String?, items known: [AIPlan.Item]? = nil) {
+        self.paths = Array(paths.prefix(AIPlan.limit))
+        total = paths.count
+        folder = (self.paths.first.map { ($0 as NSString).deletingLastPathComponent }) ?? ""
+        self.otherPane = otherPane
+        items = known ?? Self.items(for: self.paths)
         panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 480), styleMask: [.titled, .resizable],
                          backing: .buffered, defer: false)
         super.init()
@@ -204,6 +209,8 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
                     outcome.failed.append(AIPlan.describe(step, items: items) + " – " + error.localizedDescription)
                 }
             }
+            // Kopíruje sa len to, čo po miestnych krokoch ešte existuje (zisťuje sa tu, mimo hlavného vlákna).
+            outcome.present = copies.filter { FileManager.default.fileExists(atPath: $0) }
             return []
         }) { [weak self] _, wasCancelled in
             guard let self else { return }
@@ -215,8 +222,7 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
             var failed = outcome.failed
             var copiesToDo = copies
             if wasCancelled { copiesToDo = [] }
-            // Kopíruje sa len to, čo po miestnych krokoch ešte existuje (presunuté položky nie).
-            let present = copiesToDo.filter { FileManager.default.fileExists(atPath: $0) }
+            let present = wasCancelled ? [] : outcome.present
             if !present.isEmpty { self.onCopy?(present) }
             if present.count < copiesToDo.count {
                 failed.append(L("Skopírovať do druhého panela: položky sa medzitým presunuli (\(copiesToDo.count - present.count))."))
@@ -240,6 +246,7 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
 
     /// Výsledky krokov návrhu zbierané na pozadí (číta ich až hlavné vlákno po skončení úlohy).
     private final class PlanOutcome {
+    var present: [String] = []
         var done: [String] = []
         var failed: [String] = []
     }

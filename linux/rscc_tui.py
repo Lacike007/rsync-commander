@@ -1086,6 +1086,8 @@ def exact_command(arguments: list[str]) -> tuple[list[str], str | None]:
 
 def remote_arg(path: str) -> str:
     # Relatívna cesta (v domovskom priečinku) dostane „./“, aby ju príkaz nevzal ako prepínač.
+    import rsc_shred
+    path = rsc_shred.remote_path(path)
     return shlex.quote(path if path.startswith("/") else "./" + path)
 
 
@@ -4424,7 +4426,10 @@ class Commander(App):
                               f"mv -- {remote_arg(inner[0])} {remote_arg(inner[1])}"
                     command = "sh -c " + shlex.quote(command)
                 else:
-                    command = "rm -rf -- " + " ".join(remote_arg(p) for p in inner)
+                    import rsc_shred
+                    if not all(rsc_shred.remote_deletable(p) for p in inner):
+                        return   # domovský priečinok ani koreň sa takto nemažú
+                    command = "sh -c " + shlex.quote(rsc_shred.remote_delete_script([remote_arg(p) for p in inner]))
                 code, output = run_ssh(host, command, self.ssh_env)
                 if code != 0:
                     error = output or f"exit {code}"
@@ -4435,11 +4440,9 @@ class Commander(App):
                     raise FileExistsError(17, os.strerror(17), paths[1])
                 os.rename(paths[0], paths[1])
             else:
+                import rsc_shred
                 for path in paths:
-                    if os.path.isdir(path) and not os.path.islink(path):
-                        shutil.rmtree(path)
-                    else:
-                        os.remove(path)
+                    rsc_shred.delete_tree(path)   # Windows: ani za odkaz či junction, vymenený počas mazania
         except OSError as problem:
             error = str(problem)
         if error:

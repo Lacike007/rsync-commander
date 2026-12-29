@@ -445,12 +445,16 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
                     ShredFlow.start(paths: paths, window: self.panel,
                                     showTransfers: { NSApp.sendAction(Selector(("showTransfers")), to: nil, from: nil) }) { status in
                         // Zmazané súbory už neexistujú; ostatné ostávajú označené.
-                        let gone = Set(paths.filter { !FileManager.default.fileExists(atPath: $0) })
-                        self.groups = self.groups.map { $0.filter { !gone.contains($0.path) } }.filter { $0.count > 1 }
-                        self.marked.subtract(gone)
-                        self.rebuild()
-                        self.onChange?()
                         if !status.isEmpty { self.status.stringValue = status }
+                        FileWork.run("shredded:" + (paths.first ?? ""), {
+                            Set(paths.filter { !FileManager.default.fileExists(atPath: $0) })
+                        }) { gone in
+                            self.groups = self.groups.map { $0.filter { !gone.contains($0.path) } }.filter { $0.count > 1 }
+                            self.marked.subtract(gone)
+                            self.rebuild()
+                            self.onChange?()
+                            if !status.isEmpty { self.status.stringValue = status }
+                        }
                     }
                 }
                 return

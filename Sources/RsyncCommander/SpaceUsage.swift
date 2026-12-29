@@ -17,7 +17,7 @@ enum SpaceUsage {
         // zdieľaný viacerými položkami sa tak započíta len raz a du beží namiesto shellu (exec), takže sa dá zastaviť.
         // Názvy s novým riadkom sa vynechajú – nimi by sa dal podvrhnúť riadok (napr. „..“) a Do koša by mierilo inam.
         // Pri obrovskom priečinku (dlhý zoznam argumentov) ide du po dávkach cez xargs.
-        let quoted = SSH.quote(folder.isEmpty ? "." : folder)
+        let quoted = SSH.quote(SSHCopy.remotePath(folder))
         return "cd -- \(quoted) || exit 1; nl=$(printf '\\n_'); nl=${nl%_}; set --; for f in * .[!.]* ..?*; do "
             + "case $f in *\"$nl\"*) continue;; esac; { [ -e \"$f\" ] || [ -L \"$f\" ]; } || continue; "
             + "t=F; [ -d \"$f\" ] && [ ! -L \"$f\" ] && t=D; printf 'T\\t%s\\t%s\\n' \"$t\" \"$f\"; set -- \"$@\" \"./$f\"; done; "

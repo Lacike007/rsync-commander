@@ -432,7 +432,7 @@ class Server:
             raise ToolError(CLOUD_REFUSAL)   # cloud (rclone) nie je pre AI: ani zoznam, ani prenos, ani zápis
         # Sieťové a zariadeniové cesty Windowsu (\\server\share, \\?\, //server): prístup k nim by mohol
         # prezradiť prihlasovacie údaje Windowsu cudziemu serveru.
-        if value.startswith(("\\\\", "//")) or value.replace("/", "\\").startswith("\\\\"):
+        if value.replace("/", "\\").startswith(("\\\\", "\\??\\")):
             raise ToolError(f"network and device paths are not allowed: {value!r}")
         Server.refuse_daemon(value)
         try:

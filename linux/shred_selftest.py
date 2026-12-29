@@ -8,6 +8,8 @@ pri zrušení (to ukáže, že sa naozaj zapisuje na miesto pôvodných dát).
 from __future__ import annotations
 
 import os
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -423,6 +425,125 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
         w, g = rsc_shred.advice(rsc_shred.DiskInfo(kind=kind, fs="x", cow=cow))
         check(bool(w) == expect_warning and rsc_shred.unreliable(rsc_shred.DiskInfo(kind=kind, cow=cow)) == expect_warning,
               f"rada pre {kind}{' cow' if cow else ''}")
+
+    # Zmazanie vybranej položky bez dir_fd (Windows): priečinok vymenený za odkaz počas mazania cudzie nezmaže.
+    if sys.platform != "win32":
+        import contextlib
+        import types
+        victim, tree = base / "cudzie-f8", base / "strom-f8"
+        victim.mkdir()
+        (victim / "vzacne").write_text("x")
+        (tree / "d").mkdir(parents=True)
+        (tree / "d" / "vzacne").write_text("moje")
+        swapped, scandir, safe = str(tree / "d"), os.scandir, rsc_shred.SAFE_RMTREE
+
+        def swap(path="."):
+            if str(path) == swapped:
+                os.rename(swapped, str(base / "odlozene-f8"))
+                os.symlink(victim, swapped)
+            return scandir(path)
+        os.scandir, rsc_shred.SAFE_RMTREE = swap, False
+        try:
+            with contextlib.suppress(OSError):
+                rsc_shred.delete_tree(str(tree))
+        finally:
+            os.scandir = scandir
+        check((victim / "vzacne").read_text() == "x", "zmazanie bez dir_fd: vymenený priečinok cudzie nezmaže")
+        os.symlink(victim, tree / "odkaz")
+        rsc_shred.delete_tree(str(tree))
+        check(not tree.exists() and (victim / "vzacne").exists(), "zmazanie bez dir_fd: odkaz sa zmaže len sám")
+        rsc_shred.SAFE_RMTREE = safe
+
+        def fake(tag):
+            return types.SimpleNamespace(st_mode=0o040755, st_file_attributes=0x400, st_reparse_tag=tag)
+        check(rsc_shred._redirects(fake(0xA0000003)) and rsc_shred._redirects(fake(0xA000000C))
+              and not rsc_shred._redirects(fake(0x9000001A)),
+              "Windows: junction a odkaz sa nesledujú, priečinok OneDrive sa maže ako priečinok")
+
+# Súbor len na čítanie: práva sa menia len vo Windowse, len na tej istej položke a po neúspechu sa vrátia.
+if sys.platform != "win32":
+    ro = base_ro = Path(tempfile.mkdtemp(prefix="rsc-ro-"))
+    victim, other = ro / "len-citat", ro / "cudzi"
+    unlink, chmod, windows = os.unlink, os.chmod, rsc_shred.ON_WINDOWS
+    changed: list = []
+
+    def attempt(on_windows: bool, fail) -> tuple:
+        for path in (victim, other):
+            if path.is_symlink() or path.exists():
+                unlink(path)
+        victim.write_text("x")
+        other.write_text("y")
+        chmod(victim, 0o440)
+        chmod(other, 0o440)
+        changed.clear()
+        calls: list = []
+
+        def fake(path, *args, **kwargs):
+            calls.append(path)
+            fail(len(calls), path)
+            unlink(path, *args, **kwargs)
+        os.unlink = fake
+        os.chmod = lambda path, mode, *a, **k: (changed.append(mode), chmod(path, mode, *a, **k))
+        rsc_shred.ON_WINDOWS = on_windows
+        error = None
+        try:
+            rsc_shred.remove_tree_checked(str(victim))
+        except OSError as e:
+            error = e
+        finally:
+            os.unlink, os.chmod, rsc_shred.ON_WINDOWS = unlink, chmod, windows
+        return error, victim.exists(), list(changed), len(calls)
+
+    def denied(times):
+        def fail(n, path):
+            if n <= times:
+                raise PermissionError(13, "denied", path)
+        return fail
+
+    error, there, modes, calls = attempt(False, denied(9))
+    check(isinstance(error, PermissionError) and there and not modes and calls == 1 and victim.stat().st_mode & 0o777 == 0o440,
+          "len na čítanie: mimo Windowsu sa práva nemenia")
+    error, there, modes, calls = attempt(True, denied(1))
+    check(error is None and not there and modes == [0o640], "len na čítanie vo Windowse: zmaže sa")
+    error, there, modes, calls = attempt(True, denied(9))
+    check(isinstance(error, PermissionError) and there and calls == 2 and victim.stat().st_mode & 0o777 == 0o440,
+          "len na čítanie vo Windowse: po neúspechu ostanú pôvodné práva")
+
+    def swap(n, path):
+        os.rename(victim, ro / f"odlozene{n}")
+        os.symlink(other, victim)
+        raise PermissionError(13, "denied", path)
+    error, there, modes, calls = attempt(True, swap)
+    check(error is not None and not modes and calls == 1 and victim.is_symlink() and other.stat().st_mode & 0o777 == 0o440,
+          "len na čítanie vo Windowse: na podstrčený odkaz sa nesiaha")
+    shutil.rmtree(base_ro)
+
+    # Server: domovský priečinok a nadradený zapísaný celou cestou sa nezmaže.
+    shells = [s for s in (["sh"], ["dash"], ["busybox", "sh"]) if shutil.which(s[0])]
+    for shell in shells:
+        name = " ".join(shell)
+        with tempfile.TemporaryDirectory(prefix="rsc-home-") as tmp:
+            home = Path(tmp) / "h"
+            (home / "a b").mkdir(parents=True)
+            (home / "vzacne").write_text("x")
+            os.symlink(home, home / "odkaz domov")
+
+            def server(path):
+                return subprocess.run([*shell, "-c", rsc_shred.remote_delete_script([shlex.quote(path)])], cwd=home,
+                                      env={**os.environ, "HOME": str(home)}, capture_output=True).returncode
+            check(server(str(home)) == 1 and server(tmp) == 1 and server("/") == 1 and server("odkaz domov/") == 1
+                  and (home / "vzacne").exists(), f"server ({name}): domovský priečinok ani priečinok nad ním sa nemaže")
+            check(server("a b") == 0 and not (home / "a b").exists(), f"server ({name}): priečinok v domovskom sa zmaže")
+            check(server("odkaz domov") == 0 and not (home / "odkaz domov").is_symlink() and (home / "vzacne").exists(),
+                  f"server ({name}): odkaz na domovský priečinok sa zmaže len sám")
+
+# Cesta od domovského priečinka na serveri sa nikdy nesmie stať absolútnou ani viesť domov či nad neho.
+_want = {"~//etc/x": ("etc/x", True), "~///": (".", False), "~/": (".", False), "~": (".", False), "": (".", False),
+         "~/..": ("..", False), "~/../x": ("../x", False), "~/a/../..": ("a/../..", False), "~/a//b": ("a//b", True),
+         "~/.": (".", False), "~/./": ("./", False), "~user/x": ("~user/x", True), "/": ("/", False), "/srv/x": ("/srv/x", True),
+         "..": ("..", False), ".": (".", False)}
+_got = {p: (rsc_shred.remote_path(p), rsc_shred.remote_deletable(p)) for p in _want}
+check(_got == _want, f"cesty od domova na serveri: {({p: v for p, v in _got.items() if v != _want[p]})}")
 
 print()
 print("Všetko prešlo." if failed == 0 else f"Zlyhalo: {failed}")

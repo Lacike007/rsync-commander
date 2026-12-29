@@ -35,6 +35,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox  # noqa: E
 from PySide6.QtGui import QCloseEvent  # noqa: E402
 
 import rsync_commander as rc  # noqa: E402
+rc.OFF_WAIT = 5.0   # bežné kontroly rátajú s hotovým výsledkom aj na vyťaženom stroji; pomalý disk skúša blok „mimo vlákna okna“
 from selftest_util import pid_gone  # noqa: E402
 
 # Test nikdy nehovorí so skutočnou Ollamou: stav prekladača je „nebeží“, kým si ho test výslovne nenastaví (blok „Preložiť…“)
@@ -729,7 +730,9 @@ check(all(rc.parse_df_available(g) is None for g in ["", "\n", "df: command not 
                                                   "/dev/x a b c d /", "1 2 3", "\x00\x01", "x 1 2 99999999999999999999999 5% /", "x 1 2 9223372036854775807 5% /"]),
       "df: nezmysel → None")
 check(rc.df_command("/srv/data") == "df -Pk -- /srv/data 2>/dev/null" and rc.df_command("") == "df -Pk -- . 2>/dev/null"
-      and rc.df_command("~/x y") == "df -Pk -- 'x y' 2>/dev/null", "df príkaz: bežné cesty")
+      and rc.df_command("~/x y") == "df -Pk -- 'x y' 2>/dev/null"
+      and rc.df_command("~//etc/x") == "df -Pk -- etc/x 2>/dev/null" and rc.df_command("~///") == "df -Pk -- . 2>/dev/null"
+      and rc.MainWindow._remote_arg("~//etc/x") == "./etc/x", "df príkaz: bežné cesty")
 nasty = "/a b/it's $(touch pwn) `id`;\n\"x\" -oProxyCommand=y"
 check(rc.df_command(nasty) == "df -Pk -- " + shlex.quote(nasty) + " 2>/dev/null"
       and shlex.split(rc.df_command(nasty)) == ["df", "-Pk", "--", nasty, "2>/dev/null"],
@@ -6301,6 +6304,7 @@ printf '%s\\n' "$*" >> "$RSC_FAKE_LOG"
 case "$*" in
   *--pair-check*) printf '{"result":"%s","detail":"podrobnosť %s","rsyncVersion":"3.2","appKey":false}\\n' "$RSC_FAKE_PAIR" "$RSC_FAKE_PAIR" ;;
   *--pair-setup*) printf '{"result":"%s","detail":"po nastavení","rsyncVersion":"3.2","appKey":true}\\n' "${RSC_FAKE_SETUP:-ok}" ;;
+  *--overwrite-check*) printf 'new=1 conflicts=0 other=0\\n' ;;
   *--pair-forget*) if [ "$RSC_FAKE_PAIR" = nothing ]; then printf '{"ok":false,"problems":[],"nothing":true}\\n'; else printf '{"ok":true,"problems":[]}\\n'; fi ;;
 esac
 """)
@@ -6317,7 +6321,10 @@ esac
     rc.ENGINE, rc.engine_environment = str(pair_engine), fake_environment
     added, boxes = [], []
     real_add, real_warn = window.transfers.add, window.warn
-    window.transfers.add = lambda job, how=None: added.append(job) or True
+    window.transfers.add = lambda job, how=None, check=None: added.append(job) or True
+    unknown_asked, real_ask_unknown = [], window.ask_unknown_overwrite
+    window.ask_unknown_overwrite = lambda job, conflicts: unknown_asked.append(job) or "go"
+    checked_at = []
     warned = []
     window.warn = lambda title, text="": warned.append((title, text))
     wrapped_exec = QMessageBox.exec
@@ -6331,22 +6338,27 @@ esac
 
     def pair_transfer(pair_result, box=None, setup="ok", flags=None, sources=("srvA:/x",), destination="srvB:/y", mode="copy"):
         pair_log.write_text("")
-        added.clear(), boxes.clear(), warned.clear()
+        added.clear(), boxes.clear(), warned.clear(), unknown_asked.clear(), checked_at.clear()
         pair_state.update(pair=pair_result, setup=setup)
         answers["box"] = box
         window.transfer(mode, sources=list(sources), destination=destination, option_flags=flags if flags is not None else [])
         wait(lambda: window.pending == 0 and (added or boxes or warned) and idle(window), 15)
-        return pair_log.read_text().splitlines()
+        lines = pair_log.read_text().splitlines()
+        checked_at.extend(line for line in lines if "--overwrite-check" in line)
+        return [line for line in lines if "--overwrite-check" not in line]
 
     log = pair_transfer("ok")
     check(len(added) == 1 and "--via-mac" not in added[0].flags and len(log) == 1 and log[0].endswith("--pair-check srvA:/x srvB:/y"),
           f"server→server: ok → prenos bez --via-mac {[j.flags for j in added]} {log}")
+    check(len(checked_at) == 1 and checked_at[0].endswith("srvB:/y srvA:/x") and not unknown_asked,
+          f"server→server: cieľ sa pred prenosom skontroluje {checked_at}")
     log = pair_transfer("auth", box="Nastaviť prístup")
     check(len(added) == 1 and "--via-mac" not in added[0].flags and len(log) == 2 and log[1].endswith("--pair-setup srvA:/x srvB:/y")
           and any("Nastaviť prístup" in b[2] and "Preniesť cez tento počítač" in b[2] for b in boxes)
           and "authorized_keys" in boxes[0][1], f"server→server: auth → nastavenie → prenos priamo {log} {boxes}")
     log = pair_transfer("auth", box="Preniesť cez tento počítač")
     check(len(added) == 1 and "--via-mac" in added[0].flags and len(log) == 1, f"server→server: auth → cez tento počítač {log}")
+    check(len(unknown_asked) == 1 and not checked_at, "server→server: cez tento počítač sa pýta ako pri neznámom výsledku")
     log = pair_transfer("auth", box=None)
     check(not added and len(log) == 1, "server→server: auth → Zrušiť = nič sa nespustí")
     log = pair_transfer("auth", box="Nastaviť prístup", setup="auth")
@@ -6374,7 +6386,7 @@ esac
     added.clear()
     answers["box"] = "Spustiť"
     window.run_saved(next(j for j in rc.SavedJobs.load() if j["id"] == saved["id"]))
-    wait(lambda: added or boxes, 10)
+    wait(lambda: added, 10)
     check(len(added) == 1 and "--via-mac" in added[0].flags and not pair_log.read_text(), "server→server: spustenie uloženej úlohy cez počítač")
     rc.SavedJobs.save([j for j in rc.SavedJobs.load() if j["id"] != saved["id"]])
     # Zrušenie prístupu: potvrdenie, potom --pair-forget s oboma cestami.
@@ -6406,6 +6418,7 @@ esac
     finally:
         window.left, window.right, window.active = real_panes
     QMessageBox.exec = wrapped_exec
+    window.ask_unknown_overwrite = real_ask_unknown
     window.transfers.add, window.warn = real_add, real_warn
     rc.ENGINE, rc.engine_environment = real_engine, real_environment
     answers["box"] = None
@@ -7665,7 +7678,7 @@ if not rc.ON_WINDOWS and sys.platform != "darwin":
 rc.cast_mirror_command = _real_cmd
 # Otvoriť smie len obyčajný súbor druhu, ktorý TV pozná: skript sa neotvorí, video áno, odkaz nie
 _opened: list = []
-_real_info = rc.QMessageBox.information
+_real_open_info = rc.QMessageBox.information
 rc.QMessageBox.information = staticmethod(lambda *a, **k: _opened.append("info"))
 rc.open_external = lambda path: _opened.append(path)
 (_tv / "run.sh").write_text("#!/bin/sh\n")
@@ -7682,7 +7695,7 @@ if hasattr(os, "symlink") and not rc.ON_WINDOWS:
     (_tv / "link.mp4").symlink_to(_tv / "b.mp4")
     _real_open_file(str(_tv / "link.mp4"))
     check(_opened == ["info"], "TV: Otvoriť neotvorí symbolický odkaz")
-rc.QMessageBox.information = _real_info
+rc.QMessageBox.information = _real_open_info
 rc.cast_mirror_launch, rc.cast_open_file, rc.open_external = _real_launch, _real_open_file, _real_open_external
 _mdlg.close()
 _mdlg.deleteLater()
@@ -11483,6 +11496,853 @@ rc.backup_autostart, rc.installed_copy = _real
 check(_refreshed == [1] and not rc.installed_copy(), "autostart pri štarte: nie z prenosnej kópie ani zo zdrojákov")
 _bm.watcher, _bm.volumes = rc.rsc_backup.Watcher(), []
 # <<< zálohy na disk
+
+# >>> práca s diskom mimo vlákna okna (OffWindow): pomalý či nemý disk okno nezastaví
+rc.OFF_WAIT = 0.05
+_off = base / "mimo-okna"
+_off.mkdir()
+_off_gate = threading.Event()
+_off_calls: list = []
+
+
+def _off_blocked(real, mark: str):
+    """`real`, ktoré pri ceste s `mark` čaká na _off_gate (nemý disk)."""
+    def fake(path, *args, **kwargs):
+        if mark in str(path):
+            _off_calls.append(str(path))
+            _off_gate.wait(30)
+        return real(path, *args, **kwargs)
+    return fake
+
+
+@contextlib.contextmanager
+def _off_slow(owner, name: str, mark: str):
+    real = getattr(owner, name)
+    _off_gate.clear()
+    _off_calls.clear()
+    setattr(owner, name, _off_blocked(real, mark))
+    try:
+        yield
+    finally:
+        _off_gate.set()
+        wait(lambda: not rc.off_window.jobs or all(j[1] for j in rc.off_window.jobs.values()), 10)
+        setattr(owner, name, real)
+
+
+def _off_quick(action) -> bool:
+    started = time.monotonic()
+    action()
+    return time.monotonic() - started < 2 and _frz_loop_runs()
+
+
+def _off_done() -> bool:
+    return wait(lambda: not rc.off_window.jobs, 10)
+
+
+# Všeobecne: rýchla práca sa dokončí pred návratom, pomalá neskôr; zaniknuté okno výsledok nedostane
+_off_got: list = []
+rc.OFF_WAIT = 5.0
+rc.off_window(window, lambda: 7, lambda v, e: _off_got.append((v, e)))
+check(_off_got == [(7, None)], "mimo okna: rýchla odpoveď sa spracuje hneď")
+rc.OFF_WAIT = 0.05
+_off_got.clear()
+_off_owner = rc.QDialog(window)
+_off_said: list = []
+_off_gate.clear()
+check(_off_quick(lambda: rc.off_window(_off_owner, lambda: _off_gate.wait(20), lambda v, e: _off_got.append(v), key="off-x",
+                                         say=_off_said.append)) and not _off_got and _off_said == [rc.T("Pracujem…")],
+      "mimo okna: pomalá práca okno nezdrží a povie, že pracuje")
+check(not rc.off_window(_off_owner, lambda: 1, lambda v, e: _off_got.append(v), key="off-x") and not _off_got,
+      "mimo okna: tá istá práca sa dvakrát nezačne")
+from shiboken6 import delete as _off_delete  # noqa: E402
+_off_delete(_off_owner)
+_off_gate.set()
+check(_off_done() and not _off_got, "mimo okna: zaniknuté okno výsledok nedostane a kľúč sa uvoľní")
+
+# F2
+_off_dir = _off / "premenovanie"
+_off_dir.mkdir()
+(_off_dir / "stary.txt").write_text("a")
+window.left.navigate(str(_off_dir))
+wait(lambda: idle(window))
+window.set_active(window.left)
+window.left._select(set())
+window.left.table.selectRow(next(i for i, e in enumerate(window.left.model.rows) if e.name == "stary.txt"))
+answers["text"] = ("novy.txt", True)
+with _off_slow(os, "rename", "stary.txt"):
+    check(_off_quick(window.rename) and len(_off_calls) == 1, "F2 na nemom disku: okno žije")
+    _off_quick(window.rename)
+    check(len(_off_calls) == 1 and window.transfers.label.text() == rc.T("Disk zatiaľ neodpovedá – čaká sa naň."),
+          "F2 na nemom disku: druhé premenovanie nezačne a povie, že sa čaká")
+check(_off_done() and (_off_dir / "novy.txt").exists() and wait(lambda: any(e.name == "novy.txt" for e in window.left.model.rows)),
+      "F2: po odpovedi disku je súbor premenovaný a v paneli")
+answers["text"] = ("", False)
+
+# F7
+answers["text"] = ("priecinok", True)
+with _off_slow(os, "makedirs", "priecinok"):
+    check(_off_quick(window.new_folder), "F7 na nemom disku: okno žije")
+    _off_quick(window.new_folder)
+    check(len(_off_calls) == 1, "F7 na nemom disku: druhýkrát sa nevytvára")
+check(_off_done() and (_off_dir / "priecinok").is_dir(), "F7: po odpovedi disku priečinok vznikol")
+answers["text"] = ("", False)
+
+# Staré snímky po naplánovanej zálohe
+_off_snap = _off / "snimky"
+(_off_snap / "2026-01-01_0000" / "x").mkdir(parents=True)
+with _off_slow(shutil, "rmtree", "2026-01-01_0000"):
+    check(_off_quick(lambda: scheduler.remove_snapshots(str(_off_snap), ["2026-01-01_0000"])) and scheduler.removing == 1
+          and scheduler.awake_wanted(), "snímky: mazanie beží mimo okna a počítač pri ňom nezaspí")
+check(wait(lambda: not (_off_snap / "2026-01-01_0000").exists() and scheduler.removing == 0, 10), "snímky: po odpovedi disku zmazané")
+
+# Spustenie naplánovaného prenosu
+(_off / "plan-zdroj-nemy").write_text("x")
+(_off / "plan-ciel").mkdir()
+_off_item = {"id": "off-plan", "name": "Nemý disk", "job": {"mode": "copy", "sources": [str(_off / "plan-zdroj-nemy")],
+             "destination": str(_off / "plan-ciel"), "contents": False, "flags": []},
+             "schedule": {"kind": "daily", "date": "2026-01-01T03:00"}, "nextRun": time.time() + 3600, "attempt": 0}
+rc.ScheduledTransfers.save([_off_item])
+with _off_slow(os.path, "lexists", "plan-zdroj-nemy"):
+    check(_off_quick(lambda: scheduler.run("off-plan")) and scheduler.is_running("off-plan"), "plán na nemom disku: okno žije")
+    scheduler.run("off-plan")
+    check(len(_off_calls) == 1, "plán na nemom disku: druhá kontrola nezačne")
+check(wait(lambda: idle(window) and not scheduler.running and not scheduler.checking, 30)
+      and (_off / "plan-ciel" / "plan-zdroj-nemy").exists(), "plán: po odpovedi disku prenos prebehne")
+_off_limit, rc.SCHEDULE_CHECK_LIMIT = rc.SCHEDULE_CHECK_LIMIT, 0.2
+rc.ScheduledTransfers.save([_off_item])
+with _off_slow(os.path, "lexists", "plan-zdroj-nemy"):
+    scheduler.run("off-plan")
+    check(wait(lambda: not scheduler.checking, 10) and rc.ScheduledTransfers.load()[0].get("lastResult") == rc.T("Disk neodpovedá")
+          and rc.ScheduledTransfers.load()[0].get("attempt") == 1, "plán: disk, ktorý neodpovie, sa ohlási a skúsi neskôr")
+rc.SCHEDULE_CHECK_LIMIT = _off_limit
+rc.ScheduledTransfers.save([])
+scheduler.refresh()
+
+# Medzerník: náhľad
+(_off_dir / "nahlad-nemy.txt").write_text("obsah náhľadu")
+window.left.reload()
+wait(lambda: any(e.name == "nahlad-nemy.txt" for e in window.left.model.rows))
+_off_entry = next(e for e in window.left.model.rows if e.name == "nahlad-nemy.txt")
+_off_preview = rc.PreviewWindow(window)
+with _off_slow(rc.Checksum, "regular", "nahlad-nemy"):
+    check(_off_quick(lambda: _off_preview.show_selection(window.left, [_off_entry])) and _off_preview.kind != "text",
+          "náhľad na nemom disku: okno žije")
+    _off_quick(lambda: _off_preview.show_entry(window.left, _off_entry))
+    check(len(_off_calls) == 1, "náhľad na nemom disku: druhé čítanie toho istého súboru nezačne")
+check(wait(lambda: _off_preview.kind == "text" and _off_preview.text.toPlainText() == "obsah náhľadu", 10),
+      "náhľad: po odpovedi disku sa text ukáže")
+_off_image = rc.QImage(3000, 100, rc.QImage.Format.Format_RGB32)
+_off_image.fill(0)
+_off_image.save(str(_off_dir / "velky.png"))
+shutil.copy(_off_dir / "velky.png", _off_dir / "bez-pripony-obrazok")
+for _name in ("velky.png", "bez-pripony-obrazok"):
+    _off_preview.show_entry(window.left, rc.Entry(_name, str(_off_dir / _name), False))
+    check(wait(lambda: _off_preview.kind == "image", 10) and _off_preview.pixmap.width() == 2400
+          and "3000 × 100" in _off_preview.info.text(), f"náhľad: obrázok z pamäte ({_name}, {_off_preview.kind})")
+_off_preview.close()
+
+# Uložená úloha
+_off_ran: list = []
+window._run_saved_checked = lambda job, sources: _off_ran.append(sources)
+with _off_slow(os.path, "lexists", "plan-zdroj-nemy"):
+    check(_off_quick(lambda: window.run_saved(_off_item["job"])) and not _off_ran, "uložená úloha na nemom disku: okno žije")
+    window.run_saved(_off_item["job"])
+    check(len(_off_calls) == 1, "uložená úloha: druhýkrát sa nezačne")
+check(_off_done() and _off_ran == [_off_item["job"]["sources"]], "uložená úloha: po odpovedi disku pokračuje raz")
+del window._run_saved_checked
+
+# Zrkadlenie obsahu: realpath mimo okna
+_off_rest: list = []
+window._transfer_checked = lambda *a: _off_rest.append(a)
+with _off_slow(os.path, "realpath", "plan-ciel"):
+    check(_off_quick(lambda: window.transfer("mirror", sources=[str(_off_dir)], destination=str(_off / "plan-ciel"), contents=True))
+          and not _off_rest, "zrkadlenie na nemom disku: okno žije")
+check(_off_done() and len(_off_rest) == 1, "zrkadlenie: po odpovedi disku pokračuje raz")
+del window._transfer_checked
+
+# F5 na súbory, ktoré sa líšia: stav cieľa sa zisťuje mimo okna a ešte pred otázkou
+(_off / "plan-ciel" / "kolizia.txt").write_text("stary")
+_off_events: list = []
+_off_real = (rc.OverwriteDialog.ask_each, window.start_checked, rc.OverwriteCheck.stamp)
+rc.OverwriteDialog.ask_each = staticmethod(lambda *a, **k: _off_events.append("ask") or [])
+window.start_checked = lambda job, shown, *a, **k: _off_events.append(shown)
+
+
+def _off_stamp(destination, path):
+    _off_gate.wait(20)
+    _off_events.append("stamp")
+    return _off_real[2](destination, path)
+
+
+rc.OverwriteCheck.stamp = staticmethod(_off_stamp)
+_off_job = rc.Job("copy", str(_off / "plan-ciel"), [str(_off_dir)], [], "skúška")
+_off_check = {"new": 0, "other": 0, "conflicts": [("kolizia.txt", "veľkosť", "5 B", "9 B")]}
+_off_gate.clear()
+_off_pending = window.pending
+check(_off_quick(lambda: window.overwrite_answered(_off_job, _off_check)) and not _off_events and window.pending == _off_pending + 1,
+      "prepísanie na nemom disku: okno žije, otázka ešte nie je a prenos je rozrobený")
+_off_gate.set()
+check(wait(lambda: len(_off_events) == 3, 10) and _off_events[:2] == ["stamp", "ask"] and window.pending == _off_pending
+      and _off_events[2]["kolizia.txt"] == ("5 B", _off_real[2](str(_off / "plan-ciel"), "kolizia.txt")),
+      f"prepísanie: stav sa odfotí pred otázkou ({_off_events[:2]})")
+_off_limit, rc.TARGET_STATE_LIMIT = rc.TARGET_STATE_LIMIT, 0.2
+_off_events.clear()
+_off_gate.clear()
+window.overwrite_answered(_off_job, _off_check)
+check(wait(lambda: window.pending == _off_pending, 10) and not _off_events, "prepísanie: bez odpovede disku sa nič neprepíše")
+_off_gate.set()
+check(_off_done() and not wait(lambda: any(e != "stamp" for e in _off_events), 0.4), "prepísanie: neskorá odpoveď sa zahodí")
+rc.TARGET_STATE_LIMIT = _off_limit
+# opakovaná kontrola: zmenený súbor sa opýta znova, stav sa zisťuje mimo okna
+_off_events.clear()
+_off_gate.clear()
+check(_off_quick(lambda: window.overwrite_rechecked(_off_job, _off_check, time.time(), {"kolizia.txt": ("5 B", (0, 0, 0))}, [], "now",
+                                                     time.time())) and not _off_events, "opakovaná kontrola na nemom disku: okno žije")
+_off_gate.set()
+check(wait(lambda: any(isinstance(e, dict) for e in _off_events), 10) and "ask" in _off_events, "opakovaná kontrola: zmenený súbor sa opýta")
+rc.OverwriteDialog.ask_each, window.start_checked = staticmethod(_off_real[0]), _off_real[1]
+rc.OverwriteCheck.stamp = staticmethod(_off_real[2])
+
+# Dátum a atribúty
+with _off_slow(os.path, "getmtime", "novy.txt"):
+    _started = time.monotonic()
+    _off_attr = rc.AttributesDialog(window, [str(_off_dir / "novy.txt")])
+    check(time.monotonic() - _started < 2 and _frz_loop_runs(), "atribúty na nemom disku: okno sa otvorí")
+    _off_attr.date.setCurrentIndex(1)
+    check(not _off_attr.apply_button.isEnabled(), "atribúty: kým sa nečíta, „Použiť“ nejde")
+check(_off_done() and _off_attr.apply_button.isEnabled()
+      and _off_attr.when.dateTime().toSecsSinceEpoch() == int(os.path.getmtime(_off_dir / "novy.txt")), "atribúty: po odpovedi dátum súboru")
+_off_attr.done(0)
+
+# Do TV
+_off_sent: list = []
+window._send_collected = lambda items, skipped: _off_sent.append(items)
+window.left.table.selectRow(next(i for i, e in enumerate(window.left.model.rows) if e.name == "novy.txt"))
+with _off_slow(rc, "cast_collect", ""):
+    check(_off_quick(window.send_to_tv) and not _off_sent, "do TV na nemom disku: okno žije")
+    window.send_to_tv()
+    check(len(_off_calls) == 1, "do TV: druhýkrát sa nezačne")
+check(_off_done() and len(_off_sent) == 1, "do TV: po odpovedi disku pokračuje raz")
+del window._send_collected
+
+# Obľúbená položka
+(_off / "obluby-nemy").mkdir()
+_off_fav = rc.FavoriteEditDialog(window, {"path": str(_off), "name": ""})
+_off_fav.folder.setText(str(_off / "obluby-nemy"))
+with _off_slow(os.path, "isdir", "obluby-nemy"):
+    check(_off_quick(_off_fav.save) and _off_fav.result_item is None and not _off_fav.save_button.isEnabled(),
+          "obľúbená na nemom disku: okno žije, „Uložiť“ je vypnuté")
+    _off_fav.save()
+    check(len(_off_calls) == 1, "obľúbená: druhé overenie nezačne")
+check(_off_done() and _off_fav.result_item["path"] == str(_off / "obluby-nemy"), "obľúbená: po odpovedi disku sa uloží")
+_off_fav = rc.FavoriteEditDialog(window, {"path": str(_off), "name": ""})
+_off_fav.folder.setText(str(_off / "obluby-nemy"))
+with _off_slow(os.path, "isdir", "obluby-nemy"):
+    _off_fav.save()
+    _off_fav.reject()
+check(_off_done() and _off_fav.result_item is None, "obľúbená: zrušené okno neskorá odpoveď neuloží")
+
+# Priečinok s príponou archívu na disku, ktorý neodpovedá
+if not WIN:
+    (_off / "nemy.zip").mkdir()
+    _off_mount = rc.pane_mount_of
+    rc.pane_mount_of = lambda path, mounts: str(_off) if "nemy.zip" in path else _off_mount(path, mounts)
+    with _off_slow(os.path, "isfile", "nemy.zip"):
+        _started = time.monotonic()
+        check(rc.archive_root(str(_off / "nemy.zip" / "a")) == str(_off / "nemy.zip") and time.monotonic() - _started < 2,
+              "archív na nemom disku: okno nečaká a berie sa ako archív (len na čítanie)")
+    rc.pane_mount_of = _off_mount
+    wait(lambda: not rc.DISK_ANSWERS.silent(str(_off)), 5)
+    check(rc.archive_root(str(_off / "nemy.zip" / "a")) is None, "archív: po odpovedi disku je to priečinok")
+
+# Hromadné premenovanie na tomto počítači
+(_off_dir / "hr-a.txt").write_text("a")
+(_off_dir / "hr-b.txt").write_text("b")
+_off_multi = rc.MultiRenameDialog(window, str(_off_dir), ["hr-a.txt", "hr-b.txt"], os.listdir(_off_dir))
+_off_multi.show()
+_off_multi.mask.setText("[N]-x")
+with _off_slow(os, "rename", "hr-a.txt"):
+    check(_off_quick(_off_multi.rename) and not _off_multi.mask.isEnabled(), "hromadné premenovanie na nemom disku: okno žije")
+    _off_multi.rename()
+    _off_multi.reject()
+    check(len(_off_calls) == 1 and _off_multi.isVisible(), "hromadné premenovanie: druhý štart ani prvé zavretie nejde")
+check(wait(lambda: not _off_multi.isVisible(), 10) and (_off_dir / "hr-a-x.txt").exists() and (_off_dir / "hr-b-x.txt").exists()
+      and _off_multi.failure is None, "hromadné premenovanie: po odpovedi disku hotovo")
+
+# Kopírovanie do cloudu: kontroly na disku
+_off_targets: list = []
+window._cloud_check_target = lambda *a: _off_targets.append(a)
+with _off_slow(os.path, "lexists", "novy.txt"):
+    check(_off_quick(lambda: window.cloud_transfer("copy", [str(_off_dir / "novy.txt")], "cloud://skuska/kam"))
+          and window.cloud_checking and not _off_targets, "do cloudu z nemého disku: okno žije")
+check(_off_done() and len(_off_targets) == 1, f"do cloudu: po odpovedi disku pokračuje ({len(_off_targets)})")
+del window._cloud_check_target
+window.cloud_checking = False
+
+# Zamknutá peňaženka
+_off_real = rc.Secrets._run
+_off_got.clear()
+_off_gate.clear()
+rc.Secrets._run = staticmethod(lambda arguments, text=None: (_off_gate.wait(20), (0, ""))[1])
+check(_off_quick(lambda: rc.keyring_call(window, lambda: rc.Secrets._run(["store"])[0], _off_got.append)) and not _off_got
+      and any(w.isVisible() and isinstance(w, rc.QLabel) for w in window.findChildren(rc.QLabel, options=rc.Qt.FindChildOption.FindDirectChildrenOnly)),
+      "zamknutá peňaženka: okno žije a okienko povie, že sa čaká")
+_off_gate.set()
+check(wait(lambda: _off_got == [0], 10), "peňaženka: po odpovedi sa výsledok spracuje")
+rc.Secrets._run = staticmethod(_off_real)
+
+# Zoznam kontrolných súčtov
+(_off_dir / "SHA256SUMS-nemy").write_text("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  novy.txt\n")
+_off_sums = rc.ChecksumDialog(window, str(_off_dir), ["novy.txt"], set())
+wait(lambda: not _off_sums.running, 10)
+with _off_slow(rc.Checksum, "regular", "SHA256SUMS-nemy"):
+    check(_off_quick(lambda: _off_sums.load_list("SHA256SUMS-nemy")) and not _off_sums.from_list, "súčty zo súboru na nemom disku: okno žije")
+check(wait(lambda: _off_sums.from_list, 10), "súčty zo súboru: po odpovedi disku sa overia")
+wait(lambda: not _off_sums.running, 10)
+_off_sums.done(0)
+
+# AI: čo s označenými, roztriedenie, otázka
+with _off_slow(os, "stat", "novy.txt"):
+    _off_plan = rc.AIPlanDialog(window, [str(_off_dir / "novy.txt")], None)
+    check(_frz_loop_runs() and not _off_plan.items and not _off_plan.suggest.isEnabled(), "AI plán na nemom disku: okno sa otvorí")
+check(_off_done() and len(_off_plan.items) == 1 and _off_plan.suggest.isEnabled(), "AI plán: po odpovedi disku položky")
+_off_plan.done(0)
+with _off_slow(os, "scandir", "premenovanie"):
+    _off_tidy = rc.TidyDialog(window, str(_off_dir), False)
+    check(_frz_loop_runs() and not _off_tidy.rows, "roztriedenie na nemom disku: okno sa otvorí")
+check(_off_done() and any(r["name"] == "novy.txt" for r in _off_tidy.rows), "roztriedenie: po odpovedi disku súbory")
+for _row in _off_tidy.rows:
+    _row["checked"], _row["folder"] = _row["name"] == "novy.txt", "Texty"
+with _off_slow(os, "rename", "novy.txt"):
+    check(_off_quick(_off_tidy.move_tapped), "roztriedenie, presun na nemom disku: okno žije")
+    _off_tidy.move_tapped()
+    check(len(_off_calls) == 1, "roztriedenie: druhý presun nezačne")
+check(_off_done() and (_off_dir / "Texty" / "novy.txt").exists() and len(_off_tidy.moved) == 1, "roztriedenie: presunuté")
+with _off_slow(os, "rename", "novy.txt"):
+    check(_off_quick(_off_tidy.undo_tapped), "roztriedenie, vrátenie na nemom disku: okno žije")
+check(_off_done() and (_off_dir / "novy.txt").exists() and not _off_tidy.moved, "roztriedenie: vrátené")
+_off_tidy.done(0)
+with _off_slow(os, "lstat", "novy.txt"):
+    _off_ask = rc.AskAIDialog(window, [str(_off_dir / "novy.txt")])
+    check(_frz_loop_runs() and not _off_ask.go_button.isEnabled() and _off_ask.inline is None, "spýtať sa AI na nemom disku: okno sa otvorí")
+check(_off_done() and _off_ask.go_button.isEnabled() and _off_ask.inline and _off_ask.inline_box.isChecked(),
+      "spýtať sa AI: po odpovedi disku obsah súboru")
+_off_ask.done(0)
+
+# Overenie cieľa pri plánovaní
+_off_sched = rc.ScheduleDialog(window, _off_item["job"], "Skúška")
+_off_sched.targets[0] = str(_off / "plan-ciel")
+_off_sched.target.setItemData(0, _off_sched.targets[0])
+with _off_slow(os.path, "isdir", "plan-ciel"):
+    check(_off_quick(_off_sched.test_target) and not _off_sched.test_button.isEnabled(), "overenie cieľa na nemom disku: okno žije")
+check(_off_done() and _off_sched.test_status.text() == rc.T("✓ Priečinok existuje a dá sa doň zapisovať."), "overenie cieľa: po odpovedi")
+_off_sched.done(0)
+
+# Windows: otvorenie súboru zo sieťového disku ide z vlákna
+_off_real = (rc.ON_WINDOWS, rc.touch_unsafe, rc.shell_open)
+_off_opened: list = []
+_off_gate.clear()
+rc.ON_WINDOWS, rc.touch_unsafe = True, lambda *a, **k: True
+rc.shell_open = lambda target: _off_gate.wait(20) and _off_opened.append(target)
+check(_off_quick(lambda: rc.open_external(str(_off_dir / "novy.txt"))), "Windows, sieťový disk: otvorenie okno nezdrží")
+rc.ON_WINDOWS, rc.touch_unsafe = _off_real[0], _off_real[1]
+_off_gate.set()
+check(wait(lambda: len(_off_opened) == 1, 10), "Windows: súbor sa otvorí")
+rc.shell_open = _off_real[2]
+rc.OFF_WAIT = 5.0
+window.left.navigate(str(src))
+wait(lambda: idle(window))
+# <<< práca s diskom mimo vlákna okna
+
+# >>> strata dát a falošné „hotovo“: snímky, mazanie a premenovanie na serveri, úprava zo servera, otáčanie, zápis
+_dl = work / "strata"
+shutil.rmtree(_dl, ignore_errors=True)
+_dl.mkdir()
+rc.ScheduledTransfers.save([])
+scheduler.refresh()
+
+
+def _dl_saved(item_id):
+    return next(i for i in rc.ScheduledTransfers.load() if i["id"] == item_id)
+
+
+def _dl_snap(base_, name, marked=False):
+    (base_ / name / "d").mkdir(parents=True, exist_ok=True)
+    (base_ / name / "d" / "f").write_text(name)
+    if marked:
+        (base_ / name / rc.UNFINISHED_MARKER).touch()
+
+
+def _dl_plan(item_id, base_, snapshots, keep, mode="copy", last=None, **extra):
+    scheduler.add({"id": item_id, "name": item_id, "attempt": 0, "nextRun": time.time() + 3600,
+                   "job": {"mode": mode, "sources": [str(sched_src / "Photos")], "destination": str(base_), "contents": False, "flags": []},
+                   "schedule": {"kind": "daily", "date": "2026-01-01T03:00"},
+                   "backup": dict({"style": "snapshots", "keep": keep, "snapshots": list(snapshots), "lastGood": last or snapshots[-1]}, **extra)})
+
+
+def _dl_finish(item_id, running, succeeded):
+    scheduler.update(item_id, lambda i: (i.update(runningSnapshot=running), rc.record_snapshot(i["backup"], running, False)))
+    scheduler.finish(item_id, succeeded, "text", retry=False)
+    wait(lambda: not scheduler.removing, 20)
+
+
+_A, _B, _C, _D = "2026-02-01_0000", "2026-02-02_0000", "2026-02-03_0000", "2026-02-04_0000"
+_b = _dl / "snimky"
+for _n in (_A, _B):
+    _dl_snap(_b, _n)
+_dl_snap(_b, _C, marked=True)
+_dl_plan("dl-fail", _b, [_A, _B], 2)
+_dl_finish("dl-fail", _C, False)
+check((_b / _A).is_dir() and (_b / _B).is_dir(), "snímky: nedokončený beh nevytlačí dokončenú")
+_dl_snap(_b, _D, marked=True)
+_dl_snap(_b, "_mazanie_2026-01-09_0000")
+(_b / "_mazanie_moje").mkdir()
+_dl_finish("dl-fail", _D, True)
+check(not (_b / _A).exists() and (_b / _B).is_dir() and (_b / _D).is_dir() and not (_b / _D / rc.UNFINISHED_MARKER).exists(),
+      "snímky: po úspechu sa zmaže len najstaršia dokončená a značka zmizne")
+check((_b / _C).is_dir() and not (_b / "_mazanie_2026-01-09_0000").exists() and (_b / "_mazanie_moje").is_dir(),
+      "snímky: zvyšok po prerušenom mazaní sa doupratuje, cudzí priečinok ostane")
+check(_dl_saved("dl-fail")["backup"]["snapshots"] == [_B, _C, _D] and _dl_saved("dl-fail")["backup"]["unfinished"] == [_C],
+      f"snímky: história behov {_dl_saved('dl-fail')['backup']}")
+check(rc.outdated_snapshots({"keep": 1, "snapshots": [_A, _B, _C], "lastGood": _A}, lambda n: "good") == [_B],
+      "snímky: posledná úspešná sa nezmaže")
+
+# Presun: nič sa nemaže a povie sa to
+_m = _dl / "presun"
+for _n in (_A, _B):
+    _dl_snap(_m, _n)
+_dl_snap(_m, _C, marked=True)
+_dl_plan("dl-move", _m, [_A, _B], 1, mode="move")
+_dl_finish("dl-move", _C, True)
+check((_m / _A).is_dir() and (_m / _B).is_dir() and (_m / _C).is_dir(), "snímky pri presune: nič sa nezmaže")
+check("jediné kópie" in _dl_saved("dl-move")["lastResult"], "snímky pri presune: výsledok to povie")
+_job = {"mode": "move", "sources": [str(sched_src / "Photos")], "destination": str(_m), "contents": False, "flags": []}
+_dialog = rc.ScheduleDialog(window, _job, "presun")
+_index = _dialog.style.findData("snapshots")
+check(not _dialog.style.model().item(_index).isEnabled() and "Snímky sa pri presune" in _dialog.style_note.text(),
+      "plán presunu: snímky sa zapnúť nedajú")
+_dialog.mode.setCurrentIndex(_dialog.mode.findData("copy"))
+check(_dialog.style.model().item(_index).isEnabled(), "plán kópie: snímky sa zapnúť dajú")
+_dialog.done(0)
+
+# Značka je na mieste počas prenosu
+_k = _dl / "znacka"
+_k.mkdir()
+_dl_plan("dl-mark", _k, [_A], 5)
+_seen = []
+_add = window.transfers.add
+
+
+def _spy(job_, *a, **kw):
+    _seen.append(os.path.exists(os.path.join(job_.destination, rc.UNFINISHED_MARKER)))
+    return _add(job_, *a, **kw)
+
+
+window.transfers.add = _spy
+scheduler.run("dl-mark")
+wait(lambda: idle(window) and not scheduler.running and not scheduler.removing, 60)
+window.transfers.add = _add
+_newest = _dl_saved("dl-mark")["backup"]["lastGood"]
+check(_seen == [True] and _newest != _A and not (_k / _newest / rc.UNFINISHED_MARKER).exists(),
+      f"snímky: značka počas prenosu, po úspechu preč ({_seen})")
+rc.ScheduledTransfers.save([])
+scheduler.refresh()
+
+# Mazanie starých snímok a odkazy: nič mimo snímky sa nesmie zmazať
+if not WIN:
+    import rsc_shred as _shred
+    _victim = _dl / "cudzie"
+    _victim.mkdir()
+    (_victim / "vzacne").write_text("x")
+    _z = _dl / "odkazy"
+    _dl_snap(_z, _A)
+    os.symlink(_victim, _z / _A / "d" / "odkaz")
+    os.symlink(_victim, _z / _B)
+    _shred.discard_snapshots(str(_z), [_A, _B], rc.SNAPSHOT_NAME_RE.fullmatch)
+    check((_victim / "vzacne").exists() and not (_z / _A).exists() and not os.path.lexists(_z / _B),
+          "mazanie snímok: odkaz sa zmaže sám, cieľ ostane")
+    # Cesta bez dir_fd (ako na Windowse): priečinok vymenený za odkaz medzi kontrolou a výpisom.
+    for _where in (("d",), ()):
+        shutil.rmtree(_z, ignore_errors=True)
+        _dl_snap(_z, _A)
+        (_z / _A / "d" / "vzacne").write_text("snímka")
+        _swapped = str(_z.joinpath(_A, *_where))
+        _scandir = os.scandir
+
+        def _swap(path=".", _target=_swapped):
+            if str(path) == _target:
+                os.rename(_target, str(_dl / f"odlozene-{len(_where)}"))
+                os.symlink(_victim, _target)
+            return _scandir(path)
+
+        os.scandir = _swap
+        try:
+            with contextlib.suppress(OSError):
+                _shred.remove_tree_checked(str(_z / _A))
+        finally:
+            os.scandir = _scandir
+        check((_victim / "vzacne").read_text() == "x", f"mazanie snímok bez dir_fd: vymenený priečinok ({len(_where)}) cudzie nezmaže")
+
+# Server: „~/“, zmazanie ohlásené len keď naozaj zmizlo, premenovanie len veľkosti písmen
+if not WIN:
+    check(rc.MainWindow._remote_arg("~/x y") == rc.shlex.quote("./x y"), "server: ~/ je domovský priečinok")
+    _home = _dl / "domov"
+    (_home / "zamknute").mkdir(parents=True)
+    (_home / "x y").write_text("1")
+    (_home / "zamknute" / "s").write_text("1")
+
+    def _sh(script_):
+        return subprocess.run(["sh", "-c", script_], cwd=_home, capture_output=True).returncode
+
+    def _rm(*paths_):
+        return _sh(_shred.remote_delete_script([rc.MainWindow._remote_arg(p) for p in paths_]))
+
+    check(_rm("~/x y") == 0 and not (_home / "x y").exists(), "server: zmazanie ~/")
+    check(_rm("~/niet") != 0, "server: čo tam nie je, sa nehlási ako zmazané")
+    if os.getuid() != 0:
+        os.chmod(_home / "zamknute", 0o500)
+        check(_rm("zamknute/s") != 0, "server: čo ostalo, sa nehlási ako zmazané")
+        os.chmod(_home / "zamknute", 0o700)
+    (_home / "foto").write_text("malé")
+    (_home / "Foto").write_text("veľké")
+    if len({p.name for p in _home.iterdir() if p.name.lower() == "foto"}) == 2:
+        _code = _sh(rc.rename_script([("foto", "Foto")], [], rc.MainWindow._remote_arg))
+        check(_code == 17 and (_home / "Foto").read_text() == "veľké" and (_home / "foto").read_text() == "malé",
+              "server: zmena veľkosti písmen neprepíše iný súbor")
+    check(_sh(f"if {_shred.remote_taken('./Foto', './Foto')}; then exit 17; fi") == 0, "server: tá istá položka nie je obsadená")
+
+# Úprava súboru zo servera
+_editor = rc.RemoteEditor(window)
+_editor.root = _dl / "edit"
+
+
+def _dl_session(name_, changed):
+    folder = _editor.root / name_
+    folder.mkdir(parents=True)
+    (folder / "a.txt").write_text("pôvodné")
+    synced = _editor.state(folder / "a.txt")
+    session_ = {"remote": "server.invalid:a.txt", "local": folder / "a.txt", "synced": synced, "state": synced, "server": (1, 2), "uploading": False}
+    _editor.remember(session_)
+    if changed:
+        (folder / "a.txt").write_text("upravené a nenahraté")
+    return folder
+
+
+_kept, _done = _dl_session("nenahrate", True), _dl_session("nahrate", False)
+_pending = _editor.collect_pending()
+check([p["local"].parent for p in _pending] == [_kept] and _kept.is_dir() and not _done.exists(),
+      "úprava zo servera: nenahratá kópia po štarte ostane, nahraté sa upracú")
+_sent, _asked_over = [], []
+_session = dict(_pending[0])
+_editor.server_stamp = lambda remote: (0, (9, 9), "")
+_editor._engine = lambda arguments, done: (_sent.append(arguments), done(True, ""))
+_editor.ask_overwrite = lambda s: _asked_over.append(1) or False
+_editor.upload(_session)
+wait(lambda: not _session["uploading"], 10)
+check(_asked_over == [1] and not _sent and [p["local"].parent for p in _editor.collect_pending()] == [_kept],
+      "úprava zo servera: zmenený súbor na serveri sa bez opýtania neprepíše")
+_editor.server_stamp = lambda remote: (0, (1, 2), "")
+_editor.upload(_session)
+wait(lambda: not _session["uploading"], 10)
+check(len(_sent) == 1 and _asked_over == [1] and _editor.collect_pending() == [] and not _kept.exists(),
+      "úprava zo servera: nezmenený súbor sa nahrá a kópia sa potom upratuje")
+_again = _dl_session("znova", True)
+_editor.pending = _editor.collect_pending()
+_editor.ask_pending = lambda s: "discard"
+_editor.announce()
+check(not _again.exists(), "úprava zo servera: zahodenie po štarte")
+
+# Otáčanie: bezstratovo, alebo vôbec
+_o = _dl / "otocit"
+_o.mkdir()
+_picture = rc.QImage(40, 20, rc.QImage.Format.Format_RGB32)
+_picture.fill(0x336699)
+_picture.save(str(_o / "a.jpg"), "JPG")
+_bytes = (_o / "a.jpg").read_bytes()
+_bytes = _bytes[:2] + b"\xff\xfe\x00\x0cpoloha-GPS" + _bytes[2:]
+(_o / "a.jpg").write_bytes(_bytes)
+rc.rotate_images([str(_o / "a.jpg")], 90)
+_after = (_o / "a.jpg").read_bytes()
+_read = rc.read_image(str(_o / "a.jpg"))
+check(b"poloha-GPS" in _after and _after.endswith(_bytes[_bytes.index(b"\xff\xda"):]) and (_read.width(), _read.height()) == (20, 40),
+      "otočenie JPEG: obraz aj údaje ostali, zmenil sa len príznak")
+rc.rotate_images([str(_o / "a.jpg")], 270)
+_read = rc.read_image(str(_o / "a.jpg"))
+check((_read.width(), _read.height()) == (40, 20) and len((_o / "a.jpg").read_bytes()) == len(_after), "otočenie JPEG späť")
+
+
+def _dl_tiff(pages):
+    import struct
+    out, at = bytearray(b"II*\0\x08\0\0\0"), 8
+    for page in range(pages):
+        entries = [(256, 1), (257, 1), (258, 8), (259, 1), (262, 1), (273, 0), (278, 1), (279, 1)]
+        size = 2 + 12 * len(entries) + 4
+        pixel, following = at + size, at + size + 2
+        out += struct.pack("<H", len(entries))
+        for tag, value in entries:
+            out += struct.pack("<HHII", tag, 3, 1, pixel if tag == 273 else value)
+        out += struct.pack("<I", following if page + 1 < pages else 0) + b"\x80\0"
+        at = following
+    return bytes(out)
+
+
+def _dl_refused(name_, data):
+    (_o / name_).write_bytes(data)
+    try:
+        rc.rotate_images([str(_o / name_)], 90)
+    except RuntimeError:
+        return (_o / name_).read_bytes() == data
+    return False
+
+
+from PySide6.QtGui import QImageReader as _Reader
+(_o / "pages.tif").write_bytes(_dl_tiff(2))
+if _Reader(str(_o / "pages.tif")).imageCount() > 1:
+    check(_dl_refused("pages.tif", _dl_tiff(2)), "otočenie: viacstranový TIFF sa nezmení")
+_picture.save(str(_o / "e.png"), "PNG")
+_png = (_o / "e.png").read_bytes()
+import zlib as _zlib
+_chunk = b"\x00\x00\x00\x04eXIfMM\x00*" + _zlib.crc32(b"eXIfMM\x00*").to_bytes(4, "big")
+check(_dl_refused("e.png", _png[:33] + _chunk + _png[33:]), "otočenie: PNG s údajmi EXIF sa radšej nezmení")
+
+# Zápis súboru používateľa: chyba uprostred nechá pôvodný
+_w = _dl / "zapis.txt"
+_w.write_text("pôvodné")
+os.chmod(_w, 0o640)
+_fsync = os.fsync
+
+
+def _full(_fd):
+    raise OSError(28, "No space left on device")
+
+
+os.fsync = _full
+try:
+    rc.write_atomic(_w, b"nove")
+except OSError:
+    pass
+finally:
+    os.fsync = _fsync
+check(_w.read_text() == "pôvodné" and [p.name for p in _dl.glob(".rsc-write-*")] == [], "zápis: plný disk nezničí pôvodný súbor")
+_link = _dl / "odkaz.txt"
+if not WIN:
+    os.symlink(_w, _link)
+    rc.write_atomic(_link, b"nove")
+    check(_link.is_symlink() and _w.read_bytes() == b"nove" and os.stat(_w).st_mode & 0o777 == 0o640, "zápis: odkaz aj práva ostávajú")
+
+# Importy: kontroly ciest nebežia vo vlákne okna
+_slow_from = []
+_is_dir = os.path.isdir
+export = _dl / "obľúbené.rscfav"
+rc.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(export), ""))
+export.write_bytes(rc.Favorites.encrypt({"items": [{"path": str(_dl), "name": "Z"}]}, "tajne"))
+rc.Favorites.save([])
+
+
+def _dl_isdir(path):
+    if str(path) == str(_dl):
+        _slow_from.append(threading.current_thread() is threading.main_thread())
+    return _is_dir(path)
+
+
+os.path.isdir = _dl_isdir
+_information = rc.QMessageBox.__dict__["information"]
+rc.QMessageBox.information = staticmethod(lambda *a, **k: None)   # výsledné hlásenia importov tu netreba
+answers["box"], answers["text"] = "Importovať", ("tajne", True)
+rc.Favorites.import_file(window)
+os.path.isdir = _is_dir
+answers["box"], answers["text"] = None, ("", False)
+wait(lambda: bool(rc.Favorites.load()), 10)
+check(_slow_from[:1] == [False], f"import obľúbených: priečinky sa zisťujú mimo vlákna okna {_slow_from}")
+rc.Favorites.save([])
+_putty = rc.is_putty_key
+_slow_from.clear()
+_keyfile = _dl / "kluc"
+_keyfile.write_text("k")
+_fz = _dl / "fz.xml"
+_fz.write_text(f"<FileZilla3><Servers><Server><Host>k.rsc-selftest.invalid</Host><Protocol>1</Protocol><Keyfile>{_keyfile}</Keyfile></Server></Servers></FileZilla3>")
+rc.is_putty_key = lambda path: _slow_from.append(threading.current_thread() is threading.main_thread()) or False
+answers["box"] = "Importovať"
+_report, window._report_filezilla = window._report_filezilla, lambda outcome: None
+window.import_filezilla(_fz)
+wait(lambda: bool(rc.Favorites.load()), 10)
+answers["box"] = None
+window._report_filezilla = _report
+rc.is_putty_key = _putty
+check(_slow_from == [False], f"import z FileZilly: kľúčové súbory sa zisťujú mimo vlákna okna {_slow_from}")
+rc.Servers.remember("k.rsc-selftest.invalid", None, None)
+rc.QMessageBox.information = _information
+rc.Favorites.save([])
+# Cesty z cudzieho súboru: na sieťovú sa appka sama neopýta (ani so zmiešanými oddeľovačmi)
+_bad = [r"\\server\share", "//server/share", r"\/server/share", r"/\server\share", r"\\?\UNC\server\share",
+        r"\??\UNC\server\share", r"\\.\pipe\x"]
+check(all(rc.network_form(p) and not rc.safe_foreign_path(p, p, windows=True) and not rc.safe_foreign_path(p, p, relative=True) for p in _bad),
+      "cudzie cesty: sieťové a zariadeniové tvary sa odmietnu")
+check(rc.safe_foreign_path(r"C:\data", r"C:\data", windows=True) and not rc.safe_foreign_path(r"\data", r"\data", windows=True)
+      and not rc.safe_foreign_path("/Users/x/k", r"\\cudzi\k", windows=True)
+      and rc.safe_foreign_path("x/y.txt", "x/y.txt", relative=True, windows=True),
+      "cudzie cesty vo Windowse: len písmeno disku (v zozname aj relatívne)")
+_asked_paths = []
+_is_dir, _is_file = os.path.isdir, os.path.isfile
+os.path.isdir = lambda p: _asked_paths.append(str(p)) or _is_dir(p)
+os.path.isfile = lambda p: _asked_paths.append(str(p)) or _is_file(p)
+export.write_bytes(rc.Favorites.encrypt({"items": [{"path": p, "name": "z"} for p in _bad]
+                                                  + [{"path": "srv.invalid:x", "key": p} for p in _bad]}, "tajne"))
+_information = rc.QMessageBox.__dict__["information"]
+rc.QMessageBox.information = staticmethod(lambda *a, **k: None)
+answers["box"], answers["text"] = "Importovať", ("tajne", True)
+rc.Favorites.import_file(window)
+answers["box"], answers["text"] = None, ("", False)
+wait(lambda: bool(rc.Favorites.load()), 10)
+rc.QMessageBox.information = _information
+_fz.write_text("<FileZilla3><Servers>" + "".join(
+    f"<Server><Host>k.rsc-selftest.invalid</Host><Protocol>1</Protocol><Keyfile>{p}</Keyfile></Server>" for p in _bad) + "</Servers></FileZilla3>")
+_read = rc.FileZilla.read(_fz)
+_listed = rc.FileList.paths("\n".join(_bad), str(_dl), exists=lambda p: _asked_paths.append(str(p)) or False)
+os.path.isdir, os.path.isfile = _is_dir, _is_file
+_touched = [p for p in _asked_paths if "server" in p or "pipe" in p]
+check(not _touched and set(_read[1].values()) == {"missing"} and _listed[0] == [],
+      f"import a zoznam súborov: na sieťové cesty sa nesiaha {_touched[:3]}")
+rc.Servers.remember("srv.invalid", None, None)
+rc.Favorites.save([])
+
+# Dočasný súbor atómového zápisu číta len vlastník; konečné práva dostane až pred výmenou
+if not WIN:
+    _modes = []
+    _fsync = os.fsync
+    os.fsync = lambda fd: _modes.append(os.fstat(fd).st_mode & 0o777) or _fsync(fd)
+    _new = _dl / "novy.txt"
+    rc.write_atomic(_new, b"1")
+    os.chmod(_new, 0o600)
+    rc.write_atomic(_new, b"2")
+    rc.write_atomic(_new, b"3", mode=0o640)
+    os.fsync = _fsync
+    check(_modes == [0o600] * 3 and os.stat(_new).st_mode & 0o777 == 0o640, f"zápis: počas zápisu len pre vlastníka {_modes}")
+    rc.write_atomic(_dl / "novy2.txt", b"1")
+    check(os.stat(_dl / "novy2.txt").st_mode & 0o777 == 0o666 & ~rc._UMASK, "zápis: nový súbor dostane práva podľa umask")
+    # Systém bez os.fchmod (Windows): nový súbor sa uloží a dostane rovnaké práva
+    _fchmod = os.fchmod
+    del os.fchmod
+    try:
+        rc.write_atomic(_dl / "novy3.txt", b"1")
+    finally:
+        os.fchmod = _fchmod
+    check(rc.kept_mode(0o660, 0o644, False, True) == 0o640 and rc.kept_mode(0o4755, 0o600, True, True) == 0o755
+          and rc.kept_mode(0o660, 0o644, True, False) == 0o600 and rc.kept_mode(0o654, 0o644, True, False) == 0o644,
+          "práva obrázka: nikdy sa nerozšíria")
+    _photo = _dl / "sukromna.png"
+    _picture = rc.QImage(8, 4, rc.QImage.Format.Format_RGB32)
+    _picture.fill(0)
+    _picture.save(str(_photo))
+    os.chmod(_photo, 0o600)
+    _made = rc.convert_images([str(_photo)], rc.CONVERT_FORMATS[0][0], 80, 0)
+    check(os.stat(_made[0]).st_mode & 0o777 == 0o600, "prevod: súkromný súbor ostane súkromný")
+    os.unlink(_made[0])
+    _chmod, _before = os.chmod, _photo.read_bytes()
+
+    def _no_chmod(path, mode, *a, **k):
+        raise OSError(1, "not permitted", path)
+
+    _refused = []
+    os.chmod = _no_chmod
+    try:
+        for _act in (lambda: rc.convert_images([str(_photo)], rc.CONVERT_FORMATS[0][0], 80, 0),
+                     lambda: rc.rotate_images([str(_photo)], 90)):
+            try:
+                _act()
+            except (OSError, RuntimeError):
+                _refused.append(True)
+    finally:
+        os.chmod = _chmod
+    check(len(_refused) == 2 and _photo.read_bytes() == _before, f"obrázok: práva sa nedajú nastaviť – nič voľnejšie nevznikne {_refused}")
+    check((_dl / "novy3.txt").read_bytes() == b"1" and os.stat(_dl / "novy3.txt").st_mode & 0o777 == 0o666 & ~rc._UMASK,
+          "zápis bez fchmod: nový súbor")
+# <<< strata dát a falošné „hotovo“
+# >>> neznámy výsledok kontroly prepísania (jadro: „incomplete“ / „chyba“)
+_P = rc.OverwriteCheck.parse
+_lines = ["new=1 conflicts=1 other=0", "  a.txt | nahradí položku iného druhu | 1 kB -> 2 kB"]
+check("incomplete" not in _P(_lines) and _P(["incomplete", *_lines]) == {**_P(_lines), "incomplete": True} and _P(["chyba"]) is None
+      and _P(_lines)["conflicts"][0][1] == "nahradí položku iného druhu", "kontrola prepísania: tri podoby výstupu jadra")
+_u = _dl / "nezname"
+(_u / "src").mkdir(parents=True)
+(_u / "dst").mkdir()
+(_u / "src" / "a.txt").write_text("nové")
+_added, _checked, _perfile, _choice = [], [], [], []
+_saved = window.transfers.add, window.start_checked, window.ask_unknown_overwrite, window.overwrite_conflicts
+window.transfers.add = lambda job, how=None, check=None: _added.append((list(job.flags), check)) or True
+window.start_checked = lambda job, shown, skipped, how, since, ended_only=False, unknown=False: _checked.append(unknown)
+window.ask_unknown_overwrite = lambda job, conflicts: _choice[0]
+window.overwrite_conflicts = lambda job, conflicts, since, unknown=False: _perfile.append((len(conflicts), unknown))
+
+
+def _ask(check_, choice):
+    _added.clear(), _checked.clear(), _perfile.clear()
+    _choice[:] = [choice]
+    window.overwrite_answered(rc.Job("copy", str(_u / "dst"), [str(_u / "src")], [], "u"), check_)
+    return _added[:], _checked[:], _perfile[:]
+
+
+_partial = {"new": 0, "other": 0, "conflicts": [("a.txt", "r", "?", "?")], "incomplete": True}
+for _result in (None, _partial):
+    check(_ask(_result, None) == ([], [], []), "neznámy výsledok: Zrušiť nič nespustí")
+    _keep = _ask(_result, "keep")
+    check(_keep[0] == [(["--skip-existing"], None)] and not _keep[1] and not _keep[2], f"neznámy výsledok: neprepisovať existujúce {_keep}")
+check(_ask(None, "go") == ([], [True], []), "neznámy výsledok: preniesť aj tak")
+check(_ask(_partial, "go") == ([], [], [(1, True)]), "neznámy výsledok: po súhlase sa pýta na známe konflikty")
+window.transfers.add, window.start_checked, window.ask_unknown_overwrite, window.overwrite_conflicts = _saved
+
+# Otázka sama: predvolené je Zrušiť a vypíše známe konflikty
+_box: dict = {}
+_exec = rc.QMessageBox.__dict__.get("exec")
+
+
+def _see(box):
+    _box.update(text=box.informativeText(), default=box.defaultButton().text(), buttons=[b.text() for b in box.buttons()])
+    return 0
+
+
+rc.QMessageBox.exec = _see
+_job = rc.Job("copy", str(_u / "dst"), [str(_u / "src")], [], "úloha-u")
+check(window.ask_unknown_overwrite(_job, _partial["conflicts"]) is None and _box["default"] == rc.T("Zrušiť")
+      and "a.txt" in _box["text"] and "úloha-u" in _box["text"]
+      and {rc.T("Neprepisovať existujúce"), rc.T("Preniesť aj tak")} <= set(_box["buttons"]), f"neznámy výsledok: otázka {_box}")
+_job.flags = ["--via-mac"]
+window.ask_unknown_overwrite(_job, [])
+check("cez tento počítač" in _box["text"], "neznámy výsledok: pri prenose cez tento počítač iné vysvetlenie")
+if _exec is None:
+    del rc.QMessageBox.exec
+else:
+    rc.QMessageBox.exec = _exec
+_got: list = []
+window.query_overwrite(_job, _got.append)
+check(wait(lambda: _got, 5) and _got == [None], "cez tento počítač: kontrola je neznáma bez spúšťania jadra")
+
+# Opakovaná kontrola čakajúceho prenosu: neznámy výsledok prejde len s predošlým súhlasom
+_saved = window.query_overwrite, window.transfers.touched, window.transfers.ended, list(window.transfers.queue)
+_replies: list = []
+window.transfers.touched = window.transfers.ended = lambda d, s: True
+for _result in (None, _partial):
+    for _accepted in (False, True):
+        _job = rc.Job("copy", str(_u / "dst"), [str(_u / "src")], [], "q")
+        _job.check = {"since": 1.0, "shown": {"a.txt": ("?", rc.OverwriteCheck.stamp(str(_u / "dst"), "a.txt"))},
+                      "skipped": ["a.txt"], **({"unknown": True} if _accepted else {})}
+        _job.asking = True
+        window.transfers.queue[:] = [_job]
+
+        def _query_once(job, done, _r=_result):
+            window.transfers.touched = window.transfers.ended = lambda d, s: False
+            done(_r)
+
+        window.transfers.touched = window.transfers.ended = lambda d, s: True
+        window.query_overwrite = _query_once
+        _replies.clear()
+        window.recheck_queued(_job, lambda skipped, failed: _replies.append((skipped, failed)))
+        wait(lambda: _replies, 10)
+        check(_replies == ([(["a.txt"], False)] if _accepted else [(None, True)]),
+              f"fronta, neznámy výsledok ({'neúplný' if _result else 'chyba'}, súhlas {_accepted}): {_replies}")
+window.query_overwrite, window.transfers.touched, window.transfers.ended = _saved[:3]
+window.transfers.queue[:] = _saved[3]
+# <<< neznámy výsledok kontroly prepísania
 
 _asked: list = []
 window.confirm_quit = lambda: _asked.append(1) or False   # na SIGTERM sa nikto nepýta: okno sa zavrie, aj keby otázka znela „nie“

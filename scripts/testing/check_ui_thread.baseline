@@ -1,0 +1,374 @@
+linux/rsc_backup.py	LinuxSystem.__init__	file	os.access	1	not reviewed
+linux/rsc_backup.py	read_mountinfo	file	open	1	not reviewed
+linux/rsc_cloud.py	cached_storages	file	open	1	not reviewed
+linux/rsc_cloudui.py	get	lock	with _lock	1	not reviewed
+linux/rsc_devices.py	EjectGroup.linux_users	file	open	1	not reviewed
+linux/rsc_devices.py	EjectGroup.linux_users	file	os.listdir	2	not reviewed
+linux/rsc_devices.py	EjectGroup.linux_users	file	os.readlink	1	not reviewed
+linux/rsc_features.py	load	file	.read_text	1	not reviewed
+linux/rsc_info.py	_fs_windows	ctypes	GetVolumeInformationW	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	_mounts_linux	file	open	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	_read_head	file	os.lstat	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	_read_head	file	os.open	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	basic_info	file	os.lstat	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	basic_info	file	os.readlink	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	count_folder	file	.stat	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	count_folder	file	os.lstat	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	count_folder	file	os.scandir	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	disk_info	file	os.path.isdir	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	disk_info	file	os.path.islink	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	disk_info	file	os.path.ismount	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	disk_info	file	os.path.realpath	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	disk_info	file	shutil.disk_usage	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	find_git	file	os.access	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	find_git	subprocess	subprocess.run	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	job_multi	file	os.path.islink	1	not reviewed
+linux/rsc_info.py	media_info	file	os.lstat	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	media_info	spawn	subprocess.Popen	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	media_info	wait	proc.wait	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_info.py	media_info	wait	watcher.join	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsc_paths.py	_chain_problem	file	os.lstat	1	not reviewed
+linux/rsc_paths.py	_chain_problem	file	os.readlink	1	not reviewed
+linux/rsc_paths.py	_dir_problem	file	os.stat	1	not reviewed
+linux/rsc_paths.py	_in_trusted_roots	file	os.path.realpath	1	not reviewed
+linux/rsc_paths.py	_program_dirs	file	.is_file	1	not reviewed
+linux/rsc_paths.py	_read_local	file	open	1	not reviewed
+linux/rsc_paths.py	_windows_own	file	os.stat	1	not reviewed
+linux/rsc_paths.py	_windows_trusted	file	os.path.realpath	2	not reviewed
+linux/rsc_paths.py	portable_root	file	.is_file	2	not reviewed
+linux/rsc_paths.py	tool_path_problem	file	os.access	1	not reviewed
+linux/rsc_paths.py	tool_path_problem	file	os.path.realpath	1	not reviewed
+linux/rsc_paths.py	tool_path_problem	file	os.stat	2	not reviewed
+linux/rsc_paths.py	trust_problem	file	os.access	1	not reviewed
+linux/rsc_paths.py	trust_problem	file	os.path.isfile	1	not reviewed
+linux/rsc_paths.py	trust_problem	file	os.path.realpath	1	not reviewed
+linux/rsc_paths.py	trust_problem	file	os.stat	1	not reviewed
+linux/rsc_paths.py	volume	file	os.path.ismount	1	not reviewed
+linux/rsc_pdf.py	ghostscript_tool	file	.glob	1	skimmed: system disk / program detection, left
+linux/rsc_pdf.py	ghostscript_tool	file	os.access	1	skimmed: system disk / program detection, left
+linux/rsc_pdf.py	ghostscript_tool	file	os.path.isfile	2	skimmed: system disk / program detection, left
+linux/rsc_pdf.py	which_safe	file	os.path.isfile	2	skimmed: system disk / program detection, left
+linux/rsc_pdf.py	which_safe	which	shutil.which	1	skimmed: system disk / program detection, left
+linux/rsc_tips.py	load	file	.read_text	1	not reviewed
+linux/rsc_toolupdates.py	LookupCache.gather.one	lock	with self.lock	4	not reviewed
+linux/rsc_toolupdates.py	_file_key	file	os.stat	1	not reviewed
+linux/rsc_toolupdates.py	apt_package_of	file	os.path.realpath	1	not reviewed
+linux/rsc_toolupdates.py	run_bounded_rc	spawn	subprocess.Popen	1	not reviewed
+linux/rsc_toolupdates.py	run_bounded_rc	wait	process.wait	1	not reviewed
+linux/rsc_toolupdates.py	run_bounded_rc	wait	reader.join	1	not reviewed
+linux/rsc_translate.py	OllamaHost._cancel_timer	lock	with self.lock	1	not reviewed
+linux/rsc_translate.py	OllamaHost.add_listener	lock	with self.lock	1	not reviewed
+linux/rsc_translate.py	OllamaHost.keep	lock	with self.lock	1	not reviewed
+linux/rsc_translate.py	_write_text_atomically	file	os.access	1	not reviewed
+linux/rsc_translate.py	_write_text_atomically	file	os.chmod	1	not reviewed
+linux/rsc_translate.py	_write_text_atomically	file	os.path.exists	1	not reviewed
+linux/rsc_translate.py	_write_text_atomically	file	os.path.isfile	1	not reviewed
+linux/rsc_translate.py	_write_text_atomically	file	os.path.realpath	1	not reviewed
+linux/rsc_translate.py	_write_text_atomically	file	os.remove	1	not reviewed
+linux/rsc_translate.py	_write_text_atomically	file	os.replace	1	not reviewed
+linux/rsc_translate.py	_write_text_atomically	file	os.stat	1	not reviewed
+linux/rsc_translate.py	find_ollama	file	os.access	1	not reviewed
+linux/rsc_translate.py	find_ollama	file	os.path.isfile	1	not reviewed
+linux/rsc_translate.py	glossary_hash	file	open	1	not reviewed
+linux/rsc_translate.py	glossary_hash	file	os.stat	1	not reviewed
+linux/rsc_translate.py	ollama_app_only	file	os.path.isdir	1	not reviewed
+linux/rsc_translate.py	ollama_app_only	file	os.path.isfile	1	not reviewed
+linux/rsc_translate.py	ollama_host	lock	with _OLLAMA_HOSTS_LOCK	1	not reviewed
+linux/rsc_translate.py	ollama_shutdown_all	lock	with _OLLAMA_HOSTS_LOCK	1	not reviewed
+linux/rsc_translate.py	write_new_glossary	file	os.makedirs	1	not reviewed
+linux/rsc_translate.py	write_new_glossary	file	os.open	1	not reviewed
+linux/rsc_translate.py	write_new_glossary	file	os.path.isdir	1	not reviewed
+linux/rsc_translate.py	write_new_glossary	file	os.path.islink	1	not reviewed
+linux/rsc_translate.py	write_new_glossary	file	os.remove	1	not reviewed
+linux/rsync_commander.py	AI.text_of	file	open	1	left: AskAIDialog reads it off the window thread first
+linux/rsync_commander.py	AI.text_of	file	os.lstat	1	left: AskAIDialog reads it off the window thread first
+linux/rsync_commander.py	AI.windows_agent	file	.is_file	1	not reviewed
+linux/rsync_commander.py	AIAPI.attachments	file	open	1	left: runs only after AskAIDialog has read the same files off the window thread
+linux/rsync_commander.py	AIAPI.attachments	file	os.path.getsize	1	left: runs only after AskAIDialog has read the same files off the window thread
+linux/rsync_commander.py	AIAPI.attachments	file	os.path.isfile	1	left: runs only after AskAIDialog has read the same files off the window thread
+linux/rsync_commander.py	AIAPI.attachments	file	os.path.islink	1	left: runs only after AskAIDialog has read the same files off the window thread
+linux/rsync_commander.py	AIAnswerDialog._save	qt-path	QFileDialog.getSaveFileName	1	left: small file, path chosen in the file dialog just before
+linux/rsync_commander.py	AptUpdate.available	file	os.path.exists	1	not reviewed
+linux/rsync_commander.py	AptUpdate.available	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	AptUpdate.installed_version	subprocess	subprocess.run	1	not reviewed
+linux/rsync_commander.py	BackupsDialog.choose_folder	qt-path	QFileDialog.getExistingDirectory	1	not reviewed
+linux/rsync_commander.py	CastDeviceDialog.mirror	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	CastWindow.shutdown	file	shutil.rmtree	1	not reviewed
+linux/rsync_commander.py	CastWindow.shutdown	wait	worker.join	1	not reviewed
+linux/rsync_commander.py	ChecksumDialog.choose_list	qt-path	QFileDialog.getOpenFileName	1	not reviewed
+linux/rsync_commander.py	ChecksumDialog.expand	file	os.path.isfile	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsync_commander.py	ChecksumDialog.expand	file	os.path.islink	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsync_commander.py	ChecksumDialog.expand	file	os.walk	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsync_commander.py	ChecksumDialog.save	qt-path	QFileDialog.getSaveFileName	1	left: small file, folder chosen in the file dialog just before
+linux/rsync_commander.py	CloudAddDialog._open_auth	qt-path	QDesktopServices.openUrl	1	not reviewed
+linux/rsync_commander.py	CompareDialog.pane_paths	file	os.path.lexists	1	not reviewed
+linux/rsync_commander.py	DependenciesDialog.choose_tool_path	qt-path	QFileDialog.getOpenFileName	1	not reviewed
+linux/rsync_commander.py	DependenciesDialog.tool_path	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	DependenciesDialog.tools_base	subprocess	subprocess.run	1	bounded 10 s (rsync --version)
+linux/rsync_commander.py	DependenciesDialog.tools_base	which	shutil.which	3	bounded 10 s (rsync --version)
+linux/rsync_commander.py	DependenciesDialog.tools_base.found	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	DependenciesDialog.update_tool	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	DependenciesDialog.windows_tools	file	os.path.isfile	2	not reviewed
+linux/rsync_commander.py	DiskAnswers.ask	wait	thread.join	1	safe: 0.4 s limit on foreign disks
+linux/rsync_commander.py	DiskList.get	wait	done.wait	1	safe: 0.4 s limit
+linux/rsync_commander.py	DuplicateInstall.found	file	.resolve	1	not reviewed
+linux/rsync_commander.py	DuplicateInstall.package_version	file	.read_text	1	not reviewed
+linux/rsync_commander.py	DuplicateInstall.remove_manual	file	.unlink	1	not reviewed
+linux/rsync_commander.py	DuplicateInstall.remove_manual	file	shutil.rmtree	1	not reviewed
+linux/rsync_commander.py	DuplicateInstall.remove_manual	subprocess	subprocess.run	1	not reviewed
+linux/rsync_commander.py	DuplicateInstall.remove_manual	which	shutil.which	1	not reviewed
+linux/rsync_commander.py	Duplicates.digest	file	open	1	not reviewed
+linux/rsync_commander.py	DuplicatesDialog.trash.reloaded	file	os.path.lexists	1	not reviewed
+linux/rsync_commander.py	FavoriteEditDialog._choose_folder	qt-path	QFileDialog.getExistingDirectory	1	not reviewed
+linux/rsync_commander.py	FavoriteEditDialog._choose_key	file	.is_dir	1	not reviewed
+linux/rsync_commander.py	FavoriteEditDialog._choose_key	qt-path	QFileDialog.getOpenFileName	1	not reviewed
+linux/rsync_commander.py	Favorites.defaults	file	os.path.isdir	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	Favorites.export_file	qt-path	QFileDialog.getSaveFileName	1	not reviewed
+linux/rsync_commander.py	Favorites.import_file	file	open	1	not reviewed
+linux/rsync_commander.py	Favorites.import_file	qt-path	QFileDialog.getOpenFileName	1	not reviewed
+linux/rsync_commander.py	FeaturesDialog._next_install	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	FileDiff.pair	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	FileDiff.tools	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	FileDiffDialog.open_in	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	FileZilla.load	file	open	1	not reviewed
+linux/rsync_commander.py	InstalledVersion.launcher	file	.resolve	1	not reviewed
+linux/rsync_commander.py	InstalledVersion.on_disk	file	.resolve	1	not reviewed
+linux/rsync_commander.py	MCPSettingsTab.mcp_command	file	.is_file	2	not reviewed
+linux/rsync_commander.py	MCPSettingsTab.mcp_command	file	.resolve	1	not reviewed
+linux/rsync_commander.py	MainWindow._ssh	spawn	subprocess.Popen	1	false alarm: the lambda runs in a thread
+linux/rsync_commander.py	MainWindow._ssh	subprocess	.communicate	2	false alarm: the lambda runs in a thread
+linux/rsync_commander.py	MainWindow.cloud_new_folder	file	.mkdir	1	not reviewed
+linux/rsync_commander.py	MainWindow.cloud_rename	file	.rename	1	not reviewed
+linux/rsync_commander.py	MainWindow.connect_dialog	file	.exists	1	not reviewed
+linux/rsync_commander.py	MainWindow.connect_dialog.choose_key	file	.is_dir	1	not reviewed
+linux/rsync_commander.py	MainWindow.connect_dialog.choose_key	qt-path	QFileDialog.getOpenFileName	1	not reviewed
+linux/rsync_commander.py	MainWindow.connect_to	file	open	1	not reviewed
+linux/rsync_commander.py	MainWindow.connect_to	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	MainWindow.job_finished	file	os.path.exists	1	not reviewed
+linux/rsync_commander.py	MainWindow.mount_share	file	.is_dir	1	not reviewed
+linux/rsync_commander.py	MainWindow.mount_share	file	os.listdir	1	not reviewed
+linux/rsync_commander.py	MainWindow.mount_share	which	shutil.which	1	not reviewed
+linux/rsync_commander.py	MainWindow.mount_share.finished	file	.is_dir	1	not reviewed
+linux/rsync_commander.py	MainWindow.mount_share.finished	file	os.listdir	1	not reviewed
+linux/rsync_commander.py	MainWindow.mount_share_windows	file	os.path.isdir	1	not reviewed
+linux/rsync_commander.py	MainWindow.open_file_list	file	open	1	not reviewed
+linux/rsync_commander.py	MainWindow.open_file_list	file	os.path.getsize	1	not reviewed
+linux/rsync_commander.py	MainWindow.open_file_list	qt-path	QFileDialog.getOpenFileName	1	not reviewed
+linux/rsync_commander.py	MainWindow.open_from_archive.opened	file	os.path.islink	1	not reviewed
+linux/rsync_commander.py	MainWindow.open_terminal	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	MainWindow.query_overwrite	file	.unlink	2	not reviewed
+linux/rsync_commander.py	MainWindow.restore_state.start_isdir	file	os.path.isdir	1	safe: touch_unsafe guard
+linux/rsync_commander.py	MainWindow.restore_state.usable	file	os.path.exists	1	safe: touch_unsafe guard
+linux/rsync_commander.py	MainWindow.show_about	file	os.path.isfile	1	bounded 10 s
+linux/rsync_commander.py	MainWindow.show_about	subprocess	subprocess.run	1	bounded 10 s
+linux/rsync_commander.py	MainWindow.show_about	which	shutil.which	1	bounded 10 s
+linux/rsync_commander.py	MainWindow.trash_count	file	os.listdir	1	not reviewed
+linux/rsync_commander.py	MultiRenameDialog._preset_chosen	file	.exists	1	left: own settings file on the system disk
+linux/rsync_commander.py	MultiRenameDialog._preset_chosen	file	.mkdir	1	left: own settings file on the system disk
+linux/rsync_commander.py	MultiRenameDialog._preset_chosen	file	.write_text	1	left: own settings file on the system disk
+linux/rsync_commander.py	MultiRenameDialog.user_presets	file	.read_text	1	not reviewed
+linux/rsync_commander.py	NetworkMounts._hold_delay	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	NetworkMounts._hold_delay	which	shutil.which	1	not reviewed
+linux/rsync_commander.py	NetworkMounts._release_delay	wait	lock.wait	1	not reviewed
+linux/rsync_commander.py	NetworkMounts._watch_sleep	which	shutil.which	1	not reviewed
+linux/rsync_commander.py	NetworkMounts.default_route	file	.read_text	1	not reviewed
+linux/rsync_commander.py	NetworkMounts.unmount_command	subprocess	subprocess.run	1	not reviewed
+linux/rsync_commander.py	Pane._check_gone	file	os.path.exists	1	safe: network and silent disks return early (touch_unsafe); race only
+linux/rsync_commander.py	Pane._check_gone	file	os.path.isdir	1	safe: network and silent disks return early (touch_unsafe); race only
+linux/rsync_commander.py	Pane._check_gone	file	os.path.isfile	1	safe: network and silent disks return early (touch_unsafe); race only
+linux/rsync_commander.py	Pane._check_gone	file	os.stat	1	safe: network and silent disks return early (touch_unsafe); race only
+linux/rsync_commander.py	Pane._eject_single_work	subprocess	subprocess.run	1	not reviewed
+linux/rsync_commander.py	Pane._fill_favorites	which	shutil.which	1	not reviewed
+linux/rsync_commander.py	Pane._load_virtual	file	os.lstat	1	safe: other disks are asked in threads
+linux/rsync_commander.py	Pane._load_virtual	file	os.path.isdir	1	safe: other disks are asked in threads
+linux/rsync_commander.py	Pane._lsblk_group	subprocess	subprocess.run	1	not reviewed
+linux/rsync_commander.py	Pane._lsblk_group	which	shutil.which	2	not reviewed
+linux/rsync_commander.py	Pane.choose_folder	qt-path	QFileDialog.getExistingDirectory	1	not reviewed
+linux/rsync_commander.py	Pane.navigate	file	os.path.isdir	1	safe: touch_unsafe guard
+linux/rsync_commander.py	Pane.open_with_other	qt-path	QFileDialog.getOpenFileName	1	not reviewed
+linux/rsync_commander.py	Pane.select_tab	file	os.path.isdir	1	safe: touch_unsafe guard
+linux/rsync_commander.py	Pane.update_watch	file	os.path.isdir	1	safe: touch_unsafe guard
+linux/rsync_commander.py	RemoteEditor.edit	file	.mkdir	1	not reviewed
+linux/rsync_commander.py	RemoteEditor.edit.downloaded	file	os.path.lexists	1	not reviewed
+linux/rsync_commander.py	RemoteEditor.edit.downloaded	file	shutil.rmtree	1	not reviewed
+linux/rsync_commander.py	RemoteEditor.state	file	os.lstat	1	not reviewed
+linux/rsync_commander.py	SearchDialog.file_contains	file	open	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsync_commander.py	SearchDialog.file_contains	file	os.stat	1	skimmed: runs in a worker thread (guard false alarm)
+linux/rsync_commander.py	Secrets._run	subprocess	subprocess.run	1	not reviewed
+linux/rsync_commander.py	Secrets.available	which	shutil.which	1	not reviewed
+linux/rsync_commander.py	Secrets.forget	lock	with Secrets._lock	1	not reviewed
+linux/rsync_commander.py	Secrets.presence	lock	with Secrets._lock	1	not reviewed
+linux/rsync_commander.py	SelfUpdate.available	file	.is_file	1	not reviewed
+linux/rsync_commander.py	SelfUpdate.fetch	net	urllib.request.urlopen	1	not reviewed
+linux/rsync_commander.py	SelfUpdate.launch	file	open	1	not reviewed
+linux/rsync_commander.py	SelfUpdate.launch	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	SelfUpdate.prepare	file	open	1	not reviewed
+linux/rsync_commander.py	SelfUpdate.prepare	file	shutil.rmtree	1	not reviewed
+linux/rsync_commander.py	SerialConsole.open	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	SerialConsoleDialog._offer_putty	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	SerialConsoleDialog.open_console	file	os.access	1	not reviewed
+linux/rsync_commander.py	SettingsDialog._editor_chosen	file	os.access	1	not reviewed
+linux/rsync_commander.py	SettingsDialog._editor_chosen	qt-path	QFileDialog.getOpenFileName	1	not reviewed
+linux/rsync_commander.py	SettingsDialog._start_choose	file	os.path.isdir	1	not reviewed
+linux/rsync_commander.py	SettingsDialog._start_choose	qt-path	QFileDialog.getExistingDirectory	1	not reviewed
+linux/rsync_commander.py	SleepGuard.hold	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	SleepGuard.hold	wait	self.process.wait	1	not reviewed
+linux/rsync_commander.py	SleepGuard.hold	which	shutil.which	1	not reviewed
+linux/rsync_commander.py	TFTPDialog.go	file	os.path.exists	1	not reviewed
+linux/rsync_commander.py	TFTPDialog.go	file	os.path.isdir	1	not reviewed
+linux/rsync_commander.py	TFTPDialog.go	file	os.path.islink	1	not reviewed
+linux/rsync_commander.py	Terminals.installed	which	shutil.which	1	not reviewed
+linux/rsync_commander.py	Terminals.open	spawn	subprocess.Popen	5	not reviewed
+linux/rsync_commander.py	Transfers.start	file	.unlink	2	not reviewed
+linux/rsync_commander.py	TranslateDialog.pick_glossary	qt-path	QFileDialog.getOpenFileName	1	not reviewed
+linux/rsync_commander.py	TranslateSettingsTab.pick_glossary	qt-path	QFileDialog.getOpenFileName	1	not reviewed
+linux/rsync_commander.py	TranslateWindow.refresh_text	lock	with live.lock	1	not reviewed
+linux/rsync_commander.py	WhisperSettingsTab._on_finished	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	WhisperSettingsTab.choose_custom	qt-path	QFileDialog.getOpenFileName	1	not reviewed
+linux/rsync_commander.py	WhisperSettingsTab.delete_model	file	os.path.getsize	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	WhisperSettingsTab.open_folder	file	os.makedirs	1	not reviewed
+linux/rsync_commander.py	WhisperSettingsTab.refresh	file	os.path.getsize	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	WhisperSettingsTab.refresh	file	os.path.isfile	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	_translations	file	.read_text	1	not reviewed
+linux/rsync_commander.py	app_icon	file	.is_file	1	not reviewed
+linux/rsync_commander.py	apply_installer_choice	file	open	1	not reviewed
+linux/rsync_commander.py	apply_installer_choice	file	os.stat	1	not reviewed
+linux/rsync_commander.py	apt_installer	file	os.path.exists	1	not reviewed
+linux/rsync_commander.py	askpass_main	file	.lstat	1	not reviewed
+linux/rsync_commander.py	askpass_script	file	.chmod	1	not reviewed
+linux/rsync_commander.py	askpass_script	file	.exists	1	not reviewed
+linux/rsync_commander.py	askpass_script	file	.mkdir	1	not reviewed
+linux/rsync_commander.py	askpass_script	file	.read_text	1	not reviewed
+linux/rsync_commander.py	askpass_script	file	.resolve	1	not reviewed
+linux/rsync_commander.py	askpass_script	file	.write_text	1	not reviewed
+linux/rsync_commander.py	autostart_command	file	.is_file	1	not reviewed
+linux/rsync_commander.py	autostart_command	file	.resolve	1	not reviewed
+linux/rsync_commander.py	autostart_command	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	cast_mirror_command	file	os.access	2	not reviewed
+linux/rsync_commander.py	cast_mirror_command	file	os.path.isfile	2	not reviewed
+linux/rsync_commander.py	cast_mirror_command	subprocess	subprocess.run	1	not reviewed
+linux/rsync_commander.py	cast_mirror_launch	file	os.startfile	1	not reviewed
+linux/rsync_commander.py	cast_mirror_launch	qt-path	QDesktopServices.openUrl	1	not reviewed
+linux/rsync_commander.py	cast_mirror_launch	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	cast_open_file	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	cast_open_file	file	os.path.islink	1	not reviewed
+linux/rsync_commander.py	clean_stale_scripts	file	.is_dir	2	not reviewed
+linux/rsync_commander.py	clean_stale_scripts	file	.stat	4	not reviewed
+linux/rsync_commander.py	clean_stale_scripts	file	os.scandir	1	not reviewed
+linux/rsync_commander.py	clean_stale_scripts	file	os.unlink	1	not reviewed
+linux/rsync_commander.py	clean_stale_scripts	file	shutil.rmtree	2	not reviewed
+linux/rsync_commander.py	cloud_places	file	os.path.isdir	2	skimmed: system disk / program detection, left
+linux/rsync_commander.py	create_glossary	file	.exists	1	not reviewed
+linux/rsync_commander.py	delete_finished_portable_logs	file	.is_file	2	not reviewed
+linux/rsync_commander.py	delete_finished_portable_logs	file	.is_symlink	2	not reviewed
+linux/rsync_commander.py	delete_finished_portable_logs	file	.unlink	2	not reviewed
+linux/rsync_commander.py	delete_finished_portable_logs	file	os.listdir	1	not reviewed
+linux/rsync_commander.py	desktop_entry	file	open	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	desktop_entry	file	os.path.isfile	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	duplicate_unchanged	file	os.lstat	1	not reviewed
+linux/rsync_commander.py	emoji_pixmap	file	.is_file	1	not reviewed
+linux/rsync_commander.py	engine_command	file	os.unlink	1	not reviewed
+linux/rsync_commander.py	engine_environment	file	os.path.exists	1	not reviewed
+linux/rsync_commander.py	exact_command	file	open	1	not reviewed
+linux/rsync_commander.py	exact_command	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	ffmpeg_install_command	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	ffmpeg_install_launch	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	fill_job_menu	file	os.path.exists	1	not reviewed
+linux/rsync_commander.py	flatpak_apps	subprocess	subprocess.run	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	flatpak_apps	which	shutil.which	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	gvfs_lists	file	os.listdir	1	not reviewed
+linux/rsync_commander.py	is_putty_key	file	open	1	not reviewed
+linux/rsync_commander.py	is_regular_file	file	os.stat	1	not reviewed
+linux/rsync_commander.py	libreoffice_appimage	file	.glob	2	skimmed: system disk / program detection, left
+linux/rsync_commander.py	libreoffice_appimage	file	.read_text	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	libreoffice_appimage	file	os.access	2	skimmed: system disk / program detection, left
+linux/rsync_commander.py	link_resolved	file	os.lstat	1	safe when called through DiskAnswers
+linux/rsync_commander.py	link_resolved	file	os.readlink	1	safe when called through DiskAnswers
+linux/rsync_commander.py	machine_passwords_allowed	file	.read_text	1	not reviewed
+linux/rsync_commander.py	migrate_old_name	file	.rmdir	1	not reviewed
+linux/rsync_commander.py	migrate_old_name.move	file	.exists	1	not reviewed
+linux/rsync_commander.py	migrate_old_name.move	file	.is_dir	1	not reviewed
+linux/rsync_commander.py	migrate_old_name.move	file	.is_symlink	1	not reviewed
+linux/rsync_commander.py	migrate_old_name.move	file	.iterdir	2	not reviewed
+linux/rsync_commander.py	migrate_old_name.move	file	.mkdir	1	not reviewed
+linux/rsync_commander.py	migrate_old_name.move	file	.rename	1	not reviewed
+linux/rsync_commander.py	migrate_old_name.move	file	.rmdir	1	not reviewed
+linux/rsync_commander.py	ocr_tool	which	shutil.which	1	not reviewed
+linux/rsync_commander.py	open_external	qt-path	QDesktopServices.openUrl	1	not reviewed
+linux/rsync_commander.py	open_external	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	open_external	which	shutil.which	1	not reviewed
+linux/rsync_commander.py	open_https_link	qt-path	QDesktopServices.openUrl	1	not reviewed
+linux/rsync_commander.py	open_in_editor	spawn	subprocess.Popen	3	left: own settings file / spawns an editor, no wait
+linux/rsync_commander.py	open_with	spawn	subprocess.Popen	2	not reviewed
+linux/rsync_commander.py	open_with_apps	subprocess	subprocess.run	2	bounded by OPEN_WITH_LIMIT
+linux/rsync_commander.py	open_with_apps	which	shutil.which	2	bounded by OPEN_WITH_LIMIT
+linux/rsync_commander.py	outside_root.resolve	file	os.path.islink	1	not reviewed
+linux/rsync_commander.py	outside_root.resolve	file	os.readlink	1	not reviewed
+linux/rsync_commander.py	pkexec_ready	file	os.access	1	not reviewed
+linux/rsync_commander.py	pkexec_ready	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	private_folder	file	.chmod	1	not reviewed
+linux/rsync_commander.py	private_folder	file	.lstat	1	not reviewed
+linux/rsync_commander.py	read_image	file	os.path.exists	1	left: see AIAPI.attachments
+linux/rsync_commander.py	read_image	qt-path	QImageReader	1	left: see AIAPI.attachments
+linux/rsync_commander.py	read_image	subprocess	subprocess.run	1	left: see AIAPI.attachments
+linux/rsync_commander.py	resolved_path	file	os.path.realpath	1	not reviewed
+linux/rsync_commander.py	reveal_in_file_manager	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	reveal_in_file_manager	subprocess	subprocess.run	1	not reviewed
+linux/rsync_commander.py	risky_to_open	file	open	1	left: own settings file
+linux/rsync_commander.py	risky_to_open	file	os.path.isfile	1	left: own settings file
+linux/rsync_commander.py	risky_to_open	file	os.path.islink	1	left: own settings file
+linux/rsync_commander.py	risky_to_open	file	os.stat	1	left: own settings file
+linux/rsync_commander.py	rscc_panes_by_default	file	.read_text	1	not reviewed
+linux/rsync_commander.py	run_elevated_self	wait	WaitForSingleObject	1	not reviewed
+linux/rsync_commander.py	runtime_dir	file	.mkdir	1	not reviewed
+linux/rsync_commander.py	set_machine_passwords	file	.resolve	1	not reviewed
+linux/rsync_commander.py	set_machine_passwords	subprocess	subprocess.run	1	not reviewed
+linux/rsync_commander.py	set_rscc_panes_by_default	file	.mkdir	1	not reviewed
+linux/rsync_commander.py	set_rscc_panes_by_default	file	.read_text	1	not reviewed
+linux/rsync_commander.py	set_rscc_panes_by_default	file	.write_text	1	not reviewed
+linux/rsync_commander.py	set_rscc_panes_by_default	file	os.replace	1	not reviewed
+linux/rsync_commander.py	seven_zip_writer	file	os.path.isfile	2	skimmed: system disk / program detection, left
+linux/rsync_commander.py	seven_zip_writer	which	shutil.which	4	skimmed: system disk / program detection, left
+linux/rsync_commander.py	shred_offered	file	.read_text	1	not reviewed
+linux/rsync_commander.py	single_instance	file	os.chmod	1	not reviewed
+linux/rsync_commander.py	single_instance	file	os.path.isdir	1	not reviewed
+linux/rsync_commander.py	single_instance	file	os.path.lexists	1	not reviewed
+linux/rsync_commander.py	single_instance	file	os.unlink	1	not reviewed
+linux/rsync_commander.py	single_instance_windows	file	.mkdir	1	not reviewed
+linux/rsync_commander.py	single_instance_windows	file	.read_text	1	not reviewed
+linux/rsync_commander.py	single_instance_windows	file	.write_text	1	not reviewed
+linux/rsync_commander.py	single_instance_windows	net	socket.create_connection	1	not reviewed
+linux/rsync_commander.py	ssh_tool	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	system_mounts	file	.read_text	1	not reviewed
+linux/rsync_commander.py	touch_private	file	os.open	1	not reviewed
+linux/rsync_commander.py	touch_private	file	os.utime	3	not reviewed
+linux/rsync_commander.py	touch_private.not_a_link	file	os.lstat	1	not reviewed
+linux/rsync_commander.py	unix_office_suites	file	.glob	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	unix_office_suites	file	os.path.exists	2	skimmed: system disk / program detection, left
+linux/rsync_commander.py	unix_office_suites	file	os.path.isdir	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	unix_office_suites	file	os.path.isfile	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	unix_office_suites.in_snap	file	os.path.realpath	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	which_safe	file	os.path.isfile	2	skimmed: system disk / program detection, left
+linux/rsync_commander.py	which_safe	which	shutil.which	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	whisper_delete	file	os.remove	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	whisper_installed_models	file	os.listdir	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	whisper_is_ggml	file	open	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	whisper_tool	file	os.path.isfile	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	whisper_tool	file	os.path.realpath	2	skimmed: system disk / program detection, left
+linux/rsync_commander.py	whisper_tool	which	shutil.which	2	skimmed: system disk / program detection, left
+linux/rsync_commander.py	windows_heic	file	open	1	not reviewed
+linux/rsync_commander.py	windows_heic_to_png	file	os.path.exists	1	not reviewed
+linux/rsync_commander.py	windows_heic_to_png	file	os.path.getsize	1	not reviewed
+linux/rsync_commander.py	windows_heic_to_png	subprocess	subprocess.run	1	not reviewed
+linux/rsync_commander.py	windows_office_suites	file	os.path.isdir	2	skimmed: system disk / program detection, left
+linux/rsync_commander.py	windows_office_suites	file	os.path.isfile	1	skimmed: system disk / program detection, left
+linux/rsync_commander.py	windows_open_as	spawn	subprocess.Popen	1	not reviewed
+linux/rsync_commander.py	windows_real_program	file	os.path.isfile	1	not reviewed
+linux/rsync_commander.py	without_nested.real_folder	file	os.lstat	1	not reviewed
+linux/rsync_commander.py	write_windows_policy	file	open	1	not reviewed
+linux/rsync_commander.py	write_windows_policy	file	os.lstat	1	not reviewed
+linux/rsync_commander.py	write_windows_policy	file	os.mkdir	1	not reviewed
+linux/rsync_commander.py	write_windows_policy	file	os.path.lexists	1	not reviewed
+linux/rsync_commander.py	write_windows_policy	file	os.remove	1	not reviewed
+linux/rsync_commander.py	write_windows_policy	file	os.rename	1	not reviewed
+linux/rsync_commander.py	write_windows_policy	subprocess	subprocess.run	2	not reviewed

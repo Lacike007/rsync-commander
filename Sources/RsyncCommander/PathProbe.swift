@@ -88,4 +88,72 @@ enum PathProbe {
         return nil
     }
 }
+
+/// Operácia so súbormi (otázka na disk, premenovanie, nový priečinok…) mimo hlavného vlákna. Bežný disk odpovie do
+/// `grace` a výsledok príde hneď, v tom istom poradí ako pri priamom volaní. Inak sa zavolá `slow` (okno ukáže, že
+/// čaká) a výsledok príde neskôr v hlavnom vlákne. Kým operácia beží, druhá s rovnakým kľúčom sa nespustí.
+/// Všetko okrem `work` sa volá v hlavnom vlákne.
+enum FileWork {
+    static var grace: TimeInterval = 0.1
+    /// Po koľkých sekundách sa volá `silent`.
+    static var limit: TimeInterval = 30
+    /// Pre testy: beží vo vlákne operácie pred ňou (napodobnenie disku, ktorý neodpovedá).
+    static var beforeWork: ((String) -> Void)?
+    private static var running = Set<String>()
+
+    static func isRunning(_ key: String) -> Bool { running.contains(key) }
+
+    private final class Box<T> {
+        let done = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var stored: T?
+        var value: T? {
+            get { lock.lock(); defer { lock.unlock() }; return stored }
+            set { lock.lock(); stored = newValue; lock.unlock() }
+        }
+        var delivered = false   // len hlavné vlákno
+        var abandoned = false   // len hlavné vlákno
+    }
+
+    /// `abandon`: po `limit` sa už na výsledok nečaká (`done` sa nezavolá) – len pre operácie, ktoré nič nemenia.
+    /// Operácia, ktorá niečo mení, sa nikdy neopakuje ani neohlási ako neúspešná: na jej výsledok sa čaká.
+    /// false = rovnaká operácia ešte beží, nič sa nespustilo.
+    @discardableResult
+    static func run<T>(_ key: String, abandon: Bool = false, _ work: @escaping () -> T, slow: (() -> Void)? = nil,
+                       silent: (() -> Void)? = nil, done: @escaping (T) -> Void) -> Bool {
+        guard !running.contains(key) else { return false }
+        running.insert(key)
+        let box = Box<T>()
+        let deliver = {
+            guard !box.delivered, let value = box.value else { return }
+            box.delivered = true
+            running.remove(key)
+            if !box.abandoned { done(value) }
+        }
+        let before = beforeWork
+        // Vlastné vlákno: zaseknuté operácie nesmú vyčerpať spoločnú frontu.
+        Thread.detachNewThread {
+            before?(key)
+            box.value = work()
+            box.done.signal()
+            // Nie cez DispatchQueue: `done` smie otvoriť aj modálne okno.
+            ModalLater.run(deliver)
+        }
+        if box.done.wait(timeout: .now() + grace) == .success {
+            deliver()
+            return true
+        }
+        slow?()
+        if silent != nil || abandon {
+            DispatchQueue.main.asyncAfter(deadline: .now() + limit) {
+                ModalLater.run {
+                    guard !box.delivered, box.value == nil else { return }
+                    box.abandoned = abandon
+                    silent?()
+                }
+            }
+        }
+        return true
+    }
+}
 #endif
