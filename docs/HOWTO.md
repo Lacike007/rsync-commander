@@ -1722,8 +1722,10 @@ with `rsync:`.
 **“The rsync on the server is old…”.** The server runs `openrsync` (another Mac) or an old rsync, and the path on the
 server contains a space or a special character. This is a safeguard: such an rsync hands the name to a shell on the
 server. Install GNU rsync 3.1 or newer there; on a Mac (`brew install rsync`) also add
-`--rsync-path=/opt/homebrew/bin/rsync` to Extra options. For the same servers the app does not keep older versions on
-the server, and does not send extended attributes.
+`--rsync-path=/opt/homebrew/bin/rsync` to Extra options.
+
+**“This server has Apple's old rsync (openrsync)…”.** With such a server only a plain copy works. Move, mirroring,
+older versions, “skip existing” and “newer only” are not started. Install GNU rsync there as above.
 
 **Connecting to a server fails.** Try `ssh user@server` in Terminal – if that fails too, the
 problem is the address, port or login details. If ssh works but the pane reports an `rsync`

@@ -764,7 +764,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 NSSound.beep()
                 return nil
             }
-            if how == .now { options.skipListPath = list }
+            if how == .now {
+                options.skipListPath = list
+                options.skippedByAnswer = true
+            }
         }
         let job = RsyncJob(options: options, tool: tool)
         job.onUpdate = { [weak self] job in self?.jobUpdated(job) }

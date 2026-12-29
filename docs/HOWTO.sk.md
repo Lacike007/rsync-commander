@@ -1694,8 +1694,10 @@ chýbajúce práva alebo plný disk. Otvorte log – presný dôvod je v riadkoc
 **„Rsync na serveri je starý…".** Na serveri beží `openrsync` (iný Mac) alebo starý rsync a cesta na serveri obsahuje
 medzeru alebo špeciálny znak. Je to ochrana: taký rsync odovzdá názov shellu na serveri. Nainštalujte tam GNU rsync
 3.1 alebo novší; na Macu (`brew install rsync`) pridajte do ďalších volieb aj
-`--rsync-path=/opt/homebrew/bin/rsync`. Na takom serveri appka tiež neuchováva staršie verzie a neposiela rozšírené
-atribúty.
+`--rsync-path=/opt/homebrew/bin/rsync`.
+
+**„Na tomto serveri je starý rsync od Applu (openrsync)…".** S takým serverom sa dá len obyčajne kopírovať. Presun,
+zrkadlenie, staršie verzie, „preskočiť existujúce“ a „len novšie“ sa nespustia. Nainštalujte tam GNU rsync ako vyššie.
 
 **Pripojenie k serveru zlyhá.** Skúste v Termináli `ssh user@server` – ak nejde ani tam,
 problém je v adrese, porte alebo prihlasovacích údajoch. Ak ssh ide, ale panel hlási chybu

@@ -50,9 +50,10 @@ Hlásenie zostane súkromné, kým nevyjde oprava.
   S GNU rsyncom sa názvy na serveri posielajú chránene (`-s`).
 - **Server s `openrsync` alebo starým rsyncom** (napríklad iný Mac) odovzdáva cestu shellu, preto appka odmietne
   cesty na serveri, ktoré obsahujú medzery alebo špeciálne znaky; taký názov sa nikdy nevykoná. Prehliadanie týchto
-  priečinkov funguje (riadne uzavretý `ls` cez SSH). Keď `openrsync` súbory prijíma, appka odmietne aj uchovávanie
-  starších verzií (zmazal by súbory bez uloženia) a presun s rozšírenými atribútmi; kópie idú bez rozšírených
-  atribútov a appka to povie. Tieto obmedzenia odstráni GNU rsync 3.1 alebo novší na serveri.
+  priečinkov funguje (riadne uzavretý `ls` cez SSH). Keď je `openrsync` na ktorejkoľvek strane, prebehne len
+  **obyčajné kopírovanie**: presun, zrkadlenie (aj každé `--delete…`), staršie verzie, „preskočiť existujúce“ a „len
+  novšie“ appka odmietne skôr, než niečo spustí, lebo `openrsync` pri nich vie stratiť súbory. Kópie idú bez
+  rozšírených atribútov a appka to povie. Tieto obmedzenia odstráni GNU rsync 3.1 alebo novší na serveri.
 - **Heslá** k serverom sa ukladajú len do Kľúčenky macOS, a len ak to zaškrtnete. Uložené
   heslo appka použije iba na presnú výzvu, ktorú ssh skladá pre daný server; na inú otázku
   od servera sa vždy opýta vás. Heslá ku kľúčom appka neukladá.

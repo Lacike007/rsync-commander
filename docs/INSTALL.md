@@ -91,8 +91,9 @@ after you confirm.
 
 A custom rsync (below) or one from Homebrew that is **older** than the bundled one is ignored; **Helper Tools…** says so.
 
-**Servers:** a server with `openrsync` (another Mac without its own GNU rsync) or with rsync older than 3.1 works with
-limits, see [HOWTO](HOWTO.md) (“The rsync on the server is old…”).
+**Servers:** with a server that has `openrsync` (another Mac without its own GNU rsync) only a plain copy works: no
+move, mirroring, older versions or skipping. A server with rsync older than 3.1 works with limits. See
+[HOWTO](HOWTO.md) (“The rsync on the server is old…”).
 
 To use an rsync in a custom location:
 

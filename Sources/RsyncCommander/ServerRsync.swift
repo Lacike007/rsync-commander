@@ -20,6 +20,27 @@ struct ServerRsync: Equatable {
         L("Server neprijíma rozšírené atribúty, takže presunom (so zmazaním zdroja) by sa stratili. Prenos sa nespustil – vypnite rozšírené atribúty alebo súbory najprv skopírujte.")
     }
 
+    /// Čo smie bežať, keď na niektorej strane prenáša openrsync: kopírovanie, ktoré nič nemaže, neodkladá ani
+    /// nepreskakuje (a overenie, ktoré nezapisuje). Pri ostatnom openrsync stráca dáta alebo sa zasekne.
+    static func isPlainCopy(_ options: JobOptions) -> Bool {
+        if options.mode == .verify { return true }
+        guard options.mode == .copy, options.ignoreExisting != true, options.updateOnly != true, options.skippedByAnswer != true,
+              options.backupDir?.isEmpty != false, options.linkDest?.isEmpty != false else { return false }
+        let refused: Set<String> = ["--update", "--ignore-existing", "--existing", "--ignore-non-existing", "--remove-source-files",
+                                    "--remove-sent-files", "--del", "--link-dest", "--backup", "--backup-dir"]
+        return !RsyncCommand.extraOptions(options.extraArgs).contains {
+            refused.contains($0.long) || $0.long.hasPrefix("--delete") || $0.flags.contains("u") || $0.flags.contains("b")
+        }
+    }
+
+    static var plainOnlyServerMessage: String {
+        L("Na tomto serveri je starý rsync od Applu (openrsync). Dá sa na ňom len obyčajne kopírovať. Na presun, zrkadlenie, verzie a preskakovanie tam nainštalujte rsync (brew install rsync) a do Vlastných parametrov pridajte --rsync-path=/opt/homebrew/bin/rsync.")
+    }
+
+    static var plainOnlyLocalMessage: String {
+        L("Na tomto počítači je na prenos len starý rsync od Applu (openrsync). Dá sa s ním len obyčajne kopírovať. Na presun, zrkadlenie, verzie a preskakovanie nainštalujte rsync (brew install rsync).")
+    }
+
     static var versionsMessage: String {
         L("Na serveri beží openrsync (napríklad iný Mac): pri uchovávaní starších verzií by súbory zmazal bez uloženia. Prenos sa nespustil. Vypnite verzie alebo na serveri použite GNU rsync.")
     }
@@ -28,11 +49,11 @@ struct ServerRsync: Equatable {
         L("Voľba „\("--delete-excluded")“ sa s openrsync na serveri nedá použiť.")
     }
 
-    /// Server → server, keď je rsync na zdrojovom serveri starý alebo openrsync. `destinationKnown`: cieľový server
-    /// na otázku o verzii odpovedal; bez odpovede môže byť aj na ňom openrsync, ktorý verzie neuloží a skončí úspechom.
+    /// Server → server, keď je rsync na zdrojovom serveri starý (openrsync sem príde len s obyčajným kopírovaním). `destinationKnown`: cieľový server
+    /// na otázku o verzii odpovedal; bez odpovede môže byť na ňom openrsync, ktorý verzie neuloží a skončí úspechom.
     static func pairProblem(_ options: JobOptions, source: RsyncTool, destinationKnown: Bool) -> String? {
         guard !source.isModern, options.mode != .verify else { return nil }
-        // Atribúty rsync na A nevie, alebo (openrsync) sa nedá zaručiť, že ich cieľ prijme.
+        // Atribúty rsync na A nevie.
         if options.xattrs, options.mode == .move, !options.dryRun, source.xattrOption != "-X" { return moveXattrsMessage }
         guard !destinationKnown else { return nil }
         if options.backupDir.map(JobOptions.isSafeBackupDir) == true || RsyncCommand.usesBackup(options.extraArgs) {

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Server so starým rsyncom (openrsync na inom Macu): skúška jadra s falošným ssh, ktorého druhá strana je /usr/bin/rsync.
 
+S openrsync na ktorejkoľvek strane smie bežať len obyčajné kopírovanie; všetko ostatné sa musí odmietnuť skôr, než sa
+čokoľvek zmení.
+
 Len macOS; žiadne obrazy diskov, všetko v dočasnom priečinku s vlastným HOME.
 Použitie: python3 -I scripts/testing/old_server_test.py <RsyncCommander>
 """
@@ -106,6 +109,31 @@ def read(path):
         return None
 
 
+def snapshot(base):
+    """Všetko pod `base` bez nasledovania odkazov."""
+    out = {}
+    for folder, dirs, files in os.walk(base):
+        for name in dirs + files:
+            path = os.path.join(folder, name)
+            rel = os.path.relpath(path, base)
+            if os.path.islink(path):
+                out[rel] = ("link", os.readlink(path))
+            elif os.path.isfile(path):
+                out[rel] = ("file", read(path))
+            else:
+                out[rel] = ("dir" if os.path.isdir(path) else "special", "")
+    return out
+
+
+def refused(base, what, *args, ssh=OLD):
+    """Prenos sa odmietne s hláškou o openrsync, na oboch stranách sa nič nezmení a na serveri sa neprenáša (pred
+    zrkadlením medzi servermi sa zdroj najprv len vypíše)."""
+    before = snapshot(base)
+    code, out = run(*args, ssh=ssh)
+    check(code != 0 and "openrsync" in out and ("obyčajne kopírovať" in out or "plain copying" in out)
+          and snapshot(base) == before and not any("--server" in c and "--list-only" not in c for c in calls().splitlines()), what + ": odmietnuté, nič sa nezmenilo", out + calls())
+
+
 ODD = "a b 'c' \"d\" $(touch PWNED)\ne"
 
 
@@ -129,53 +157,52 @@ def pwned():
 
 
 for direction in ("push", "pull"):
-    for mode in ("copy", "move"):
+    for mode in ("copy", "move", "mirror"):
         base = tree(f"{direction}-{mode}")
+        put(base + "/dst/src/extra", "x")
         src, dst = base + "/src", base + "/dst"
-        if direction == "push":
-            dst = "srv:" + dst
-        else:
-            src = "srv:" + src
-        code, out = run("--headless", mode, dst, src)
-        check(code == 0 and same(base), f"{direction} {mode}", out)
-        check("openrsync" in out and " -s" not in calls() and "--info" not in calls(), f"{direction} {mode}: bez -s a --info", calls())
-        if mode == "move":
-            check(not os.path.exists(base + "/src/one"), f"{direction} move: zdroj zmazaný", out)
+        args = ("srv:" + dst, src) if direction == "push" else (dst, "srv:" + src)
+        if mode != "copy":
+            refused(base, f"{direction} {mode}", "--headless", mode, *args)
+            continue
+        code, out = run("--headless", mode, *args)
+        check(code == 0 and same(base) and read(base + "/dst/src/extra") == "x", f"{direction} copy", out)
+        check("openrsync" in out and " -s" not in calls() and "--info" not in calls(), f"{direction} copy: bez -s a --info", calls())
 
-# zrkadlenie bez verzií
-for direction in ("push", "pull"):
-    base = tree(f"mirror-{direction}")
-    put(base + "/dst/src/extra", "x")
-    src, dst = base + "/src", base + "/dst"
-    args = (("srv:" + dst, src) if direction == "push" else (dst, "srv:" + src))
-    code, out = run("--headless", "mirror", *args)
-    check(code == 0 and same(base) and not os.path.exists(base + "/dst/src/extra"), f"mirror {direction}", out)
+# verzie, preskakovanie a mazanie: aj napísané medzi vlastnými parametrami
+for how in (("--backup-dir", "_v/x"), ("--skip-existing",), ("--update-only",), ("--extra-args", "-u"), ("--extra-args", "--update"),
+            ("--extra-args", "--ignore-existing"), ("--extra-args", "--existing"), ("--extra-args", "--remove-source-files"),
+            ("--extra-args", "--delete"), ("--extra-args", "--delete-excluded"), ("--extra-args", "--link-dest=../x"),
+            ("--extra-args", "--backup"), ("--extra-args", "-ab"), ("--extra-args", "--backup-dir _v"), ("--extra-args", "--backup-dir=_v")):
+    for direction in ("push", "pull"):
+        base = tree("how-" + str(len(os.listdir(ROOT))))
+        put(base + "/dst/src/one", "old-one")
+        src, dst = base + "/src", base + "/dst"
+        args = ("srv:" + dst, src) if direction == "push" else (dst, "srv:" + src)
+        refused(base, f"{direction} {' '.join(how)}", "--headless", "copy", *args, *how)
 
-# verzie: na openrsync serveri by zmazal bez uloženia → odmietnuť; z neho na tento počítač fungujú
-for mode in ("copy", "mirror"):
-    base = tree(f"versions-push-{mode}")
-    put(base + "/dst/src/extra", "x")
+# „Preskočiť“ z otázky o prepísaní sa odmietne; obyčajné vynechanie (chránené vzory) nie
+for option in ("--skip-answered", "--skip-list"):
+    base = tree("answered-" + str(len(os.listdir(ROOT))))
     put(base + "/dst/src/one", "old-one")
-    code, out = run("--headless", mode, "srv:" + base + "/dst", base + "/src", "--backup-dir", "_v/x")
-    check(code != 0 and read(base + "/dst/src/extra") == "x" and read(base + "/dst/src/one") == "old-one" and "openrsync" in out,
-          f"verzie push {mode}: odmietnuté, nič sa nezmenilo", out)
-base = tree("versions-pull")
-put(base + "/dst/src/extra", "x")
+    put(base + "/list", "/src/one\n")
+    args = ("--headless", "copy", "srv:" + base + "/dst", base + "/src", option, base + "/list")
+    if option == "--skip-answered":
+        refused(base, "otázka: preskočiť", *args)
+    else:
+        code, out = run(*args)
+        check(code == 0 and read(base + "/dst/src/one") == "old-one" and read(base + "/dst/src/dir/two") == "22", "zoznam vynechaných: kopírovanie prebehne", out)
+
+# kontrola pred prepísaním pri prenose, ktorý sa nespustí, sa na nič nepýta
+base = tree("check-refused")
 put(base + "/dst/src/one", "old-one")
-code, out = run("--headless", "mirror", base + "/dst", "srv:" + base + "/src", "--backup-dir", "_v/x")
-check(code == 0 and same(base) and read(base + "/dst/_v/x/src/extra") == "x" and read(base + "/dst/_v/x/src/one") == "old-one",
-      "verzie pull mirror: staršie uložené", out)
+code, out = run("--overwrite-check", "srv:" + base + "/dst", base + "/src", "--extra-args", "-u")
+check(code == 0 and "conflicts=0 other=1" in out, "kontrola prepísania pri odmietnutom prenose", out)
 
 # rozšírené atribúty
 base = tree("xattr-copy")
 code, out = run("--headless", "copy", "srv:" + base + "/dst", base + "/src", "--xattrs")
 check(code == 0 and same(base) and "atrib" in out, "xattr copy: prenesené a povedané, že bez atribútov", out)
-for direction in ("push", "pull"):
-    base = tree(f"xattr-move-{direction}")
-    src, dst = base + "/src", base + "/dst"
-    args = (("srv:" + dst, src) if direction == "push" else (dst, "srv:" + src))
-    code, out = run("--headless", "move", *args, "--xattrs")
-    check(code != 0 and read(base + "/src/one") == "1" and not os.path.exists(base + "/dst/src"), f"xattr move {direction}: odmietnutý", out)
 
 # nebezpečné názvy v ceste: odmietnuté s hláškou, nič sa nevykoná
 for label, odd in (("medzera", "a b"), ("apostrof", "a'b"), ("úvodzovka", 'a"b'), ("$()", "a$(touch PWNED)b"), ("nový riadok", "a\ntouch PWNED")):
@@ -186,10 +213,10 @@ for label, odd in (("medzera", "a b"), ("apostrof", "a'b"), ("úvodzovka", 'a"b'
         check(code != 0 and "PWNED" not in calls() and odd not in calls() and not pwned() and os.listdir(base + "/dst") == [],
               f"nebezpečný názov ({label}) odmietnutý", out + calls())
 
-# priebeh a overenie cieľa, ktorý ešte neexistuje, s preskakovaním existujúcich
+# priebeh a overenie cieľa, ktorý ešte neexistuje
 base = tree("newdst")
-code, out = run("--headless", "copy", "srv:" + base + "/dst/novy", base + "/src", "--skip-existing")
-check(code == 0 and same(base, "dst/novy/src"), "push do nového priečinka s preskakovaním", out)
+code, out = run("--headless", "copy", "srv:" + base + "/dst/novy", base + "/src")
+check(code == 0 and same(base, "dst/novy/src"), "push do nového priečinka", out)
 code, out = run("--headless", "verify", "srv:" + base + "/dst/iny", base + "/src")
 check("rozdiel" in out.lower(), "overenie voči neexistujúcemu cieľu hlási rozdiely", out)
 
@@ -207,31 +234,6 @@ check(code == 0 and "error" not in out and "one" in out, "porovnanie priečinkov
 code, out = run("--overwrite-check", "srv:" + base + "/dst/novy", base + "/src")
 check("iná veľkosť" not in out and "líši" not in out and "differs" not in out, "kontrola prepísania do nového priečinka bez falošných zhôd", out)
 
-# starším serverom nepomôže ani voľba verzií dopísaná medzi vlastné parametre
-for extra in ("--backup", "-ab", "--backup-dir _v", "--backup-dir=_v"):
-    base = tree("extra-backup-" + str(len(os.listdir(ROOT))))
-    put(base + "/dst/src/one", "old-one")
-    code, out = run("--headless", "copy", "srv:" + base + "/dst", base + "/src", "--extra-args", extra)
-    check(code != 0 and read(base + "/dst/src/one") == "old-one" and "openrsync" in out, f"verzie cez {extra}: odmietnuté", out)
-
-# súbor alebo odkaz na mieste priečinka: openrsync by ho nahradil aj pri „preskočiť“ a „len novšie“
-for label, args in (("preskočiť", ("--skip-existing",)), ("len novšie", ("--update-only",)), ("-u", ("--extra-args", "-u")),
-                    ("--ignore-existing", ("--extra-args", "--ignore-existing"))):
-    for kind in ("súbor", "odkaz"):
-        base = tree("replace-" + str(len(os.listdir(ROOT))))
-        os.makedirs(base + "/dst/src")
-        if kind == "súbor":
-            put(base + "/dst/src/dir", "keep")
-        else:
-            os.symlink("elsewhere", base + "/dst/src/dir")
-        code, out = run("--headless", "move", "srv:" + base + "/dst", base + "/src", *args)
-        kept = read(base + "/dst/src/dir") == "keep" if kind == "súbor" else os.path.islink(base + "/dst/src/dir")
-        check(code != 0 and kept and "src/dir" in out and read(base + "/src/one") == "1", f"{label}: {kind} na mieste priečinka ostal", out)
-    base = tree("noconflict-" + str(len(os.listdir(ROOT))))
-    put(base + "/dst/src/dir/other", "o")
-    code, out = run("--headless", "copy", "srv:" + base + "/dst", base + "/src", *args)
-    check(code == 0 and same(base), f"{label}: bez konfliktu prebehne", out)
-
 # prepínač -I spojený s inými: rovnaký súbor sa nesmie tváriť ako nový
 base = tree("ignore-times")
 put(base + "/dst/one", "1")
@@ -245,53 +247,34 @@ check(code != 0 and calls() == "", "zdroje na dvoch serveroch: hneď, bez spojen
 
 # server → server: na A openrsync, B na otázku neodpovie (môže tam byť tiež openrsync)
 UNKNOWN = host_ssh("ssh-unknown", "/usr/bin:/bin", unknown="srvb")
-for label, args, said in (("verzie", ("mirror", "--backup-dir", "_v/x"), "openrsync"),
-                    ("--delete-excluded", ("mirror", "--extra-args", "--delete-excluded"), "--delete-excluded"),
-                    ("presun s atribútmi", ("move", "--xattrs"), "atribút")):
-    base = tree("pair-" + str(len(os.listdir(ROOT))))
-    put(base + "/dst/src/one", "old-one")
-    put(base + "/dst/src/extra", "x")
-    code, out = run("--headless", args[0], "srvb:" + base + "/dst", "srva:" + base + "/src", *args[1:], ssh=UNKNOWN)
-    check(code != 0 and read(base + "/dst/src/one") == "old-one" and read(base + "/dst/src/extra") == "x" and read(base + "/src/one") == "1"
-          and "✗" in out and said in out, f"server → server, neznámy cieľ, {label}: odmietnuté", out)
-base = tree("pair-plain")
-code, out = run("--headless", "copy", "srvb:" + base + "/dst", "srva:" + base + "/src", ssh=UNKNOWN)
-check(code == 0 and same(base), "server → server, neznámy cieľ, obyčajné kopírovanie", out)
-
-# server → server: oba openrsync
 PAIR = host_ssh("ssh-pair", "/usr/bin:/bin")
-for label, args in (("-b vo vlastných parametroch", ("--extra-args", "-b")), ("preskočiť a súbor na mieste priečinka", ("--skip-existing",))):
-    base = tree("pair-" + str(len(os.listdir(ROOT))))
-    put(base + "/dst/src/dir", "keep")
-    code, out = run("--headless", "copy", "srvb:" + base + "/dst", "srva:" + base + "/src", *args, ssh=PAIR)
-    check(code != 0 and read(base + "/dst/src/dir") == "keep" and "openrsync" in out, f"server → server, {label}: odmietnuté", out)
-
-# cez tento počítač
-for label, ssh in (("starý server", OLD), ("server bez odpovede o verzii", UNKNOWN)):
-    base = tree("relay-" + str(len(os.listdir(ROOT))))
-    code, out = run("--headless", "move", "srvb:" + base + "/dst", "srva:" + base + "/src", "--via-mac", "--xattrs", ssh=ssh)
-    check(code != 0 and read(base + "/src/one") == "1" and not os.path.exists(base + "/dst/src") and "atribút" in out, f"cez Mac, {label}: presun s atribútmi odmietnutý", out)
-base = tree("relay-replace")
-put(base + "/dst/src/dir", "keep")
-code, out = run("--headless", "move", "srvb:" + base + "/dst", "srva:" + base + "/src", "--via-mac", "--skip-existing", ssh=PAIR)
-check(code != 0 and read(base + "/dst/src/dir") == "keep" and read(base + "/src/one") == "1", "cez Mac, preskočiť a súbor na mieste priečinka: odmietnuté", out)
-
-base = tree("relay-mirror-old")
-os.symlink("/etc/hosts", base + "/src/outside")
-put(base + "/dst/src/outside", "keep")
-put(base + "/dst/src/extra", "x")
-code, out = run("--headless", "mirror", "srvb:" + base + "/dst", "srva:" + base + "/src", "--via-mac", ssh=PAIR)
-check(code == 0 and same(base) and read(base + "/dst/src/outside") == "keep" and not os.path.exists(base + "/dst/src/extra") and "src/outside" in out,
-      "cez Mac, oba servery openrsync: zrkadlenie nechá v cieli, čo sa nestiahlo", out)
+CASES = (("copy", ("--backup-dir", "_v/x")), ("mirror", ()), ("move", ()), ("move", ("--xattrs",)), ("copy", ("--skip-existing",)),
+         ("copy", ("--update-only",)), ("copy", ("--extra-args", "-b")), ("copy", ("--extra-args", "--delete-excluded")))
+for label, ssh in (("neznámy cieľ", UNKNOWN), ("oba staré", PAIR)):
+    for via in ((), ("--via-mac",)):
+        for mode, how in CASES:
+            # Cez tento počítač má časť volieb vlastné odmietnutie ešte skôr.
+            base = tree("pair-" + str(len(os.listdir(ROOT))))
+            put(base + "/dst/src/dir", "keep") if "--skip-existing" in how else put(base + "/dst/src/one", "old-one")
+            put(base + "/dst/src/extra", "x")
+            refused(base, f"server → server {' '.join(via)}, {label}, {mode} {' '.join(how)}",
+                    "--headless", mode, "srvb:" + base + "/dst", "srva:" + base + "/src", *via, *how, ssh=ssh)
+        # Cez tento počítač na server, ktorý o sebe nič nepovie, ide nový rsync ako doteraz (openrsync ho odmietne).
+        if via and label == "neznámy cieľ":
+            continue
+        base = tree("pair-plain-" + str(len(os.listdir(ROOT))))
+        code, out = run("--headless", "copy", "srvb:" + base + "/dst", "srva:" + base + "/src", *via, ssh=ssh)
+        check(code == 0 and same(base), f"server → server {' '.join(via)}, {label}, obyčajné kopírovanie", out)
 
 # openrsync na tomto počítači (-forceSystemRsync): to isté platí pre miestny cieľ
-for label, args in (("preskočiť", ("--skip-existing",)), ("len novšie", ("--update-only",)), ("verzie", ("--backup-dir", "_v/x"))):
+for mode, how in (("move", ()), ("mirror", ()), ("copy", ("--skip-existing",)), ("copy", ("--update-only",)), ("copy", ("--backup-dir", "_v/x"))):
     base = tree("local-" + str(len(os.listdir(ROOT))))
     put(base + "/dst/src/dir", "keep")
-    code, out = run("-forceSystemRsync", "YES", "--headless", "copy", base + "/dst", base + "/src", *args)
-    check(code != 0 and read(base + "/dst/src/dir") == "keep" and "src/dir" in out, f"miestny openrsync, {label}: odmietnuté", out)
+    refused(base, f"miestny openrsync, {mode} {' '.join(how)}", "-forceSystemRsync", "YES", "--headless", mode, base + "/dst", base + "/src", *how)
+base = tree("local-plain")
+code, out = run("-forceSystemRsync", "YES", "--headless", "copy", base + "/dst", base + "/src")
+check(code == 0 and same(base), "miestny openrsync: obyčajné kopírovanie", out)
 
-# dva zdroje: konflikt v poslednom sa nesmie prehliadnuť (rsync bez cieľa by posledný zdroj pokladal za cieľ)
 NEW_BIN = os.path.join(ROOT, "newbin")
 modern = os.environ.get("RSC_BUNDLED_RSYNC") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../build/mac-rsync/rsync")
 os.makedirs(NEW_BIN)
@@ -306,59 +289,15 @@ def fresh(name):
     return base
 
 
-def two(name):
-    base = fresh(name)
-    put(base + "/A/x/1", "1")
-    put(base + "/B/x/1", "1")
-    return base
-
-
-for label, ssh, args in (("z tohto počítača", OLD, ("copy", "srv:{b}/dst", "{b}/A", "{b}/B")),
-                         ("server → server", PAIR, ("copy", "srvb:{b}/dst", "srva:{b}/A", "srva:{b}/B")),
-                         ("presun cez Mac", PAIR, ("move", "srvb:{b}/dst", "srva:{b}/A", "srva:{b}/B", "--via-mac"))):
-    base = two("two")
-    put(base + "/dst/B/x", "keep")
-    code, out = run("--headless", *(a.format(b=base) for a in args), "--skip-existing", ssh=ssh)
-    check(code != 0 and read(base + "/dst/B/x") == "keep" and read(base + "/B/x/1") == "1" and "B/x" in out,
-          f"dva zdroje, {label}: konflikt v druhom sa našiel", out)
-    base = two("two-ok")
-    code, out = run("--headless", *(a.format(b=base) for a in args), "--skip-existing", ssh=ssh)
-    check(code == 0 and read(base + "/dst/A/x/1") == "1" and read(base + "/dst/B/x/1") == "1", f"dva zdroje, {label}: bez konfliktu prebehne", out)
-
-# odkaz alebo rúra zo zdroja: openrsync by nimi s „preskočiť“ nahradil to, čo v cieli je → vynechajú sa a povie sa to
-for label, ssh, head in (("z tohto počítača", OLD, ("srv:{b}/dst", "{b}/src")), ("server → server", PAIR, ("srvb:{b}/dst", "srva:{b}/src")),
-                         ("cez Mac", PAIR, ("srvb:{b}/dst", "srva:{b}/src", "--via-mac"))):
-    for how in (("--skip-existing",), ("--extra-args", "-v --ignore-existing")):
-        base = fresh("links")
-        put(base + "/src/plain", "p")
-        for name in ("over[1] file", "same", "newlink"):
-            os.symlink("plain", f"{base}/src/{name}")
-        os.mkfifo(base + "/src/pipe")
-        put(base + "/dst/src/over[1] file", "keep")
-        put(base + "/dst/src/pipe", "keep")
-        os.symlink("plain", base + "/dst/src/same")
-        code, out = run("--headless", "move", *(a.format(b=base) for a in head), *how, ssh=ssh)
-        check(code == 0 and read(base + "/dst/src/over[1] file") == "keep" and read(base + "/dst/src/pipe") == "keep"
-              and os.path.islink(base + "/src/over[1] file") and os.path.exists(base + "/src/pipe")
-              and read(base + "/dst/src/plain") == "p" and os.path.islink(base + "/dst/src/newlink")
-              and sorted(os.listdir(base + "/src")) == ["over[1] file", "pipe"] and "ostali v zdroji: src/" in out,
-              f"odkaz na mieste súboru, {label}, {how[-1]}: vynechaný, ostatné presunuté", out)
-
-# nečitateľný podpriečinok: skontroluje sa, čo sa vypísalo, a zvyšok sa prenesie (rsync skončí kódom 23)
-for conflict in (False, True):
-    base = tree("unreadable-" + str(conflict))
-    os.makedirs(base + "/src/locked")
-    if conflict:
-        put(base + "/dst/src/locked", "keep")
-    os.chmod(base + "/src/locked", 0)
-    code, out = run("--headless", "copy", "srv:" + base + "/dst", base + "/src", "--skip-existing")
-    os.chmod(base + "/src/locked", 0o755)
-    if conflict:
-        check(code != 0 and read(base + "/dst/src/locked") == "keep" and not os.path.exists(base + "/dst/src/one"), "nečitateľný priečinok na mieste súboru: odmietnuté", out)
-    else:
-        check(code != 0 and same(base) and "23" in out, "nečitateľný podpriečinok: ostatné sa prenesie", out)
-    if os.path.isdir(base + "/dst/src/locked"):
-        os.chmod(base + "/dst/src/locked", 0o755)
+# nečitateľný podpriečinok: zvyšok sa prenesie (rsync skončí kódom 23)
+base = tree("unreadable")
+os.makedirs(base + "/src/locked")
+os.chmod(base + "/src/locked", 0)
+code, out = run("--headless", "copy", "srv:" + base + "/dst", base + "/src")
+os.chmod(base + "/src/locked", 0o755)
+check(code != 0 and same(base) and "23" in out, "nečitateľný podpriečinok: ostatné sa prenesie", out)
+if os.path.isdir(base + "/dst/src/locked"):
+    os.chmod(base + "/dst/src/locked", 0o755)
 
 # hodnota filtra nie je prepínač
 base = tree("filter-value")
@@ -369,16 +308,6 @@ base = tree("filter-value-pair")
 put(base + "/src/temp", "t")
 code, out = run("--headless", "copy", "srvb:" + base + "/dst", "srva:" + base + "/src", "--extra-args", "-f '- temp'", ssh=PAIR)
 check(code == 0 and same(base) and not os.path.exists(base + "/dst/src/temp"), "-f '- temp' medzi servermi: nie -e", out)
-
-# nový riadok v mene priečinka pri miestnom openrsync: overiť sa nedá, súbor s ním neprekáža (majú ho všetky `tree`)
-base = tree("local-newline")
-code, out = run("-forceSystemRsync", "YES", "--headless", "copy", base + "/dst", base + "/src", "--skip-existing")
-check(code == 0 and same(base), "miestny openrsync: súbor s novým riadkom v mene neprekáža", out)
-base = tree("local-newline-dir")
-put(base + "/src/a\n-rw-r--r-- 1 2026/01/01 00:00:00 b/f", "f")
-put(base + "/dst/src/a\n-rw-r--r-- 1 2026/01/01 00:00:00 b", "keep")
-code, out = run("-forceSystemRsync", "YES", "--headless", "copy", base + "/dst", base + "/src", "--skip-existing")
-check(code != 0 and read(base + "/dst/src/a\n-rw-r--r-- 1 2026/01/01 00:00:00 b") == "keep", "miestny openrsync: priečinok s novým riadkom sa neprehliadne", out)
 
 if os.path.exists(modern):
     # presun: čo sa preskočilo, do cieľa neprišlo – zdroj ostane a nepovie sa „hotovo“
@@ -429,6 +358,32 @@ if os.path.exists(modern):
     put(base + "/list", "f\n")
     code, out = run("--headless", "mirror", "srvb:" + base + "/dst", "srva:" + base + "/src", "--contents", "--via-mac", "--files-from", base + "/list", ssh=NEW)
     check(code != 0 and read(base + "/dst/other") == "MINE", "zrkadlenie cez Mac so zoznamom súborov: odmietnuté", out)
+
+    # cieľ, kde je „é“ zložené aj rozložené a „A“ aj „a“ ten istý súbor: zrkadlenie ho nesmie zmazať ani prepísať
+    import unicodedata
+    composed, split = (unicodedata.normalize(f, "é") for f in ("NFC", "NFD"))
+    probe = fresh("alias-probe")
+    put(probe + "/" + composed, "x")
+    if os.path.exists(probe + "/" + split):
+        routes = (("miestne", NEW, "{b}/dst", "{b}/src", ()), ("na server", NEW, "srvb:{b}/dst", "{b}/src", ()),
+                  ("zo servera", NEW, "{b}/dst", "srva:{b}/src", ()), ("server → server", NEW, "srvb:{b}/dst", "srva:{b}/src", ()),
+                  ("cez Mac", NEW, "srvb:{b}/dst", "srva:{b}/src", ("--via-mac",)))
+        for label, ssh, dst, src, via in routes:
+            for how, kept in ((("--skip-existing",), "OLD"), (("--update-only",), "OLD"), (("--extra-args", "--delete-after"), "SOURCE"),
+                              (("--extra-args", "--existing"), "SOURCE")):
+                if via and "--existing" in how:
+                    continue   # cez tento počítač sa --existing odmieta celé
+                base = fresh("alias")
+                names = ((composed + "/in", split + "/in"), ("x " + composed + "\ny", "x " + split + "\ny"), ("low [1]", "Low [1]"))
+                for new, old in names:
+                    put(base + "/src/" + new, "SOURCE")
+                    put(base + "/dst/src/" + old, "OLD")
+                    os.utime(base + "/src/" + new, (1.6e9, 1.6e9))
+                put(base + "/dst/src/extra", "x")
+                run("--headless", "mirror", dst.format(b=base), src.format(b=base), *via, *how, "--no-verify", ssh=ssh)
+                found = [read(base + "/dst/src/" + old) for _, old in names]
+                check(found == [kept] * 3 and not os.path.exists(base + "/dst/src/extra"), f"mená v inom zápise, {label}, {how[-1]}",
+                      f"{found} {snapshot(base + '/dst')}")
 
     # mená, ktoré sa líšia len veľkosťou písmen (na tomto disku sa nedajú vytvoriť: druhé pridá do výpisu obal okolo rsyncu)
     wrapper = os.path.join(ROOT, "twins", "rsync")

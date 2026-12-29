@@ -1709,6 +1709,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         options.destination = target.path
         options.filesFromPath = nil
         options.skipListPath = nil
+        options.skippedByAnswer = nil
         if let problem = RsyncCommand.remoteProblem(in: options.sources + [options.destination]) {
             warn(problem.title, problem.message)
             return

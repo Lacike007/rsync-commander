@@ -7004,13 +7004,34 @@ if modeFlag("--guard-selftest") != nil {
         // Výpis zdroja.
         let list = "drwxr-xr-x          4,096 2026/12/29 20:36:07 .\nlrwxr-xr-x 1 2026/12/29 20:36:07 a -> b\nprw-r--r--              2026/12/29 20:36:07 p\n"
         let items = TransferGuard.parseList(list + "lrwxr-xr-x 1 2026/12/29 20:36:07 x -> y -> z\n") ?? []
-        check(items.map(\.path) == ["", "a", "p", "x"] && items[1].target == "b" && items[3].unclear && items[3].candidates == ["x", "x -> y"], "výpis zdroja")
-        check(TransferGuard.parseList(list + "???\n") == nil && TransferGuard.parseList(list + "???\n", raw: true)?.count == 3, "neznámy riadok výpisu")
+        check(items.map(\.path) == ["", "a", "p", "x"] && items[3].unclear && items[3].candidates == ["x", "x -> y"], "výpis zdroja")
+        check(TransferGuard.parseList(list + "???\n") == nil, "neznámy riadok výpisu")
         check(TransferGuard.caseTwins(TransferGuard.parseList("-rw-r--r-- 1 2026/12/29 20:36:07 A/f\n-rw-r--r-- 1 2026/12/29 20:36:07 a/f\n") ?? []) != nil
               && TransferGuard.caseTwins(items) == nil, "mená líšiace sa veľkosťou písmen")
         check(TransferGuard.onlyReadErrors("rsync: [sender] opendir \"/a\" failed: Permission denied (13)\nrsync error: some files/attrs were not transferred (code 23)\n")
               && !TransferGuard.onlyReadErrors("rsync: something else\nrsync error: some files/attrs were not transferred (code 23)\n")
               && !TransferGuard.onlyReadErrors(""), "chyby čítania zdroja")
+
+        // openrsync: len obyčajné kopírovanie a overenie.
+        var simple = JobOptions()
+        simple.extraArgs = "-v --exclude '-u' -f '- b'"
+        var refused: [JobOptions] = ["-u", "-ab", "--update", "--ignore-existing", "--existing", "--remove-source-files", "--delete",
+                                     "--delete-after", "--del", "--link-dest=../x", "--backup-dir=_v"].map {
+            var o = JobOptions()
+            o.extraArgs = $0
+            return o
+        }
+        for change: (inout JobOptions) -> Void in [{ $0.mode = .move }, { $0.mode = .mirror }, { $0.ignoreExisting = true },
+                                                   { $0.updateOnly = true }, { $0.skippedByAnswer = true }, { $0.backupDir = "_v/x" },
+                                                   { $0.linkDest = "../x" }] {
+            var o = JobOptions()
+            change(&o)
+            refused.append(o)
+        }
+        var checking = JobOptions()
+        checking.mode = .verify
+        check(ServerRsync.isPlainCopy(simple) && ServerRsync.isPlainCopy(checking) && !refused.contains(where: ServerRsync.isPlainCopy),
+              "openrsync: len obyčajné kopírovanie")
 
         // Atribúty: -E je len pre openrsync, v GNU rsync znamená niečo iné.
         func option(_ version: String, _ modern: Bool) -> String? { RsyncTool(path: "rsync", version: version, isModern: modern).xattrOption }
@@ -7998,6 +8019,12 @@ if let flag = modeFlag("--headless") {
     // Súbory, pri ktorých okno odpovedalo „Preskočiť“ (vzory pre --exclude-from); jadro zoznam po prenose zmaže.
     if let i = rest.firstIndex(of: "--skip-list"), i + 1 < rest.count {
         options.skipListPath = rest[i + 1]
+        rest.removeSubrange(i...(i + 1))
+    }
+    // To isté po odpovedi na otázku o prepísaní (--skip-list nesie aj obyčajné vynechania, napr. chránené vzory).
+    if let i = rest.firstIndex(of: "--skip-answered"), i + 1 < rest.count {
+        options.skipListPath = rest[i + 1]
+        options.skippedByAnswer = true
         rest.removeSubrange(i...(i + 1))
     }
     // Zdroje zo súboru namiesto argumentov: okno vo Windowse ich tak posiela, keď by sa nezmestili do príkazového

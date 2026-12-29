@@ -3216,7 +3216,7 @@ def upload_space_target(mode: str, sources: list[str], destination: str, flags: 
     if any(is_remote(s) for s in sources) or (rsync_daemon_target(destination)):
         return None
     # Pošle sa len časť zdrojov (zoznam súborov, vylúčenia, preskočenie existujúcich, len novšie): odhad podľa veľkosti zdrojov by klamal.
-    partial = ("--files-from", "--excludes", "--skip-list", "--ignore-existing", "--update", "-u", "--existing", "--max-size", "--min-size")
+    partial = ("--files-from", "--excludes", "--skip-list", "--skip-answered", "--ignore-existing", "--update", "-u", "--existing", "--max-size", "--min-size")
     for index, flag in enumerate(flags):
         if flag in partial or flag.startswith(("--files-from=", "--max-size=", "--min-size=")):
             return None
@@ -13691,7 +13691,7 @@ class Transfers(QWidget):
         listing = OverwriteCheck.write_excludes(skipped) if OverwriteCheck.can_exclude(skipped) else None
         if listing is None:
             return False
-        job.flags = ["--skip-list", listing] + job.flags
+        job.flags = ["--skip-answered", listing] + job.flags
         return True
 
     def move_in_queue(self, job: Job, delta: int) -> None:
@@ -13799,7 +13799,7 @@ class Transfers(QWidget):
             del flags[flags.index("--bw"):flags.index("--bw") + 2]
         # Voľby s hodnotou (--excludes, --extra-args, --files-from) číta jadro ako prvé, --bw preto patrí za ne.
         position = 0
-        while position + 1 < len(flags) and flags[position] in ("--excludes", "--extra-args", "--files-from", "--skip-list"):
+        while position + 1 < len(flags) and flags[position] in ("--excludes", "--extra-args", "--files-from", "--skip-list", "--skip-answered"):
             position += 2
         job.flags = flags[:position] + (["--bw", f"{megabytes:g}"] if megabytes > 0 else []) + flags[position:]
         if job.process is not None:
@@ -35292,8 +35292,9 @@ class MainWindow(QMainWindow):
         # Prenos cez SSH prenesie všetko (tar), voľby pre súbory v cieli preň neplatia; zoznam preskočených jadro
         # po neúspešnom prenose už zmazalo.
         flags = [f for f in job.flags if f not in ("--skip-existing", "--update-only")]
-        if "--skip-list" in flags[:-1]:
-            del flags[flags.index("--skip-list"):flags.index("--skip-list") + 2]
+        for option in ("--skip-list", "--skip-answered"):
+            if option in flags[:-1]:
+                del flags[flags.index(option):flags.index(option) + 2]
         self.transfers.add(Job(job.mode, job.destination, list(job.sources), flags + ["--via-ssh", "--no-verify"],
                                job.title + " (SSH)"))
 
