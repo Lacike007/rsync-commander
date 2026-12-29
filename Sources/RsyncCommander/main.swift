@@ -6983,6 +6983,41 @@ if modeFlag("--guard-selftest") != nil {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
         check(atOnce && ends == 1 && j.state == .cancelled && !fm.fileExists(atPath: root + "/zrusene-ciel/f"), "zrušenie počas kontrol pred spustením")
     do {
+        // Vlastné parametre: hodnota voľby nie je prepínač.
+        func flags(_ text: String) -> String { String(RsyncCommand.extraOptions(text).flatMap(\.flags)) }
+        check(flags("-f '- build' -aI --exclude -u -e 'ssh -b' -B 10 -Tdir -vf-Rx") == "faIeBTvf", "prepínače bez hodnôt volieb")
+        check(!RsyncCommand.usesBackup("-f '- build'") && !RsyncCommand.usesBackup("--exclude --backup") && RsyncCommand.usesBackup("-ab")
+              && RsyncCommand.usesBackup("--backup-dir _v"), "-b len ako prepínač")
+        check(!RsyncCommand.usesRelative("-f '- R'") && !RsyncCommand.usesRelative("-f-R") && RsyncCommand.usesRelative("-avR"), "-R len ako prepínač")
+        let words = ["-uvf", "- u", "--update", "a \"b\" 'c'", "", "-uB9", "x\\y"]
+        check(RsyncCommand.splitArguments(RsyncCommand.joinArguments(words)) == words, "zloženie a rozdelenie parametrov")
+        check(RsyncCommand.removing(long: ["--update"], short: ["u"], from: words) == ["-vf", "- u", "a \"b\" 'c'", "", "-B9", "x\\y"], "odobratie -u")
+        check(RsyncCommand.filterArguments(fromExtra: "-Cf '- a' -vf-b --filter='+ c' --bwlimit 5") == ["-C", "-f", "- a", "-f", "-b", "--filter=+ c"], "filtre zo zhluku")
+        check(TransferGuard.connectionArguments("-ae 'ssh -p 5' --rsync-path=x --exclude --rsh=y") == ["-e", "ssh -p 5", "--rsync-path=x"], "pripojenie zo zhluku")
+        var o = JobOptions()
+        o.extraArgs = "-vu --ignore-existing --exclude='a b'"
+        let taken = RsyncCommand.adoptSkipping(o)
+        check(taken.updateOnly == true && taken.ignoreExisting == true && RsyncCommand.splitArguments(taken.extraArgs) == ["-v", "--exclude=a b"], "-u a --ignore-existing ako voľby úlohy")
+        o.extraArgs = "--exclude -u  -v"
+        check(RsyncCommand.adoptSkipping(o) == o, "hodnota -u sa neberie")
+
+        // Výpis zdroja.
+        let list = "drwxr-xr-x          4,096 2026/12/29 20:36:07 .\nlrwxr-xr-x 1 2026/12/29 20:36:07 a -> b\nprw-r--r--              2026/12/29 20:36:07 p\n"
+        let items = TransferGuard.parseList(list + "lrwxr-xr-x 1 2026/12/29 20:36:07 x -> y -> z\n") ?? []
+        check(items.map(\.path) == ["", "a", "p", "x"] && items[1].target == "b" && items[3].unclear && items[3].candidates == ["x", "x -> y"], "výpis zdroja")
+        check(TransferGuard.parseList(list + "???\n") == nil && TransferGuard.parseList(list + "???\n", raw: true)?.count == 3, "neznámy riadok výpisu")
+        check(TransferGuard.caseTwins(TransferGuard.parseList("-rw-r--r-- 1 2026/12/29 20:36:07 A/f\n-rw-r--r-- 1 2026/12/29 20:36:07 a/f\n") ?? []) != nil
+              && TransferGuard.caseTwins(items) == nil, "mená líšiace sa veľkosťou písmen")
+        check(TransferGuard.onlyReadErrors("rsync: [sender] opendir \"/a\" failed: Permission denied (13)\nrsync error: some files/attrs were not transferred (code 23)\n")
+              && !TransferGuard.onlyReadErrors("rsync: something else\nrsync error: some files/attrs were not transferred (code 23)\n")
+              && !TransferGuard.onlyReadErrors(""), "chyby čítania zdroja")
+
+        // Atribúty: -E je len pre openrsync, v GNU rsync znamená niečo iné.
+        func option(_ version: String, _ modern: Bool) -> String? { RsyncTool(path: "rsync", version: version, isModern: modern).xattrOption }
+        check(option("3.5.2", true) == "-X" && option("3.0.9", false) == "-X" && option("2.6.9", false) == nil
+              && option("openrsync (2.6.9)", false) == "-E", "voľba pre rozšírené atribúty")
+    }
+    do {
         // openrsync: miestny prenos s druhou polovicou z tej istej cesty; na server sa žiadna voľba nepridáva.
         let apple = RsyncTool(path: "/usr/bin/rsync", version: "openrsync (2.6.9)", isModern: false)
         let brew = RsyncTool(path: "/opt/homebrew/bin/rsync", version: "3.5.2", isModern: true)
