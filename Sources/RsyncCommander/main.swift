@@ -4683,7 +4683,7 @@ if (modeFlag("--transcribe-selftest") != nil) {
     check(shown.count == 1 && shown[0] === sessions[0], "okno stavu sa ukáže pri prvom súbore dávky")
     spin(15) { if case .succeeded = tasks[0].state { return tasks[1].note.hasPrefix("25 %") } else { return false } }
     if case .succeeded = tasks[0].state {
-        check(tasks[0].done == 100 && (tasks[0].resultText ?? "").hasPrefix(L("Prepísané: quick.wav.txt")) && made == [[base + "/quick.wav.txt", base + "/quick.wav.srt"]], "prvý súbor: výsledok a zoznam vzniknutých súborov")
+        check(tasks[0].done == 100 && (tasks[0].resultText ?? "").hasPrefix(L("Prepísané: \("quick.wav.txt")")) && made == [[base + "/quick.wav.txt", base + "/quick.wav.srt"]], "prvý súbor: výsledok a zoznam vzniknutých súborov")
         check(sessions[0].state == .finished && sessions[0].segments.map(\.text) == ["prva", "druha"] && sessions[0].text == "prva\ndruha\n", "prvý súbor: relácia má všetky segmenty a čistý text")
     } else { check(false, "prvý súbor sa nedokončil: \(tasks[0].statusText)") }
     check(tasks[1].isActive && tasks[1].note.hasPrefix("25 %") && tasks[1].done == 25 && tasks[2].isActive && tasks[2].note == L("Čaká na rad…") && sessions[2].state == .waiting,
