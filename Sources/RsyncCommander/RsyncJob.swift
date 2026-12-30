@@ -168,7 +168,7 @@ final class RsyncJob {
         // Sieťové disky, na ktorých prenos leží: pred spustením sa overí, že sú stále pripojené.
         NetworkVolumes.remember(in: &options)
         self.options = options
-        self.tool = tool.forDestination(options.destination)
+        self.tool = tool
 
         let dir = AppPaths.logs
         // Záznamy obsahujú názvy súborov a serverov: len pre používateľa.
@@ -335,7 +335,8 @@ final class RsyncJob {
             return
         }
         let launch = launches
-        let current = tool
+        // Až pri štarte: prenos z frontu mohol vzniknúť skôr, než bol disk pripojený.
+        let current = tool.forDestination(options.destination)
         // Pri prenose server → server sa tu pýtame zdrojového servera (kvôli výpisu), cieľového až v `startPair`.
         var asked = options.destination
         if case .pair(let sources, _) = RemotePair.layout(options) { asked = sources[0].full }

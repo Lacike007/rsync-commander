@@ -84,13 +84,15 @@ struct RsyncTool {
     }
     #endif
 
-    /// Cieľ na FAT/exFAT: pribalený rsync namiesto rsyncu z Homebrew, ak nie je starší. Náš má záplatu, bez ktorej
-    /// FAT32 v macOS 15 pri premenovaní stratí čas súboru (každý beh by všetko kopíroval znova).
+    /// Cieľ na FAT32: pribalený rsync namiesto rsyncu z Homebrew, aj keby ten bol novší. Náš má záplatu, bez ktorej
+    /// FAT32 v macOS 15 pri premenovaní stratí čas súboru (každý beh by všetko kopíroval znova). Vlastnú cestu
+    /// z nastavení nemení. Číta len tabuľku pripojených diskov, na disk ani sieť nečaká.
     func forDestination(_ destination: String) -> RsyncTool {
         #if os(macOS)
-        guard source == .homebrew, RemoteLocation(destination) == nil, !RsyncCommand.isRemote(destination),
-              FATMirror.isOnFAT(RsyncCommand.normalizedDestination(destination)),
-              let own = Self.bundled, own.version.compare(version, options: .numeric) != .orderedAscending else { return self }
+        guard source == .homebrew, path != UserDefaults.standard.string(forKey: "rsyncPath"),
+              RemoteLocation(destination) == nil, !RsyncCommand.isRemote(destination),
+              Self.mountedType(RsyncCommand.normalizedDestination(destination)) == "msdos",
+              let own = Self.bundled, own.isModern else { return self }
         var chosen = own
         chosen.server = server
         chosen.ignoredCustom = ignoredCustom
@@ -102,6 +104,25 @@ struct RsyncTool {
 
     #if os(macOS)
     private static let bundled: RsyncTool? = bundledPath.flatMap { probe($0) }
+
+    /// Typ súborového systému disku, na ktorom cesta leží (podľa najdlhšieho bodu pripojenia).
+    private static func mountedType(_ path: String) -> String? {
+        var list: UnsafeMutablePointer<statfs>?
+        let count = getmntinfo_r_np(&list, MNT_NOWAIT)
+        defer { free(list) }
+        guard count > 0, let list else { return nil }
+        func text<T>(_ value: T) -> String {
+            withUnsafeBytes(of: value) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        }
+        var best: (length: Int, type: String)?
+        for i in 0..<Int(count) {
+            let point = text(list[i].f_mntonname)
+            guard path == point || path.hasPrefix(point.hasSuffix("/") ? point : point + "/"),
+                  point.utf8.count > best?.length ?? 0 else { continue }
+            best = (point.utf8.count, text(list[i].f_fstypename).lowercased())
+        }
+        return best?.type
+    }
     #endif
 
     static func detect() -> RsyncTool {

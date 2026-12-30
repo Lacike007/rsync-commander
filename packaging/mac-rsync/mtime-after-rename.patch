@@ -5,7 +5,7 @@
  	}
  	if (ret == 0) {
 +#ifdef __APPLE__
-+		/* Rsync Commander: the FAT32 driver of macOS 15 loses the modification
++		/* Rsync Commander, 2026-12-30: the FAT32 driver of macOS 15 loses the modification
 +		 * time on rename, so set it again under the final name (always: right
 +		 * after the rename the driver may still report the old value). */
 +		STRUCT_STAT st;
