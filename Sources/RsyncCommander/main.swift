@@ -7896,6 +7896,9 @@ if modeFlag("--remotefree-selftest") != nil {
     let duParsed = SpaceUsage.parse("T\tF\ta\nT\tF\tb\n9223372036854775807\t./a\n9223372036854775807\t./b\n-5\t./c\n")
     check(duParsed.items.count == 2 && duParsed.total > 0, "du: obrovské a záporné veľkosti nespadnú (\(duParsed.total))")
     #endif
+    // Mená, ktoré sa do zoznamu vynechaných zapísať nedajú, sa nesmú skryť za spojené znaky.
+    check(["a\\#012\u{301}", "a\n\u{301}", "a\u{600}\n", "a\r\nb", "a\u{FFFD}\u{301}"].allSatisfy { !OverwriteCheck.canExclude([$0]) }
+          && OverwriteCheck.canExclude(["dobré\u{301}"]), "vynechanie: nezapísateľné meno sa pozná aj so spojenými znakmi")
     print(failed == 0 ? "OK" : "FAILED: \(failed)")
     exit(failed == 0 ? 0 : 1)
 }

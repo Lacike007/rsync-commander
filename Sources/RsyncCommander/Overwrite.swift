@@ -184,12 +184,12 @@ enum OverwriteCheck {
             var path = ns.substring(with: m.range(at: 4))
             while path.hasSuffix("/") { path.removeLast() }
             // Názov s únikovým kódom alebo s neplatným UTF-8 sa na serveri nenájde – radšej „nevidel všetko“.
-            if path.contains("\\#") || path.unicodeScalars.contains("\u{FFFD}") { result.incomplete = true }
+            if has(path, "\\#") || path.unicodeScalars.contains("\u{FFFD}") { result.incomplete = true }
             if !path.isEmpty, path != "." { folders.append(path) }
         }
         let target = SSHCopy.remotePath(remote.path)
         // `~meno` rsync na serveri rozvinie, v úvodzovkách nie: hľadalo by sa inde.
-        if target.hasPrefix("~") { result.incomplete = true; return }
+        if target.utf8.first == UInt8(ascii: "~") { result.incomplete = true; return }
         // „Nič tam nie je“ smie povedať len o cieli, ktorý naozaj neexistuje.
         let enter = remote.path.isEmpty ? "" : "cd -- \(SSH.quote(target)) 2>/dev/null || "
             + "{ if [ -e \(SSH.quote(target)) ] || [ -L \(SSH.quote(target)) ]; then exit 1; fi; echo end; exit 0; }; "
@@ -215,7 +215,7 @@ enum OverwriteCheck {
                 return
             }
             for i in lines.dropLast().compactMap({ Int($0) }) where part.indices.contains(i) {
-                if !result.conflicts.contains(where: { $0.path == part[i] }) {
+                if !result.conflicts.contains(where: { $0.path.utf8.elementsEqual(part[i].utf8) }) {
                     result.conflicts.append(Conflict(path: part[i], reason: L("nahradí položku iného druhu")))
                 }
             }
@@ -323,6 +323,11 @@ enum OverwriteCheck {
         }
     }
 
+    /// Hľadá bajty: `contains` porovnáva celé znaky a diakritika hneď za hľadaným textom by ho skryla.
+    private static func has(_ text: String, _ bytes: String) -> Bool {
+        Data(text.utf8).range(of: Data(bytes.utf8)) != nil
+    }
+
     /// Vzor pre --exclude-from, ktorý vynechá presne tento jeden súbor (cesta od koreňa prenosu).
     ///
     /// rsync berie spätnú lomku ako „zruš význam nasledujúceho znaku“ len vtedy, keď vzor obsahuje
@@ -344,7 +349,7 @@ enum OverwriteCheck {
     static func canExclude(_ paths: [String]) -> Bool {
         // Po kódových bodoch: znak spojený s diakritikou (či "\r\n") by hľadanie po celých znakoch minulo.
         !paths.contains { path in
-            path.contains("\\#012") || path.contains("\\#015")
+            has(path, "\\#012") || has(path, "\\#015")
                 || path.unicodeScalars.contains { $0 == "\u{FFFD}" || $0 == "\n" || $0 == "\r" }
         }
     }
