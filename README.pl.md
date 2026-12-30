@@ -44,6 +44,7 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
 - **Chmura** przez rclone: S3, OneDrive, Dropbox, Google Drive i Proton Drive (eksperymentalnie) otwierają się w panelu; kopiowanie w obie strony, a wynik uczciwie mówi, czy porównano sumy kontrolne, czy tylko rozmiary (Google Drive przez rclone może nie działać, [szczegóły](docs/HOWTO.md#google-drive-three-ways))
 - **Narzędzia:** porównywanie folderów i plików, wyszukiwanie plików i duplikatów, sumy kontrolne, co zajmuje miejsce, zbiorcza zmiana nazw
 - **Zaplanowane kopie zapasowe:** o wybranej godzinie, codziennie lub w wybrane dni tygodnia, ze starymi wersjami na boku albo migawkami z datą
+- **Kopie na dysk:** wybrane foldery są kopiowane po podłączeniu dysku zewnętrznego, pendrive'a lub karty SD; poprzednie wersje zmienionych plików zostają (bez szyfrowania), [jak to zrobić](docs/HOWTO.md#backups-to-a-disk)
 - **Nadpisz i usuń** (`F8`) oraz **wymazanie lub zmiana nazwy całego pendrive'a, karty pamięci lub dysku zewnętrznego**
 - **AI:** własne menu, własny klucz API lub model lokalny, MCP dla Claude Desktop i Claude Code, zamiana mowy na tekst (patrz wyżej)
 - **Terminal:** `rscc` do skryptów i crona oraz `rscc ui` – dwa panele jak w mc
@@ -55,12 +56,11 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
 
 Wszystko szczegółowo: **[Wszystkie funkcje](docs/FEATURES.md)**. Na stronie: [wszystko, co potrafi](https://lacike007.github.io/rsync-commander/pl/features.html) i [jak jest testowany](https://lacike007.github.io/rsync-commander/pl/features.html#testing).
 
-**Nowości w 3.5:** **tłumaczenie offline** dokumentów, napisów (także z plików wideo MKV), PDF-ów i obrazów przez lokalny
-model Ollama, **zamiana mowy na tekst** zapisywana po każdym zdaniu, z możliwością kontynuacji, **chmura** przez rclone
-(S3, OneDrive, Dropbox, Google Drive, Proton Drive – eksperymentalnie) z uczciwą weryfikacją, okno **Funkcje i dodatki**,
-wersje i aktualizacje narzędzi pomocniczych, krótkie wprowadzenie przy pierwszym uruchomieniu, **Time Machine** na
-Macu, wysuwanie wszystkich woluminów dysku, pliki wideo 4K na Chromecaście zamieniane na 1080p, natywna wersja na
-**Windows ARM64** i **AppImage** dla Linuksa.
+**Nowości w 3.6.0:** **kopie zapasowe na dysk**, które ruszają po jego podłączeniu i zachowują poprzednie wersje
+zmienionych plików; aplikacja na Maca ma własny **GNU rsync** i nie używa już `openrsync` wbudowanego w macOS (z nim
+przenoszenie potrafi zawiesić się na zawsze, a kopia lustrzana ze starszymi wersjami potrafi usunąć pliki bez ich
+zapisania i zgłosić powodzenie); oraz poprawki **przypadków, w których można było stracić pliki** albo transfer był
+zgłaszany jako zakończony, choć czegoś brakowało.
 [Informacje o wydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

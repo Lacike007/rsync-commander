@@ -35,6 +35,13 @@ ENV = "RSC_PORTABLE_DIR"   # priečinok prenosnej appky (ten so značkou), odovz
 _cache: list[Path | None] = []
 
 
+def login_shell(command: str) -> str:
+    """Príkaz pre server cez „sh -c“: prihlasovací shell tam môže byť csh, tcsh či fish. Apostrof, spätná lomka aj „!“
+    idú vždy mimo apostrofov (fish berie v nich lomku, tcsh výkričník), takže to všetky shelly čítajú rovnako."""
+    special = {"'": "'\\''", "\\": "'\\\\'", "!": "'\\!'"}
+    return "sh -c '" + "".join(special.get(c, c) for c in command) + "'"
+
+
 def _program_dirs() -> list[Path]:
     """Priečinky, kde môže ležať značka: priečinok spusteného programu (zabalená appka pre Windows: Rsync Commander.exe,
     rscc.exe) a priečinok skriptov; pri tar.gz sú skripty v <priečinok>/lib, značka v <priečinok>."""

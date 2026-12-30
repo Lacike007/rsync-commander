@@ -1953,7 +1953,19 @@ final class RsyncJob {
     private final class CleanupStop {
         private let lock = NSLock()
         private var value = false
-        func stop() { lock.lock(); value = true; lock.unlock() }
+        private var remote: [SSH.Task] = []
+        /// Aj príkaz na serveri sa ukončí: pri spadnutej sieti by sa naň inak čakalo bez konca.
+        func stop() {
+            lock.lock(); value = true; let tasks = remote; remote = []; lock.unlock()
+            for task in tasks { task.cancel() }
+        }
+        func add(_ task: SSH.Task) {
+            lock.lock()
+            let late = value
+            if !late { remote.append(task) }
+            lock.unlock()
+            if late { task.cancel() }
+        }
         var stopped: Bool { lock.lock(); defer { lock.unlock() }; return value }
     }
     private var cleanup: CleanupStop?
@@ -1976,9 +1988,9 @@ final class RsyncJob {
             for remote in remotes where !stop.stopped {
                 guard let command = RsyncJob.remotePrune(remote.path, contentsOnly: contentsOnly) else { continue }
                 group.enter()
-                SSH.run(host: remote.host, command: SSH.sh(command)) { _, _ in
+                stop.add(SSH.run(host: remote.host, command: command) { _, _ in
                     group.leave()
-                }
+                })
             }
             DispatchQueue.main.async {
                 group.notify(queue: .main) {

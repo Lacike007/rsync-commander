@@ -44,6 +44,7 @@ elle vous aide dans ce que vous faites déjà avec vos fichiers – et elle n’
 - **Stockage cloud** via rclone : S3, OneDrive, Dropbox, Google Drive et Proton Drive (expérimental) s’ouvrent dans un panneau ; copie dans les deux sens, et le résultat dit honnêtement si les sommes de contrôle ou seulement les tailles ont été vérifiées (Google Drive via rclone peut ne pas fonctionner, [détails](docs/HOWTO.md#google-drive-three-ways))
 - **Outils :** comparer des dossiers et des fichiers, rechercher des fichiers et des doublons, sommes de contrôle, espace utilisé, renommage par lot
 - **Sauvegardes planifiées :** à une heure donnée, chaque jour ou certains jours de la semaine, avec conservation des anciennes versions ou instantanés datés
+- **Sauvegardes sur disque :** les dossiers choisis sont sauvegardés quand vous connectez un disque externe, une clé USB ou une carte SD ; les versions précédentes des fichiers modifiés sont conservées (sans chiffrement), [mode d’emploi](docs/HOWTO.md#backups-to-a-disk)
 - **Écraser et supprimer** (`F8`) et **effacement ou renommage d’une clé USB, d’une carte mémoire ou d’un disque externe entier**
 - **IA :** menu dédié, votre propre clé API ou un modèle local, MCP pour Claude Desktop et Claude Code, transcription vocale (voir ci-dessus)
 - **Terminal :** `rscc` pour les scripts et cron, et `rscc ui` – deux panneaux comme mc
@@ -55,12 +56,11 @@ elle vous aide dans ce que vous faites déjà avec vos fichiers – et elle n’
 
 Chaque fonctionnalité en détail : **[Toutes les fonctionnalités](docs/FEATURES.md)**. Sur le site : [tout ce qu’il sait faire](https://lacike007.github.io/rsync-commander/fr/features.html) et [comment il est testé](https://lacike007.github.io/rsync-commander/fr/features.html#testing).
 
-**Nouveautés de la 3.5 :** **traduction hors ligne** de documents, de sous-titres (aussi ceux des vidéos MKV), de PDF
-et d’images avec un modèle Ollama local, **transcription vocale** enregistrée à chaque phrase et reprenable, **stockage
-cloud** via rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive – expérimental) avec une vérification honnête, une
-fenêtre **Fonctions et modules**, versions et mises à jour des outils auxiliaires, une courte visite au premier
-lancement, **Time Machine** sur Mac, éjection de tous les volumes d’un disque, vidéos 4K converties en 1080p pour
-Chromecast, une version native **Windows ARM64** et un **AppImage** pour Linux.
+**Nouveautés de la 3.6.0 :** **sauvegardes sur disque** qui démarrent à la connexion du disque et conservent les versions
+précédentes des fichiers modifiés ; l’application Mac contient son propre **GNU rsync** et n’utilise plus l’`openrsync`
+intégré à macOS (avec lui, un déplacement peut rester bloqué indéfiniment et un miroir avec anciennes versions peut
+supprimer des fichiers sans les conserver tout en annonçant une réussite) ; et des corrections de **cas où des fichiers
+pouvaient être perdus** ou un transfert était annoncé terminé alors qu’il manquait quelque chose.
 [Notes de version](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

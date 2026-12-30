@@ -43,6 +43,7 @@ pomáha s tým, čo so súbormi aj tak robíte – a nikdy nekoná sama.
 - **Cloudové úložiská** cez rclone: S3, OneDrive, Dropbox, Google Drive a Proton Drive (experimentálne) sa otvoria v paneli; kopírovanie oboma smermi a výsledok poctivo povie, či sa porovnali kontrolné súčty, alebo len veľkosti (Google Drive cez rclone nemusí fungovať, [podrobnosti](docs/HOWTO.sk.md))
 - **Nástroje:** porovnanie priečinkov a súborov, hľadanie súborov a duplicít, kontrolné súčty, čo zaberá miesto, hromadné premenovanie
 - **Naplánované zálohy:** v čase, každý deň alebo vo vybrané dni, so starými verziami bokom alebo snímkami s dátumom
+- **Zálohy na disk:** vybrané priečinky sa zálohujú po pripojení externého disku, USB kľúča alebo SD karty; predošlé verzie zmenených súborov ostávajú (bez šifrovania), [ako na to](docs/HOWTO.sk.md#zálohy-na-disk)
 - **Prepísať a zmazať** (`F8`) a **vymazanie či premenovanie celého USB kľúča, pamäťovej karty alebo externého disku**
 - **AI:** vlastná ponuka, vlastný API kľúč alebo lokálny model, MCP pre Claude Desktop a Claude Code, prepis reči na text (pozri vyššie)
 - **Terminál:** `rscc` do skriptov a cronu a `rscc ui` – dva panely ako v mc
@@ -54,16 +55,11 @@ pomáha s tým, čo so súbormi aj tak robíte – a nikdy nekoná sama.
 
 Všetko podrobne: **[Všetky funkcie](docs/FEATURES.sk.md)**. Na webe: [všetko, čo vie](https://lacike007.github.io/rsync-commander/sk/features.html) a [ako sa testuje](https://lacike007.github.io/rsync-commander/sk/features.html#testing).
 
-**Novinky v 3.5:** **preklad offline** dokumentov, titulkov (aj z videí MKV), PDF a obrázkov cez lokálny model
-Ollama, **prepis reči na text**, ktorý sa ukladá po každej vete a dá sa v ňom pokračovať, **cloudové úložiská** cez rclone
-(S3, OneDrive, Dropbox, Google Drive, Proton Drive – experimentálne) s poctivou kontrolou, okno **Funkcie a doplnky**,
-verzie a aktualizácie pomocných nástrojov, krátka prehliadka pri prvom spustení, **Time Machine** na Macu, vysunutie
-všetkých zväzkov disku, videá 4K na Chromecaste prevedené na 1080p, natívna verzia pre **Windows ARM64** a **AppImage**
-pre Linux.
+**Novinky v 3.6.0:** **zálohy na disk**, ktoré sa spustia po jeho pripojení a uchovajú predošlé verzie zmenených súborov;
+appka pre Mac má vlastný **GNU rsync** a `openrsync` vstavaný v macOS už nepoužíva (s ním sa presun vie navždy zaseknúť
+a zrkadlenie so staršími verziami vie zmazať súbory bez ich uloženia, hoci ohlási úspech); a opravy **prípadov, keď sa
+mohli stratiť súbory** alebo sa prenos ohlásil ako hotový, hoci niečo chýbalo.
 [Poznámky k vydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
-
-**V ďalšej verzii (Mac):** appka má vlastný **GNU rsync** a `openrsync` vstavaný v macOS už nepoužíva. S `openrsync`
-sa presun vie navždy zaseknúť a zrkadlenie so staršími verziami vie zmazať súbory bez ich uloženia, hoci ohlási úspech.
 
 | | |
 |---|---|

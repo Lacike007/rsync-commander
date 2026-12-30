@@ -96,7 +96,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QChe
                                QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabBar, QTabWidget, QToolButton, QVBoxLayout, QWidget, QAbstractItemDelegate,
                                QStyledItemDelegate)
 
-VERSION = "3.5.1"
+VERSION = "3.6.0"
 ON_WINDOWS = sys.platform == "win32"
 # Kôš v samostatnom procese (rsc_trash): PySide6 pri presune drží GIL a okno by stálo. macOS má vlastnú appku.
 TRASH_HELPER = sys.platform != "darwin"
@@ -15289,7 +15289,7 @@ class Scheduler(QObject):
             command = "sh -c " + shlex.quote("; ".join(commands))
 
             def work() -> None:
-                _code, output = self.window_._ssh(host, command, want_output=True)
+                _code, output = self.window_._ssh(host, command, want_output=True, timeout=3600)   # mazanie veľkej snímky trvá
                 lines = set(output.splitlines())
                 gone = [n for n in names if "rsc-gone:" + n in lines]
                 if deleted is not None and gone:
@@ -35376,7 +35376,7 @@ class MainWindow(QMainWindow):
         shared = [] if ON_WINDOWS else ["-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/rsc-%C", "-o", "ControlPersist=600"]
         quiet = ["-o", "BatchMode=yes"] if no_prompt else []
         arguments = [tool, *shared, *quiet,
-                     "-o", "ConnectTimeout=15", *Servers.ssh_options(host), "--", host, command]
+                     "-o", "ConnectTimeout=15", *Servers.ssh_options(host), "--", host, rsc_paths.login_shell(command)]
         env = environment_dict()
         if no_prompt:
             for name in ("SSH_ASKPASS", "SSH_ASKPASS_REQUIRE"):
@@ -35688,7 +35688,7 @@ class MainWindow(QMainWindow):
             if not tool:
                 self.warn(ssh_missing())
                 return
-            command = [tool, *Servers.ssh_options(host), "-t", "--", host, inner]
+            command = [tool, *Servers.ssh_options(host), "-t", "--", host, rsc_paths.login_shell(inner)]
         if ON_WINDOWS and command:
             # Žiadny text od používateľa nejde cez cmd ani cez wt (oba si argumenty rozoberajú po svojom):
             # ssh beží priamo vo vlastnej konzole.

@@ -25,7 +25,7 @@ check(t.validate(data) == [], f"všetky jazyky vyplnené {t.validate(data)[:3]}"
 check(len({c["id"] for c in data["tour"]}) == len(data["tour"]), "id kariet sú jedinečné")
 check(all(c.get("symbol") and c.get("emoji") for c in data["tour"]), "každá karta má symbol aj emoji")
 check(len(t.whats_new(data, "3.5.0")) >= 3 and t.whats_new(data, "3.5.7") == t.whats_new(data, "3.5.0"), "Čo je nové pre 3.5.x")
-check(t.whats_new(data, "3.6.0") == [], "pre 3.6 zatiaľ nič")
+check(len(t.whats_new(data, "3.6.0")) >= 3 and t.whats_new(data, "3.7.0") == [], "Čo je nové pre 3.6, pre 3.7 zatiaľ nič")
 broken = {"tour": [{"title": {"sk": "a"}, "text": {}}], "whatsNew": {}}
 check(len(t.validate(broken)) > 6, "chýbajúci jazyk sa zachytí")
 check(t.load(Path("/nonexistent/tips.json")) == {"tour": [], "whatsNew": {}}, "chýbajúci súbor nepadne")
@@ -35,7 +35,7 @@ check(t.decide(None, "3.5.0", True, data) == "whatsnew", "starší používateľ
 check(t.decide("3.4.0", "3.5.0", True, data) == "whatsnew", "aktualizácia 3.4 → 3.5")
 check(t.decide("3.5.0", "3.5.0", True, data) == "none", "rovnaká verzia")
 check(t.decide("3.5.0", "3.5.2", True, data) == "none", "záplata")
-check(t.decide("3.4.0", "3.6.0", True, data) == "none", "nová verzia bez záznamov")
+check(t.decide("3.4.0", "3.7.0", True, data) == "none", "nová verzia bez záznamov")
 check(t.decide(None, "3.5.0", False, {"tour": [], "whatsNew": {}}) == "none", "bez kariet nič")
 check(t.decide(None, "3.5.0", True, data, pending_tour=True) == "tour", "prvý štart bol preskočený (súbory v argumentoch) → ďalší štart ukáže tour")
 check(t.decide("3.6.0", "3.5.0", True, data) == "none" and t.decide("3.5.0", "3.4.0", True, data) == "none", "návrat na staršiu verziu neukáže Čo je nové")

@@ -43,6 +43,7 @@ it helps with what you already do with files – and it never acts on its own.
 - **Cloud storage** through rclone: S3, OneDrive, Dropbox, Google Drive and Proton Drive (experimental) open in a pane; copy both ways, and the result says honestly whether checksums or only sizes were verified (Google Drive through rclone may not work, [details](docs/HOWTO.md#google-drive-three-ways))
 - **Tools:** compare folders and files, find files and duplicates, checksums, space usage, batch rename
 - **Scheduled backups:** at a time, daily or on chosen weekdays, with old versions kept or dated snapshots
+- **Backups to a disk:** chosen folders are backed up when you connect an external disk, USB stick or SD card; earlier versions of changed files are kept (not encrypted), [how](docs/HOWTO.md#backups-to-a-disk)
 - **Overwrite and Delete** (`F8`) and **erasing or renaming a whole USB stick, memory card or external disk**
 - **AI:** own menu, your own API key or a local model, MCP for Claude Desktop and Claude Code, speech to text (see above)
 - **Terminal:** `rscc` for scripts and cron, and `rscc ui` – two panes like mc
@@ -54,17 +55,11 @@ it helps with what you already do with files – and it never acts on its own.
 
 Every feature in detail: **[All features](docs/FEATURES.md)**. On the website: [everything it can do](https://lacike007.github.io/rsync-commander/features.html) and [how it is tested](https://lacike007.github.io/rsync-commander/features.html#testing).
 
-**New in 3.5:** **offline translation** of documents, subtitles (also from MKV videos), PDFs and images through a local
-Ollama model, **speech to text** that saves every sentence and can continue, **cloud storage** through rclone (S3,
-OneDrive, Dropbox, Google Drive, Proton Drive – experimental) with honest verification, a **Features and add-ons**
-window, versions and updates of helper tools, a short tour at the first start, **Time Machine** on the Mac, ejecting
-all volumes of a disk, 4K videos on Chromecast converted to 1080p, a native **Windows ARM64** build and an **AppImage**
-for Linux.
+**New in 3.6.0:** **backups to a disk** that start when you connect it and keep earlier versions of changed files; the
+Mac app comes with its own **GNU rsync** and no longer uses the `openrsync` built into macOS (with it a move can hang
+forever, and a mirror that keeps older versions can delete files without saving them while reporting success); and
+fixes for **cases where files could be lost** or a transfer was reported as done although something was missing.
 [Release notes](https://github.com/Lacike007/rsync-commander/releases/latest)
-
-**Coming in the next version (Mac):** the app comes with its own **GNU rsync** and no longer uses the `openrsync` built
-into macOS. With `openrsync` a move can hang forever, and a mirror that keeps older versions can delete files without
-saving them while reporting success.
 
 | | |
 |---|---|

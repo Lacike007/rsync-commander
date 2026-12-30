@@ -44,6 +44,7 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 - **Almacenamiento en la nube** con rclone: S3, OneDrive, Dropbox, Google Drive y Proton Drive (experimental) se abren en un panel; copia en ambos sentidos, y el resultado dice con honestidad si se compararon sumas de comprobación o solo tamaños (Google Drive con rclone puede no funcionar, [detalles](docs/HOWTO.md#google-drive-three-ways))
 - **Herramientas:** comparar carpetas y archivos, buscar archivos y duplicados, sumas de comprobación, uso del espacio, renombrado por lotes
 - **Copias de seguridad programadas:** a una hora, a diario o en los días de la semana elegidos, conservando las versiones antiguas o con instantáneas fechadas
+- **Copias en un disco:** las carpetas elegidas se copian cuando conecta un disco externo, una memoria USB o una tarjeta SD; se conservan las versiones anteriores de los archivos modificados (sin cifrado), [cómo](docs/HOWTO.md#backups-to-a-disk)
 - **Sobrescribir y eliminar** (`F8`) y **borrado o cambio de nombre de un lápiz USB, una tarjeta de memoria o un disco externo completos**
 - **IA:** menú propio, tu propia clave de API o un modelo local, MCP para Claude Desktop y Claude Code, voz a texto (ver arriba)
 - **Terminal:** `rscc` para scripts y cron, y `rscc ui` – dos paneles como en mc
@@ -55,12 +56,11 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 
 Todas las funciones en detalle: **[Todas las funciones](docs/FEATURES.md)**. En el sitio web: [todo lo que sabe hacer](https://lacike007.github.io/rsync-commander/es/features.html) y [cómo se prueba](https://lacike007.github.io/rsync-commander/es/features.html#testing).
 
-**Novedades de la 3.5:** **traducción sin conexión** de documentos, subtítulos (también de vídeos MKV), PDF e
-imágenes con un modelo Ollama local, **voz a texto** que se guarda tras cada frase y se puede continuar, **almacenamiento
-en la nube** con rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive – experimental) con una verificación honesta,
-una ventana de **Funciones y complementos**, versiones y actualizaciones de las herramientas auxiliares, una breve visita
-en el primer arranque, **Time Machine** en el Mac, expulsión de todos los volúmenes de un disco, vídeos 4K
-convertidos a 1080p para Chromecast, una versión nativa para **Windows ARM64** y un **AppImage** para Linux.
+**Novedades de la 3.6.0:** **copias en un disco** que se inician al conectarlo y conservan las versiones anteriores de los
+archivos modificados; la aplicación para Mac trae su propio **GNU rsync** y ya no usa el `openrsync` integrado en macOS
+(con él, mover puede quedarse colgado para siempre y un espejo con versiones antiguas puede borrar archivos sin
+guardarlos y anunciar éxito); y correcciones de **casos en los que se podían perder archivos** o se daba por terminada
+una transferencia aunque faltaba algo.
 [Notas de la versión](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

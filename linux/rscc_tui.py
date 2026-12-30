@@ -1096,7 +1096,7 @@ def run_ssh(host: str, command: str, env: dict, timeout: int = 120, want_output:
         return 1, T("Neplatný názov servera")
     shared = [] if core.ON_WINDOWS else ["-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/rsc-%C",
                                          "-o", "ControlPersist=600"]
-    arguments = [ssh_tool(), *shared, "-o", "ConnectTimeout=15", *ssh_options(host), "--", host, command]
+    arguments = [ssh_tool(), *shared, "-o", "ConnectTimeout=15", *ssh_options(host), "--", host, rsc_paths.login_shell(command)]
     arguments, folder = exact_command(arguments)
     try:
         done = subprocess.run(arguments, capture_output=True, text=True, env={**env, "RSC_HOST": host},
@@ -4208,7 +4208,7 @@ class Commander(App):
             if is_remote(path):
                 host, inner = split_remote(path)
                 arguments = [ssh_tool(), "-o", "ConnectTimeout=15", *ssh_options(host), "--", host,
-                             f"head -c {limit + 1} -- {remote_arg(inner)}"]
+                             rsc_paths.login_shell(f"head -c {limit + 1} -- {remote_arg(inner)}")]
                 arguments, folder = exact_command(arguments)
                 done = subprocess.run(arguments, capture_output=True, env={**self.ssh_env, "RSC_HOST": host},
                                       stdin=subprocess.DEVNULL, cwd=folder, timeout=120, **NO_WINDOW)
@@ -4797,7 +4797,7 @@ class Commander(App):
         if is_remote(folder):
             host, inner = split_remote(folder)
             command = [ssh_tool(), "-t", *ssh_options(host), "--", host,
-                       ("cd -- " + remote_arg(inner) + " && " if inner else "") + 'exec "${SHELL:-/bin/sh}" -l']
+                       rsc_paths.login_shell(("cd -- " + remote_arg(inner) + " && " if inner else "") + 'exec "${SHELL:-/bin/sh}" -l')]
             # Windows: ssh z MSYS2 číta úvodzovky inak – ako pri ostatných príkazoch cez skript pre pribalený sh.
             command, cwd = exact_command(command)
         else:

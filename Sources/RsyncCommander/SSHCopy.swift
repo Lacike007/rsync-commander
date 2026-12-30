@@ -129,7 +129,7 @@ enum SSHCopy {
             let id = UUID().uuidString
             let marker = ".rsc-complete-" + id
             let script = uploadScript(destination: remotePath(destination.path), id: id, marker: marker, rules: rules)
-            let consumer = ssh(destination.host, "exec sh -c " + q(script))
+            let consumer = ssh(destination.host, "exec " + SSH.sh(script))
             let roots = TarWriter.roots(sources, contentsOnly: contentsOnly)
             let archiveLog = ArchiveLog()
             let report = KeptReport()
@@ -174,7 +174,7 @@ enum SSHCopy {
             }
             // Cez sh, lebo prihlasovací shell servera môže byť hocijaký.
             let script = englishMessages + "exec tar -cf - " + parts.joined(separator: " ")
-            let producer = ssh(host, "exec sh -c " + q(script))
+            let producer = ssh(host, "exec " + SSH.sh(script))
             let destination = RsyncCommand.normalizedDestination(options.destination)
             // Tar rozbalí do skrytého priečinka v cieli; do cieľa sa presunú až po úspechu (pozri `Staging`).
             let staging = Staging(destination: destination, names: options.contentsOnly ? nil : names, rules: rules)

@@ -623,7 +623,7 @@ final class TransferScheduler {
                 let old = quoted(name), gone = quoted(Self.discardPrefix + name)
                 return "rm -rf -- \(gone) && { [ ! -e \(old) ] && [ ! -L \(old) ] || mv -- \(old) \(gone); } && rm -rf -- \(gone) && echo rsc-gone:\(name)"
             }
-            SSH.run(host: remote.host, command: SSH.sh(commands.joined(separator: "; "))) { _, output in
+            SSH.run(host: remote.host, command: commands.joined(separator: "; ")) { _, output in
                 let lines = Set(output.split(separator: "\n").map(String.init))
                 deleted?(safe.filter { lines.contains("rsc-gone:" + $0) })
             }

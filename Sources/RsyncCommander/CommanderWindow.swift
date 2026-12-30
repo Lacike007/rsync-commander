@@ -1627,7 +1627,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         if let port = SSH.port(for: remote.host) { arguments += ["-p", "\(port)"] }
         if let key = SSH.keyFile(for: remote.host) { arguments += ["-i", (key as NSString).expandingTildeInPath] }
         let shell = "exec \"$SHELL\" -l"
-        arguments += ["--", remote.host, remote.path.isEmpty ? shell : "cd -- \(SSH.quote(SSHCopy.remotePath(remote.path))) && \(shell)"]
+        arguments += ["--", remote.host, remote.path.isEmpty ? shell : SSH.sh("cd -- \(SSH.quote(SSHCopy.remotePath(remote.path))) && \(shell)")]
         let script = "#!/bin/zsh\nrm -f -- \"$0\"\nclear\nexec " + arguments.map(RsyncCommand.shellQuote).joined(separator: " ") + "\n"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-ssh-\(UUID().uuidString.prefix(8)).command")
         do {
@@ -1961,7 +1961,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 let newPath = RemoteLocation(folder.child(name))?.path ?? name
                 let new = SSH.quote(SSHCopy.remotePath(newPath))
                 let command = "{ [ -e \(new) ] || [ -L \(new) ]; } && exit 17; mv -- \(SSH.quote(SSHCopy.remotePath(remoteItem.path))) \(new)"
-                SSH.run(host: folder.host, command: SSH.sh(command)) { status, output in
+                SSH.run(host: folder.host, command: command) { status, output in
                     if status == 0 {
                         pane.navigate(to: pane.path, select: [name])
                         pane.focus()
@@ -2114,7 +2114,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 self.warn(L("Niektoré položky sa nepodarilo zmazať"), remotePaths.joined(separator: "\n"))
                 return
             }
-            SSH.run(host: folder.host, command: SSH.sh(command)) { status, output in
+            SSH.run(host: folder.host, command: command) { status, output in
                 pane.reload()
                 if status == 0 {
                     self.statusLabel.stringValue = L("Zmazané natrvalo: \(paths.count)")

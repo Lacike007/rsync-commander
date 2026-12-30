@@ -48,8 +48,20 @@ struct RemoteLocation {
 /// Spoločné nastavenie SSH pre prenosy aj prehliadanie: zdieľané spojenie (heslo sa pýta raz)
 /// a grafické okno na heslo namiesto terminálu.
 enum SSH {
-    /// Skript pre server cez „sh -c“: prihlasovací shell tam môže byť csh, tcsh či fish.
-    static func sh(_ script: String) -> String { "sh -c " + quote(script) }
+    /// Skript pre server cez „sh -c“: prihlasovací shell tam môže byť csh, tcsh či fish. Fish berie spätnú lomku aj
+    /// v apostrofoch, preto ide lomka (rovnako ako apostrof a „!“) vždy mimo nich – potom to všetky shelly čítajú rovnako.
+    static func sh(_ script: String) -> String {
+        var quoted = "'"
+        for scalar in script.unicodeScalars {
+            switch scalar {
+            case "'": quoted += "'\\''"
+            case "\\": quoted += "'\\\\'"
+            case "!": quoted += "'\\!'"   // tcsh berie „!“ aj v apostrofoch
+            default: quoted.unicodeScalars.append(scalar)
+            }
+        }
+        return "sh -c " + quoted + "'"
+    }
 
     /// Bežný názov servera, prípadne s menom: písmená, číslice a `._-@`, nikdy nie pomlčka na začiatku.
     static func isValidHost(_ host: String) -> Bool {
@@ -292,7 +304,7 @@ enum SSH {
         let task = Task()
         DispatchQueue.global(qos: .userInitiated).async {
             let p = Process()
-            p.setExact(tool: SSHCopy.sshTool, arguments: options(for: host) + (noPrompt ? noPromptOptions : []) + ["--", host, command])
+            p.setExact(tool: SSHCopy.sshTool, arguments: options(for: host) + (noPrompt ? noPromptOptions : []) + ["--", host, sh(command)])
             p.environment = noPrompt ? noPromptEnvironment() : environment(host: host)
             p.standardInput = FileHandle.nullDevice
             let pipe = Pipe()

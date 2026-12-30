@@ -844,7 +844,7 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
             if !content.isEmpty { command += " -type f -exec grep -IqiF -e \(SSH.quote(content)) -- {} \\; -print0" }
             else { command += " -print0" }
             command += " 2>/dev/null | head -c 4000000"
-            SSH.run(host: remote.host, command: SSH.sh(command)) { _, output in
+            SSH.run(host: remote.host, command: command) { _, output in
                 let prefix = "./"
                 var items = output.components(separatedBy: "\0")
                 if !output.hasSuffix("\0") { items.removeLast() }   // posledná položka orezaná limitom

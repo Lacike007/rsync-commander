@@ -2361,7 +2361,7 @@ if (modeFlag("--tips-selftest") != nil) {
     check(Set(content.tour.map { $0.id }).count == content.tour.count, "id kariet sú jedinečné")
     check(content.tour.allSatisfy { !$0.symbol.isEmpty }, "každá karta má symbol")
     check(Tips.whatsNew(content, version: "3.5.0").count >= 3 && Tips.whatsNew(content, version: "3.5.9").count == Tips.whatsNew(content, version: "3.5.0").count, "Čo je nové pre 3.5.x")
-    check(Tips.whatsNew(content, version: "3.6.0").isEmpty, "pre 3.6 zatiaľ nič")
+    check(Tips.whatsNew(content, version: "3.7.0").isEmpty, "pre 3.7 zatiaľ nič")
     var broken = Tips.Content()
     broken.tour = [Tips.Card(id: "x", symbol: "", emoji: "", action: "", title: ["sk": "a"], text: [:])]
     check(Tips.validate(broken).count > 6, "chýbajúci jazyk sa zachytí")
@@ -2372,7 +2372,7 @@ if (modeFlag("--tips-selftest") != nil) {
     check(Tips.decide(lastSeen: "3.4.0", current: "3.5.0", existingSettings: true, content: content) == .whatsNew, "aktualizácia 3.4 → 3.5")
     check(Tips.decide(lastSeen: "3.5.0", current: "3.5.0", existingSettings: true, content: content) == .none, "rovnaká verzia")
     check(Tips.decide(lastSeen: "3.5.0", current: "3.5.2", existingSettings: true, content: content) == .none, "záplata")
-    check(Tips.decide(lastSeen: "3.4.0", current: "3.6.0", existingSettings: true, content: content) == .none, "nová verzia bez záznamov")
+    check(Tips.decide(lastSeen: "3.4.0", current: "3.7.0", existingSettings: true, content: content) == .none, "nová verzia bez záznamov")
     check(Tips.decide(lastSeen: nil, current: "3.5.0", existingSettings: false, content: Tips.Content()) == .none, "bez kariet nič")
     check(Tips.decide(lastSeen: nil, current: "3.5.0", existingSettings: true, content: content, pendingTour: true) == .tour, "prvý štart bol preskočený (súbory) → ďalší štart ukáže tour")
     check(Tips.decide(lastSeen: "3.6.0", current: "3.5.0", existingSettings: true, content: content) == .none

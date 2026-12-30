@@ -302,6 +302,80 @@
      "pl": "Nowe okno Pomoc → Funkcje i dodatki pokazuje, co jest gotowe, dodaje brakujące programy (z dokładnym poleceniem i po Twoim potwierdzeniu) i wyłącza niepotrzebne menu."
     }
    }
+  ],
+  "3.6.0": [
+   {
+    "title": {
+     "sk": "Zálohy na disk",
+     "en": "Backups to a disk",
+     "fr": "Sauvegardes sur disque",
+     "es": "Copias de seguridad en un disco",
+     "cs": "Zálohy na disk",
+     "pl": "Kopie zapasowe na dysk"
+    },
+    "text": {
+     "sk": "Vyberte priečinky a appka ich zálohuje vždy, keď pripojíte externý disk, USB kľúč alebo SD kartu. Predošlé verzie zmenených súborov ostávajú na disku. Záloha nie je šifrovaná. Nastavíte ju v ponuke Úlohy.",
+     "en": "Choose your folders and the app backs them up whenever you connect an external disk, USB stick or SD card. Earlier versions of changed files stay on the disk. The backup is not encrypted. Set it up in the Jobs menu.",
+     "fr": "Choisissez vos dossiers et l'application les sauvegarde dès que vous connectez un disque externe, une clé USB ou une carte SD. Les versions précédentes des fichiers modifiés restent sur le disque. La sauvegarde n'est pas chiffrée. Configurez-la dans le menu Tâches.",
+     "es": "Elija sus carpetas y la aplicación las copia cada vez que conecte un disco externo, una memoria USB o una tarjeta SD. Las versiones anteriores de los archivos modificados se quedan en el disco. La copia no está cifrada. Se configura en el menú Tareas.",
+     "cs": "Vyberte složky a aplikace je zazálohuje vždy, když připojíte externí disk, USB flash disk nebo SD kartu. Předchozí verze změněných souborů zůstávají na disku. Záloha není šifrovaná. Nastavíte ji v nabídce Úlohy.",
+     "pl": "Wybierz foldery, a aplikacja skopiuje je za każdym razem, gdy podłączysz dysk zewnętrzny, pendrive lub kartę SD. Poprzednie wersje zmienionych plików zostają na dysku. Kopia nie jest szyfrowana. Ustawisz ją w menu Zadania."
+    }
+   },
+   {
+    "title": {
+     "sk": "Opravené chyby, pri ktorých sa mohli stratiť súbory",
+     "en": "Fixed: cases where files could be lost",
+     "fr": "Corrigé : cas où des fichiers pouvaient être perdus",
+     "es": "Corregido: casos en los que se podían perder archivos",
+     "cs": "Opravené chyby, při kterých se mohly ztratit soubory",
+     "pl": "Naprawione: przypadki, w których można było stracić pliki"
+    },
+    "text": {
+     "sk": "Opravili sme viaceré zriedkavejšie situácie pri presune, zrkadlení, starších verziách, preskakovaní a prenosoch cez SSH, keď sa súbor mohol stratiť alebo appka ohlásila úspech, hoci niečo chýbalo. Aktualizáciu odporúčame.",
+     "en": "We fixed a number of less common situations in moving, mirroring, older versions, skipping and transfers over SSH where a file could be lost, or the app reported success although something was missing. Updating is recommended.",
+     "fr": "Nous avons corrigé plusieurs situations peu courantes (déplacement, miroir, anciennes versions, fichiers ignorés, transferts par SSH) où un fichier pouvait être perdu, ou l'application annonçait une réussite alors qu'il manquait quelque chose. La mise à jour est recommandée.",
+     "es": "Hemos corregido varias situaciones poco frecuentes al mover, hacer espejo, guardar versiones antiguas, omitir archivos y transferir por SSH en las que un archivo podía perderse, o la aplicación anunciaba éxito aunque faltaba algo. Se recomienda actualizar.",
+     "cs": "Opravili jsme několik méně častých situací při přesunu, zrcadlení, starších verzích, přeskakování a přenosech přes SSH, kdy se soubor mohl ztratit nebo aplikace ohlásila úspěch, i když něco chybělo. Aktualizaci doporučujeme.",
+     "pl": "Naprawiliśmy kilka rzadszych sytuacji przy przenoszeniu, kopii lustrzanej, starszych wersjach, pomijaniu plików i transferach przez SSH, w których plik mógł przepaść albo aplikacja zgłaszała powodzenie, choć czegoś brakowało. Zalecamy aktualizację."
+    }
+   },
+   {
+    "title": {
+     "sk": "Mac: vlastný GNU rsync",
+     "en": "Mac: its own GNU rsync",
+     "fr": "Mac : son propre GNU rsync",
+     "es": "Mac: su propio GNU rsync",
+     "cs": "Mac: vlastní GNU rsync",
+     "pl": "Mac: własny GNU rsync"
+    },
+    "text": {
+     "sk": "Appka pre Mac má v sebe GNU rsync a openrsync od Applu už nepoužíva. Netreba nič inštalovať. So serverom, ktorý má len openrsync, sa dá iba obyčajne kopírovať; na presun či zrkadlenie naň nainštalujte GNU rsync.",
+     "en": "The Mac app now carries GNU rsync and no longer uses Apple's openrsync. Nothing to install. With a server that only has openrsync, just a plain copy works; to move or mirror, install GNU rsync on it.",
+     "fr": "L'application Mac contient désormais GNU rsync et n'utilise plus openrsync d'Apple. Rien à installer. Avec un serveur qui n'a qu'openrsync, seule la copie simple fonctionne ; pour déplacer ou mettre en miroir, installez-y GNU rsync.",
+     "es": "La aplicación para Mac incluye ahora GNU rsync y ya no usa openrsync de Apple. No hay que instalar nada. Con un servidor que solo tiene openrsync solo funciona la copia simple; para mover o hacer espejo, instale GNU rsync en él.",
+     "cs": "Aplikace pro Mac má v sobě GNU rsync a openrsync od Applu už nepoužívá. Není třeba nic instalovat. Se serverem, který má jen openrsync, lze pouze obyčejně kopírovat; pro přesun či zrcadlení na něj nainstalujte GNU rsync.",
+     "pl": "Aplikacja na Maca zawiera teraz GNU rsync i nie używa już openrsync od Apple. Nie trzeba nic instalować. Z serwerem, który ma tylko openrsync, działa jedynie zwykłe kopiowanie; aby przenosić lub tworzyć kopię lustrzaną, zainstaluj na nim GNU rsync."
+    }
+   },
+   {
+    "title": {
+     "sk": "Okno nezamrzne pri pomalom disku",
+     "en": "A slow disk no longer freezes the window",
+     "fr": "Un disque lent ne fige plus la fenêtre",
+     "es": "Un disco lento ya no congela la ventana",
+     "cs": "Pomalý disk už okno nezasekne",
+     "pl": "Powolny dysk nie zawiesza już okna"
+    },
+    "text": {
+     "sk": "Keď disk alebo sieťový priečinok neodpovedá, čaká sa naň na pozadí a s appkou môžete ďalej pracovať.",
+     "en": "When a disk or network folder does not answer, the app waits for it in the background and you can keep working.",
+     "fr": "Quand un disque ou un dossier réseau ne répond pas, l'application l'attend en arrière-plan et vous pouvez continuer à travailler.",
+     "es": "Cuando un disco o una carpeta de red no responde, la aplicación lo espera en segundo plano y usted puede seguir trabajando.",
+     "cs": "Když disk nebo síťová složka neodpovídá, čeká se na ni na pozadí a s aplikací můžete dál pracovat.",
+     "pl": "Gdy dysk lub folder sieciowy nie odpowiada, aplikacja czeka na niego w tle, a ty możesz dalej pracować."
+    }
+   }
   ]
  }
 }

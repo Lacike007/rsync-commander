@@ -34,7 +34,7 @@ import unicodedata
 import zlib
 from pathlib import Path, PureWindowsPath
 
-VERSION = "3.5.1"
+VERSION = "3.6.0"
 ON_WINDOWS = sys.platform == "win32"
 ON_MAC = sys.platform == "darwin"
 HERE = Path(__file__).resolve().parent
