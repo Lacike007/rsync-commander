@@ -168,7 +168,7 @@ final class RsyncJob {
         // Sieťové disky, na ktorých prenos leží: pred spustením sa overí, že sú stále pripojené.
         NetworkVolumes.remember(in: &options)
         self.options = options
-        self.tool = tool
+        self.tool = tool.forDestination(options.destination)
 
         let dir = AppPaths.logs
         // Záznamy obsahujú názvy súborov a serverov: len pre používateľa.
@@ -346,7 +346,7 @@ final class RsyncJob {
             preparing = true
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 var found = current
-                if found.isMissing { RsyncTool.refresh(); found = .current }
+                if found.isMissing { RsyncTool.refresh(); found = RsyncTool.current.forDestination(options.destination) }
                 found = ServerRsync.tool(found, paths: paths, extraArgs: extra)
                 DispatchQueue.main.async {
                     guard let self, self.preparing, self.launches == launch, self.state.isActive, !self.cancelled else { return }

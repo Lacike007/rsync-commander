@@ -84,6 +84,26 @@ struct RsyncTool {
     }
     #endif
 
+    /// Cieľ na FAT/exFAT: pribalený rsync namiesto rsyncu z Homebrew, ak nie je starší. Náš má záplatu, bez ktorej
+    /// FAT32 v macOS 15 pri premenovaní stratí čas súboru (každý beh by všetko kopíroval znova).
+    func forDestination(_ destination: String) -> RsyncTool {
+        #if os(macOS)
+        guard source == .homebrew, RemoteLocation(destination) == nil, !RsyncCommand.isRemote(destination),
+              FATMirror.isOnFAT(RsyncCommand.normalizedDestination(destination)),
+              let own = Self.bundled, own.version.compare(version, options: .numeric) != .orderedAscending else { return self }
+        var chosen = own
+        chosen.server = server
+        chosen.ignoredCustom = ignoredCustom
+        return chosen
+        #else
+        return self
+        #endif
+    }
+
+    #if os(macOS)
+    private static let bundled: RsyncTool? = bundledPath.flatMap { probe($0) }
+    #endif
+
     static func detect() -> RsyncTool {
         var candidates: [String] = []
         let custom = UserDefaults.standard.string(forKey: "rsyncPath").flatMap { $0.isEmpty ? nil : $0 }
