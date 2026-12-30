@@ -1,14 +1,21 @@
---- a/rsync.c	2026-12-30 22:13:45.971354024 +0100
-+++ b/rsync.c	2026-12-30 22:13:46.003023315 +0100
-@@ -1007,6 +1007,12 @@
+--- a/rsync.c
++++ b/rsync.c
+@@ -1007,6 +1007,19 @@
  		return 0;
  	}
  	if (ret == 0) {
 +#ifdef __APPLE__
 +		/* Rsync Commander: the FAT32 driver of macOS 15 loses the modification
-+		 * time on rename, so check the attributes once more under the final name
-+		 * (a no-op where they survived). */
-+		set_file_attrs(fname, file, NULL, NULL, attr_flags & ~ATTRS_REQUIRE_SUCCESS);
++		 * time on rename, so set it again under the final name (always: right
++		 * after the rename the driver may still report the old value). */
++		STRUCT_STAT st;
++		if (preserve_mtimes && !(attr_flags & ATTRS_SKIP_MTIME) && link_stat(fname, &st, 0) == 0 && S_ISREG(st.st_mode)) {
++			st.st_mtime = file->modtime;
++#ifdef ST_MTIME_NSEC
++			st.ST_MTIME_NSEC = F_MOD_NSEC_or_0(file);
++#endif
++			set_times(fname, &st);
++		}
 +#endif
  		/* The file was moved into place (not copied), so it's done. */
  		return 1;
