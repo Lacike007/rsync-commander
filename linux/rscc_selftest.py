@@ -51,6 +51,27 @@ atexit.register(_cleanup_work)
 env = dict(os.environ, RSYNCCOMMANDER_LANG="sk", NO_COLOR="1", XDG_CONFIG_HOME=str(work / "config"))
 
 
+# Openrsync od Applu (variant „systémový rsync“ na Macu) smie len obyčajne kopírovať: ostatné úlohy (aj preskočenie
+# existujúcich, ktoré MCP pridá bez --allow-changes) jadro odmietne skôr, než niečo spustí.
+_SYSTEM_IS_OPENRSYNC = sys.platform == "darwin" and os.path.exists("/usr/bin/rsync") and "openrsync" in subprocess.run(
+    ["/usr/bin/rsync", "--version"], capture_output=True, text=True).stdout
+
+
+def _refused_plain(transfer) -> bool:
+    return transfer.state == "failed" and "Only plain copying works with it" in transfer.summary().get("result", "")
+
+
+def _tree(folder) -> dict:
+    """Všetko pod priečinkom (obsah súborov, cieľ odkazov), na porovnanie „nič sa nezmenilo“."""
+    found = {}
+    for root, folders, files in os.walk(folder):
+        for name in folders + files:
+            path = Path(root, name)
+            key = path.relative_to(folder).as_posix()
+            found[key] = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+    return found
+
+
 def run(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, str(HERE / "rscc.py"), *args], capture_output=True, text=True, env=env,
                           stdin=subprocess.DEVNULL, timeout=120)
@@ -1937,7 +1958,12 @@ try:
                     try:
                         for _bang in ("!\x00", "!", "+ x", "- y"):
                             _dst = work / f"h4-{_label}-{_name}-{abs(hash(_bang)) % 10**6}"
+                            _src_before = _tree(_h4)
                             _t = _run_transfer(_srv, mode="copy", sources=[str(_h4)], destination=str(_dst), contents=True, exclude=[_bang])
+                            if _label == "systémový rsync" and _SYSTEM_IS_OPENRSYNC and _name == "off":
+                                check(f"mcp ({_label}, {_name}): s vypnutou kontrolou a maskou {_bang!r} sa kopírovanie s preskočením odmietne a nič sa neprenesie",
+                                      _refused_plain(_t) and not os.path.lexists(_dst) and _tree(_h4) == _src_before, f"{_t.summary()} {_leaks4(_dst)}")
+                                continue
                             check(f"mcp ({_label}, {_name}): s vypnutou kontrolou maska {_bang!r} neodstráni ochranu (kľúč ani kľúčenka sa neprenesú)",
                                   _t.state in ("succeeded", "failed") and not _leaks4(_dst) and (_dst / "docs" / "a.txt").exists(), f"{_t.summary()} {_leaks4(_dst)}")
                     finally:
@@ -1948,12 +1974,18 @@ try:
                 try:
                     _msrc = work / f"h4-mirsrc-{_label}"
                     _mk4(_msrc, {"n.txt": "n"})
+                    (_mir_dst / "n.txt").unlink(missing_ok=True)
+                    _mir_before = _tree(_mir_dst)
                     _t = _run_transfer(_on4, mode="mirror", sources=[str(_msrc)], destination=str(_mir_dst), exclude=["!\x00"])
                 finally:
                     rscc_mcp._check_mask = _saved_check
-                check(f"mcp ({_label}): zrkadlenie s maskou „!\\0“ nezmaže chránené položky v cieli (fish, autostart)",
-                      (_mir_dst / "fish" / "config.fish").exists() and (_mir_dst / "autostart" / "x.desktop").exists() and (_mir_dst / "n.txt").exists(),
-                      str(_t.summary()))
+                if _label == "systémový rsync" and _SYSTEM_IS_OPENRSYNC:
+                    check(f"mcp ({_label}): zrkadlenie s maskou „!\\0“ sa odmietne, v cieli sa nič nezmení",
+                          _refused_plain(_t) and _tree(_mir_dst) == _mir_before, str(_t.summary()))
+                else:
+                    check(f"mcp ({_label}): zrkadlenie s maskou „!\\0“ nezmaže chránené položky v cieli (fish, autostart)",
+                          (_mir_dst / "fish" / "config.fish").exists() and (_mir_dst / "autostart" / "x.desktop").exists() and (_mir_dst / "n.txt").exists(),
+                          str(_t.summary()))
                 _mk4(_h4, {".config/fish/config.fish": "fish", ".config/autostart/x.desktop": "x"})
                 # obyčajné masky vynechajú, čo majú
                 _mk = work / f"h4-masks-{_label}"
@@ -1964,6 +1996,10 @@ try:
                     _t = _run_transfer(_srv, mode="copy", sources=[str(_mk)], destination=str(_dst), contents=True,
                                        exclude=["*.tmp", "-draft*", "node_modules/", "*,v", "#hash*", ";semi", "+plus", "!bang"])
                     _got = sorted(q.relative_to(_dst).as_posix() for q in _dst.rglob("*") if q.is_file()) if _dst.exists() else []
+                    if _label == "systémový rsync" and _SYSTEM_IS_OPENRSYNC and _name == "off":
+                        check(f"mcp ({_label}, {_name}): kopírovanie s maskami a preskočením sa odmietne a nič sa neprenesie",
+                              _refused_plain(_t) and not os.path.lexists(_dst), f"{_got} {_t.summary()}")
+                        continue
                     check(f"mcp ({_label}, {_name}): masky *.tmp, -draft*, node_modules/, *,v, #…, ;…, +x, !x vynechajú presne svoje",
                           _t.state == "succeeded" and _got == ["keep.txt", "sub/keep2.txt"], f"{_got} {_t.summary()}")
         finally:
@@ -2088,15 +2124,20 @@ try:
                         for _n, _tg in _links_mv.items():
                             os.symlink(_tg, _mvs / _n)
                         _dst_mv = work / f"mvl dst {_slug}{int(_contents_mv)}"
+                        _src_before = _tree(_mvs)
                         _t = _run_transfer(_on4, mode="move", sources=[str(_mvs)], destination=str(_dst_mv), contents=_contents_mv)
                         _base = _dst_mv if _contents_mv else _dst_mv / _mvs.name
                         _links_left = all(os.path.islink(_mvs / _n) and os.readlink(_mvs / _n) == _tg for _n, _tg in _links_mv.items())
                         _links_copied = any(os.path.lexists(_base / _n) for _n in _links_mv)
-                        check(f"mcp move ({_label_mv}, contents={_contents_mv}): odkazy (súbor, priečinok, visiaci, medzera, [*?\\, vnorené) ostanú v zdroji, v cieli nie sú, súbory sa presunú",
-                              _t.state == "succeeded" and _links_left and not _links_copied
-                              and all((_base / f).read_text() == v for f, v in (("a.txt", "a"), ("sub/b.txt", "b"), ("sub/deep/c.txt", "c"), ("keep dir/d.txt", "d")))
-                              and not any((_mvs / f).exists() and not os.path.islink(_mvs / f) and (_mvs / f).is_file() for f in ("a.txt", "sub/b.txt", "sub/deep/c.txt", "keep dir/d.txt")),
-                              f"{_t.summary()} left={_links_left} copied={_links_copied} {sorted(os.listdir(_mvs)) if _mvs.exists() else None}")
+                        if _label_mv == "systémový rsync" and _SYSTEM_IS_OPENRSYNC:
+                            check(f"mcp move ({_label_mv}, contents={_contents_mv}): presun sa odmietne, zdroj (súbory aj odkazy) ostane celý, do cieľa nič nejde",
+                                  _refused_plain(_t) and _tree(_mvs) == _src_before and not os.path.lexists(_dst_mv), f"{_t.summary()} {sorted(_tree(_mvs))}")
+                        else:
+                            check(f"mcp move ({_label_mv}, contents={_contents_mv}): odkazy (súbor, priečinok, visiaci, medzera, [*?\\, vnorené) ostanú v zdroji, v cieli nie sú, súbory sa presunú",
+                                  _t.state == "succeeded" and _links_left and not _links_copied
+                                  and all((_base / f).read_text() == v for f, v in (("a.txt", "a"), ("sub/b.txt", "b"), ("sub/deep/c.txt", "c"), ("keep dir/d.txt", "d")))
+                                  and not any((_mvs / f).exists() and not os.path.islink(_mvs / f) and (_mvs / f).is_file() for f in ("a.txt", "sub/b.txt", "sub/deep/c.txt", "keep dir/d.txt")),
+                                  f"{_t.summary()} left={_links_left} copied={_links_copied} {sorted(os.listdir(_mvs)) if _mvs.exists() else None}")
                         _sm = _t.summary()
                         check(f"mcp move ({_label_mv}): links_note a skipped_links zodpovedajú ({len(_links_mv)} odkazov)",
                               _sm.get("skipped_links") == len(_links_mv) and "remain in the source" in _sm.get("links_note", ""), str(_sm))
@@ -2106,8 +2147,11 @@ try:
                     os.symlink("a.txt", _cps / "l1")
                     _t = _run_transfer(_on4, mode="copy", sources=[str(_cps)], destination=str(work / f"mvl cpd {_slug}"))
                     _t2 = _run_transfer(_on4, mode="mirror", sources=[str(_cps)], destination=str(work / f"mvl mir {_slug}"))
-                    check(f"mcp ({_label_mv}): copy a mirror s odkazmi: súbor prenesený, odkaz nie, zdroj nedotknutý",
-                          _t.state == "succeeded" and _t2.state == "succeeded" and (work / f"mvl cpd {_slug}" / _cps.name / "a.txt").exists()
+                    _mirrored = _t2.state == "succeeded"
+                    if _label_mv == "systémový rsync" and _SYSTEM_IS_OPENRSYNC:
+                        _mirrored = _refused_plain(_t2) and not os.path.lexists(work / f"mvl mir {_slug}")
+                    check(f"mcp ({_label_mv}): copy a mirror s odkazmi: súbor prenesený, odkaz nie, zdroj nedotknutý (openrsync: mirror odmietnutý)",
+                          _t.state == "succeeded" and _mirrored and (work / f"mvl cpd {_slug}" / _cps.name / "a.txt").exists()
                           and not os.path.lexists(work / f"mvl cpd {_slug}" / _cps.name / "l1") and os.path.islink(_cps / "l1")
                           and (_cps / "a.txt").exists(), f"{_t.summary()} {_t2.summary()}")
                     # priveľa odkazov: presun sa odmietne a nič sa nepohne
@@ -2707,6 +2751,8 @@ try:
             extra = f" old.txt gone={'old.txt' not in after}"
         ok = _t.state == "succeeded" and not changed and not added and after.get("ok.txt") == "ok" \
             and (mode != "mirror" or "old.txt" not in after)
+        if mode == "mirror" and label == "systémový rsync" and _SYSTEM_IS_OPENRSYNC:
+            ok = _refused_plain(_t) and after == before   # odmietnuté: nezmení sa nič, ani old.txt
         return ok, f"{_t.state} changed={changed} added={sorted(added)}{extra} {_t.summary().get('result', '')} {_t.summary().get('protected_note', '')}", _t
 
     if _spoofs:
@@ -2857,6 +2903,11 @@ try:
                             _dst6 = _r6 / f"anc-out-{_n6}-{_typed}-{int(_contents)}-{_name6}-{_engines6.index((_label6, _eng6))}"
                             _t = _run_transfer(_srv6, mode="copy", sources=[str(_base / _typed)], destination=str(_dst6), contents=_contents)
                             _got = set(_snap6(_dst6))
+                            if _name6 == "off" and _label6 == "systémový rsync" and _SYSTEM_IS_OPENRSYNC:
+                                check(f"mcp ({_name6}, {_label6}): zdroj „{_typed}\" (iná veľkosť písmen predka), domov Parent/{_hname}, contents={_contents}: "
+                                      "kopírovanie s preskočením sa odmietne a nič sa neprenesie",
+                                      _refused_plain(_t) and not os.path.lexists(_dst6), f"{_t.state} {sorted(_got)} {_t.summary().get('result')}")
+                                continue
                             _leak = [k for k in _got if k.endswith("id_rsa") or k.endswith("credentials")] \
                                 + ([k for k in _got if k.endswith("/tool") or k == "tool"] if _name6 == "off" else [])
                             check(f"mcp ({_name6}, {_label6}): zdroj „{_typed}\" (iná veľkosť písmen predka), domov Parent/{_hname}, contents={_contents}: kľúč, údaje"
