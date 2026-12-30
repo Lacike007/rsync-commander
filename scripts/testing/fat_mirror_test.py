@@ -111,7 +111,7 @@ def remount():
 def source_tree(base):
     for name in ("priečinok/súbor.txt", "priečinok/hlbšie/ďalší.txt", "čaj.txt", "plain.txt", "Veľké.txt", "bez-diakritiky/a.txt",
                  "bol-súborom/vnútri.txt", "bol-priečinkom-č"):
-        put(base + "/" + name)
+        put(base + "/" + name, when=1_700_000_001)   # nepárna sekunda: FAT ju neuloží presne
     put(base + "/prázdny-ž", "")
     os.symlink("čaj.txt", base + "/odkaz-ľ")
 
