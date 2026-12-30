@@ -558,8 +558,8 @@ final class TransferScheduler {
         if RsyncCommand.isRemote(base) {
             guard delete else { return }
             let outdated = backup.outdated { (backup.unfinished ?? []).contains($0) ? .unfinished : .good }
-            removeSnapshots(outdated, in: base)
-            forget(outdated)
+            // Z histórie vypadnú len tie, ktoré server naozaj zmazal; ostatné sa skúsia nabudúce.
+            removeSnapshots(outdated, in: base, deleted: forget)
             return
         }
         Self.cleaner(for: base) {
@@ -614,16 +614,19 @@ final class TransferScheduler {
 
     /// Staré snímky (len tie, ktoré appka sama vytvorila) – na disku aj na serveri. Najprv sa premenujú, takže
     /// prerušené mazanie (ukončenie appky) nenechá neúplnú snímku, ktorá vyzerá ako celá.
-    func removeSnapshots(_ names: [String], in base: String) {
+    func removeSnapshots(_ names: [String], in base: String, deleted: (([String]) -> Void)? = nil) {
         let safe = names.filter { BackupSettings.isSnapshotName($0) }
         if RsyncCommand.isRemote(base) {
             guard !safe.isEmpty, let remote = RemoteLocation(base) else { return }
             func quoted(_ name: String) -> String { SSH.quote(SSHCopy.remotePath(BackupSettings.join(remote.path, name))) }
             let commands = safe.map { name -> String in
                 let old = quoted(name), gone = quoted(Self.discardPrefix + name)
-                return "rm -rf -- \(gone) && { [ ! -e \(old) ] && [ ! -L \(old) ] || mv -- \(old) \(gone); } && rm -rf -- \(gone)"
+                return "rm -rf -- \(gone) && { [ ! -e \(old) ] && [ ! -L \(old) ] || mv -- \(old) \(gone); } && rm -rf -- \(gone) && echo rsc-gone:\(name)"
             }
-            SSH.run(host: remote.host, command: commands.joined(separator: "; ")) { _, _ in }
+            SSH.run(host: remote.host, command: SSH.sh(commands.joined(separator: "; "))) { _, output in
+                let lines = Set(output.split(separator: "\n").map(String.init))
+                deleted?(safe.filter { lines.contains("rsc-gone:" + $0) })
+            }
             return
         }
         guard !base.isEmpty else { return }

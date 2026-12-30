@@ -570,6 +570,10 @@ final class RsyncJob {
         guard state.isActive else { return }
         cancelled = true
         listing.cancel()
+        if let cleanup {
+            cleanup.stop()
+            return
+        }
         if preparing {
             // Kópie sa už zapisujú: prechod sa zastaví, uprace po sebe a úlohu uzavrie až jeho návrat.
             if keepStop.stop() { return }
@@ -1807,7 +1811,8 @@ final class RsyncJob {
     /// cieli má presne ten istý obsah (odkaz ten istý cieľ) a ktorý sa počas porovnania nezmenil. Čas zmeny sa neporovnáva
     /// s hodinami: súbor s dátumom v budúcnosti by inak v zdroji ostal navždy. Vráti položky, ktoré ostali (pri cieli na
     /// serveri všetky).
-    static func removeLeftovers(_ names: [String], sources: [String], destination: String, contentsOnly: Bool) -> [String] {
+    static func removeLeftovers(_ names: [String], sources: [String], destination: String, contentsOnly: Bool,
+                                stopped: () -> Bool = { false }) -> [String] {
         #if os(macOS)
         var left: [String] = []
         let local = RemoteLocation(destination) == nil
@@ -1840,6 +1845,7 @@ final class RsyncJob {
             return (root, bases)
         }
         for name in names where !name.isEmpty {
+            if stopped() { break }
             var found: [String: (relative: String, root: String)] = [:], gone = false
             for place in places {
                 for base in place.bases {
@@ -1859,8 +1865,8 @@ final class RsyncJob {
                 continue
             }
             // Disk sa zisťuje z priečinka: statfs by pri odkaze šiel za jeho cieľom, a ten už býva preč.
-            if found.count == 1, DiskBackup.isFAT((path as NSString).deletingLastPathComponent), copied(path, item.relative, root: item.root),
-               DiskBackup.remove(path, unlink) { continue }
+            if found.count == 1, !stopped(), DiskBackup.isFAT((path as NSString).deletingLastPathComponent), copied(path, item.relative, root: item.root),
+               !stopped(), DiskBackup.remove(path, unlink) { continue }
             if DiskBackup.type(path) != nil { left.append(path) }
         }
         return left
@@ -1903,6 +1909,8 @@ final class RsyncJob {
         symlink("nikde", other + "/" + name + "/odkaz do prázdna č")
         expect(run([name + "/odkaz do prázdna č"]).isEmpty && DiskBackup.type(root + "/odkaz do prázdna č") == nil, "skopírovaný odkaz bez cieľa sa zmaže")
         expect(run([same], to: disk) == [root + "/rovnaký.txt"], "ten istý súbor nie je kópia")
+        expect(removeLeftovers([same], sources: [root], destination: other, contentsOnly: false, stopped: { true }).isEmpty
+               && fm.fileExists(atPath: root + "/rovnaký.txt"), "po zrušení sa už nemaže")
         expect(run([same]).isEmpty && !fm.fileExists(atPath: root + "/rovnaký.txt"), "skopírovaný súbor sa zmaže")
         for relative in [root, disk + "/./" + name] {   // -R: cesta od koreňa alebo od „/./“
             put(root + "/ďalší.txt", "obsah")
@@ -1941,6 +1949,15 @@ final class RsyncJob {
     }
 
     /// Po presune zmaže prázdne priečinky, ktoré po --remove-source-files ostali v zdroji (aj na serveri).
+    /// Zrušenie počas upratovania po presune: zastaví ďalšie mazanie, úlohu uzavrie až návrat z pozadia.
+    private final class CleanupStop {
+        private let lock = NSLock()
+        private var value = false
+        func stop() { lock.lock(); value = true; lock.unlock() }
+        var stopped: Bool { lock.lock(); defer { lock.unlock() }; return value }
+    }
+    private var cleanup: CleanupStop?
+
     private func runCleanup() {
         log("\n=== \(phase.title) ===\n")
         let contentsOnly = options.contentsOnly
@@ -1948,21 +1965,29 @@ final class RsyncJob {
         let dirs = options.sources.filter { RsyncCommand.isDirectory($0) }
         let remotes = options.viaSSH == true ? [] : options.sources.compactMap { RemoteLocation($0) }
         let names = alreadyRemoved, sources = options.sources, target = options.destination
+        let stop = CleanupStop()
+        cleanup = stop
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let left = RsyncJob.removeLeftovers(names, sources: sources, destination: target, contentsOnly: contentsOnly)
-            for dir in dirs { RsyncJob.pruneEmpty(dir, removeSelf: !contentsOnly, dropJunk: dropDSStore) }
+            let left = RsyncJob.removeLeftovers(names, sources: sources, destination: target, contentsOnly: contentsOnly,
+                                                stopped: { stop.stopped })
+            for dir in dirs where !stop.stopped { RsyncJob.pruneEmpty(dir, removeSelf: !contentsOnly, dropJunk: dropDSStore) }
             // Na serveri to isté jedným príkazom find; čo nie je priečinok alebo už neexistuje, find len preskočí.
             let group = DispatchGroup()
-            for remote in remotes {
+            for remote in remotes where !stop.stopped {
                 guard let command = RsyncJob.remotePrune(remote.path, contentsOnly: contentsOnly) else { continue }
                 group.enter()
-                SSH.run(host: remote.host, command: command) { _, _ in
+                SSH.run(host: remote.host, command: SSH.sh(command)) { _, _ in
                     group.leave()
                 }
             }
             DispatchQueue.main.async {
                 group.notify(queue: .main) {
                     guard let self else { return }
+                    self.cleanup = nil
+                    if self.cancelled {
+                        self.finish(.cancelled)
+                        return
+                    }
                     for dir in dirs where FileManager.default.fileExists(atPath: dir) && !contentsOnly {
                         self.log(L("Priečinok nie je prázdny, ostáva v zdroji: \(dir)\n"))
                     }

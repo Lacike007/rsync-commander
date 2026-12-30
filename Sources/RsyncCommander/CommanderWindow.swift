@@ -1961,7 +1961,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 let newPath = RemoteLocation(folder.child(name))?.path ?? name
                 let new = SSH.quote(SSHCopy.remotePath(newPath))
                 let command = "{ [ -e \(new) ] || [ -L \(new) ]; } && exit 17; mv -- \(SSH.quote(SSHCopy.remotePath(remoteItem.path))) \(new)"
-                SSH.run(host: folder.host, command: command) { status, output in
+                SSH.run(host: folder.host, command: SSH.sh(command)) { status, output in
                     if status == 0 {
                         pane.navigate(to: pane.path, select: [name])
                         pane.focus()
@@ -2114,7 +2114,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 self.warn(L("Niektoré položky sa nepodarilo zmazať"), remotePaths.joined(separator: "\n"))
                 return
             }
-            SSH.run(host: folder.host, command: command) { status, output in
+            SSH.run(host: folder.host, command: SSH.sh(command)) { status, output in
                 pane.reload()
                 if status == 0 {
                     self.statusLabel.stringValue = L("Zmazané natrvalo: \(paths.count)")

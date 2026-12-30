@@ -48,6 +48,9 @@ struct RemoteLocation {
 /// Spoločné nastavenie SSH pre prenosy aj prehliadanie: zdieľané spojenie (heslo sa pýta raz)
 /// a grafické okno na heslo namiesto terminálu.
 enum SSH {
+    /// Skript pre server cez „sh -c“: prihlasovací shell tam môže byť csh, tcsh či fish.
+    static func sh(_ script: String) -> String { "sh -c " + quote(script) }
+
     /// Bežný názov servera, prípadne s menom: písmená, číslice a `._-@`, nikdy nie pomlčka na začiatku.
     static func isValidHost(_ host: String) -> Bool {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-@"))

@@ -4421,16 +4421,20 @@ class Commander(App):
                 inner = [split_remote(p)[1] for p in paths]
                 if operation == "mkdir":
                     command = "mkdir -- " + remote_arg(inner[0])
+                    refused = []
                 elif operation == "rename":
                     command = f"if [ -e {remote_arg(inner[1])} ]; then echo 'exists' >&2; exit 1; fi; " \
                               f"mv -- {remote_arg(inner[0])} {remote_arg(inner[1])}"
                     command = "sh -c " + shlex.quote(command)
+                    refused = []
                 else:
                     import rsc_shred
-                    if not all(rsc_shred.remote_deletable(p) for p in inner):
-                        return   # domovský priečinok ani koreň sa takto nemažú
                     command = "sh -c " + shlex.quote(rsc_shred.remote_delete_script([remote_arg(p) for p in inner]))
-                code, output = run_ssh(host, command, self.ssh_env)
+                    refused = [p for p in inner if not rsc_shred.remote_deletable(p)]
+                if refused:   # domovský priečinok ani koreň sa takto nemažú
+                    code, output = 1, T("Niektoré položky sa nepodarilo zmazať") + ": " + ", ".join(refused[:8])
+                else:
+                    code, output = run_ssh(host, command, self.ssh_env)
                 if code != 0:
                     error = output or f"exit {code}"
             elif operation == "mkdir":

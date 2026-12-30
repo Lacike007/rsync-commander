@@ -15270,7 +15270,7 @@ class Scheduler(QObject):
         # Nie démon: ukončenie appky mazanie nepreruší v polovici.
         off_window(self, locked, finished, over_dialogs=True, daemon=False)
 
-    def remove_snapshots(self, base: str, names: list[str]) -> None:
+    def remove_snapshots(self, base: str, names: list[str], deleted=None) -> None:
         """Staré snímky – len tie, ktoré appka sama vytvorila (zoznam v nastaveniach), na disku aj na serveri.
         Najprv sa premenujú na `_mazanie_…`, takže prerušené mazanie nenechá neúplnú snímku, ktorá vyzerá ako celá."""
         names = [n for n in names if isinstance(n, str) and SNAPSHOT_NAME_RE.fullmatch(n)]
@@ -15285,9 +15285,17 @@ class Scheduler(QObject):
             commands = []
             for name in names:
                 old, gone = quoted(name), quoted(rsc_shred.DISCARD_PREFIX + name)
-                commands.append(f"rm -rf -- {gone} && {{ [ ! -e {old} ] && [ ! -L {old} ] || mv -- {old} {gone}; }} && rm -rf -- {gone}")
+                commands.append(f"rm -rf -- {gone} && {{ [ ! -e {old} ] && [ ! -L {old} ] || mv -- {old} {gone}; }} && rm -rf -- {gone} && echo rsc-gone:{name}")
             command = "sh -c " + shlex.quote("; ".join(commands))
-            threading.Thread(target=lambda: self.window_._ssh(host, command), daemon=True).start()
+
+            def work() -> None:
+                _code, output = self.window_._ssh(host, command, want_output=True)
+                lines = set(output.splitlines())
+                gone = [n for n in names if "rsc-gone:" + n in lines]
+                if deleted is not None and gone:
+                    with contextlib.suppress(RuntimeError):   # okno medzitým zaniklo
+                        self.window_.remoteDone.emit(lambda: deleted(gone))
+            threading.Thread(target=work, daemon=True).start()
         elif base:
             self._clean_snapshots(base, lambda: rsc_shred.discard_snapshots(base, names, SNAPSHOT_NAME_RE.fullmatch))
 
@@ -15310,8 +15318,8 @@ class Scheduler(QObject):
             if delete:
                 open_ = set(backup.get("unfinished") or [])
                 outdated = outdated_snapshots(backup, lambda n: "unfinished" if n in open_ else "good")
-                self.remove_snapshots(base, outdated)
-                forget(outdated)
+                # Z histórie vypadnú len tie, ktoré server naozaj zmazal; ostatné sa skúsia nabudúce.
+                self.remove_snapshots(base, outdated, deleted=forget)
             return
 
         def work() -> list:
@@ -35564,7 +35572,9 @@ class MainWindow(QMainWindow):
         if pane.remote:
             host = split_remote(pane.path)[0]
             paths = [split_remote(e.path)[1] for e in entries]
-            if not all(rsc_shred.remote_deletable(p) for p in paths):
+            refused = [p for p in paths if not rsc_shred.remote_deletable(p)]
+            if refused:
+                self.warn(T("Niektoré položky sa nepodarilo zmazať"), "\n".join(refused[:8]))
                 return
 
             def deleted(code: int, message: str) -> None:

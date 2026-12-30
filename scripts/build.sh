@@ -39,13 +39,14 @@ if [[ "${1:-}" == "package" ]]; then
 else
     RSYNC="$("$ROOT/scripts/mac-rsync.sh")"
 fi
+RSYNC_DIR="${RSYNC:h}"
 mkdir -p "$APP/Contents/Helpers" "$APP/Contents/Resources/licenses"
 install -m 755 "$RSYNC" "$APP/Contents/Helpers/rsync"
 cp "$ROOT/packaging/mac/THIRD-PARTY-NOTICES.txt" "$APP/Contents/Resources/"
 cp "$ROOT/packaging/windows/licenses/GPL-3.0.txt" "$ROOT/packaging/windows/licenses/zlib-LICENSE.txt" "$APP/Contents/Resources/licenses/"
-cp "$ROOT/build/mac-rsync/COPYING" "$APP/Contents/Resources/licenses/rsync-COPYING.txt"
-cp "$ROOT/build/mac-rsync/COPYING.popt" "$APP/Contents/Resources/licenses/popt-COPYING.txt"
-read -r RSYNC_VERSION RSYNC_SHA256 _ < "$ROOT/build/mac-rsync/stamp"
+cp "$RSYNC_DIR/COPYING" "$APP/Contents/Resources/licenses/rsync-COPYING.txt"
+cp "$RSYNC_DIR/COPYING.popt" "$APP/Contents/Resources/licenses/popt-COPYING.txt"
+read -r RSYNC_VERSION RSYNC_SHA256 _ < "$RSYNC_DIR/stamp"
 print "rsync $RSYNC_VERSION\nrsync-$RSYNC_VERSION.tar.gz SHA-256 $RSYNC_SHA256" > "$APP/Contents/Resources/licenses/rsync-VERSION.txt"
 # Hardened runtime: do appky sa nedá vložiť cudzia knižnica (DYLD_INSERT_LIBRARIES), ktorá by čítala jej heslá.
 # Podpis: vlastný certifikát „Rsync Commander“ zo samostatnej kľúčenky v ~/.config/rsync-commander-release/codesign

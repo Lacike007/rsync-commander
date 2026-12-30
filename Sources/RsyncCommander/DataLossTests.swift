@@ -281,6 +281,17 @@ private func remoteDeleteSelftest(_ check: (Bool, String) -> Void) {
     try? fm.createSymbolicLink(atPath: home + "/odkaz domov", withDestinationPath: home + "/sub")
     check(run(script(home + "/odkaz domov")) == 0 && (try? fm.destinationOfSymbolicLink(atPath: home + "/odkaz domov")) == nil
           && fm.fileExists(atPath: home + "/sub/x"), "server: odkaz na domovský priečinok sa zmaže len sám")
+    // Prihlasovací shell na serveri môže byť tcsh: skript ide cez „sh -c“.
+    if fm.isExecutableFile(atPath: "/bin/tcsh") {
+        put(home + "/tcsh čo's/x")
+        let tcsh = Process()
+        tcsh.executableURL = URL(fileURLWithPath: "/bin/tcsh")
+        tcsh.arguments = ["-f", "-c", SSH.sh(CommanderWindowController.remoteDeleteCommand(["~/tcsh čo's"]) ?? "exit 9")]
+        tcsh.currentDirectoryURL = URL(fileURLWithPath: home)
+        let started = (try? tcsh.run()) != nil
+        if started { tcsh.waitUntilExit() }
+        check(started && tcsh.terminationStatus == 0 && !fm.fileExists(atPath: home + "/tcsh čo's"), "server s tcsh: zmazanie prejde")
+    }
     check(!SpaceUsage.command("~/x").contains("~/"), "server: ~/ aj pri veľkosti priečinkov")
 }
 
