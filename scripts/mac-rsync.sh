@@ -21,15 +21,17 @@ SELF="${0:A:h}"
 if [[ -f "$ROOT/Resources/Info.plist" ]]; then
     OUT="${RSC_RSYNC_OUT:-$ROOT/build/mac-rsync}"
     KEY="$ROOT/packaging/mac-rsync/rsync-release-key.asc"
+    PATCH="$ROOT/packaging/mac-rsync/mtime-after-rename.patch"
     MINOS="${MINOS:-$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$ROOT/Resources/Info.plist")}"
 else
     OUT="${RSC_RSYNC_OUT:-$PWD/mac-rsync-build}"
     KEY="$SELF/rsync-release-key.asc"
+    PATCH="$SELF/mtime-after-rename.patch"
     MINOS="${MINOS:-13.0}"
 fi
 TARBALL="$OUT/source/$NAME.tar.gz"
-# Kľúč medzipamäte: verzia, najnižší systém a obsah tohto skriptu (voľby zostavenia).
-STAMP="$VERSION $SHA256 $MINOS $(shasum -a 256 "${0:A}" | cut -d' ' -f1)"
+# Kľúč medzipamäte: verzia, najnižší systém, obsah tohto skriptu (voľby zostavenia) a záplaty.
+STAMP="$VERSION $SHA256 $MINOS $(cat "${0:A}" "$PATCH" | shasum -a 256 | cut -d' ' -f1)"
 BIN="$OUT/rsync"
 
 [[ "${1:-}" == "--print-source" ]] && { echo "$TARBALL"; exit 0; }
@@ -91,6 +93,8 @@ crossed=""
 for arch in arm64 x86_64; do
     mkdir "$WORK/$arch"
     tar -xzf "$TARBALL" -C "$WORK/$arch" --strip-components 1
+    # Jediná naša zmena rsyncu: ovládač FAT32 v macOS 15 stratí pri premenovaní čas súboru (dôvod je v záplate).
+    patch -d "$WORK/$arch" -p1 --no-backup-if-mismatch -i "$PATCH"
     triple=${arch/arm64/aarch64}-apple-darwin
     # Keď sa programy tejto architektúry dajú spustiť (Rosetta), configure ich skúša ako natívne; inak krížový preklad.
     cross=(--build=$triple --host=$triple)

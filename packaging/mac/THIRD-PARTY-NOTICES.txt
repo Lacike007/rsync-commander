@@ -9,7 +9,8 @@ Rsync Commander sám je pod licenciou MIT. Balík appky obsahuje aj tieto samost
 s vlastnými licenciami; rsync appka len spúšťa ako samostatný program.
 
 rsync (Contents/Helpers/rsync) – GPL-3.0-or-later – texts: licenses/rsync-COPYING.txt, licenses/GPL-3.0.txt
-  https://rsync.samba.org – built from the unmodified source archive from https://download.samba.org/pub/rsync/src/
+  https://rsync.samba.org – MODIFIED by Rsync Commander (2026-12-30, mtime-after-rename.patch: on macOS the file time is
+  set again after the rename); source archive from https://download.samba.org/pub/rsync/src/
   (version and SHA-256: licenses/rsync-VERSION.txt) by scripts/mac-rsync.sh.
   Source code of this exact binary / zdrojový kód presne tejto binárky:
   https://github.com/Lacike007/rsync-commander-sources/releases (release of the same app version / vydanie

@@ -1,0 +1,15 @@
+--- a/rsync.c	2026-12-30 22:13:45.971354024 +0100
++++ b/rsync.c	2026-12-30 22:13:46.003023315 +0100
+@@ -1007,6 +1007,12 @@
+ 		return 0;
+ 	}
+ 	if (ret == 0) {
++#ifdef __APPLE__
++		/* Rsync Commander: the FAT32 driver of macOS 15 loses the modification
++		 * time on rename, so check the attributes once more under the final name
++		 * (a no-op where they survived). */
++		set_file_attrs(fname, file, NULL, NULL, attr_flags & ~ATTRS_REQUIRE_SUCCESS);
++#endif
+ 		/* The file was moved into place (not copied), so it's done. */
+ 		return 1;
+ 	}
