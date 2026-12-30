@@ -164,7 +164,57 @@ enum OverwriteCheck {
             }
         }
         if status == 23 { result.incomplete = true }
+        // openrsync na serveri ukáže priečinok na mieste súboru či odkazu ako nový aj s --ignore-existing,
+        // a pri prenose ten súbor zmaže: na nové priečinky sa treba opýtať servera samého.
+        if tool.server?.isOpenrsync == true, let remote = RemoteLocation(options.destination) {
+            addReplacedByFolder(&result, output: output, remote: remote)
+        }
         return result
+    }
+
+    /// Nové priečinky z výpisu `output`, na ktorých mieste na serveri je niečo iné než priečinok.
+    private static func addReplacedByFolder(_ result: inout Result, output: String, remote: RemoteLocation) {
+        var folders: [String] = []
+        for raw in output.split(separator: "\n") {
+            let line = String(raw)
+            let ns = line as NSString
+            guard let m = lineRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)),
+                  ns.substring(with: m.range(at: 2)) == "d", ns.substring(with: m.range(at: 3)).allSatisfy({ $0 == "+" })
+            else { continue }
+            var path = ns.substring(with: m.range(at: 4))
+            while path.hasSuffix("/") { path.removeLast() }
+            // Názov, ktorý rsync vypísal s únikovým kódom, sa na serveri nenájde – radšej „nevidel všetko“.
+            if path.contains("\\#") { result.incomplete = true }
+            if !path.isEmpty, path != "." { folders.append(path) }
+        }
+        let enter = remote.path.isEmpty ? "" : "cd -- \(SSH.quote(SSHCopy.remotePath(remote.path))) 2>/dev/null || { echo end; exit 0; }; "
+        for start in stride(from: 0, to: folders.count, by: 500) {
+            let part = Array(folders[start..<min(start + 500, folders.count)])
+            let script = enter + "i=0; for d in " + part.map { SSH.quote($0) }.joined(separator: " ")
+                + "; do if [ -L \"$d\" ] || { [ -e \"$d\" ] && [ ! -d \"$d\" ]; }; then echo $i; fi; i=$((i+1)); done; echo end"
+            let done = DispatchSemaphore(value: 0)
+            var answer: (status: Int32, output: String) = (-1, "")
+            let task = SSH.run(host: remote.host, command: script) { status, output in
+                answer = (status, output)
+                done.signal()
+            }
+            // `run` odpovedá na hlavnom vlákne – kontrola beží mimo neho.
+            guard done.wait(timeout: .now() + 120) == .success else {
+                task.cancel()
+                result.incomplete = true
+                return
+            }
+            let lines = answer.output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard answer.status == 0, lines.last == "end" else {
+                result.incomplete = true
+                return
+            }
+            for i in lines.dropLast().compactMap({ Int($0) }) where part.indices.contains(i) {
+                if !result.conflicts.contains(where: { $0.path == part[i] }) {
+                    result.conflicts.append(Conflict(path: part[i], reason: L("nahradí položku iného druhu")))
+                }
+            }
+        }
     }
 
     /// `completion(výsledok)` na hlavnom vlákne; nil, ak sa kontrola nepodarila – vtedy sa treba opýtať.

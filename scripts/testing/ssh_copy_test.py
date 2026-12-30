@@ -53,6 +53,10 @@ def folder(name):
     return path
 
 
+BUNDLED = os.environ.get("RSC_BUNDLED_RSYNC", "")
+SERVER_PATH = "'%s':" % os.path.dirname(BUNDLED) if BUNDLED and os.path.exists(BUNDLED) else ""
+
+
 def fake_ssh(name, hook=""):
     """Falošné ssh: preskočí voľby a meno servera, zvyšok spustí cez sh. `hook` môže príkaz spustiť po svojom."""
     path = os.path.join(ROOT, name)
@@ -63,9 +67,10 @@ while [ $# -gt 0 ]; do case $1 in -o|-p|-i|-l) shift 2;; --) shift; break;; -*) 
 host=$1
 shift
 [ "$1" = "--" ] && shift
+PATH=%s$PATH; export PATH
 %s
 exec sh -c "$*"
-""" % hook)
+""" % (SERVER_PATH, hook))
     os.chmod(path, 0o755)
     return path
 
@@ -124,6 +129,12 @@ def overwrite():
 
         _, out = run(*flags, "--overwrite-check", "srv:" + dst, src)
         check(f"{label}: to isté s cieľom na serveri", "conflicts=2 " in out, out)
+        # Server so starým rsyncom od Applu: priečinok na mieste súboru ukáže ako nový, musí sa naň prísť inak.
+        if sys.platform == "darwin" and b"openrsync" in subprocess.run(["/usr/bin/rsync", "--version"], capture_output=True).stdout:
+            old = fake_ssh("ssh-openrsync" + str(len(flags)), "PATH=/usr/bin:/bin; export PATH")
+            _, out = run(*flags, "--overwrite-check", "srv:" + dst, src, ssh=old)
+            check(f"{label}: cieľ na serveri s openrsync: oba konflikty",
+                  "conflicts=2 " in out and "src/subor |" in out and "src/priecinok |" in out and "incomplete" not in out, out)
 
 
 # MARK: presun zo servera cez ssh+tar
@@ -699,14 +710,14 @@ def cancel_removal():
     for i in range(2500):
         put(f"{src}/f{i}", "x", MTIME)
     hook = f"""case $1 in sh) f='{base}'/script; cat > "$f"
-  if grep -q '^f() ' "$f"; then echo >> '{base}/n'; kill -TERM $PPID; sleep 1; fi
+  if grep -q '^f() ' "$f"; then echo >> '{base}/n'; ps -o pid=,ppid=,command= -p $PPID >> '{base}/parent'; kill -TERM $PPID; sleep 1; fi
   exec sh "$f";; esac"""
     code, out = run("--headless", "move", base + "/ciel", "srv:" + src, "--via-ssh", ssh=fake_ssh("ssh-stop", hook), timeout=300)
     left = len(os.listdir(src)) if os.path.isdir(src) else 0
     with open(base + "/n") as f:
         calls = len(f.readlines())
     check("zrušenie počas mazania: ďalšia dávka sa už nepošle", calls == 1 and left >= 1400 and code != 0
-          and len(os.listdir(base + "/ciel/data")) == 2500, f"{calls} {left}\n{out}")
+          and len(os.listdir(base + "/ciel/data")) == 2500, f"{calls} {left}\n{read(base + '/parent')}\n{out}")
 
 
 # MARK: server s iným jazykom
