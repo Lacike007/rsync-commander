@@ -62,7 +62,12 @@ if [[ ! -f "$TARBALL" || "$(shasum -a 256 "$TARBALL" | cut -d' ' -f1)" != "$SHA2
     got=$(shasum -a 256 "$WORK/download/$NAME.tar.gz" | cut -d' ' -f1)
     [[ "$got" == "$SHA256" ]] || { echo "CHYBA: SHA-256 archívu $NAME nesedí ($got, čakal sa $SHA256)."; exit 1; }
     if command -v gpg > /dev/null; then
-        $CURL -o "$WORK/download/$NAME.tar.gz.asc" "$URL/$NAME.tar.gz.asc"
+        # Podpis priložený pri kľúči (overuje sa rovnako): samba.org ho strojom CI občas nevydá.
+        if [[ -f "${KEY:h}/$NAME.tar.gz.asc" ]]; then
+            cp "${KEY:h}/$NAME.tar.gz.asc" "$WORK/download/"
+        else
+            $CURL -o "$WORK/download/$NAME.tar.gz.asc" "$URL/$NAME.tar.gz.asc"
+        fi
         mkdir -m 700 "$WORK/gnupg"
         gpg --homedir "$WORK/gnupg" --batch --quiet --import "$KEY"
         # (`status` je v zsh len na čítanie.)
