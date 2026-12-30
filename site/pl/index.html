@@ -81,7 +81,7 @@
       </div>
       <div>
         <dt>Kopie według planu</dt>
-        <dd>O wybranej godzinie, codziennie lub w wybrane dni, ze starymi wersjami odłożonymi na bok albo migawkami z datą.</dd>
+        <dd>O wybranej godzinie, codziennie lub w wybrane dni, ze starymi wersjami odłożonymi na bok albo migawkami z datą. Albo za każdym podłączeniem dysku na kopie.</dd>
       </div>
       <div>
         <dt>Trzy systemy i terminal</dt>
@@ -217,6 +217,8 @@
     <div class="thumbs">
       <figure><a href="../assets/screenshots/pl/settings-files.png" data-close="Zamknij" title="Powiększ"><img src="../assets/screenshots/pl/settings-files.png" width="810" height="691" alt="Ustawienia, Pliki: edytor, pytanie przed nadpisaniem, foldery startowe paneli" loading="lazy"></a>
         <figcaption>Pliki i transfery</figcaption></figure>
+      <figure><a href="../assets/screenshots/pl/settings-backups.png" data-close="Zamknij" title="Powiększ"><img src="../assets/screenshots/pl/settings-backups.png" width="810" height="691" alt="Ustawienia, Kopie zapasowe: pytanie o nowy dysk, starsze wersje, uruchamianie po zalogowaniu" loading="lazy"></a>
+        <figcaption>Kopie zapasowe</figcaption></figure>
       <figure><a href="../assets/screenshots/pl/settings-appearance.png" data-close="Zamknij" title="Powiększ"><img src="../assets/screenshots/pl/settings-appearance.png" width="1200" height="820" alt="Ustawienia, Wygląd, na tle okna w motywie Norton / Volkov Commander" loading="lazy"></a>
         <figcaption>Wygląd</figcaption></figure>
       <figure><a href="../assets/screenshots/pl/settings-ai-basic.png" data-close="Zamknij" title="Powiększ"><img src="../assets/screenshots/pl/settings-ai-basic.png" width="810" height="692" alt="Ustawienia, AI: domyślna usługa w przeglądarce i agent AI w terminalu" loading="lazy"></a>
@@ -257,14 +259,12 @@
     <p class="more"><a href="features.html">Wszystko, co potrafi</a> · <a href="features.html#testing">Jak jest testowany</a></p>
 
     <div class="news">
-      <h3>Nowości w 3.5</h3>
+      <h3>Nowości w 3.6</h3>
       <ul>
-        <li>Tłumaczenie offline dokumentów, napisów (także z plików wideo MKV), PDF-ów i obrazów przez lokalny model Ollama</li>
-        <li>Zamiana mowy na tekst, która zapisuje każde skończone zdanie i pozwala wrócić do pracy później</li>
-        <li>Chmura przez rclone: S3, OneDrive, Dropbox, Google Drive i Proton Drive (eksperymentalnie). Wynik mówi, co porównano; Google Drive może nie działać</li>
-        <li>Okno Funkcje i dodatki, aktualizacje narzędzi pomocniczych i krótkie wprowadzenie przy pierwszym uruchomieniu</li>
-        <li>Time Machine na Macu, wysuwanie wszystkich woluminów dysku, pliki wideo 4K zamieniane na 1080p dla Chromecasta</li>
-        <li>Natywna wersja na Windows ARM64 i AppImage dla Linuksa</li>
+        <li>Kopie zapasowe na dysk: wybrane foldery są kopiowane za każdym razem, gdy podłączysz dysk zewnętrzny, pendrive lub kartę SD, a poprzednie wersje zmienionych plików na nim zostają. Bez szyfrowania</li>
+        <li>Naprawione rzadsze przypadki, w których plik mógł przepaść albo aplikacja zgłaszała powodzenie, choć czegoś brakowało. Zalecamy aktualizację</li>
+        <li>Aplikacja na Maca zawiera GNU rsync zamiast openrsync od Apple. Z serwerem, który ma tylko openrsync, działa jedynie zwykłe kopiowanie</li>
+        <li>Dysk lub folder sieciowy, który nie odpowiada, nie zawiesza już okna</li>
       </ul>
       <p><a href="https://github.com/Lacike007/rsync-commander/releases/latest">Informacje o wydaniu</a></p>
     </div>
@@ -276,6 +276,10 @@
     <h2>Zrzuty ekranu</h2>
     <p class="intro">Linux (KDE), ciemny motyw. Okna na macOS i Windows mają taki sam układ.</p>
     <div class="shots">
+      <figure><img src="../assets/screenshots/pl/backups.png" alt="Okno kopii na dysk: kopiowane foldery, co się dzieje po podłączeniu dysku, starsze wersje" loading="lazy">
+        <figcaption><strong>Kopie na dysk</strong>: podłącz go, a kopia ruszy</figcaption></figure>
+      <figure><img src="../assets/screenshots/pl/transfers.png" alt="Okno Transfery: zaplanowany, oczekujący, trwający i zweryfikowany transfer" loading="lazy">
+        <figcaption><strong>Transfery</strong>: kolejka, pauza, planowanie</figcaption></figure>
       <figure><img src="../assets/screenshots/pl/cloud-pane.png" alt="Folder z chmury w lewym panelu obok lokalnej kopii zapasowej" loading="lazy">
         <figcaption><strong>Folder z chmury w panelu,</strong> kopiowanie w obie strony</figcaption></figure>
       <figure><img src="../assets/screenshots/pl/compare.png" alt="Porównanie folderów" loading="lazy">

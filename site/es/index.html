@@ -81,7 +81,7 @@
       </div>
       <div>
         <dt>Copias programadas</dt>
-        <dd>A una hora, a diario o en los días elegidos, guardando las versiones antiguas aparte o con instantáneas fechadas.</dd>
+        <dd>A una hora, a diario o en los días elegidos, guardando las versiones antiguas aparte o con instantáneas fechadas. O cada vez que conecte un disco de copias.</dd>
       </div>
       <div>
         <dt>Tres sistemas y el terminal</dt>
@@ -217,11 +217,13 @@
     <div class="thumbs">
       <figure><a href="../assets/screenshots/es/settings-files.png" data-close="Cerrar" title="Ampliar"><img src="../assets/screenshots/es/settings-files.png" width="805" height="691" alt="Ajustes, Archivos: editor, preguntar antes de sobrescribir, carpetas iniciales de los paneles" loading="lazy"></a>
         <figcaption>Archivos y transferencias</figcaption></figure>
+      <figure><a href="../assets/screenshots/es/settings-backups.png" data-close="Cerrar" title="Ampliar"><img src="../assets/screenshots/es/settings-backups.png" width="805" height="691" alt="Ajustes, Copias de seguridad: pregunta al conectar un disco nuevo, versiones anteriores, inicio al abrir sesión" loading="lazy"></a>
+        <figcaption>Copias de seguridad</figcaption></figure>
       <figure><a href="../assets/screenshots/es/settings-appearance.png" data-close="Cerrar" title="Ampliar"><img src="../assets/screenshots/es/settings-appearance.png" width="1200" height="820" alt="Ajustes, Apariencia, sobre una ventana con el tema Norton / Volkov Commander" loading="lazy"></a>
         <figcaption>Apariencia</figcaption></figure>
       <figure><a href="../assets/screenshots/es/settings-ai-basic.png" data-close="Cerrar" title="Ampliar"><img src="../assets/screenshots/es/settings-ai-basic.png" width="805" height="692" alt="Ajustes, IA: servicio predeterminado en el navegador y agente de IA en el terminal" loading="lazy"></a>
         <figcaption>Servicio de IA y agente</figcaption></figure>
-      <figure><a href="../assets/screenshots/es/settings-whisper.png" data-close="Cerrar" title="Ampliar"><img src="../assets/screenshots/es/settings-whisper.png" width="805" height="820" alt="Ajustes, Voz a texto: modelo instalado y modelos para descargar" loading="lazy"></a>
+      <figure><a href="../assets/screenshots/es/settings-whisper.png" data-close="Cerrar" title="Ampliar"><img src="../assets/screenshots/es/settings-whisper.png" width="805" height="838" alt="Ajustes, Voz a texto: modelo instalado y modelos para descargar" loading="lazy"></a>
         <figcaption>Modelos de voz</figcaption></figure>
     </div>
   </div>
@@ -257,14 +259,12 @@
     <p class="more"><a href="features.html">Todo lo que sabe hacer</a> · <a href="features.html#testing">Cómo se prueba</a></p>
 
     <div class="news">
-      <h3>Novedades de la 3.5</h3>
+      <h3>Novedades de la 3.6</h3>
       <ul>
-        <li>Traducción sin conexión de documentos, subtítulos (también de vídeos MKV), PDF e imágenes con un modelo Ollama local</li>
-        <li>Voz a texto que guarda cada frase terminada y se puede continuar más tarde</li>
-        <li>Almacenamiento en la nube con rclone: S3, OneDrive, Dropbox, Google Drive y Proton Drive (experimental). El resultado indica qué se comparó; Google Drive puede no funcionar</li>
-        <li>Una ventana Funciones y complementos, actualizaciones de las herramientas auxiliares y una breve visita en el primer arranque</li>
-        <li>Time Machine en el Mac, expulsión de todos los volúmenes de un disco, vídeos 4K convertidos a 1080p para Chromecast</li>
-        <li>Versión nativa para Windows ARM64 y un AppImage para Linux</li>
+        <li>Copias de seguridad en un disco: sus carpetas se copian cada vez que conecta un disco externo, una memoria USB o una tarjeta SD, y las versiones anteriores de los archivos modificados se quedan en él. Sin cifrar</li>
+        <li>Corregidos casos poco frecuentes en los que un archivo podía perderse o la aplicación anunciaba éxito aunque faltaba algo. Se recomienda actualizar</li>
+        <li>La aplicación para Mac incluye GNU rsync en lugar de openrsync de Apple. Con un servidor que solo tiene openrsync solo funciona la copia simple</li>
+        <li>Un disco o una carpeta de red que no responde ya no congela la ventana</li>
       </ul>
       <p><a href="https://github.com/Lacike007/rsync-commander/releases/latest">Notas de la versión</a></p>
     </div>
@@ -276,6 +276,10 @@
     <h2>Capturas</h2>
     <p class="intro">Linux (KDE) con apariencia oscura. La ventana de macOS y Windows tiene la misma disposición.</p>
     <div class="shots">
+      <figure><img src="../assets/screenshots/es/backups.png" alt="Ventana de copias en disco: carpetas copiadas, qué ocurre al conectar el disco, versiones anteriores" loading="lazy">
+        <figcaption><strong>Copias en un disco</strong>: conéctelo y la copia empieza</figcaption></figure>
+      <figure><img src="../assets/screenshots/es/transfers.png" alt="Ventana Transferencias: una programada, una en cola, una en curso y una verificada" loading="lazy">
+        <figcaption><strong>Transferencias</strong>: cola, pausa, programación</figcaption></figure>
       <figure><img src="../assets/screenshots/es/cloud-pane.png" alt="Una carpeta de la nube en el panel izquierdo, junto a una copia local" loading="lazy">
         <figcaption><strong>Una carpeta de la nube en un panel,</strong> copia en los dos sentidos</figcaption></figure>
       <figure><img src="../assets/screenshots/es/compare.png" alt="Comparación de carpetas" loading="lazy">

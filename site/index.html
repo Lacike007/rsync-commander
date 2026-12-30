@@ -81,7 +81,7 @@
       </div>
       <div>
         <dt>Backups on schedule</dt>
-        <dd>At a set time, every day or on chosen weekdays, keeping old versions aside or dated snapshots.</dd>
+        <dd>At a set time, every day or on chosen weekdays, keeping old versions aside or dated snapshots. Or each time you connect a backup disk.</dd>
       </div>
       <div>
         <dt>Three systems and the terminal</dt>
@@ -216,11 +216,13 @@
     <div class="thumbs">
       <figure><a href="assets/screenshots/en/settings-files.png" data-close="Close" title="Enlarge"><img src="assets/screenshots/en/settings-files.png" width="798" height="691" alt="Settings, Files: editor, ask before overwriting, starting folders of the panes" loading="lazy"></a>
         <figcaption>Files and transfers</figcaption></figure>
+      <figure><a href="assets/screenshots/en/settings-backups.png" data-close="Close" title="Enlarge"><img src="assets/screenshots/en/settings-backups.png" width="798" height="691" alt="Settings, Backups: ask about new disks, older versions, start after login" loading="lazy"></a>
+        <figcaption>Backups</figcaption></figure>
       <figure><a href="assets/screenshots/en/settings-appearance.png" data-close="Close" title="Enlarge"><img src="assets/screenshots/en/settings-appearance.png" width="1200" height="820" alt="Settings, Appearance, over a window in the Norton / Volkov Commander theme" loading="lazy"></a>
         <figcaption>Appearance</figcaption></figure>
       <figure><a href="assets/screenshots/en/settings-ai-basic.png" data-close="Close" title="Enlarge"><img src="assets/screenshots/en/settings-ai-basic.png" width="798" height="692" alt="Settings, AI: default service in the browser and the AI agent in the terminal" loading="lazy"></a>
         <figcaption>AI service and agent</figcaption></figure>
-      <figure><a href="assets/screenshots/en/settings-whisper.png" data-close="Close" title="Enlarge"><img src="assets/screenshots/en/settings-whisper.png" width="798" height="802" alt="Settings, Speech to text: installed model and models to download" loading="lazy"></a>
+      <figure><a href="assets/screenshots/en/settings-whisper.png" data-close="Close" title="Enlarge"><img src="assets/screenshots/en/settings-whisper.png" width="798" height="820" alt="Settings, Speech to text: installed model and models to download" loading="lazy"></a>
         <figcaption>Speech models</figcaption></figure>
     </div>
   </div>
@@ -256,14 +258,12 @@
     <p class="more"><a href="features.html">Everything it can do</a> · <a href="features.html#testing">How it is tested</a></p>
 
     <div class="news">
-      <h3>New in 3.5</h3>
+      <h3>New in 3.6</h3>
       <ul>
-        <li>Offline translation of documents, subtitles (also from MKV videos), PDFs and images with a local Ollama model</li>
-        <li>Speech to text that saves every finished sentence and can be continued later</li>
-        <li>Cloud storage through rclone: S3, OneDrive, Dropbox, Google Drive and Proton Drive (experimental). The result says what was compared; Google Drive may not work</li>
-        <li>A Features and add-ons window, helper tool updates and a short tour at the first start</li>
-        <li>Time Machine on the Mac, ejecting all volumes of a disk, 4K videos converted to 1080p for Chromecast</li>
-        <li>A native Windows ARM64 build and an AppImage for Linux</li>
+        <li>Backups to a disk: your chosen folders are backed up whenever you connect an external disk, USB stick or SD card, and earlier versions of changed files stay on it. Not encrypted</li>
+        <li>Fixed a number of less common cases where a file could be lost, or success was reported although something was missing. Updating is recommended</li>
+        <li>The Mac app now carries GNU rsync instead of Apple’s openrsync. With a server that only has openrsync, just a plain copy works</li>
+        <li>A disk or network folder that does not answer no longer freezes the window</li>
       </ul>
       <p><a href="https://github.com/Lacike007/rsync-commander/releases/latest">Release notes</a></p>
     </div>
@@ -275,6 +275,10 @@
     <h2>Screenshots</h2>
     <p class="intro">Linux (KDE) in the dark appearance. The macOS and Windows windows have the same layout.</p>
     <div class="shots">
+      <figure><img src="assets/screenshots/en/backups.png" alt="Backups to a Disk window: folders to back up, what happens when the disk is connected, older versions" loading="lazy">
+        <figcaption><strong>Backups to a disk</strong>: connect it and the backup starts</figcaption></figure>
+      <figure><img src="assets/screenshots/en/transfers.png" alt="Transfers window: a scheduled, a queued, a running and a verified transfer" loading="lazy">
+        <figcaption><strong>Transfers</strong>: queue, pause, schedule</figcaption></figure>
       <figure><img src="assets/screenshots/en/cloud-pane.png" alt="A cloud folder open in the left pane next to a local backup" loading="lazy">
         <figcaption><strong>A cloud folder in a pane,</strong> copy it both ways</figcaption></figure>
       <figure><img src="assets/screenshots/en/compare.png" alt="Folder comparison" loading="lazy">

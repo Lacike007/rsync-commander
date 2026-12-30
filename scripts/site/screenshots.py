@@ -7,6 +7,7 @@ kde <appka> je priečinok s rsync_commander.py (napr. /usr/lib/rsync-commander z
 
 Odpovede AI sú vymyslené ukážky – nič sa nikam neposiela (sieť v kontajneri je vypnutá).
 """
+import datetime
 import os
 import socket
 import sys
@@ -914,7 +915,7 @@ def menus_and_settings() -> None:
     locate, installed = rc.AI.locate, rc.Terminals.installed
     rc.AI.locate = staticmethod(lambda agent: "/usr/local/bin/claude")
     rc.Terminals.installed = staticmethod(lambda: [("konsole", "Konsole")])
-    settings_shot("settings-ai-basic", 5, 0)
+    settings_shot("settings-ai-basic", 6, 0)
     rc.AI.locate, rc.Terminals.installed = staticmethod(locate), staticmethod(installed)
 
     # AI → Prepis reči: whisper.cpp, ffmpeg a jeden stiahnutý model sú vymyslené.
@@ -930,7 +931,7 @@ def menus_and_settings() -> None:
         settle(300)
         fit_cards(dialog, dialog.whisper_tab.findChild(rc.QScrollArea))
 
-    settings_shot("settings-whisper", 5, 3, tall)
+    settings_shot("settings-whisper", 6, 3, tall)
     rc.whisper_tool, rc.whisper_model, rc.whisper_installed_models, rc.whisper_can_delete = keep
 
     # Roztriediť priečinok (AI): ukážkový návrh, nič sa neodoslalo ani nepresunulo.
@@ -985,8 +986,103 @@ def deleting() -> None:
     shoot(dialog, "delete-progress")
 
 
+# ---- Nové v 3.6: Zálohy na disk (okno a Nastavenia → Zálohy), ponuka Úlohy a okno Prenosy --------------------------
+# Disky sú vymyslené (skutočné sa nečítajú). Prenosy sú skutočné: jadro kopíruje ukážkové súbory v ukážkovom strome.
+JOBS = {"en": ("Photos to the backup disk", "Website to the server"), "sk": ("Fotky na zálohovací disk", "Web na server"),
+        "cs": ("Fotky na zálohovací disk", "Web na server"), "fr": ("Photos vers le disque de sauvegarde", "Site web vers le serveur"),
+        "es": ("Fotos al disco de copia", "Web al servidor"), "pl": ("Zdjęcia na dysk z kopiami", "Strona na serwer")}
+
+
+def new_in_36() -> None:
+    import collections
+
+    saved, nightly = JOBS.get(LANG, JOBS["en"])
+    server = "anna@backup.example.org:/srv/backup"
+    rc.SavedJobs.save([{"name": saved, "mode": "copy", "sources": [str(PICS)], "destination": str(BACKUP.parent), "flags": []},
+                       {"name": nightly, "mode": "mirror", "sources": [str(HOME / "Projects" / "website")], "destination": server,
+                        "flags": []}])
+    main_window(SELECTED)
+    with_menu(window.jobs_menu, "menu-jobs")
+
+    # Zálohy na disk: dva vymyslené disky, jeden pripojený.
+    disk = rc.rsc_backup.Volume("demo-disk", str(BACKUP.parent.parent), "Backup", "disk")
+
+    class _Disks:
+        def volumes(self) -> list:
+            return [disk]
+
+        def still_there(self, _volume) -> bool:
+            return True
+
+    manager = rc.BACKUPS
+    manager.system = _Disks()
+    manager.volumes = [disk]
+    manager.usage = lambda mount: collections.namedtuple("Usage", "total used free")(
+        1_000_000_000_000, 769_000_000_000, 231_000_000_000)
+    yesterday = time.time() - 24 * 3600
+    manager.store([
+        rc.rsc_backup.Backup("demo-disk", "Backup", "anna-pc", sources=[str(PICS), str(HOME / "Documents"), str(HOME / "Videos")],
+                             trigger="auto", ejectAfter=True, keep=5, lastRun=time.time() - 600, lastSuccess=time.time() - 600,
+                             lastResult=rc.rsc_backup.outcome({"ok": True}, None, False)[1]),
+        rc.rsc_backup.Backup("demo-stick", "PHOTOS", "anna-pc", sources=[str(PICS)], trigger="ask",
+                             lastRun=yesterday, lastSuccess=yesterday),
+    ])
+    manager.open()
+    dialog = manager.dialog
+    dialog.resize(900, 720)
+    settle(1500)
+    save(grab(dialog), "backups")
+    dialog.close()
+    settle(300)
+    settings_shot("settings-backups", 3)
+
+    # Prenosy: hotový, bežiaci (obmedzená rýchlosť, aby bolo vidno priebeh), čakajúci vo fronte a naplánovaný.
+    def job(sources: list, destination: str, flags: list):
+        # Nadpis hneď bez predpony: inak by podľa nej appka rozvrhla riadok širší ako okno.
+        title = f"{rc.T('Kopírovať → F5').split(' ')[0]}: {', '.join(os.path.basename(s) for s in sources)} → " \
+                f"{destination.removeprefix(SHOTS_ROOT)}"
+        return rc.Job("copy", destination, sources, flags, title)
+
+    target = BACKUP.parent.parent
+    done = job([str(HOME / "Documents")], str(target), [])
+    window.transfers.add(done, "now")
+    for _ in range(100):
+        settle(100)
+        if done.state not in ("queued", "running"):
+            break
+    if done.state != "succeeded":
+        raise SystemExit(f"transfers: the first copy did not finish ({done.state}: {done.text})")
+    running = job([str(HOME / "Videos" / "Boat trip.mkv")], str(target), ["--bw", "100"])
+    window.transfers.add(running, "now")
+    waiting = job([str(HOME / "Music")], str(target), [])
+    window.transfers.add(waiting, "queue")
+    tonight = datetime.datetime.now().replace(hour=21, minute=0, second=0, microsecond=0) + datetime.timedelta(days=1)
+    rc.SCHEDULER.add({"id": "demo-scheduled", "name": saved,
+                      "job": {"mode": "copy", "sources": [str(PICS)], "destination": str(target), "flags": []},
+                      "schedule": {"kind": "daily", "date": tonight.isoformat(), "weekdays": [], "hours": 1},
+                      "nextRun": tonight.timestamp()})
+    window.show_transfers()
+    transfers = window.transfers_window
+    transfers.resize(720, 500)
+    settle(5000)
+    if running.state != "running" or not running.percent:
+        raise SystemExit(f"transfers: no running transfer to show ({running.state} {running.percent}: {running.text})")
+    save(grab(transfers), "transfers")
+    for item in (waiting, running):
+        window.transfers.cancel(item)
+    for _ in range(100):
+        settle(100)
+        if not window.transfers.busy:
+            break
+    transfers.close()
+    rc.SCHEDULER.remove("demo-scheduled")
+    rc.SavedJobs.save([])
+    rc.Recents.clear()
+
+
 menus_and_settings()
 deleting()
 new_in_35()
+new_in_36()
 helper_tools()
 print("done", flush=True)

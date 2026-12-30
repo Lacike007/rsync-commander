@@ -81,7 +81,7 @@
       </div>
       <div>
         <dt>Zálohy podle plánu</dt>
-        <dd>V určený čas, každý den nebo ve vybrané dny, se starými verzemi odloženými stranou nebo se snímky s datem.</dd>
+        <dd>V určený čas, každý den nebo ve vybrané dny, se starými verzemi odloženými stranou nebo se snímky s datem. Nebo vždy, když připojíte zálohovací disk.</dd>
       </div>
       <div>
         <dt>Tři systémy a terminál</dt>
@@ -157,7 +157,7 @@
             Gemini v prohlížeči, nebo otevře Claude Code, Gemini CLI či Codex ve složce.</p>
           <p class="privacy">AI je vypnutá, dokud ji nezapnete, a soubory se odešlou až po kliknutí na Odeslat.</p>
         </div>
-        <figure><img src="../assets/screenshots/cs/settings-ai.png" width="611" height="691" loading="lazy"
+        <figure><img src="../assets/screenshots/cs/settings-ai.png" width="647" height="691" loading="lazy"
              alt="Nastavení, AI s klíčem: služba, klíč a model"></figure>
       </div>
     </div>
@@ -186,7 +186,7 @@
         <figcaption>Přepis řeči</figcaption></figure>
       <figure><a href="../assets/screenshots/cs/settings-translate.png" data-close="Zavřít" title="Zvětšit" class="tall"><img src="../assets/screenshots/cs/settings-translate.png" width="800" height="1242" alt="Nastavení, Překlad: katalog modelů a slovníky" loading="lazy"></a>
         <figcaption>Překladové modely</figcaption></figure>
-      <figure><a href="../assets/screenshots/cs/settings-mcp.png" data-close="Zavřít" title="Zvětšit"><img src="../assets/screenshots/cs/settings-mcp.png" width="611" height="691" alt="Nastavení, MCP: příkazy pro Claude Code a Claude Desktop" loading="lazy"></a>
+      <figure><a href="../assets/screenshots/cs/settings-mcp.png" data-close="Zavřít" title="Zvětšit"><img src="../assets/screenshots/cs/settings-mcp.png" width="647" height="691" alt="Nastavení, MCP: příkazy pro Claude Code a Claude Desktop" loading="lazy"></a>
         <figcaption>MCP pro Claude</figcaption></figure>
     </div>
     </div>
@@ -215,13 +215,15 @@
     <h2>Nastavení</h2>
     <p class="intro">V jednom okně jsou volby souborů a přenosů, vzhled (i téma Norton / Volkov Commander), služba AI a modely pro přepis řeči.</p>
     <div class="thumbs">
-      <figure><a href="../assets/screenshots/cs/settings-files.png" data-close="Zavřít" title="Zvětšit"><img src="../assets/screenshots/cs/settings-files.png" width="611" height="691" alt="Nastavení, Soubory: editor, ptát se před přepsáním, výchozí složky panelů" loading="lazy"></a>
+      <figure><a href="../assets/screenshots/cs/settings-files.png" data-close="Zavřít" title="Zvětšit"><img src="../assets/screenshots/cs/settings-files.png" width="647" height="691" alt="Nastavení, Soubory: editor, ptát se před přepsáním, výchozí složky panelů" loading="lazy"></a>
         <figcaption>Soubory a přenosy</figcaption></figure>
+      <figure><a href="../assets/screenshots/cs/settings-backups.png" data-close="Zavřít" title="Zvětšit"><img src="../assets/screenshots/cs/settings-backups.png" width="647" height="691" alt="Nastavení, Zálohy: dotaz u nového disku, starší verze, spouštění po přihlášení" loading="lazy"></a>
+        <figcaption>Zálohy</figcaption></figure>
       <figure><a href="../assets/screenshots/cs/settings-appearance.png" data-close="Zavřít" title="Zvětšit"><img src="../assets/screenshots/cs/settings-appearance.png" width="1200" height="820" alt="Nastavení, Vzhled, nad oknem v tématu Norton / Volkov Commander" loading="lazy"></a>
         <figcaption>Vzhled</figcaption></figure>
-      <figure><a href="../assets/screenshots/cs/settings-ai-basic.png" data-close="Zavřít" title="Zvětšit"><img src="../assets/screenshots/cs/settings-ai-basic.png" width="611" height="692" alt="Nastavení, AI: výchozí služba v prohlížeči a AI agent v terminálu" loading="lazy"></a>
+      <figure><a href="../assets/screenshots/cs/settings-ai-basic.png" data-close="Zavřít" title="Zvětšit"><img src="../assets/screenshots/cs/settings-ai-basic.png" width="647" height="692" alt="Nastavení, AI: výchozí služba v prohlížeči a AI agent v terminálu" loading="lazy"></a>
         <figcaption>Služba AI a agent</figcaption></figure>
-      <figure><a href="../assets/screenshots/cs/settings-whisper.png" data-close="Zavřít" title="Zvětšit"><img src="../assets/screenshots/cs/settings-whisper.png" width="760" height="802" alt="Nastavení, Přepis řeči: nainstalovaný model a modely ke stažení" loading="lazy"></a>
+      <figure><a href="../assets/screenshots/cs/settings-whisper.png" data-close="Zavřít" title="Zvětšit"><img src="../assets/screenshots/cs/settings-whisper.png" width="760" height="820" alt="Nastavení, Přepis řeči: nainstalovaný model a modely ke stažení" loading="lazy"></a>
         <figcaption>Modely pro přepis řeči</figcaption></figure>
     </div>
   </div>
@@ -257,14 +259,12 @@
     <p class="more"><a href="features.html">Všechno, co umí</a> · <a href="features.html#testing">Jak se testuje</a></p>
 
     <div class="news">
-      <h3>Novinky ve verzi 3.5</h3>
+      <h3>Novinky ve verzi 3.6</h3>
       <ul>
-        <li>Překlad dokumentů, titulků (i z videí MKV), PDF a obrázků bez internetu přes místní model Ollama</li>
-        <li>Přepis řeči na text, který uloží každou dokončenou větu a lze v něm později pokračovat</li>
-        <li>Cloudová úložiště přes rclone: S3, OneDrive, Dropbox, Google Drive a Proton Drive (experimentální). U výsledku je napsáno, co se porovnalo; Google Drive nemusí fungovat</li>
-        <li>Okno Funkce a doplňky, aktualizace pomocných nástrojů a krátká prohlídka při prvním spuštění</li>
-        <li>Time Machine na Macu, vysunutí všech svazků disku, videa 4K převedená na 1080p pro Chromecast</li>
-        <li>Nativní verze pro Windows ARM64 a AppImage pro Linux</li>
+        <li>Zálohy na disk: vybrané složky se zálohují vždy, když připojíte externí disk, USB flash disk nebo SD kartu, a předchozí verze změněných souborů na něm zůstávají. Bez šifrování</li>
+        <li>Opravené méně časté situace, kdy se soubor mohl ztratit nebo aplikace ohlásila úspěch, i když něco chybělo. Aktualizaci doporučujeme</li>
+        <li>Aplikace pro Mac má v sobě GNU rsync místo openrsync od Applu. Se serverem, který má jen openrsync, lze pouze obyčejně kopírovat</li>
+        <li>Okno už nezamrzne, když disk nebo síťová složka neodpovídá</li>
       </ul>
       <p><a href="https://github.com/Lacike007/rsync-commander/releases/latest">Poznámky k vydání</a></p>
     </div>
@@ -276,6 +276,10 @@
     <h2>Ukázky</h2>
     <p class="intro">Linux (KDE) v tmavém vzhledu. Okno na macOS a Windows má stejné rozložení.</p>
     <div class="shots">
+      <figure><img src="../assets/screenshots/cs/backups.png" alt="Okno Zálohy na disk: zálohované složky, co se stane po připojení disku, starší verze" loading="lazy">
+        <figcaption><strong>Zálohy na disk</strong>: připojíte ho a záloha se spustí</figcaption></figure>
+      <figure><img src="../assets/screenshots/cs/transfers.png" alt="Okno Přenosy: naplánovaný, čekající, běžící a ověřený přenos" loading="lazy">
+        <figcaption><strong>Přenosy</strong>: fronta, pozastavení, plánování</figcaption></figure>
       <figure><img src="../assets/screenshots/cs/cloud-pane.png" alt="Složka z cloudu v levém panelu vedle místní zálohy" loading="lazy">
         <figcaption><strong>Složka z cloudu v panelu,</strong> kopírování oběma směry</figcaption></figure>
       <figure><img src="../assets/screenshots/cs/compare.png" alt="Porovnání složek" loading="lazy">
