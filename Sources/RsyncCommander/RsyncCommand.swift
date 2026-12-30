@@ -386,11 +386,15 @@ enum RsyncCommand {
                 // Zväzok sa tu bez správcu naraz vyprázdniť nedá, preto rsync čaká na zápis každého súboru.
                 args.append("--fsync")
                 #endif
-            } else if options.mode == .copy || options.mode == .mirror, !Self.isRemote(options.destination),
-                      FATMirror.isOnFAT(normalizedDestination(options.destination)) {
-                // To isté pri obyčajnom kopírovaní a zrkadlení. Pri presune nie: tam sa zdroj maže, porovnáva sa presne.
+            }
+            #if os(macOS)
+            // To isté pri obyčajnom kopírovaní a zrkadlení. Pri presune nie (zdroj sa maže) a pri „neprepisovať
+            // novšie“ tiež nie (súbor s rovnakým časom a inou veľkosťou by sa preskočil): porovnáva sa presne.
+            if options.ownTempDir != true, options.mode == .copy || options.mode == .mirror, options.updateOnly != true,
+               !Self.isRemote(options.destination), FATMirror.isOnFAT(normalizedDestination(options.destination)) {
                 args.append("--modify-window=1")
             }
+            #endif
             if let link = options.linkDest, JobOptions.isSafeLinkDest(link) {
                 args.append("--link-dest=\(link)")
             }
