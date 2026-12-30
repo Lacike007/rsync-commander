@@ -3355,5 +3355,7 @@
  "Výpis súborov pred prenosom trval pridlho, preto sa prenos nespustil. Skúste preniesť naraz menej priečinkov.": "Tworzenie listy plików przed przenoszeniem trwało zbyt długo, dlatego przenoszenie się nie rozpoczęło. Spróbuj przenieść mniej folderów naraz.",
  "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "Nie można wiarygodnie wylistować źródła, dlatego przenoszenie przez ten komputer nie zostało uruchomione%@",
  "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Nazwy „%@” i „%@” różnią się tylko wielkością liter lub zapisem znaków diakrytycznych i na tym komputerze pozostałaby jedna z nich. Przenoszenie przez ten komputer nie zostało uruchomione; użyj bezpośredniego przenoszenia między serwerami.",
- "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Niektóre elementy ze źródła nie zostały pobrane na ten komputer i zostałyby usunięte w celu. W celu nic się nie zmieniło; użyj bezpośredniego przenoszenia między serwerami."
+ "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Niektóre elementy ze źródła nie zostały pobrane na ten komputer i zostałyby usunięte w celu. W celu nic się nie zmieniło; użyj bezpośredniego przenoszenia między serwerami.",
+ "Naplánovať prenos…": "Zaplanuj transfer…",
+ "Naplánované prenosy…": "Zaplanowane transfery…"
 }

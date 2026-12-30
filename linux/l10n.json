@@ -3082,7 +3082,9 @@
 "Ollama nebeží a jej automatické spúšťanie je vypnuté (Nastavenia → Preklad). Spustite ju a skúste znova.": "Ollama n’est pas lancée et son démarrage automatique est désactivé (Réglages → Traduction). Lancez-la et réessayez.",
 "Ollama nemá stiahnutý žiadny model. Stiahnite ho v Termináli príkazom ollama pull gemma3 alebo v Nastaveniach → Preklad a dajte znova Načítať zoznam.": "Ollama n’a aucun modèle téléchargé. Téléchargez-en un dans Terminal avec ollama pull gemma3 ou dans Réglages → Traduction, puis cliquez à nouveau sur Charger la liste.",
 "Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %@ a potom to skúste znova.": "Ollama n’est pas installée sur cet ordinateur. Téléchargez-la depuis %@ puis réessayez.",
-"Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "Le serveur n’a renvoyé aucun modèle. Téléchargez-y ou activez-y un modèle, puis cliquez à nouveau sur Charger la liste."
+"Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "Le serveur n’a renvoyé aucun modèle. Téléchargez-y ou activez-y un modèle, puis cliquez à nouveau sur Charger la liste.",
+"Naplánovať prenos…": "Planifier le transfert…",
+"Naplánované prenosy…": "Transferts planifiés…"
 },
 "es": {
 "Čaká na vašu odpoveď": "Esperando su respuesta",
@@ -6167,7 +6169,9 @@
 "Ollama nebeží a jej automatické spúšťanie je vypnuté (Nastavenia → Preklad). Spustite ju a skúste znova.": "Ollama no está en marcha y su inicio automático está desactivado (Ajustes → Traducción). Iníciela y vuelva a intentarlo.",
 "Ollama nemá stiahnutý žiadny model. Stiahnite ho v Termináli príkazom ollama pull gemma3 alebo v Nastaveniach → Preklad a dajte znova Načítať zoznam.": "Ollama no tiene ningún modelo descargado. Descargue uno en Terminal con ollama pull gemma3 o en Ajustes → Traducción y vuelva a pulsar Cargar lista.",
 "Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %@ a potom to skúste znova.": "Ollama no está instalada en este equipo. Descárguela desde %@ y vuelva a intentarlo.",
-"Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "El servidor no devolvió ningún modelo. Descargue o active un modelo en él y vuelva a pulsar Cargar lista."
+"Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "El servidor no devolvió ningún modelo. Descargue o active un modelo en él y vuelva a pulsar Cargar lista.",
+"Naplánovať prenos…": "Programar transferencia…",
+"Naplánované prenosy…": "Transferencias programadas…"
 },
 "cs": {
 "Čaká na vašu odpoveď": "Čeká na vaši odpověď",
@@ -9252,7 +9256,9 @@
 "Ollama nebeží a jej automatické spúšťanie je vypnuté (Nastavenia → Preklad). Spustite ju a skúste znova.": "Ollama neběží a její automatické spouštění je vypnuté (Nastavení → Překlad). Spusťte ji a zkuste to znovu.",
 "Ollama nemá stiahnutý žiadny model. Stiahnite ho v Termináli príkazom ollama pull gemma3 alebo v Nastaveniach → Preklad a dajte znova Načítať zoznam.": "Ollama nemá stažený žádný model. Stáhněte ho v Terminálu příkazem ollama pull gemma3 nebo v Nastavení → Překlad a dejte znovu Načíst seznam.",
 "Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %@ a potom to skúste znova.": "Ollama není na tomto počítači nainstalovaná. Stáhnete ji ze stránky %@ a potom to zkuste znovu.",
-"Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "Server nevrátil žádný model. Stáhněte nebo zapněte v něm model a dejte znovu Načíst seznam."
+"Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "Server nevrátil žádný model. Stáhněte nebo zapněte v něm model a dejte znovu Načíst seznam.",
+"Naplánovať prenos…": "Naplánovat přenos…",
+"Naplánované prenosy…": "Naplánované přenosy…"
 },
 "pl": {
 "Čaká na vašu odpoveď": "Czeka na Twoją odpowiedź",
@@ -12337,6 +12343,8 @@
 "Ollama nebeží a jej automatické spúšťanie je vypnuté (Nastavenia → Preklad). Spustite ju a skúste znova.": "Ollama nie działa, a jej automatyczne uruchamianie jest wyłączone (Ustawienia → Tłumaczenie). Uruchom ją i spróbuj ponownie.",
 "Ollama nemá stiahnutý žiadny model. Stiahnite ho v Termináli príkazom ollama pull gemma3 alebo v Nastaveniach → Preklad a dajte znova Načítať zoznam.": "Ollama nie ma pobranego żadnego modelu. Pobierz go w Terminalu poleceniem ollama pull gemma3 lub w Ustawieniach → Tłumaczenie i ponownie wybierz Wczytaj listę.",
 "Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %@ a potom to skúste znova.": "Ollama nie jest zainstalowana na tym komputerze. Pobierz ją ze strony %@ i spróbuj ponownie.",
-"Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "Serwer nie zwrócił żadnego modelu. Pobierz lub włącz w nim model i ponownie wybierz Wczytaj listę."
+"Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "Serwer nie zwrócił żadnego modelu. Pobierz lub włącz w nim model i ponownie wybierz Wczytaj listę.",
+"Naplánovať prenos…": "Zaplanuj transfer…",
+"Naplánované prenosy…": "Zaplanowane transfery…"
 }
 }

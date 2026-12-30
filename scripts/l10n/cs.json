@@ -3355,5 +3355,7 @@
  "Výpis súborov pred prenosom trval pridlho, preto sa prenos nespustil. Skúste preniesť naraz menej priečinkov.": "Výpis souborů před přenosem trval příliš dlouho, proto se přenos nespustil. Zkuste přenést najednou méně složek.",
  "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "Zdroj nelze spolehlivě vypsat, proto se přenos přes tento počítač nespustil%@",
  "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Názvy „%@“ a „%@“ se liší jen velikostí písmen nebo zápisem diakritiky a na tomto počítači by z nich zůstal jeden. Přenos přes tento počítač se nespustil; použijte přímý přenos mezi servery.",
- "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Některé položky ze zdroje se na tento počítač nestáhly a v cíli by se smazaly. V cíli se nic nezměnilo; použijte přímý přenos mezi servery."
+ "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Některé položky ze zdroje se na tento počítač nestáhly a v cíli by se smazaly. V cíli se nic nezměnilo; použijte přímý přenos mezi servery.",
+ "Naplánovať prenos…": "Naplánovat přenos…",
+ "Naplánované prenosy…": "Naplánované přenosy…"
 }
