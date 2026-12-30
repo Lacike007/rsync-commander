@@ -343,10 +343,11 @@ final class RsyncJob {
         let paths = options.viaSSH == true ? [] : options.viaMac == true ? [asked] : [asked] + options.sources
         if current.isMissing || ServerRsync.needsProbe(current, paths: paths, extraArgs: options.extraArgs) {
             let extra = options.extraArgs
+            let destination = options.destination
             preparing = true
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 var found = current
-                if found.isMissing { RsyncTool.refresh(); found = RsyncTool.current.forDestination(options.destination) }
+                if found.isMissing { RsyncTool.refresh(); found = RsyncTool.current.forDestination(destination) }
                 found = ServerRsync.tool(found, paths: paths, extraArgs: extra)
                 DispatchQueue.main.async {
                     guard let self, self.preparing, self.launches == launch, self.state.isActive, !self.cancelled else { return }
