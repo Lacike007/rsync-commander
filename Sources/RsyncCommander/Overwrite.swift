@@ -183,11 +183,16 @@ enum OverwriteCheck {
             else { continue }
             var path = ns.substring(with: m.range(at: 4))
             while path.hasSuffix("/") { path.removeLast() }
-            // Názov, ktorý rsync vypísal s únikovým kódom, sa na serveri nenájde – radšej „nevidel všetko“.
-            if path.contains("\\#") { result.incomplete = true }
+            // Názov s únikovým kódom alebo s neplatným UTF-8 sa na serveri nenájde – radšej „nevidel všetko“.
+            if path.contains("\\#") || path.contains("\u{FFFD}") { result.incomplete = true }
             if !path.isEmpty, path != "." { folders.append(path) }
         }
-        let enter = remote.path.isEmpty ? "" : "cd -- \(SSH.quote(SSHCopy.remotePath(remote.path))) 2>/dev/null || { echo end; exit 0; }; "
+        let target = SSHCopy.remotePath(remote.path)
+        // `~meno` rsync na serveri rozvinie, v úvodzovkách nie: hľadalo by sa inde.
+        if target.hasPrefix("~") { result.incomplete = true; return }
+        // „Nič tam nie je“ smie povedať len o cieli, ktorý naozaj neexistuje.
+        let enter = remote.path.isEmpty ? "" : "cd -- \(SSH.quote(target)) 2>/dev/null || "
+            + "{ if [ -e \(SSH.quote(target)) ] || [ -L \(SSH.quote(target)) ]; then exit 1; fi; echo end; exit 0; }; "
         for start in stride(from: 0, to: folders.count, by: 500) {
             let part = Array(folders[start..<min(start + 500, folders.count)])
             let script = enter + "i=0; for d in " + part.map { SSH.quote($0) }.joined(separator: " ")
