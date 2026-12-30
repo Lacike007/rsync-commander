@@ -184,7 +184,7 @@ enum OverwriteCheck {
             var path = ns.substring(with: m.range(at: 4))
             while path.hasSuffix("/") { path.removeLast() }
             // Názov s únikovým kódom alebo s neplatným UTF-8 sa na serveri nenájde – radšej „nevidel všetko“.
-            if path.contains("\\#") || path.contains("\u{FFFD}") { result.incomplete = true }
+            if path.contains("\\#") || path.unicodeScalars.contains("\u{FFFD}") { result.incomplete = true }
             if !path.isEmpty, path != "." { folders.append(path) }
         }
         let target = SSHCopy.remotePath(remote.path)
@@ -342,7 +342,11 @@ enum OverwriteCheck {
     /// Názov so znakom nového riadka (rsync ho vypíše ako \#012) alebo s neplatným UTF-8 sa v zozname
     /// pre --exclude-from zapísať nedá; taký súbor by sa napriek „Preskočiť“ prepísal.
     static func canExclude(_ paths: [String]) -> Bool {
-        !paths.contains { $0.contains("\\#012") || $0.contains("\\#015") || $0.contains("\u{FFFD}") || $0.contains("\n") || $0.contains("\r") }
+        // Po kódových bodoch: znak spojený s diakritikou (či "\r\n") by hľadanie po celých znakoch minulo.
+        !paths.contains { path in
+            path.contains("\\#012") || path.contains("\\#015")
+                || path.unicodeScalars.contains { $0 == "\u{FFFD}" || $0 == "\n" || $0 == "\r" }
+        }
     }
 
     /// Zapíše vzory vynechaných súborov do dočasného súboru pre --exclude-from.
