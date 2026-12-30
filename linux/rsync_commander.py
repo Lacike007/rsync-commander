@@ -15286,7 +15286,7 @@ class Scheduler(QObject):
             for name in names:
                 old, gone = quoted(name), quoted(rsc_shred.DISCARD_PREFIX + name)
                 commands.append(f"rm -rf -- {gone} && {{ [ ! -e {old} ] && [ ! -L {old} ] || mv -- {old} {gone}; }} && rm -rf -- {gone} && echo rsc-gone:{name}")
-            command = "sh -c " + shlex.quote("; ".join(commands))
+            command = "; ".join(commands)
 
             def work() -> None:
                 _code, output = self.window_._ssh(host, command, want_output=True, timeout=3600)   # mazanie veľkej snímky trvá
@@ -16514,7 +16514,7 @@ class MultiRenameDialog(QDialog):
             host = split_remote(self.folder)[0]
             script = rename_script(steps, rename_undo(pairs, steps),
                                    lambda name: MainWindow._remote_arg(split_remote(child_of(self.folder, name))[1]))
-            self._rename_remote(host, "sh -c " + shlex.quote(script))
+            self._rename_remote(host, script)
             return
         self._rename_local(pairs, steps)
 
@@ -16949,7 +16949,7 @@ class Checksum:
         # Súbor s názvom „-“ by nástroj čítal zo vstupu: dostane „./“. Cez „sh -c“, lebo prihlasovací shell
         # na serveri nemusí byť sh (fish, csh).
         quoted = " ".join(shlex.quote("./-" if n == "-" else n) for n in names)
-        return "sh -c " + shlex.quote(f"cd -- {shlex.quote(directory)} || exit 1; if command -v {tools[0]} >/dev/null 2>&1; then "
+        return (f"cd -- {shlex.quote(directory)} || exit 1; if command -v {tools[0]} >/dev/null 2>&1; then "
                                       f"{tools[0]} -- {quoted}; else {tools[1]} -- {quoted}; fi")
 
     @staticmethod
@@ -21626,7 +21626,7 @@ class SpaceDialog(QDialog):
         def work() -> None:
             if is_remote(folder):
                 host, path = split_remote(folder)
-                code, output = self.window_._ssh(host, "sh -c " + shlex.quote(SpaceUsage.command(path)), want_output=True, timeout=3600,
+                code, output = self.window_._ssh(host, SpaceUsage.command(path), want_output=True, timeout=3600,
                                                  cancelled=lambda: run != self.run)
                 result = SpaceUsage.parse(output)
                 if code != 0 and not result[1] and run == self.run:
@@ -23365,7 +23365,7 @@ class RemoteEditor(QObject):
         quoted = MainWindow._remote_arg(path)
         command = (f"stat -c '%s %Y' -- {quoted} 2>/dev/null || stat -f '%z %m' -- {quoted} 2>/dev/null "
                    f"|| {{ [ -e {quoted} ] || echo missing; }}")
-        code, output = self.parent()._ssh(host, "sh -c " + shlex.quote(command), want_output=True, timeout=30)
+        code, output = self.parent()._ssh(host, command, want_output=True, timeout=30)
         if code != 0:
             return code, None, output
         words = output.split()
@@ -35519,7 +35519,7 @@ class MainWindow(QMainWindow):
                 if code != 0:
                     self.warn(T("Nepodarilo sa"), quoted(name) + " – " + T("už existuje") if code == 17 else (message or str(code)))
                 pane.navigate(pane.path, {name}, remember=False)
-            self._ssh_async(host, "sh -c " + shlex.quote(f"{check}mv -- {self._remote_arg(old)} {self._remote_arg(new)}"), renamed)
+            self._ssh_async(host, f"{check}mv -- {self._remote_arg(old)} {self._remote_arg(new)}", renamed)
             return
         folder = pane.path
 
@@ -35582,7 +35582,7 @@ class MainWindow(QMainWindow):
                     self.warn(T("Nepodarilo sa"), message[:800])
                 pane.reload()
             script = rsc_shred.remote_delete_script([self._remote_arg(p) for p in paths])
-            self._ssh_async(host, "sh -c " + shlex.quote(script), deleted)
+            self._ssh_async(host, script, deleted)
             return
         self.deletions.trash([e.path for e in entries], offer_permanent=True, identities=approved)
 

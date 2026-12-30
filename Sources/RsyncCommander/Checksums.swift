@@ -44,9 +44,9 @@ enum Checksum {
         /// Celý príkaz pre súbory `quotedNames` (už obalené v úvodzovkách) v priečinku `directory`.
         func remoteCommand(directory: String, quotedNames: String) -> String? {
             guard let tools = remoteTools else { return nil }
-            // Cez „sh -c“: prihlasovací shell na serveri nemusí byť sh (fish, csh).
-            return "sh -c " + SSH.quote("cd -- \(SSH.quote(SSHCopy.remotePath(directory))) || exit 1; if command -v \(tools.gnu) >/dev/null 2>&1; then "
-                + "\(tools.gnu) -- \(quotedNames); else \(tools.bsd) -- \(quotedNames); fi")
+            // SSH.run ho pošle cez „sh -c“.
+            return "cd -- \(SSH.quote(SSHCopy.remotePath(directory))) || exit 1; if command -v \(tools.gnu) >/dev/null 2>&1; then "
+                + "\(tools.gnu) -- \(quotedNames); else \(tools.bsd) -- \(quotedNames); fi"
         }
 
         /// VirusTotal pozná súbory podľa SHA-256, SHA-1 aj MD5.

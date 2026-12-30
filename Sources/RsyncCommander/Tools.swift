@@ -539,8 +539,7 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
                 let check = step.from.lowercased() == step.to.lowercased() ? "" : "if [ -e \(to) ] || [ -L \(to) ]; then undo; exit 17; fi; "
                 return check + "mv -- \(from) \(to) || { undo; exit 1; };"
             }.joined(separator: " ")
-            let command = "sh -c " + SSH.quote(script)
-            SSH.run(host: remote.host, command: command) { status, output in
+            SSH.run(host: remote.host, command: script) { status, output in
                 finish(status == 0 ? nil : status == 17 ? L("Niektorý z nových názvov už v priečinku existuje.") : output)
             }
             return

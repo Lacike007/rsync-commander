@@ -2355,7 +2355,7 @@ def search_remote_command(inner: str, masks: list[str], text: str, deep: bool, h
     else:
         action = "\\( -type d -exec printf 'd %s\\0' {} + -o -exec printf 'f %s\\0' {} + \\)"
     command = start + f"find . -mindepth 1 {depth}{prune}\\( {names} \\) {action} 2>/dev/null"
-    return "sh -c " + shlex.quote(command)
+    return command
 
 
 class Job:
@@ -4425,11 +4425,10 @@ class Commander(App):
                 elif operation == "rename":
                     command = f"if [ -e {remote_arg(inner[1])} ]; then echo 'exists' >&2; exit 1; fi; " \
                               f"mv -- {remote_arg(inner[0])} {remote_arg(inner[1])}"
-                    command = "sh -c " + shlex.quote(command)
                     refused = []
                 else:
                     import rsc_shred
-                    command = "sh -c " + shlex.quote(rsc_shred.remote_delete_script([remote_arg(p) for p in inner]))
+                    command = rsc_shred.remote_delete_script([remote_arg(p) for p in inner])
                     refused = [p for p in inner if not rsc_shred.remote_deletable(p)]
                 if refused:   # domovský priečinok ani koreň sa takto nemažú
                     code, output = 1, T("Niektoré položky sa nepodarilo zmazať") + ": " + ", ".join(refused[:8])
@@ -4672,7 +4671,7 @@ class Commander(App):
             body = f"undo() {{ {undo} }}; " + " ".join(
                 f"if [ -e {quote(b)} ] || [ -L {quote(b)} ]; then echo exists >&2; undo; exit 17; fi; "
                 f"mv -- {quote(a)} {quote(b)} || {{ undo; exit 1; }};" for a, b in steps)
-            code, output = run_ssh(host, "sh -c " + shlex.quote(body), self.ssh_env)
+            code, output = run_ssh(host, body, self.ssh_env)
             if code != 0:
                 error = output or f"exit {code}"
         else:

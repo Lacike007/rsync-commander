@@ -3616,7 +3616,7 @@ if not WIN:
           "súčty a porovnanie: FIFO sa neotvára")
     os.unlink(base / "rura")
 command = C.remote_command("md5", "/srv/a b", ["x'y", "-z", "-"])
-inner = shlex.split(command)[2] if command.startswith("sh -c ") else ""
+inner = command
 check(inner.startswith("cd -- '/srv/a b' || exit 1;") and "md5sum -- 'x'\"'\"'y' -z ./-" in inner and "md5 -r --" in inner
       and C.remote_command("crc32", ".", ["a"]) is None, "súčty: príkaz na serveri")
 QApplication.clipboard().setText("900150983cd24fb0d6963f7d28e17f72")
