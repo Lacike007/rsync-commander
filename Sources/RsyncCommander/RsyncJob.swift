@@ -1788,7 +1788,7 @@ final class RsyncJob {
     /// (appka spustená z Findera nemá nastavený jazyk), preto sa číta z bajtov.
     static func undeletedName(_ bytes: Data) -> String? {
         let ours = Data("sender file already removed: ".utf8)
-        if bytes.starts(with: ours) { return RsyncCommand.decodeOutput(Data(bytes.dropFirst(ours.count))) }
+        if bytes.starts(with: ours) { return RsyncCommand.decodeOutput(Data(bytes.dropFirst(ours.count)), oneName: true) }
         guard bytes.starts(with: Data("rsync".utf8)), bytes.count < 5000 else { return nil }
         let line = RsyncCommand.decodeOutput(Data(bytes)), tail = ": unlink: No such file or directory"
         guard line.hasSuffix(tail), let start = line.range(of: ": error: /") else { return nil }
@@ -1915,6 +1915,7 @@ final class RsyncJob {
         expect(run([root + "/ôsmy.txt"]).isEmpty && !fm.fileExists(atPath: root + "/ôsmy.txt"), "celá cesta (rsync od Applu)")
         expect(undeletedName(Data("sender file already removed: a/su\\#314\\#201b.txt".utf8)) == "a/su\u{301}b.txt", "meno zapísané ako \\#ooo")
         expect(undeletedName(Data("rsync(12): error: /V/a b.txt: unlink: No such file or directory".utf8)) == "/V/a b.txt", "hlásenie rsyncu od Applu")
+        expect(undeletedName(Data("sender file already removed: a\\#012b/c\\#015d".utf8)) == "a\nb/c\rd", "nový riadok v mene")
         expect(undeletedName(Data("a/b.txt".utf8)) == nil, "obyčajný riadok")
         expect(run([name + "/iný.txt"]).count == 1 && fm.fileExists(atPath: root + "/iný.txt"), "súbor s iným obsahom v cieli ostane")
         expect(run([name + "/neskopírovaný.txt"]).count == 1 && fm.fileExists(atPath: root + "/neskopírovaný.txt"), "neskopírovaný súbor ostane")

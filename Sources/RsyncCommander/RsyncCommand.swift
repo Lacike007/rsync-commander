@@ -691,7 +691,8 @@ enum RsyncCommand {
     /// LC_ALL=C aj časti písmen s diakritikou. Vráti pôvodný text.
     /// Nový riadok a návrat vozíka (\#012, \#015) ostanú zapísané: výpisy sa potom delia na riadky
     /// a názov s novým riadkom (napr. podstrčený na serveri) by inak vyrobil ďalšiu, falošnú položku.
-    static func decodeOutput(_ data: Data) -> String {
+    /// `oneName`: `data` je už jedno oddelené meno, takže sa smie dekódovať aj nový riadok (inak by rozdelil riadok).
+    static func decodeOutput(_ data: Data, oneName: Bool = false) -> String {
         let bytes = [UInt8](data)
         var out: [UInt8] = []
         out.reserveCapacity(bytes.count)
@@ -700,7 +701,7 @@ enum RsyncCommand {
         while i < bytes.count {
             if bytes[i] == 92, i + 4 <= bytes.count - 1, bytes[i + 1] == 35,
                let a = octal(bytes[i + 2]), a < 4, let b = octal(bytes[i + 3]), let c = octal(bytes[i + 4]),
-               a << 6 | b << 3 | c != 10, a << 6 | b << 3 | c != 13 {
+               oneName || (a << 6 | b << 3 | c != 10 && a << 6 | b << 3 | c != 13) {
                 out.append(a << 6 | b << 3 | c)
                 i += 5
             } else {
