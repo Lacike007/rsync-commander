@@ -26115,6 +26115,7 @@ class SettingsDialog(QDialog):
         self.ai_tabs.addTab(self.translate_tab, T("Preklad"))
 
         self.tabs = QTabWidget()
+        self.tabs.setUsesScrollButtons(False)   # okno sa rozšíri na všetky karty (inak sa „Všeobecné“ odreže)
         self.tabs.addTab(general, T("Všeobecné"))
         self.tabs.addTab(looks, T("Vzhľad"))
         self.tabs.addTab(self.files_tabs, T("Súbory a prenosy").replace("&", "&&"))   # „Files & Transfers“: & nie je skratka
