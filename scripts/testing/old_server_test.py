@@ -17,6 +17,8 @@ ROOT = os.path.realpath(tempfile.mkdtemp(prefix="rsc-old-server-", dir="/private
 HOME = os.path.join(ROOT, "home")
 os.makedirs(HOME)
 CALLS = os.path.join(ROOT, "calls")
+# Skúšky čítajú slovenské hlášky: jazyk nesmie závisieť od stroja (CI je po anglicky).
+LANGUAGE = os.environ.get("RSC_TEST_LANGUAGE", "sk")
 failed = 0
 
 
@@ -79,7 +81,7 @@ def run(*args, ssh=OLD):
     open(CALLS, "w").close()
     env = dict(os.environ, RSC_SSH_TOOL=ssh, RSC_KNOWN_HOSTS=KNOWN, HOME=HOME, CFFIXED_USER_HOME=HOME)
     try:
-        p = subprocess.run([BIN, *args], env=env, capture_output=True, text=True, timeout=90)
+        p = subprocess.run([BIN, "-language", LANGUAGE, *args], env=env, capture_output=True, text=True, timeout=90)
     except subprocess.TimeoutExpired:
         return 99, "TIMEOUT"
     out = p.stdout + p.stderr
@@ -542,7 +544,7 @@ exec '{os.path.abspath(modern)}' "$@"
 base = fresh("limit")
 with open(base + "/big", "wb") as f:
     f.write(os.urandom(30 << 20))
-p = subprocess.Popen([BIN, "--headless", "copy", base + "/dst", base + "/big", "--json", "--control", "--bw", "2"],
+p = subprocess.Popen([BIN, "-language", LANGUAGE, "--headless", "copy", base + "/dst", base + "/big", "--json", "--control", "--bw", "2"],
                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                      env=dict(os.environ, HOME=HOME, CFFIXED_USER_HOME=HOME), text=True)
 for command, wait in (("pause", 2), ("limit 0", 2)):
@@ -563,7 +565,7 @@ check(waiting and p.returncode == 0 and done, "zmena limitu počas pozastavenia:
 # pozastavenie, keď ešte nebeží žiadny proces (kontroly pred prenosom), si úloha zapamätá
 base = tree("pause")
 env = dict(os.environ, HOME=HOME, CFFIXED_USER_HOME=HOME)
-p = subprocess.Popen([BIN, "--headless", "copy", base + "/dst", base + "/src", "--json", "--control"],
+p = subprocess.Popen([BIN, "-language", LANGUAGE, "--headless", "copy", base + "/dst", base + "/src", "--json", "--control"],
                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True)
 p.stdin.write("pause\n")
 p.stdin.flush()

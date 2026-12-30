@@ -532,7 +532,8 @@ check "prenos server → server: vlastné testy (--pair-selftest)" "$BIN" --pair
 PT="$WORK/pair"
 mkdir -p "$PT/bin" "$PT/home-a/.ssh" "$PT/home-b/.ssh" "$PT/home-x" "$PT/hostkey" "$PT/tmp" "$PT/relay" "$PT/cwd"
 RSYNC_FOR_A=""
-for candidate in /opt/homebrew/bin/rsync /usr/local/bin/rsync /usr/bin/rsync; do
+# Bez Homebrew (CI) hrá server pribalený rsync appky: so starým openrsync od Applu sa zrkadlenie a presun odmietajú.
+for candidate in /opt/homebrew/bin/rsync /usr/local/bin/rsync "$ROOT/build/mac-rsync/rsync" /usr/bin/rsync; do
     [[ -x $candidate ]] && "$candidate" --version 2>/dev/null | grep -q "rsync  version 3\.[1-9]" && { RSYNC_FOR_A=$candidate; break }
 done
 [[ -z $RSYNC_FOR_A ]] && RSYNC_FOR_A="$(command -v rsync)"

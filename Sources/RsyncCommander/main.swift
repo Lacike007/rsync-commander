@@ -8180,19 +8180,18 @@ if let flag = modeFlag("--headless") {
         #endif
         exit(j.state == .succeeded ? 0 : 1)
     }
+    var signalSources: [Any] = []   // mimo #if: používa ho aj RunLoop nižšie
     #if !os(Windows)
     // Okno ovláda prenos signálmi: SIGTERM/SIGINT zruší, SIGUSR1 pozastaví alebo znova spustí.
     signal(SIGTERM, SIG_IGN)
     signal(SIGINT, SIG_IGN)
     signal(SIGUSR1, SIG_IGN)
-    var signalSources: [DispatchSourceSignal] = []
     for (number, action) in [(SIGTERM, { job.cancel() }), (SIGINT, { job.cancel() }), (SIGUSR1, { job.togglePause() })] {
         let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
         source.setEventHandler(handler: action)
         source.resume()
         signalSources.append(source)
     }
-    _ = signalSources
     #endif
     if control {
         Thread.detachNewThread {
@@ -8224,7 +8223,9 @@ if let flag = modeFlag("--headless") {
         }
     }
     job.start()
-    RunLoop.main.run()
+    // Zdroje signálov musia žiť po celý beh: bez toho ich optimalizátor smie uvoľniť a signál (SIG_IGN) sa ticho
+    // zahodí – zrušenie ani pozastavenie nefungovalo (Swift 6.0 na Linuxe, 6.1 na macOS 15).
+    withExtendedLifetime(signalSources) { RunLoop.main.run() }
 }
 
 #if canImport(AppKit)
