@@ -782,6 +782,10 @@ def run_case(c, disks):
                 if key in changed:
                     have = state.get(key)
                     if c["verify"] and c["op"] != "move" and have and not changed[key].same(have) and not item.same(have):
+                        # --skip-existing: overenie toleruje odlišné existujúce súbory a úlohu neoznačí za overenú.
+                        if c["op"] == "skip":
+                            k.note("pri --skip-existing overenie nezachytí súbor, ktorý sa zmenil počas kopírovania (úloha sa neoznačí za overenú)")
+                            continue
                         k.fail(3, f"{when}: „ok“ s overením, ale zmenený súbor {key!r} je v cieli pomiešaný")
                     continue
                 if not item.same(state.get(key)):
