@@ -1,13 +1,13 @@
 #!/bin/sh
 # Zostaví jadro Rsync Commandera pre Linux do build/linux/rsynccommander (jeden súbor, Swift knižnice sú vnútri).
 #   ./scripts/linux/build.sh            so Swiftom nainštalovaným v systéme
-#   ./scripts/linux/build.sh --docker   v oficiálnom kontajneri swift:6.0.3-noble, na hostiteľovi netreba nič okrem Dockeru
+#   ./scripts/linux/build.sh --docker   v oficiálnom kontajneri swift:6.4.3-noble, na hostiteľovi netreba nič okrem Dockeru
 set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 if [ "${1:-}" = "--docker" ]; then
-    exec docker run --rm -v "$ROOT":/src -w /src swift:6.0.3-noble ./scripts/linux/build.sh
+    exec docker run --rm -v "$ROOT":/src -w /src swift:6.4.3-noble ./scripts/linux/build.sh
 fi
 
 # Swift zo swiftly nemusí byť v PATH tohto shellu (jeho env.sh je pre bash, sh ho nenačíta).

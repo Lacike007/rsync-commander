@@ -36,10 +36,11 @@ jobs:
 
   linux:
     runs-on: ubuntu-24.04
-    # Presná verzia obrazu (posledná 6.0.x, tag z docker-library/official-images library/swift); digest sa
+    # Presná verzia obrazu, tá istá ako pri ostatných balíkoch. So Swiftom 6.0.3 jadro na Linuxe nereaguje na SIGTERM
+    # ani SIGUSR1 (okno nevie prenos zrušiť ani pozastaviť) – nevracať sa k 6.0. Digest sa
     # odtiaľto nedal overiť – pri zmene držať v súlade so scripts/linux/build.sh --docker.
     container:
-      image: swift:6.0.3-noble
+      image: swift:6.4.3-noble
       options: --init   # upratuje skončené procesy, inak v kontajneri ostávajú ako zombie a testy ich majú za bežiace
     timeout-minutes: 45
     steps:
