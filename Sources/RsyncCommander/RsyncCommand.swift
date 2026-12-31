@@ -86,12 +86,15 @@ struct RsyncTool {
 
     /// Cieľ na FAT32: pribalený rsync namiesto rsyncu z Homebrew, aj keby ten bol novší. Náš má záplatu, bez ktorej
     /// FAT32 v macOS 15 pri premenovaní stratí čas súboru (každý beh by všetko kopíroval znova). Vlastnú cestu
-    /// z nastavení nemení. Číta len tabuľku pripojených diskov, na disk ani sieť nečaká.
-    func forDestination(_ destination: String) -> RsyncTool {
+    /// z nastavení nemení, ani rsync, od ktorého používateľ chce algoritmus, ktorý náš nemá (zstd, lz4, xxhash).
+    func forDestination(_ destination: String, extraArgs: String) -> RsyncTool {
         #if os(macOS)
         guard source == .homebrew, path != UserDefaults.standard.string(forKey: "rsyncPath"),
               RemoteLocation(destination) == nil, !RsyncCommand.isRemote(destination),
-              Self.mountedType(RsyncCommand.normalizedDestination(destination)) == "msdos",
+              !RsyncCommand.splitArguments(extraArgs).contains(where: { argument in
+                  ["--compress-choice", "--zc", "--checksum-choice", "--cc"].contains { argument == $0 || argument.hasPrefix($0 + "=") }
+              }),
+              Self.destinationType(RsyncCommand.normalizedDestination(destination)) == "msdos",
               let own = Self.bundled, own.isModern else { return self }
         var chosen = own
         chosen.server = server
@@ -105,7 +108,22 @@ struct RsyncTool {
     #if os(macOS)
     private static let bundled: RsyncTool? = bundledPath.flatMap { probe($0) }
 
-    /// Typ súborového systému disku, na ktorom cesta leží (podľa najdlhšieho bodu pripojenia).
+    /// Typ disku cieľa. Sieťový disk povie už tabuľka (nečaká sa naň); len pri miestnom disku sa ešte rozvinie
+    /// odkaz, ktorý môže viesť na kľúč.
+    private static func destinationType(_ path: String) -> String? {
+        let typed = mountedType(path)
+        guard typed == "apfs" || typed == "hfs" else { return typed }
+        var existing = path
+        while existing != "/", !FileManager.default.fileExists(atPath: existing) {
+            existing = (existing as NSString).deletingLastPathComponent
+            if existing.isEmpty { existing = "/" }
+        }
+        guard let real = realpath(existing, nil) else { return typed }
+        defer { free(real) }
+        return mountedType(String(cString: real))
+    }
+
+    /// Typ súborového systému disku, na ktorom cesta leží (podľa najdlhšieho bodu pripojenia, bez ohľadu na veľkosť písmen).
     private static func mountedType(_ path: String) -> String? {
         var list: UnsafeMutablePointer<statfs>?
         let count = getmntinfo_r_np(&list, MNT_NOWAIT)
@@ -116,7 +134,8 @@ struct RsyncTool {
         }
         var best: (length: Int, type: String)?
         for i in 0..<Int(count) {
-            let point = text(list[i].f_mntonname)
+            let point = text(list[i].f_mntonname).lowercased()
+            let path = path.lowercased()
             guard path == point || path.hasPrefix(point.hasSuffix("/") ? point : point + "/"),
                   point.utf8.count > best?.length ?? 0 else { continue }
             best = (point.utf8.count, text(list[i].f_fstypename).lowercased())

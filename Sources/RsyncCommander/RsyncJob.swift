@@ -336,7 +336,8 @@ final class RsyncJob {
         }
         let launch = launches
         // Až pri štarte: prenos z frontu mohol vzniknúť skôr, než bol disk pripojený.
-        let current = tool.forDestination(options.destination)
+        let current = tool.forDestination(options.destination, extraArgs: options.extraArgs)
+        if current.path != tool.path { log("FAT32: rsync \(current.version) (\(current.path))\n") }
         // Pri prenose server → server sa tu pýtame zdrojového servera (kvôli výpisu), cieľového až v `startPair`.
         var asked = options.destination
         if case .pair(let sources, _) = RemotePair.layout(options) { asked = sources[0].full }
@@ -348,7 +349,7 @@ final class RsyncJob {
             preparing = true
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 var found = current
-                if found.isMissing { RsyncTool.refresh(); found = RsyncTool.current.forDestination(destination) }
+                if found.isMissing { RsyncTool.refresh(); found = RsyncTool.current.forDestination(destination, extraArgs: extra) }
                 found = ServerRsync.tool(found, paths: paths, extraArgs: extra)
                 DispatchQueue.main.async {
                     guard let self, self.preparing, self.launches == launch, self.state.isActive, !self.cancelled else { return }
