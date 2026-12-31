@@ -96,8 +96,11 @@ extension AIAPI {
         tags.timeoutInterval = 30
         ask(tags) { data, response in
             guard let entries = tagEntries(data, response) else { return completion(unknown) }
-            let wanted = fullModelName(model)
-            if entries.contains(where: { fullModelName($0["name"] as? String ?? "") == wanted && isRemoteTag($0) }) { return completion(remote) }
+            // Ollama na veľkosti písmen v mene nehľadí. Model, ktorý v zozname nie je, sa nedá overiť.
+            let wanted = fullModelName(model).lowercased()
+            let matching = entries.filter { fullModelName($0["name"] as? String ?? "").lowercased() == wanted }
+            if matching.isEmpty { return completion(unknown) }
+            if matching.contains(where: isRemoteTag) { return completion(remote) }
             var show = URLRequest(url: ollamaURL(base, "/api/show"))
             show.httpMethod = "POST"
             show.timeoutInterval = 30

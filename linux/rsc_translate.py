@@ -680,7 +680,11 @@ class Ollama:
         """False, keď model podľa mena, /api/tags alebo /api/show beží inde; výnimka, keď sa to nedá zistiť."""
         if is_cloud_name(name):
             return False
-        if any(_norm_model(e.get("name")) == _norm_model(name) and _is_remote(e) for e in self.tags()):
+        wanted = _norm_model(name).lower()   # Ollama na veľkosti písmen v mene nehľadí
+        entries = [e for e in self.tags() if _norm_model(e.get("name")).lower() == wanted]
+        if not entries:   # model, ktorý v zozname nie je, sa nedá overiť
+            raise TranslateError(T("Ollama odpovedala neočakávane (%s).") % "tags")
+        if any(_is_remote(e) for e in entries):
             return False
         return not _is_remote_entry(self.show(name))
 
