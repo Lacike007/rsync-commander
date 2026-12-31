@@ -143,23 +143,21 @@ final class RsyncJob {
     private var phaseStarted = Date()
     /// Presun: súbory, o ktorých rsync tvrdí, že v zdroji už nie sú (pozri `removeLeftovers`).
     private var alreadyRemoved: [String] = []
-    #if os(macOS)
-    /// Zrkadlenie na FAT/exFAT (FATMirror): rsync beží bez --delete a položky navyše maže appka. Rozhodne sa raz pri štarte.
-    private var fatMirror = false
     /// Zdroj na FAT/exFAT: atribúty zo súborov „._“ dopĺňa appka (pozri FATAttributes).
     private var fatAttributes = false
-    private var attributesCopied = false
-    private var attributesChecked = false
-    private var attributesBusy = false
-    /// Riadky overenia o súboroch „._“, o ktorých sa rozhodne až porovnaním atribútov.
-    private var companionLines: [String] = []
     /// Mená, ktoré rsync v tejto úlohe naozaj prenášal (len keď ich treba: preskakovanie s overením alebo FATAttributes).
     private var sentNames: Set<String> = []
     /// Len pre FATAttributes: aj nezmenené položky a po overení všetky.
     private var listedNames: Set<String> = []
     #if os(macOS)
+    /// Zrkadlenie na FAT/exFAT (FATMirror): rsync beží bez --delete a položky navyše maže appka. Rozhodne sa raz pri štarte.
+    private var fatMirror = false
+    private var attributesCopied = false
+    private var attributesChecked = false
+    private var attributesBusy = false
+    /// Riadky overenia o súboroch „._“, o ktorých sa rozhodne až porovnaním atribútov.
+    private var companionLines: [String] = []
     private let attributesStop = FATAttributes.Stop()
-    #endif
     private var fatStep: FATMirror.Step?
     /// Tento beh fázy už má krok pred (resp. po) rsyncu za sebou.
     private var fatReady = false
@@ -810,7 +808,12 @@ final class RsyncJob {
     }
 
     private static func sample(_ names: [String]) -> String {
-        names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " (+\(names.count - 3))" : "")
+        names.prefix(3).map(printable).joined(separator: ", ") + (names.count > 3 ? " (+\(names.count - 3))" : "")
+    }
+
+    /// Meno bez riadiacich znakov (do stavu úlohy, záznamu a terminálu).
+    private static func printable(_ name: String) -> String {
+        String(String.UnicodeScalarView(name.unicodeScalars.map { $0.properties.generalCategory == .control ? "?" : $0 }))
     }
 
     private var keptItemsText: String {
@@ -1226,7 +1229,7 @@ final class RsyncJob {
         if state == .paused { heldStage = index; return }
         guard index < relayStages.count else {
             if !skippedLinks.isEmpty {
-                log(L("\nOdkazy mimo prenášaného stromu sa nepreniesli a ostali v zdroji:\n") + skippedLinks.joined(separator: "\n") + "\n")
+                log(L("\nOdkazy mimo prenášaného stromu sa nepreniesli a ostali v zdroji:\n") + skippedLinks.map(Self.printable).joined(separator: "\n") + "\n")
             }
             finish(.succeeded)
             return
@@ -2338,7 +2341,9 @@ final class RsyncJob {
     private static func shown(_ data: Data) -> String {
         var line = String.UnicodeScalarView()
         for scalar in RsyncCommand.decodeOutput(data, keepControls: true).unicodeScalars {
-            line.append((0x80...0x9F).contains(scalar.value) ? "?" : scalar)
+            // Aj surové (nezapísané) riadiace znaky okrem tabulátora.
+            let control = (scalar.value < 0x20 && scalar.value != 9) || (0x7F...0x9F).contains(scalar.value)
+            line.append(control ? "?" : scalar)
         }
         return String(line)
     }
