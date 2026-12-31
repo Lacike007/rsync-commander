@@ -5035,8 +5035,10 @@ def terminate_as_interrupt():
     """SIGTERM a SIGHUP (zatvorenie terminálu, ukončenie z appky) sa správajú ako Ctrl+C: vyjadrí ich výnimka, takže
     bloky finally zastavia zariadenie, zavrú server, zmažú dočasné priečinky a vrátia terminál. Vráti staré obsluhy."""
     old = {}
+    fired: list = []
 
     def handler(_signum, _frame):
+        fired.append(True)
         raise KeyboardInterrupt
 
     for name in ("SIGTERM", "SIGHUP"):
@@ -5047,10 +5049,38 @@ def terminate_as_interrupt():
             old[number] = signal.signal(number, handler)
         except (ValueError, OSError):   # nie je hlavné vlákno
             pass
+    if old and hasattr(signal, "pthread_kill"):
+        wake_main_thread(old, fired)
     return old
 
 
+def wake_main_thread(old: dict, fired: list) -> None:
+    """Signál môže systém doručiť pomocnému vláknu; hlavné, ktoré čaká na vstup, sa o ňom potom nedozvie a proces beží
+    ďalej. Keď sa obsluha do chvíle nespustí, signál sa pošle priamo hlavnému vláknu (tým sa čakanie preruší)."""
+    numbers = set(old)
+    reading, writing = os.pipe()
+    os.set_blocking(writing, False)
+    old["wakeup"] = (signal.set_wakeup_fd(writing, warn_on_full_buffer=False), writing)
+    main = threading.main_thread().ident
+
+    def watch() -> None:
+        with os.fdopen(reading, "rb", buffering=0) as pipe:
+            while data := pipe.read(64):   # koniec: restore_signals zavrie druhý koniec
+                for number in numbers.intersection(data):
+                    time.sleep(0.2)
+                    if not fired:
+                        signal.pthread_kill(main, number)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def restore_signals(old: dict) -> None:
+    old = dict(old)
+    wakeup = old.pop("wakeup", None)
+    if wakeup is not None:
+        with contextlib.suppress(ValueError, OSError):
+            signal.set_wakeup_fd(wakeup[0])
+            os.close(wakeup[1])
     for number, handler in old.items():
         try:
             signal.signal(number, handler if handler is not None else signal.SIG_DFL)

@@ -1408,6 +1408,19 @@ for sig, name in kills:
           and (name != "SIGTERM" or proc.returncode == 0),
           f"podproces + {name} uprostred: stav je uložený ({done_k} z 14), nič nezostalo, výsledný súbor nevznikol (kód {proc.returncode}, {leftovers})")
 server.answer = default_answer
+if sys.platform != "win32":   # signál doručený pomocnému vláknu, kým hlavné čaká na vstup: proces nesmie ostať visieť
+    stray = ("import signal, sys, threading, time; sys.path.insert(0, sys.argv[1]); import rscc; rscc.terminate_as_interrupt()\n"
+             "threading.Thread(target=lambda: (time.sleep(1), signal.pthread_kill(threading.get_ident(), signal.SIGTERM), time.sleep(60)), daemon=True).start()\n"
+             "try:\n    sys.stdin.buffer.readline()\nexcept KeyboardInterrupt:\n    print('prerusene')\n")
+    proc = subprocess.Popen([sys.executable, "-c", stray, str(Path(rt.__file__).resolve().parent)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        proc.wait(30)
+        said = proc.stdout.read().strip()
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        said = "visí"
+    check(said == "prerusene", f"SIGTERM doručený pomocnému vláknu preruší aj čakanie na vstup ({said})")
 proc = spawn(base)
 proc.stdin.write((json.dumps({"cmd": "start", "path": str(d5 / "c.txt"), "target": "en", "state_dir": str(evil)}) + "\n").encode())
 proc.stdin.flush()
