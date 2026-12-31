@@ -31791,7 +31791,8 @@ class Backups(QObject):
                 result.update(ok=False, state="failed", error=problem, text=problem)
             self.check_present(volume, lambda there: self.finished(item_id, state, result, there))
         # Hotová je záloha, až keď sú dáta naozaj na disku: inak by ju používateľ mohol po oznámení vytiahnuť priskoro.
-        if result.get("ok") and not state.get("gone"):
+        # So súbormi nad 4 GB (FAT32) je záloha nedokončená, ale ostatné sa prenieslo a musí byť na disku.
+        if (result.get("ok") or result.get("tooBig")) and not state.get("gone"):
             self.run_async(lambda: self.flush(volume.mount), flushed)
         else:
             flushed(None)

@@ -1032,7 +1032,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             return
         }
         // Záloha na disk: tiež len oznámenie, bez okien.
-        if let result = DiskBackupManager.result(of: job), DiskBackupManager.shared.jobFinished(job.id, result) {
+        if let result = DiskBackupManager.result(of: job), DiskBackupManager.shared.jobFinished(job.id, result, partly: !job.tooBig.isEmpty) {
             flash(job.state == .succeeded ? "✓" : "✗")
             transfers?.reload()
             return

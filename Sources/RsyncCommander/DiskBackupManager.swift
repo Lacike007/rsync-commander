@@ -568,7 +568,7 @@ final class DiskBackupManager {
 
     /// Volá AppDelegate po skončení každej úlohy; true = bola to záloha a je vybavená (žiadne ďalšie okná).
     @discardableResult
-    func jobFinished(_ job: UUID, _ result: RunResult) -> Bool {
+    func jobFinished(_ job: UUID, _ result: RunResult, partly: Bool = false) -> Bool {
         guard let run = running.removeValue(forKey: job) else { return false }
         guard let item = store.items.first(where: { $0.id == run.item }) else { changed(); return true }
         let name = run.volume.name, mount = run.volume.mount, before = removals[mount, default: 0]
@@ -577,7 +577,8 @@ final class DiskBackupManager {
             guard let self else { return }
             var result = result
             // Hotová je záloha, až keď sú dáta naozaj na disku: inak by ju používateľ mohol po oznámení vytiahnuť priskoro.
-            if result == .succeeded, !run.unplugged, let problem = self.flush(mount) { result = .failed(problem, outOfSpace: false) }
+            // `partly`: záloha bez súborov nad 4 GB sa hlási ako nedokončená, ale ostatné sa preniesli a musia byť na disku.
+            if result == .succeeded || partly, !run.unplugged, let problem = self.flush(mount) { result = .failed(problem, outOfSpace: false) }
             let gone = self.volumeAt(mount)?.identity != run.volume.identity
             self.main {
                 let lost = run.unplugged || gone || self.removals[mount, default: 0] != before

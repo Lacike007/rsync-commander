@@ -21,6 +21,15 @@ enum FAT32Limit {
         return out + ["--min-size=\(largest + 1)", "--out-format=\(mark)%i %n"] + verify[end...]
     }
 
+    /// Overenie tieto voľby nedostáva, ale súbor, ktorý sa kvôli nim neprenáša, neprekáža.
+    static func skipping(_ o: JobOptions) -> [String] {
+        let extra = RsyncCommand.splitArguments(o.extraArgs)
+        var list: [String] = []
+        if o.ignoreExisting == true || extra.contains("--ignore-existing") { list.append("--ignore-existing") }
+        if o.updateOnly == true || extra.contains("--update") || extra.contains("-u") { list.append("--update") }
+        return list
+    }
+
     static func names(fromListing output: String) -> [String] {
         output.split(separator: "\n").compactMap { line in
             guard line.hasPrefix(mark) else { return nil }
@@ -34,7 +43,8 @@ enum FAT32Limit {
     /// Priveľké súbory, ktoré by úloha prenášala. Volá sa mimo hlavného vlákna.
     static func tooBig(_ o: JobOptions, tool: RsyncTool, run: FolderCompare.Run) -> [String] {
         guard applies(o) else { return [] }
-        let args = listingArguments(RsyncCommand.arguments(phase: .verify, options: o, tool: tool))
+        var args = listingArguments(RsyncCommand.arguments(phase: .verify, options: o, tool: tool))
+        args.insert(contentsOf: skipping(o), at: args.firstIndex(of: "--") ?? args.endIndex)
         let host = o.sources.compactMap { RemoteLocation($0)?.host }.first
         // Pri chybe (nečitateľný priečinok) platí to, čo sa vypísať dalo; samotný prenos chybu ohlási.
         return names(fromListing: FolderCompare.rsync(args, host: host, tool: tool, run: run).1)

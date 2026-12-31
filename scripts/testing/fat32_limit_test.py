@@ -70,6 +70,15 @@ try:
     check(done["ok"] and "tooBig" not in done, "vylúčený veľký súbor neprekáža", done)
     done = engine("copy", MOUNT + "/nanecisto", source("nanecisto"), "--dry-run")
     check(not done["ok"] and done.get("tooBig"), "nanečisto ho ohlási", done)
+    folder, target = source("existuje"), MOUNT + "/existuje"
+    os.makedirs(target + "/zdroj/pod")
+    with open(f"{target}/zdroj/pod/{BIG}", "w") as handle:
+        handle.write("menší súbor")
+    later = os.path.getmtime(f"{folder}/pod/{BIG}") + 3600   # v cieli novší (FAT ukladá čas po 2 s)
+    os.utime(f"{target}/zdroj/pod/{BIG}", (later, later))
+    for flag in ("--skip-existing", "--update-only"):
+        done = engine("copy", target, folder, flag)
+        check(done["ok"] and "tooBig" not in done, f"{flag}: veľký súbor, ktorý sa neprenáša, neprekáža", done)
     done = engine("copy", work + "/iny-disk", source("iny"), "--dry-run")
     check(done["ok"] and "tooBig" not in done, "na inom disku než FAT32 sa nič nekontroluje", done)
 finally:
