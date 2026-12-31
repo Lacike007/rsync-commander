@@ -3084,7 +3084,10 @@
 "Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %@ a potom to skúste znova.": "Ollama n’est pas installée sur cet ordinateur. Téléchargez-la depuis %@ puis réessayez.",
 "Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "Le serveur n’a renvoyé aucun modèle. Téléchargez-y ou activez-y un modèle, puis cliquez à nouveau sur Charger la liste.",
 "Naplánovať prenos…": "Planifier le transfert…",
-"Naplánované prenosy…": "Transferts planifiés…"
+"Naplánované prenosy…": "Transferts planifiés…",
+"Súbory nad 4 GB sa na FAT32 nezmestia": "Les fichiers de plus de 4 Go ne tiennent pas sur FAT32",
+"Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Rien n’a encore été transféré. Le reste peut être transféré sans eux ; pour les gros fichiers, utilisez un disque exFAT.",
+"Preniesť ostatné": "Transférer le reste"
 },
 "es": {
 "Čaká na vašu odpoveď": "Esperando su respuesta",
@@ -6171,7 +6174,10 @@
 "Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %@ a potom to skúste znova.": "Ollama no está instalada en este equipo. Descárguela desde %@ y vuelva a intentarlo.",
 "Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "El servidor no devolvió ningún modelo. Descargue o active un modelo en él y vuelva a pulsar Cargar lista.",
 "Naplánovať prenos…": "Programar transferencia…",
-"Naplánované prenosy…": "Transferencias programadas…"
+"Naplánované prenosy…": "Transferencias programadas…",
+"Súbory nad 4 GB sa na FAT32 nezmestia": "Los archivos de más de 4 GB no caben en FAT32",
+"Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Todavía no se ha transferido nada. Lo demás se puede transferir sin ellos; para los archivos grandes use un disco exFAT.",
+"Preniesť ostatné": "Transferir el resto"
 },
 "cs": {
 "Čaká na vašu odpoveď": "Čeká na vaši odpověď",
@@ -9258,7 +9264,10 @@
 "Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %@ a potom to skúste znova.": "Ollama není na tomto počítači nainstalovaná. Stáhnete ji ze stránky %@ a potom to zkuste znovu.",
 "Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "Server nevrátil žádný model. Stáhněte nebo zapněte v něm model a dejte znovu Načíst seznam.",
 "Naplánovať prenos…": "Naplánovat přenos…",
-"Naplánované prenosy…": "Naplánované přenosy…"
+"Naplánované prenosy…": "Naplánované přenosy…",
+"Súbory nad 4 GB sa na FAT32 nezmestia": "Soubory nad 4 GB se na FAT32 nevejdou",
+"Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Zatím se nic nepřeneslo. Ostatní lze přenést bez nich; pro velké soubory použijte disk exFAT.",
+"Preniesť ostatné": "Přenést ostatní"
 },
 "pl": {
 "Čaká na vašu odpoveď": "Czeka na Twoją odpowiedź",
@@ -12345,6 +12354,9 @@
 "Ollama nie je na tomto počítači nainštalovaná. Stiahnete ju zo stránky %@ a potom to skúste znova.": "Ollama nie jest zainstalowana na tym komputerze. Pobierz ją ze strony %@ i spróbuj ponownie.",
 "Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "Serwer nie zwrócił żadnego modelu. Pobierz lub włącz w nim model i ponownie wybierz Wczytaj listę.",
 "Naplánovať prenos…": "Zaplanuj transfer…",
-"Naplánované prenosy…": "Zaplanowane transfery…"
+"Naplánované prenosy…": "Zaplanowane transfery…",
+"Súbory nad 4 GB sa na FAT32 nezmestia": "Pliki większe niż 4 GB nie zmieszczą się na FAT32",
+"Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Nic jeszcze nie przesłano. Resztę można przesłać bez nich; dla dużych plików użyj dysku exFAT.",
+"Preniesť ostatné": "Prześlij resztę"
 }
 }

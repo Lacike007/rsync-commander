@@ -2405,4 +2405,11 @@ EN = {
 "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "The source cannot be listed reliably, so the transfer through this computer was not started%@",
 "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "The names “%@” and “%@” differ only in letter case or in how accents are written, and only one of them would remain on this computer. The transfer through this computer was not started; use a direct transfer between the servers.",
 "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Some items from the source were not downloaded to this computer and would be deleted at the destination. Nothing changed at the destination; use a direct transfer between the servers.",
+"FAT32 neuloží súbory nad 4 GB: %@ – nič sa neprenieslo. Vynechajte ich, alebo použite disk exFAT.": "FAT32 cannot hold files over 4 GB: %@ – nothing was transferred. Leave them out, or use an exFAT disk.",
+"Ostatné je prenesené, ale FAT32 neuloží súbory nad 4 GB, preto chýbajú: %@": "Everything else was transferred, but FAT32 cannot hold files over 4 GB, so these are missing: %@",
+"Súbor je väčší ako 4 GB a FAT32 ho neuloží. V cieli mohol ostať neúplný súbor. Použite disk exFAT.": "A file is larger than 4 GB and FAT32 cannot hold it. An incomplete file may have been left in the destination. Use an exFAT disk.",
+"Súbory nad 4 GB, ktoré FAT32 neuloží:": "Files over 4 GB that FAT32 cannot hold:",
+"Súbory nad 4 GB sa na FAT32 nezmestia": "Files over 4 GB do not fit on FAT32",
+"Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Nothing has been transferred yet. The rest can be transferred without them; use an exFAT disk for the large files.",
+"Preniesť ostatné": "Transfer the Rest",
 }

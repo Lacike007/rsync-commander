@@ -854,7 +854,7 @@ najprv spýta: samotný identifikátor disku sa dá napodobniť a vaše súbory 
 
 **Na čo myslieť:**
 - Záloha **nie je šifrovaná** – kto má disk v ruke, súbory si prečíta.
-- Na disky FAT a exFAT sa symbolické odkazy nekopírujú. FAT32 neprijme súbor väčší ako 4 GB.
+- Na disky FAT a exFAT sa symbolické odkazy nekopírujú. FAT32 neprijme súbor väčší ako 4 GB: také súbory sa zistia pred prenosom a nič sa nespustí; okno ponúkne preniesť ostatné, v Termináli (`rscc`) pridajte `--rsync-args "--max-size=4294967295"`. Záloha na disk prenesie ostatné a ohlási ich.
 - Jeden disk doma nechráni pred požiarom ani krádežou; majte druhý disk inde.
 
 ## Schránka a ťahanie myšou

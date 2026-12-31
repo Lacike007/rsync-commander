@@ -1057,6 +1057,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 }
                 break
             }
+            // Súbory nad 4 GB na disk FAT32: nič sa neprenieslo, ponúknuť to isté bez nich.
+            if !job.tooBig.isEmpty, job.options.ownTempDir != true, queueFailure == nil {
+                askInTurn(job.options.shortTitle) { [weak self] in self?.offerWithoutTooBig(job) }
+                break
+            }
             notify(title: L("rsync zlyhal"), body: message)
             if let queueFailure { queueFailure(job, message); break }
             ModalQueue.run { [weak self] in self?.showFailure(job, message: message) }
@@ -1504,6 +1509,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if alert.runKeyed() == .alertSecondButtonReturn {
             NSWorkspace.shared.open(job.logURL)
         }
+    }
+
+    private func offerWithoutTooBig(_ job: RsyncJob) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = L("Súbory nad 4 GB sa na FAT32 nezmestia")
+        alert.informativeText = job.tooBig.prefix(10).joined(separator: "\n")
+            + (job.tooBig.count > 10 ? "\n(+\(job.tooBig.count - 10))" : "")
+            + "\n\n" + L("Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.")
+        alert.addButton(withTitle: L("Preniesť ostatné"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        guard alert.runKeyed() == .alertFirstButtonReturn else { return }
+        var options = job.options
+        options.extraArgs = [options.extraArgs, FAT32Limit.skipOption].filter { !$0.isEmpty }.joined(separator: " ")
+        start(options)
     }
 
     private func showFailure(_ job: RsyncJob, message: String) {

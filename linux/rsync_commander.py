@@ -2838,6 +2838,9 @@ EN = {
     "Zálohy na disk…": "Back up to a disk…",
     "Zálohy": "Backups",
     "Priečinok „%s“ na disku patrí inej zálohe.": "The folder “%s” on the disk belongs to another backup.",
+    "Súbory nad 4 GB sa na FAT32 nezmestia": "Files over 4 GB do not fit on FAT32",
+    "Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Nothing has been transferred yet. The rest can be transferred without them; use an exFAT disk for the large files.",
+    "Preniesť ostatné": "Transfer the Rest",
 }
 
 
@@ -3228,6 +3231,16 @@ def upload_space_target(mode: str, sources: list[str], destination: str, flags: 
                                                                      for t in flags[index + 1].split()):
             return None
     return split_remote(destination)
+
+
+def without_too_big(flags: list[str]) -> list[str]:
+    """Voľby toho istého prenosu bez súborov nad 4 GB (FAT32); jadro číta --extra-args ako prvé."""
+    flags, skip = list(flags), "--max-size=4294967295"
+    if "--extra-args" in flags[:-1]:
+        at = flags.index("--extra-args") + 1
+        flags[at] = f"{flags[at]} {skip}".strip()
+        return flags
+    return ["--extra-args", skip, *flags]
 
 
 def rsync_daemon_target(path: str) -> bool:
@@ -35311,6 +35324,15 @@ class MainWindow(QMainWindow):
         self.transfers.add(Job(job.mode, job.destination, list(job.sources), flags + ["--via-ssh", "--no-verify"],
                                job.title + " (SSH)"))
 
+    def offer_without_too_big(self, job: Job, names: list[str]) -> None:
+        """Na FAT32 sa nezmestia súbory nad 4 GB a nič sa neprenieslo: ponúknuť to isté bez nich."""
+        text = "\n".join(names[:10]) + (f"\n(+{len(names) - 10})" if len(names) > 10 else "") + "\n\n" \
+            + T("Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.")
+        if not self.confirm(T("Súbory nad 4 GB sa na FAT32 nezmestia"), text, T("Preniesť ostatné")):
+            return
+        self.transfers.add(Job(job.mode, job.destination, list(job.sources), without_too_big(job.flags), job.title,
+                               network_roots=list(job.network_roots), network_sources=dict(job.network_sources)))
+
     def job_finished(self, job: Job | None, result: dict) -> None:
         # Naplánovaný prenos vybaví plánovač a zálohu na disk jej správca (oznámenie) – bez okien, na ktoré by nikto neodpovedal.
         if (BACKUPS is not None and BACKUPS.job_finished(job, result)) \
@@ -35326,6 +35348,9 @@ class MainWindow(QMainWindow):
                 HOSTS_WITHOUT_RSYNC.add(host)
                 self.offer_ssh(job, host)
                 return
+        if job is not None and result.get("tooBig"):
+            self.offer_without_too_big(job, [str(name) for name in result["tooBig"]])
+            return
         for pane in (self.left, self.right):
             if not pane.remote or job is not None:
                 pane.reload()

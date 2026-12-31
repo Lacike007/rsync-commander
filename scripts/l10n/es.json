@@ -3357,5 +3357,12 @@
  "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Los nombres «%@» y «%@» solo se diferencian en mayúsculas o en la forma de escribir los acentos y en este ordenador solo quedaría uno. La transferencia a través de este ordenador no se ha iniciado; use una transferencia directa entre los servidores.",
  "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Algunos elementos del origen no se han descargado en este ordenador y se borrarían en el destino. En el destino no ha cambiado nada; use una transferencia directa entre los servidores.",
  "Naplánovať prenos…": "Programar transferencia…",
- "Naplánované prenosy…": "Transferencias programadas…"
+ "Naplánované prenosy…": "Transferencias programadas…",
+ "FAT32 neuloží súbory nad 4 GB: %@ – nič sa neprenieslo. Vynechajte ich, alebo použite disk exFAT.": "FAT32 no admite archivos de más de 4 GB: %@ – no se transfirió nada. Omítalos o use un disco exFAT.",
+ "Ostatné je prenesené, ale FAT32 neuloží súbory nad 4 GB, preto chýbajú: %@": "Lo demás se transfirió, pero FAT32 no admite archivos de más de 4 GB, por lo que faltan: %@",
+ "Súbor je väčší ako 4 GB a FAT32 ho neuloží. V cieli mohol ostať neúplný súbor. Použite disk exFAT.": "Un archivo supera los 4 GB y FAT32 no lo admite. Puede haber quedado un archivo incompleto en el destino. Use un disco exFAT.",
+ "Súbory nad 4 GB, ktoré FAT32 neuloží:": "Archivos de más de 4 GB que FAT32 no admite:",
+ "Súbory nad 4 GB sa na FAT32 nezmestia": "Los archivos de más de 4 GB no caben en FAT32",
+ "Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Todavía no se ha transferido nada. Lo demás se puede transferir sin ellos; para los archivos grandes use un disco exFAT.",
+ "Preniesť ostatné": "Transferir el resto"
 }

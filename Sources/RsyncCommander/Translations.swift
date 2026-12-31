@@ -4215,6 +4215,13 @@ enum Translations {
         "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "The source cannot be listed reliably, so the transfer through this computer was not started%@",
         "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "The names “%@” and “%@” differ only in letter case or in how accents are written, and only one of them would remain on this computer. The transfer through this computer was not started; use a direct transfer between the servers.",
         "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Some items from the source were not downloaded to this computer and would be deleted at the destination. Nothing changed at the destination; use a direct transfer between the servers.",
+        "FAT32 neuloží súbory nad 4 GB: %@ – nič sa neprenieslo. Vynechajte ich, alebo použite disk exFAT.": "FAT32 cannot hold files over 4 GB: %@ – nothing was transferred. Leave them out, or use an exFAT disk.",
+        "Ostatné je prenesené, ale FAT32 neuloží súbory nad 4 GB, preto chýbajú: %@": "Everything else was transferred, but FAT32 cannot hold files over 4 GB, so these are missing: %@",
+        "Súbor je väčší ako 4 GB a FAT32 ho neuloží. V cieli mohol ostať neúplný súbor. Použite disk exFAT.": "A file is larger than 4 GB and FAT32 cannot hold it. An incomplete file may have been left in the destination. Use an exFAT disk.",
+        "Súbory nad 4 GB, ktoré FAT32 neuloží:": "Files over 4 GB that FAT32 cannot hold:",
+        "Súbory nad 4 GB sa na FAT32 nezmestia": "Files over 4 GB do not fit on FAT32",
+        "Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Nothing has been transferred yet. The rest can be transferred without them; use an exFAT disk for the large files.",
+        "Preniesť ostatné": "Transfer the Rest",
     ]
     static let fr: [String: String] = [
         "Čaká na vašu odpoveď": "En attente de votre réponse",
@@ -6939,6 +6946,13 @@ enum Translations {
         "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "La source ne peut pas être listée de façon fiable, le transfert via cet ordinateur n’a donc pas démarré%@",
         "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Les noms « %@ » et « %@ » ne diffèrent que par la casse ou l’écriture des accents et un seul subsisterait sur cet ordinateur. Le transfert via cet ordinateur n’a pas démarré ; utilisez un transfert direct entre les serveurs.",
         "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Certains éléments de la source n’ont pas été téléchargés sur cet ordinateur et seraient supprimés dans la destination. Rien n’a changé dans la destination ; utilisez un transfert direct entre les serveurs.",
+        "FAT32 neuloží súbory nad 4 GB: %@ – nič sa neprenieslo. Vynechajte ich, alebo použite disk exFAT.": "FAT32 ne peut pas contenir de fichiers de plus de 4 Go : %@ – rien n’a été transféré. Laissez-les de côté ou utilisez un disque exFAT.",
+        "Ostatné je prenesené, ale FAT32 neuloží súbory nad 4 GB, preto chýbajú: %@": "Tout le reste a été transféré, mais FAT32 ne peut pas contenir de fichiers de plus de 4 Go ; il manque donc : %@",
+        "Súbor je väčší ako 4 GB a FAT32 ho neuloží. V cieli mohol ostať neúplný súbor. Použite disk exFAT.": "Un fichier dépasse 4 Go et FAT32 ne peut pas le contenir. Un fichier incomplet a pu rester dans la destination. Utilisez un disque exFAT.",
+        "Súbory nad 4 GB, ktoré FAT32 neuloží:": "Fichiers de plus de 4 Go que FAT32 ne peut pas contenir :",
+        "Súbory nad 4 GB sa na FAT32 nezmestia": "Les fichiers de plus de 4 Go ne tiennent pas sur FAT32",
+        "Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Rien n’a encore été transféré. Le reste peut être transféré sans eux ; pour les gros fichiers, utilisez un disque exFAT.",
+        "Preniesť ostatné": "Transférer le reste",
     ]
     static let es: [String: String] = [
         "Čaká na vašu odpoveď": "Esperando su respuesta",
@@ -9663,6 +9677,13 @@ enum Translations {
         "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "El origen no se puede listar de forma fiable, por lo que la transferencia a través de este ordenador no se ha iniciado%@",
         "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Los nombres «%@» y «%@» solo se diferencian en mayúsculas o en la forma de escribir los acentos y en este ordenador solo quedaría uno. La transferencia a través de este ordenador no se ha iniciado; use una transferencia directa entre los servidores.",
         "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Algunos elementos del origen no se han descargado en este ordenador y se borrarían en el destino. En el destino no ha cambiado nada; use una transferencia directa entre los servidores.",
+        "FAT32 neuloží súbory nad 4 GB: %@ – nič sa neprenieslo. Vynechajte ich, alebo použite disk exFAT.": "FAT32 no admite archivos de más de 4 GB: %@ – no se transfirió nada. Omítalos o use un disco exFAT.",
+        "Ostatné je prenesené, ale FAT32 neuloží súbory nad 4 GB, preto chýbajú: %@": "Lo demás se transfirió, pero FAT32 no admite archivos de más de 4 GB, por lo que faltan: %@",
+        "Súbor je väčší ako 4 GB a FAT32 ho neuloží. V cieli mohol ostať neúplný súbor. Použite disk exFAT.": "Un archivo supera los 4 GB y FAT32 no lo admite. Puede haber quedado un archivo incompleto en el destino. Use un disco exFAT.",
+        "Súbory nad 4 GB, ktoré FAT32 neuloží:": "Archivos de más de 4 GB que FAT32 no admite:",
+        "Súbory nad 4 GB sa na FAT32 nezmestia": "Los archivos de más de 4 GB no caben en FAT32",
+        "Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Todavía no se ha transferido nada. Lo demás se puede transferir sin ellos; para los archivos grandes use un disco exFAT.",
+        "Preniesť ostatné": "Transferir el resto",
     ]
     static let cs: [String: String] = [
         "Čaká na vašu odpoveď": "Čeká na vaši odpověď",
@@ -12378,6 +12399,13 @@ enum Translations {
         "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "Zdroj nelze spolehlivě vypsat, proto se přenos přes tento počítač nespustil%@",
         "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Názvy „%@“ a „%@“ se liší jen velikostí písmen nebo zápisem diakritiky a na tomto počítači by z nich zůstal jeden. Přenos přes tento počítač se nespustil; použijte přímý přenos mezi servery.",
         "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Některé položky ze zdroje se na tento počítač nestáhly a v cíli by se smazaly. V cíli se nic nezměnilo; použijte přímý přenos mezi servery.",
+        "FAT32 neuloží súbory nad 4 GB: %@ – nič sa neprenieslo. Vynechajte ich, alebo použite disk exFAT.": "FAT32 neuloží soubory nad 4 GB: %@ – nic se nepřeneslo. Vynechte je, nebo použijte disk exFAT.",
+        "Ostatné je prenesené, ale FAT32 neuloží súbory nad 4 GB, preto chýbajú: %@": "Ostatní je přeneseno, ale FAT32 neuloží soubory nad 4 GB, proto chybí: %@",
+        "Súbor je väčší ako 4 GB a FAT32 ho neuloží. V cieli mohol ostať neúplný súbor. Použite disk exFAT.": "Soubor je větší než 4 GB a FAT32 ho neuloží. V cíli mohl zůstat neúplný soubor. Použijte disk exFAT.",
+        "Súbory nad 4 GB, ktoré FAT32 neuloží:": "Soubory nad 4 GB, které FAT32 neuloží:",
+        "Súbory nad 4 GB sa na FAT32 nezmestia": "Soubory nad 4 GB se na FAT32 nevejdou",
+        "Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Zatím se nic nepřeneslo. Ostatní lze přenést bez nich; pro velké soubory použijte disk exFAT.",
+        "Preniesť ostatné": "Přenést ostatní",
     ]
     static let pl: [String: String] = [
         "Čaká na vašu odpoveď": "Czeka na Twoją odpowiedź",
@@ -15093,6 +15121,13 @@ enum Translations {
         "Zdroj sa nedá spoľahlivo vypísať, preto sa prenos cez tento počítač nespustil%@": "Nie można wiarygodnie wylistować źródła, dlatego przenoszenie przez ten komputer nie zostało uruchomione%@",
         "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Nazwy „%@” i „%@” różnią się tylko wielkością liter lub zapisem znaków diakrytycznych i na tym komputerze pozostałaby jedna z nich. Przenoszenie przez ten komputer nie zostało uruchomione; użyj bezpośredniego przenoszenia między serwerami.",
         "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Niektóre elementy ze źródła nie zostały pobrane na ten komputer i zostałyby usunięte w celu. W celu nic się nie zmieniło; użyj bezpośredniego przenoszenia między serwerami.",
+        "FAT32 neuloží súbory nad 4 GB: %@ – nič sa neprenieslo. Vynechajte ich, alebo použite disk exFAT.": "FAT32 nie zapisze plików większych niż 4 GB: %@ – nic nie przesłano. Pomiń je albo użyj dysku exFAT.",
+        "Ostatné je prenesené, ale FAT32 neuloží súbory nad 4 GB, preto chýbajú: %@": "Reszta została przesłana, ale FAT32 nie zapisze plików większych niż 4 GB, dlatego brakuje: %@",
+        "Súbor je väčší ako 4 GB a FAT32 ho neuloží. V cieli mohol ostať neúplný súbor. Použite disk exFAT.": "Plik jest większy niż 4 GB i FAT32 go nie zapisze. W miejscu docelowym mógł zostać niepełny plik. Użyj dysku exFAT.",
+        "Súbory nad 4 GB, ktoré FAT32 neuloží:": "Pliki większe niż 4 GB, których FAT32 nie zapisze:",
+        "Súbory nad 4 GB sa na FAT32 nezmestia": "Pliki większe niż 4 GB nie zmieszczą się na FAT32",
+        "Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Nic jeszcze nie przesłano. Resztę można przesłać bez nich; dla dużych plików użyj dysku exFAT.",
+        "Preniesť ostatné": "Prześlij resztę",
     ]
 
     static func table(_ language: String) -> [String: String] {

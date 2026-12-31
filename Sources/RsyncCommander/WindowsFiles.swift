@@ -8,6 +8,17 @@ import WinSDK
 /// sa nedá prečítať jediná položka – a v domovskom priečinku také sú vždy (staré odkazy „Application
 /// Data“, „My Documents“…, do ktorých bežný účet nesmie). Tu sa položka bez prístupu len vypíše bez údajov.
 enum WindowsFiles {
+    /// „FAT“ a „FAT32“ (nie exFAT): súbor na nich má najviac 4 GB.
+    static func isFAT32(_ path: String) -> Bool {
+        var root = [WCHAR](repeating: 0, count: 1024)
+        var name = [WCHAR](repeating: 0, count: 64)
+        let found = path.replacingOccurrences(of: "/", with: "\\").withCString(encodedAs: UTF16.self) {
+            GetVolumePathNameW($0, &root, DWORD(root.count))
+        }
+        guard found, GetVolumeInformationW(root, nil, 0, nil, nil, nil, &name, DWORD(name.count)) else { return false }
+        return String(decoding: name.prefix { $0 != 0 }, as: UTF16.self).uppercased().hasPrefix("FAT")
+    }
+
     static func replace(_ source: String, with target: String) -> Bool {
         longPath(source).withCString(encodedAs: UTF16.self) { from in
             longPath(target).withCString(encodedAs: UTF16.self) { MoveFileExW(from, $0, DWORD(MOVEFILE_REPLACE_EXISTING)) }

@@ -12427,6 +12427,9 @@ window.close()
 check(not _asked and not window.isVisible(), "ukončenie signálom: hlavné okno sa zavrie bez otázok")
 check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie hlavného okna zastaví TV")
 check(_stop_kwargs and all(k == (True, 5) for k in _stop_kwargs), f"TV: Stop relácie počká na zariadenie ({_stop_kwargs})")
+check(rc.without_too_big(["--no-verify"]) == ["--extra-args", "--max-size=4294967295", "--no-verify"]
+      and rc.without_too_big(["--extra-args", "-v", "--bw", "1"]) == ["--extra-args", "-v --max-size=4294967295", "--bw", "1"],
+      "FAT32: ten istý prenos bez súborov nad 4 GB")
 rc.release_clipboard()
 shutil.rmtree(base, ignore_errors=True)
 _left = QSettings("rsync-commander", SETTINGS_NAME)

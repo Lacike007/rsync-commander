@@ -877,7 +877,7 @@ to someone else's disk.
 
 **Keep in mind:**
 - The backup is **not encrypted** – whoever holds the disk can read the files.
-- Symbolic links are not copied to FAT and exFAT disks. FAT32 cannot hold a file larger than 4 GB.
+- Symbolic links are not copied to FAT and exFAT disks. FAT32 cannot hold a file larger than 4 GB: such files are found before the transfer and nothing starts; the window offers to transfer the rest, in Terminal (`rscc`) add `--rsync-args "--max-size=4294967295"`. A disk backup copies the rest and reports them.
 - One disk at home does not protect against fire or theft; keep a second one elsewhere.
 
 ## Clipboard and drag and drop

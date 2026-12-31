@@ -334,6 +334,43 @@ struct DiskBackup: Codable, Equatable {
     }
     #endif
 
+    /// Je cieľ na disku FAT/FAT32 (súbor najviac 4 GB)? Cesta ešte nemusí existovať – rozhoduje najbližší priečinok nad ňou.
+    static func isFAT32(_ path: String) -> Bool {
+        var current = path
+        while current.utf8.count > 1, type(current) == nil {
+            let above = (current as NSString).deletingLastPathComponent
+            if above.isEmpty || above == current { break }
+            current = above
+        }
+        current = realFolder(current)
+        #if os(macOS)
+        var info = statfs()
+        guard statfs(current, &info) == 0 else { return false }
+        return withUnsafeBytes(of: info.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }.lowercased() == "msdos"
+        #elseif os(Windows)
+        return WindowsFiles.isFAT32(current)
+        #else
+        return (try? String(contentsOfFile: "/proc/self/mountinfo", encoding: .utf8)).map { isVFAT(current, mountinfo: $0) } ?? false
+        #endif
+    }
+
+    /// Linux: rozhoduje najdlhší (pri rovnakom posledný) prípojný bod nad cestou.
+    static func isVFAT(_ path: String, mountinfo: String) -> Bool {
+        var best = 0, found = false
+        for line in mountinfo.split(separator: "\n") {
+            let fields = line.split(separator: " ")
+            guard fields.count > 6, let dash = fields.firstIndex(of: "-"), dash + 1 < fields.count else { continue }
+            var mount = String(fields[4])
+            for (code, character) in [("\\040", " "), ("\\011", "\t"), ("\\012", "\n"), ("\\134", "\\")] {
+                mount = mount.replacingOccurrences(of: code, with: character)
+            }
+            guard mount.utf8.count >= best, path == mount || path.hasPrefix(mount == "/" ? "/" : mount + "/") else { continue }
+            best = mount.utf8.count
+            found = ["vfat", "msdos"].contains(fields[dash + 1])
+        }
+        return found
+    }
+
     /// Je cesta na disku FAT alebo exFAT (macOS)?
     static func isFAT(_ path: String) -> Bool {
         #if os(macOS)

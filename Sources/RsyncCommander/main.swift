@@ -647,6 +647,12 @@ if let flag = modeFlag("--leftover-selftest"), flag + 2 < CommandLine.arguments.
     exit(failures.isEmpty ? 0 : 1)
 }
 #endif
+// Súbory nad 4 GB a disk FAT32 (bez diskov a rsyncu): --fat32-selftest
+if modeFlag("--fat32-selftest") != nil {
+    let failures = FAT32Limit.selfTest()
+    print(failures.isEmpty ? "ok" : failures.map { "FAIL  " + $0 }.joined(separator: "\n"))
+    exit(failures.isEmpty ? 0 : 1)
+}
 // Test výpočtu času naplánovaných prenosov: --schedule-selftest
 if (modeFlag("--schedule-selftest") != nil) {
     var calendar = Calendar(identifier: .gregorian)
@@ -8169,6 +8175,7 @@ if let flag = modeFlag("--headless") {
                 if let status = j.failedStatus { object["rsyncStatus"] = Int(status) }
                 // Prenos server → server: kontrola dvojice zlyhala (auth, hostKey, noRsync, unreachable, proxy, sameHost).
                 if let pair = j.pairResult { object["pairResult"] = pair }
+                if !j.tooBig.isEmpty { object["tooBig"] = Array(j.tooBig.prefix(200)) }
             }
             line(object)
         } else {

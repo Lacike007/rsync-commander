@@ -64,6 +64,9 @@ final class RsyncJob {
     private(set) var failedStatus: Int32?
     /// Zapamätaný sieťový disk pri spustení nebol pripojený – naplánovaný prenos to skúsi znova neskôr.
     private(set) var networkVolumeMissing = false
+    /// Súbory nad 4 GB, ktoré cieľ FAT32 neuloží (pozri FAT32Limit): pre nich sa prenos nespustil, alebo ich vynechal.
+    private(set) var tooBig: [String] = []
+    private var skippedTooBig = false
     /// Prenos server → server: výsledok kontroly dvojice, keď prenos neprešiel (auth, hostKey, noRsync, unreachable, proxy…).
     private(set) var pairResult: String?
     /// Priamy prenos A → B: plán z kontroly dvojice; nil = bežný prenos.
@@ -482,6 +485,7 @@ final class RsyncJob {
         var obstacle: String? = ""
         var leftovers: [VersionRuns.Run] = []
         var versionsExisted = false
+        var tooBig: [String] = []
         /// Pozri VersionRuns.keepBlockers: čo sa pre istotu skopírovalo vedľa priečinka verzií.
         var blockers = VersionRuns.Blockers()
     }
@@ -494,6 +498,7 @@ final class RsyncJob {
         if ready.problem != nil { return ready }
         (ready.problem, ready.protect) = TransferGuard.aliasedNames(options, tool: tool, run: run)
         if ready.problem != nil { return ready }
+        ready.tooBig = FAT32Limit.tooBig(options, tool: tool, run: run)
         if !RsyncCommand.isRemote(options.destination) && !options.dryRun && options.mode != .verify {
             let dest = RsyncCommand.normalizedDestination(options.destination)
             try? FileManager.default.createDirectory(atPath: dest, withIntermediateDirectories: true)
@@ -521,6 +526,19 @@ final class RsyncJob {
         if let problem = ready.problem {
             finish(.failed(problem))
             return
+        }
+        tooBig = ready.tooBig
+        if !tooBig.isEmpty {
+            log(L("Súbory nad 4 GB, ktoré FAT32 neuloží:") + "\n" + tooBig.joined(separator: "\n") + "\n")
+            // Záloha na disk beží sama: prenesie ostatné a na konci to ohlási. Iný prenos sa nespustí; okno ponúkne
+            // prenos bez nich, príkazový riadok a plánovač ohlásia dôvod.
+            guard options.ownTempDir == true else {
+                ready.leftovers.forEach(VersionRuns.done)
+                finish(.failed(FAT32Limit.refusedMessage(tooBig)))
+                return
+            }
+            options.extraArgs = [options.extraArgs, FAT32Limit.skipOption].filter { !$0.isEmpty }.joined(separator: " ")
+            skippedTooBig = true
         }
         guard protect(ready.protect) else { return }
         #if os(macOS)
@@ -2050,6 +2068,13 @@ final class RsyncJob {
             }
             return
         }
+        var newState = newState
+        if skippedTooBig, newState == .succeeded {
+            newState = .failed(FAT32Limit.skippedMessage(tooBig))
+        } else if case .failed = newState, errorLines.contains(where: { $0.contains("File too large") }),
+                  FAT32Limit.applies(options) {
+            newState = .failed(FAT32Limit.failedMessage)
+        }
         relayChild?.cancel()
         var keep = relayKeep
         if case .succeeded = newState { keep = false }
@@ -2062,7 +2087,7 @@ final class RsyncJob {
         logHandle = nil
         FileManager.default.createFile(atPath: doneURL.path, contents: nil)
         // Dočasné zoznamy pre --exclude-from a --files-from už nikto nepotrebuje.
-        for list in [options.skipListPath, options.filesFromPath, protectListPath].compactMap({ $0 })
+        for list in ((tooBig.isEmpty || skippedTooBig ? [options.skipListPath, options.filesFromPath] : []) + [protectListPath]).compactMap({ $0 })
         where (list as NSString).lastPathComponent.hasPrefix("rsc-") {
             try? FileManager.default.removeItem(atPath: list)
         }

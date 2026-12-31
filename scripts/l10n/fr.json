@@ -3357,5 +3357,12 @@
  "Mená „%@“ a „%@“ sa líšia len veľkosťou písmen alebo zápisom diakritiky a na tomto počítači by z nich ostalo jedno. Prenos cez tento počítač sa nespustil; použite priamy prenos medzi servermi.": "Les noms « %@ » et « %@ » ne diffèrent que par la casse ou l’écriture des accents et un seul subsisterait sur cet ordinateur. Le transfert via cet ordinateur n’a pas démarré ; utilisez un transfert direct entre les serveurs.",
  "Niektoré položky zo zdroja sa na tento počítač nestiahli a v cieli by sa zmazali. V cieli sa nič nezmenilo; použite priamy prenos medzi servermi.": "Certains éléments de la source n’ont pas été téléchargés sur cet ordinateur et seraient supprimés dans la destination. Rien n’a changé dans la destination ; utilisez un transfert direct entre les serveurs.",
  "Naplánovať prenos…": "Planifier le transfert…",
- "Naplánované prenosy…": "Transferts planifiés…"
+ "Naplánované prenosy…": "Transferts planifiés…",
+ "FAT32 neuloží súbory nad 4 GB: %@ – nič sa neprenieslo. Vynechajte ich, alebo použite disk exFAT.": "FAT32 ne peut pas contenir de fichiers de plus de 4 Go : %@ – rien n’a été transféré. Laissez-les de côté ou utilisez un disque exFAT.",
+ "Ostatné je prenesené, ale FAT32 neuloží súbory nad 4 GB, preto chýbajú: %@": "Tout le reste a été transféré, mais FAT32 ne peut pas contenir de fichiers de plus de 4 Go ; il manque donc : %@",
+ "Súbor je väčší ako 4 GB a FAT32 ho neuloží. V cieli mohol ostať neúplný súbor. Použite disk exFAT.": "Un fichier dépasse 4 Go et FAT32 ne peut pas le contenir. Un fichier incomplet a pu rester dans la destination. Utilisez un disque exFAT.",
+ "Súbory nad 4 GB, ktoré FAT32 neuloží:": "Fichiers de plus de 4 Go que FAT32 ne peut pas contenir :",
+ "Súbory nad 4 GB sa na FAT32 nezmestia": "Les fichiers de plus de 4 Go ne tiennent pas sur FAT32",
+ "Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Rien n’a encore été transféré. Le reste peut être transféré sans eux ; pour les gros fichiers, utilisez un disque exFAT.",
+ "Preniesť ostatné": "Transférer le reste"
 }
