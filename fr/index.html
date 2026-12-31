@@ -49,11 +49,11 @@
       <p class="ai-note">Avec l’IA quand vous le voulez&nbsp;: elle est facultative et désactivée par défaut.</p>
       <p class="cta">
         <a class="button" id="hero-download" href="#download"
-           data-macos="Télécharger pour macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/RsyncCommander.zip"
-           data-windows="Télécharger pour Windows" data-windows-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/rsync-commander-3.5.1-windows-x64-setup.exe"
+           data-macos="Télécharger pour macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/RsyncCommander.zip"
+           data-windows="Télécharger pour Windows" data-windows-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/rsync-commander-3.6.0-windows-x64-setup.exe"
            data-linux="Installer sur Linux" data-linux-href="#install">Télécharger</a>
         <a class="other" href="#download">Autres systèmes</a>
-        <span class="version">Version 3.5.1, gratuit et open source (MIT), sans compte</span>
+        <span class="version">Version 3.6.0, gratuit et open source (MIT), sans compte</span>
       </p>
     </div>
     <figure class="hero-shot">
@@ -81,7 +81,7 @@
       </div>
       <div>
         <dt>Des sauvegardes planifiées</dt>
-        <dd>À une heure fixe, chaque jour ou certains jours, avec les anciennes versions à part ou des instantanés datés.</dd>
+        <dd>À une heure fixe, chaque jour ou certains jours, avec les anciennes versions à part ou des instantanés datés. Ou chaque fois que vous connectez un disque de sauvegarde.</dd>
       </div>
       <div>
         <dt>Trois systèmes et le terminal</dt>
@@ -217,6 +217,8 @@
     <div class="thumbs">
       <figure><a href="../assets/screenshots/fr/settings-files.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/settings-files.png" width="883" height="691" alt="Réglages, Fichiers : éditeur, confirmation avant écrasement, dossiers de départ des panneaux" loading="lazy"></a>
         <figcaption>Fichiers et transferts</figcaption></figure>
+      <figure><a href="../assets/screenshots/fr/settings-backups.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/settings-backups.png" width="883" height="691" alt="Réglages, Sauvegardes : question pour un nouveau disque, anciennes versions, lancement à l’ouverture de session" loading="lazy"></a>
+        <figcaption>Sauvegardes</figcaption></figure>
       <figure><a href="../assets/screenshots/fr/settings-appearance.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/settings-appearance.png" width="1200" height="820" alt="Réglages, Apparence, devant une fenêtre au thème Norton / Volkov Commander" loading="lazy"></a>
         <figcaption>Apparence</figcaption></figure>
       <figure><a href="../assets/screenshots/fr/settings-ai-basic.png" data-close="Fermer" title="Agrandir"><img src="../assets/screenshots/fr/settings-ai-basic.png" width="883" height="692" alt="Réglages, IA : service par défaut dans le navigateur et agent IA dans le terminal" loading="lazy"></a>
@@ -257,14 +259,12 @@
     <p class="more"><a href="features.html">Tout ce qu’il sait faire</a> · <a href="features.html#testing">Comment il est testé</a></p>
 
     <div class="news">
-      <h3>Nouveautés de la 3.5</h3>
+      <h3>Nouveautés de la 3.6</h3>
       <ul>
-        <li>Traduction hors ligne de documents, de sous-titres (aussi ceux des vidéos MKV), de PDF et d’images avec un modèle Ollama local</li>
-        <li>Transcription vocale qui enregistre chaque phrase terminée et peut être reprise plus tard</li>
-        <li>Stockage cloud via rclone&nbsp;: S3, OneDrive, Dropbox, Google Drive et Proton Drive (expérimental). Le résultat indique ce qui a été comparé&nbsp;; Google Drive peut ne pas fonctionner</li>
-        <li>Une fenêtre Fonctions et modules, les mises à jour des outils auxiliaires et une courte visite au premier lancement</li>
-        <li>Time Machine sur Mac, éjection de tous les volumes d’un disque, vidéos 4K converties en 1080p pour Chromecast</li>
-        <li>Une version native Windows ARM64 et un AppImage pour Linux</li>
+        <li>Sauvegardes sur disque&nbsp;: vos dossiers sont sauvegardés dès que vous connectez un disque externe, une clé USB ou une carte SD, et les versions précédentes des fichiers modifiés y restent. Sans chiffrement</li>
+        <li>Correction de cas peu courants où un fichier pouvait être perdu, ou une réussite annoncée alors qu’il manquait quelque chose. La mise à jour est recommandée</li>
+        <li>L’application Mac contient GNU rsync à la place d’openrsync d’Apple. Avec un serveur qui n’a qu’openrsync, seule la copie simple fonctionne</li>
+        <li>Un disque ou un dossier réseau qui ne répond pas ne fige plus la fenêtre</li>
       </ul>
       <p><a href="https://github.com/Lacike007/rsync-commander/releases/latest">Notes de version</a></p>
     </div>
@@ -276,6 +276,10 @@
     <h2>Captures d’écran</h2>
     <p class="intro">Linux (KDE), apparence sombre. Les fenêtres macOS et Windows ont la même disposition.</p>
     <div class="shots">
+      <figure><img src="../assets/screenshots/fr/backups.png" alt="Fenêtre des sauvegardes sur disque : dossiers sauvegardés, action à la connexion du disque, anciennes versions" loading="lazy">
+        <figcaption><strong>Sauvegardes sur disque</strong> : branchez-le et la sauvegarde démarre</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/transfers.png" alt="Fenêtre Transferts : un transfert planifié, un en attente, un en cours et un vérifié" loading="lazy">
+        <figcaption><strong>Transferts</strong> : file d’attente, pause, planification</figcaption></figure>
       <figure><img src="../assets/screenshots/fr/cloud-pane.png" alt="Un dossier du cloud dans le panneau de gauche, à côté d’une sauvegarde locale" loading="lazy">
         <figcaption><strong>Un dossier du cloud dans un panneau,</strong> copie dans les deux sens</figcaption></figure>
       <figure><img src="../assets/screenshots/fr/compare.png" alt="Comparaison de dossiers" loading="lazy">
@@ -313,14 +317,14 @@
 <section id="download">
   <div class="wrap">
     <h2>Télécharger</h2>
-    <p class="intro">Version 3.5.1. Les mises à jour arrivent comme il est d’usage sur chaque système&nbsp;: sous Windows
+    <p class="intro">Version 3.6.0. Les mises à jour arrivent comme il est d’usage sur chaque système&nbsp;: sous Windows
       en un clic, sous Linux avec les mises à jour du système, sur Mac par un nouveau zip.</p>
     <div class="systems">
       <div class="system" id="dl-macos">
         <h3 data-mine="votre système">macOS</h3>
         <p>macOS 13 ou plus récent, Apple silicon et Intel.</p>
         <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/RsyncCommander.zip">Télécharger l’app (zip)</a>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/RsyncCommander.zip">Télécharger l’app (zip)</a>
             <span class="file">RsyncCommander.zip</span></li>
         </ul>
         <p>Ou avec une seule commande, voir <a href="#install">Installation</a>.</p>
@@ -330,23 +334,23 @@
         <h3 data-mine="votre système">Windows</h3>
         <p>Windows 10 ou 11, 64 bits. Aucun droit administrateur requis.</p>
         <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/rsync-commander-3.5.1-windows-x64-setup.exe">Télécharger l’installateur</a>
-            <span class="file">rsync-commander-3.5.1-windows-x64-setup.exe</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/rsync-commander-3.5.1-windows-x64-portable.zip">Portable, sans installation (zip)</a>
-            <span class="file">rsync-commander-3.5.1-windows-x64-portable.zip</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/rsync-commander-3.5.1-windows-x64-cli-portable.zip">Terminal seul, portable (zip)</a>
-            <span class="file">rsync-commander-3.5.1-windows-x64-cli-portable.zip</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/rsync-commander-3.6.0-windows-x64-setup.exe">Télécharger l’installateur</a>
+            <span class="file">rsync-commander-3.6.0-windows-x64-setup.exe</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/rsync-commander-3.6.0-windows-x64-portable.zip">Portable, sans installation (zip)</a>
+            <span class="file">rsync-commander-3.6.0-windows-x64-portable.zip</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/rsync-commander-3.6.0-windows-x64-cli-portable.zip">Terminal seul, portable (zip)</a>
+            <span class="file">rsync-commander-3.6.0-windows-x64-cli-portable.zip</span></li>
         </ul>
         <details class="arm">
           <summary>Windows sur ARM (ARM64)</summary>
           <p>Version native. Les rsync et ssh fournis sont des programmes x64 que Windows exécute en émulation.</p>
           <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/rsync-commander-3.5.1-windows-arm64-setup.exe">Télécharger l’installateur</a>
-            <span class="file">rsync-commander-3.5.1-windows-arm64-setup.exe</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/rsync-commander-3.5.1-windows-arm64-portable.zip">Portable, sans installation (zip)</a>
-            <span class="file">rsync-commander-3.5.1-windows-arm64-portable.zip</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/rsync-commander-3.5.1-windows-arm64-cli-portable.zip">Terminal seul, portable (zip)</a>
-            <span class="file">rsync-commander-3.5.1-windows-arm64-cli-portable.zip</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/rsync-commander-3.6.0-windows-arm64-setup.exe">Télécharger l’installateur</a>
+            <span class="file">rsync-commander-3.6.0-windows-arm64-setup.exe</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/rsync-commander-3.6.0-windows-arm64-portable.zip">Portable, sans installation (zip)</a>
+            <span class="file">rsync-commander-3.6.0-windows-arm64-portable.zip</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/rsync-commander-3.6.0-windows-arm64-cli-portable.zip">Terminal seul, portable (zip)</a>
+            <span class="file">rsync-commander-3.6.0-windows-arm64-cli-portable.zip</span></li>
         </ul>
         </details>
         <p>Mises à jour suivantes&nbsp;: Aide → Rechercher les mises à jour… → Mettre à jour maintenant.</p>
@@ -356,21 +360,21 @@
         <h3 data-mine="votre système">Linux</h3>
         <p>Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22 (même base qu’Ubuntu 24.04), x86_64. La commande en une ligne de la section <a href="#install">Installation</a> fonctionne sur tous.</p>
         <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/rsync-commander-3.5.1-linux-x86_64.tar.gz">Autres distributions (tar.gz)</a>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/rsync-commander-3.6.0-linux-x86_64.tar.gz">Autres distributions (tar.gz)</a>
             <span class="file">./install.sh à l’intérieur</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.5.1">Paquets .deb</a></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/rsync-commander-3.5.1-linux-x86_64-portable.tar.gz">Portable, s’exécute sur place (tar.gz)</a>
-            <span class="file">rsync-commander-3.5.1-linux-x86_64-portable.tar.gz</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/rsync-commander-3.5.1-linux-x86_64-cli-portable.tar.gz">Terminal seul, portable (tar.gz)</a>
-            <span class="file">rsync-commander-3.5.1-linux-x86_64-cli-portable.tar.gz</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.5.1/rsync-commander-3.5.1-linux-x86_64.AppImage">AppImage, un seul fichier (glibc 2.38+, rsync et ssh requis)</a>
-            <span class="file">rsync-commander-3.5.1-linux-x86_64.AppImage</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.6.0">Paquets .deb</a></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/rsync-commander-3.6.0-linux-x86_64-portable.tar.gz">Portable, s’exécute sur place (tar.gz)</a>
+            <span class="file">rsync-commander-3.6.0-linux-x86_64-portable.tar.gz</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/rsync-commander-3.6.0-linux-x86_64-cli-portable.tar.gz">Terminal seul, portable (tar.gz)</a>
+            <span class="file">rsync-commander-3.6.0-linux-x86_64-cli-portable.tar.gz</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.6.0/rsync-commander-3.6.0-linux-x86_64.AppImage">AppImage, un seul fichier (glibc 2.38+, rsync et ssh requis)</a>
+            <span class="file">rsync-commander-3.6.0-linux-x86_64.AppImage</span></li>
         </ul>
       </div>
     </div>
-    <p class="checks">Les sommes de contrôle SHA-256 de tous les fichiers figurent dans les <a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.5.1">notes de version</a>.
+    <p class="checks">Les sommes de contrôle SHA-256 de tous les fichiers figurent dans les <a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.6.0">notes de version</a>.
       L’installateur Windows inclut rsync, OpenSSH et d’autres programmes GPL issus de MSYS2&nbsp;; leur code source se trouve dans
-      <a href="https://github.com/Lacike007/rsync-commander-sources/releases/tag/v3.5.1">rsync-commander-sources</a>.</p>
+      <a href="https://github.com/Lacike007/rsync-commander-sources/releases/tag/v3.6.0">rsync-commander-sources</a>.</p>
   </div>
 </section>
 

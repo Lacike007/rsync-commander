@@ -4,39 +4,39 @@ Hash: SHA512
 Architectures: amd64
 Codename: stable
 Components: main
-Date: Sun, 27 Dec 2026 23:01:01 +0000
+Date: Thu, 31 Dec 2026 01:11:05 +0000
 Description: Rsync Commander - two-pane file manager over rsync
 Label: Rsync Commander
 Origin: Rsync Commander
 Suite: stable
 MD5Sum:
- 7fc45df7525a4ea2203530c5a70b7faa              218 Release
- 425c042968e8dc851a8497f5cfb8933e             2707 main/binary-amd64/Packages
- 31cc0c10e91d0cafd5630d804054d893             1289 main/binary-amd64/Packages.gz
- be5bd967fc5b5e00d3891b66d12bdfcb             1642 main/dep11/Components-amd64.yml
- 4665e4e344059d3177350668bcb0357b              893 main/dep11/Components-amd64.yml.gz
+ dd12171f4cbb40c370093b6f6a89f25d              218 Release
+ 8a58f464d8eafcc9cd5257c66e40a2d7             2707 main/binary-amd64/Packages
+ 88c9f13c7ee36fbf572fc2a5ae58456b             1288 main/binary-amd64/Packages.gz
+ d557fb6f75603675fce4010a9c9ed5f9             1642 main/dep11/Components-amd64.yml
+ 83aa56efb87d0894883645a17703b68b              892 main/dep11/Components-amd64.yml.gz
 SHA1:
- 35cbaa5a56008ced03fc9f78a7196fdf0715a7fc              218 Release
- 9a2170c325f73b5bca9f3f2cf02f8d113e51ac9f             2707 main/binary-amd64/Packages
- e1f2331bf78ecd40dd8d6b38ece35686df53da15             1289 main/binary-amd64/Packages.gz
- 668e77bec917a446d154c61a0418e43fbdc8abc6             1642 main/dep11/Components-amd64.yml
- a64f700ef18685733e6f9c8d273e7aea1fa87e21              893 main/dep11/Components-amd64.yml.gz
+ 55f8c644ca7826f9749df111b92eb9ee23bfaa9c              218 Release
+ 0285b240717930c5624df945955af8c45050139f             2707 main/binary-amd64/Packages
+ 2d630e838950a4b86d0f1200d9d2b3bffb890c5e             1288 main/binary-amd64/Packages.gz
+ 56ecbae7dfc1d37bce94687e01aa4192292ec75c             1642 main/dep11/Components-amd64.yml
+ 423921b1b81b2296fb5feb739ed644945dd40f31              892 main/dep11/Components-amd64.yml.gz
 SHA256:
- 6d3129e144c562db395578df8d7400f9159bd642a0db11820ca1a1ffe997b443              218 Release
- 3ab8a5162d3c9f293b17a4b8a35799faae66478b7ee317d6172466f8c7d90ad1             2707 main/binary-amd64/Packages
- 7846d52d4b1f2e1adfa33019373acd3723c725f18a705e88687a546c4a238caf             1289 main/binary-amd64/Packages.gz
- 233878ca5501cdd7d60d642a52402f8f818a1ae8ecc90e4e3e7f644add3ebb4d             1642 main/dep11/Components-amd64.yml
- a3a6f18234321d7c8a9911a1ce714e91323d5145636baca6ec7be1f046259707              893 main/dep11/Components-amd64.yml.gz
+ 4df2be572b8562d2a01d65fb00cf1817cc5d6042beec368d8fdec48e124c40e1              218 Release
+ c03e36524ac72377a7df616966c664c2cc9f3a19daece940b08603d4f0375ee1             2707 main/binary-amd64/Packages
+ 9b6ad130a44eb1693cd21e2f544f8bf888a7f5421be02851b8ad2de7384e7246             1288 main/binary-amd64/Packages.gz
+ 8ad4c5382a6dada88a7441beaec1e30a27602f15f1d135b8882c77da751da885             1642 main/dep11/Components-amd64.yml
+ 9807aae104ff3c8146ec4a18d2feea88e623b3f9136867f6a7f6183ec77d6fe8              892 main/dep11/Components-amd64.yml.gz
 SHA512:
- 838288ef6b20a50b88939eef38551a86c8c71ef2dcd60a7c8fe3e83729de730a75db0139e35124b64ec509674c45f9eda0c1dcdab9c40a6efd56d790e8d32c00              218 Release
- 9120a605fc0294ab4129c7d31c5c4e0e59795beff6afd477d57955355bd53057a75033c42c27ec82bece4353a2bd82db27681ee7ad04d51798bc6e8ec58a48d6             2707 main/binary-amd64/Packages
- 5cbe1ce673c403a9a5b97ad218229b27930edcbc37788544ff997f9e57256fe5f4065ad447cdac58b3dbae39d4f34c899c9937a1c5156054ffff845119592b99             1289 main/binary-amd64/Packages.gz
- dc51efc057ee0e646bb7074cad324c90f1569ed5d223a15af9772b4a4666a279c88cf70f9ecb7a9ca77f182b84d6bfdf46132f05395bfd1d17102b6993f1dcd5             1642 main/dep11/Components-amd64.yml
- 89955191ab828e78dc6956ba9fa2a7b0023a738fdfbb3f1b42bd5dbd3857f69c9c9092daa912e439291d6394b3c2c91ebd490d3933f9b3284f2bd2fab5660a32              893 main/dep11/Components-amd64.yml.gz
+ 903cc10054e9b0b60bb6b93cae6cbc4f3a9d845da86f04a22037548d17bfbc4e403e4201d433104834d5e33abb4c84dae214cd3f85ff0f686a029064e0090bb2              218 Release
+ 612fc10d421b0f1c0b16eff10a7061b64cbc3f6646b63fe44bf9dc7212a0b9dc3124e937714c9dab8fda44a88849c2f3a21dcf8ffa0829e12a918334cd3c141e             2707 main/binary-amd64/Packages
+ ef755fbd680024b0532ccd297a27397f845c06c8d2caa4c11f5cfe4bc8a5938c66b219e02ab99c6b21cf4dbe96b409ce751ae8093deb5aa7afa44ca499b60daf             1288 main/binary-amd64/Packages.gz
+ 7d2b1bf306931f264e0091e69a9b77f18a39ec8ac04b16fb0480505210babd60c54d62210eea745ef6682c78e2f8b79de7fe4d15bfaa2e126588d288741c95cc             1642 main/dep11/Components-amd64.yml
+ 6d1632594b8c3b204a5a083a4f7a0e0023cc2743371dd1a69175263eb8174b7872efc6a1680860f7eb840e334899e80953744572402561794c87de11444c75ac              892 main/dep11/Components-amd64.yml.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQR/MVtmfOvDTyiF0RZ//II1pXNizQUCazGYrQAKCRB//II1pXNi
-zSODAQCTPLKgyEjH6pSN2xRBVSxnHfM4jByR/EiCohB0fzN7eQD+ONPIao3h4lpw
-E4l9XlvBvHervhvSIlSAdEq2DWMC3gs=
-=Rane
+iHUEARYKAB0WIQR/MVtmfOvDTyiF0RZ//II1pXNizQUCazWrqQAKCRB//II1pXNi
+zZcMAQCIm1C4vdbWHW7faEgBfkdn5dtD0Tom0DP9fxmjmlmrnQD8Du4te+3IzsF7
+Op87o3LwYFTXBMguj1quBfEfFHPzNgI=
+=pHSk
 -----END PGP SIGNATURE-----
