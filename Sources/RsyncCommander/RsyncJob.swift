@@ -146,6 +146,20 @@ final class RsyncJob {
     #if os(macOS)
     /// Zrkadlenie na FAT/exFAT (FATMirror): rsync beží bez --delete a položky navyše maže appka. Rozhodne sa raz pri štarte.
     private var fatMirror = false
+    /// Zdroj na FAT/exFAT: atribúty zo súborov „._“ dopĺňa appka (pozri FATAttributes).
+    private var fatAttributes = false
+    private var attributesCopied = false
+    private var attributesChecked = false
+    private var attributesBusy = false
+    /// Riadky overenia o súboroch „._“, o ktorých sa rozhodne až porovnaním atribútov.
+    private var companionLines: [String] = []
+    /// Mená, ktoré rsync v tejto úlohe naozaj prenášal (len keď ich treba: preskakovanie s overením alebo FATAttributes).
+    private var sentNames: Set<String> = []
+    /// Len pre FATAttributes: aj nezmenené položky a po overení všetky.
+    private var listedNames: Set<String> = []
+    #if os(macOS)
+    private let attributesStop = FATAttributes.Stop()
+    #endif
     private var fatStep: FATMirror.Step?
     /// Tento beh fázy už má krok pred (resp. po) rsyncu za sebou.
     private var fatReady = false
@@ -483,6 +497,7 @@ final class RsyncJob {
         var protect: [String] = []
         /// Pozri FATMirror.obstacle; nil = zrkadlí sa cez FATMirror.
         var obstacle: String? = ""
+        var attributes = false
         var leftovers: [VersionRuns.Run] = []
         var versionsExisted = false
         var tooBig: [String] = []
@@ -505,6 +520,7 @@ final class RsyncJob {
         }
         #if os(macOS)
         ready.obstacle = FATMirror.obstacle(options)
+        ready.attributes = FATAttributes.applies(options)
         #endif
         ready.leftovers = VersionRuns.leftovers(options)
         ready.versionsExisted = VersionRuns.exists(options)
@@ -546,6 +562,18 @@ final class RsyncJob {
             if !obstacle.isEmpty { log(L("Disk FAT/exFAT: s touto voľbou (\(obstacle)) sa zrkadlí pôvodným spôsobom rsyncu.\n")) }
         } else {
             fatMirror = true
+        }
+        if ready.attributes, tool.sendsInfo {
+            fatAttributes = true
+            // rsync by s -X na súboroch „._“ skončil chybou.
+            options.xattrs = false
+            // Výpis mien appka potrebuje celý.
+            options.extraArgs = RsyncCommand.joinArguments(RsyncCommand.removing(long: ["--quiet", "--info"], short: ["q"],
+                                                                                from: RsyncCommand.splitArguments(options.extraArgs)))
+            // Presun sa tu overí vždy: mazací prechod bez toho odstráni zo zdroja „._“ skôr, než sú atribúty v cieli.
+            if options.mode == .move, !options.dryRun, !phases.contains(.verify) {
+                phases = [.transfer(removeSources: false), .verify, .transfer(removeSources: true), .cleanup]
+            }
         }
         #endif
         if !ready.blockers.covered {
@@ -604,6 +632,10 @@ final class RsyncJob {
         }
         // Presúvanie verzií sa dokončí a potom úlohu uzavrie.
         if versionsMerging { return }
+        #if os(macOS)
+        // Dopĺňanie atribútov sa zastaví a úlohu uzavrie až jeho návrat, aby už nič nezapisovalo.
+        if attributesBusy { attributesStop.set(); return }
+        #endif
         #if os(macOS)
         if let step = fatStep {
             step.cancel()
@@ -896,6 +928,11 @@ final class RsyncJob {
             }
             args = RsyncCommand.arguments(phase: phase, options: launch, tool: tool)
             #if os(macOS)
+            // name2: aj nezmenené položky – atribúty môžu chýbať aj tam, kde sa dáta zhodujú.
+            if fatAttributes {
+                if let i = args.firstIndex(of: "--info=progress2,name1") { args[i] = "--info=progress2,name2" }
+                else if phase == .verify { args.insert("--info=name2", at: 0) }
+            }
             if fatMirror {
                 args = FATMirror.withoutDelete(args)
                 // Bez --delete by skúšobný beh skončil chybou na priečinku, ktorý stojí na mieste súboru (pred kopírovaním ho
@@ -1419,6 +1456,14 @@ final class RsyncJob {
             errorLines.append(failure)
         }
         launchRetries = 0
+        #if os(macOS)
+        if fatAttributes, case .transfer = phase, !options.dryRun, !attributesCopied {
+            // Aj po chybe: čo sa stihlo skopírovať, má mať svoje atribúty.
+            copyAttributes(status: status)
+            return
+        }
+        attributesCopied = false
+        #endif
         // 24 = niektoré zdrojové súbory počas prenosu zmizli; berieme ako varovanie.
         if status != 0 && status != 24 {
             failedStatus = status
@@ -1446,6 +1491,11 @@ final class RsyncJob {
             }
             return
         }
+        if phase == .verify, fatAttributes, !attributesChecked {
+            checkAttributes()
+            return
+        }
+        attributesChecked = false
         fatDone = false
         #endif
         if phase == .verify {
@@ -1453,7 +1503,9 @@ final class RsyncJob {
                 verified = true
                 log(L("\nOverenie: zdroj a cieľ sa zhodujú.\n"))
             } else if options.mode != .verify, !RsyncCommand.verifyCoversEverything(options),
-                      differences.allSatisfy(RsyncCommand.isToleratedSkipDifference), differenceCount == differences.count {
+                      differences.allSatisfy(RsyncCommand.isToleratedSkipDifference), differenceCount == differences.count,
+                      // Čo sa v tomto behu kopírovalo a líši sa, neexistovalo „už predtým“ (zdroj sa menil počas prenosu).
+                      !differences.contains(where: wasSent) {
                 // Preskakovanie existujúcich: odlišné súbory v cieli sa zámerne nechali – nie je to chyba, ale ani „overené“.
                 log(L("\nOverenie: \(differenceCount) súborov v cieli sa líši od zdroja – existovali už pred prenosom a preskočili sa.\n"))
                 if options.mode == .move {
@@ -1479,7 +1531,56 @@ final class RsyncJob {
         }
     }
 
+    private func wasSent(_ itemized: String) -> Bool {
+        guard let space = itemized.firstIndex(of: " ") else { return false }
+        return sentNames.contains(String(itemized[space...].drop { $0 == " " }))
+    }
+
     #if os(macOS)
+    private func copyAttributes(status: Int32) {
+        let sent = sentNames, listed = listedNames, options = self.options, stop = attributesStop
+        let skipping = !RsyncCommand.verifyCoversEverything(options) || options.skipListPath != nil
+        attributesBusy = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let failed = FATAttributes.copy(sent: sent, listed: listed, options: options, skipping: skipping, stop: stop)
+            DispatchQueue.main.async {
+                guard let self, self.state.isActive else { return }
+                self.attributesBusy = false
+                if self.cancelled { self.finish(.cancelled); return }
+                if !failed.isEmpty {
+                    self.log(L("\nRozšírené atribúty sa nepodarilo uložiť:\n") + failed.joined(separator: "\n") + "\n")
+                    if status == 0 || status == 24 {
+                        self.finish(.failed(L("Súbory sa skopírovali, ale rozšírené atribúty sa nepodarilo uložiť (\(failed.count)).")))
+                        return
+                    }
+                }
+                self.attributesCopied = true
+                self.phaseEnded(status: status)
+            }
+        }
+    }
+
+    private func checkAttributes() {
+        let lines = companionLines, listed = listedNames, sent = sentNames, options = self.options, stop = attributesStop
+        companionLines = []
+        // Pri kopírovaní s preskakovaním sa atribúty preskočených položiek nesledujú; presun ich zo zdroja maže.
+        let skipping = options.mode == .copy && (!RsyncCommand.verifyCoversEverything(options) || options.skipListPath != nil)
+        attributesBusy = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let different = FATAttributes.check(listed: listed, companions: lines, options: options,
+                                                tolerated: { skipping && !sent.contains($0) && !sent.contains($0 + "/") }, stop: stop)
+            DispatchQueue.main.async {
+                guard let self, self.state.isActive else { return }
+                self.attributesBusy = false
+                if self.cancelled { self.finish(.cancelled); return }
+                self.differenceCount += different.count
+                self.differences += different.prefix(max(0, Self.maxDifferences - self.differences.count))
+                self.attributesChecked = true
+                self.phaseEnded(status: 0)
+            }
+        }
+    }
+
     private func runFATStep(_ purpose: FATMirror.Purpose, then: @escaping () -> Void) {
         // Medzi rsyncom a mazaním mohol sieťový disk so zdrojom zmiznúť.
         guard NetworkVolumes.rootProblem(options) == nil else {
@@ -2167,7 +2268,8 @@ final class RsyncJob {
         var changed = false
         while let i = buffer.firstIndex(where: { $0 == 10 || $0 == 13 }) {
             noteUndeleted(buffer[buffer.startIndex..<i])
-            let line = String(decoding: buffer[buffer.startIndex..<i], as: UTF8.self)
+            // Z bajtov: bez UTF-8 v prostredí píše rsync diakritiku ako \#ooo, aj len časti písmena.
+            let line = RsyncCommand.decodeOutput(Data(buffer[buffer.startIndex..<i]))
             buffer.removeSubrange(buffer.startIndex...i)
             if handleLine(line) { changed = true }
         }
@@ -2226,7 +2328,7 @@ final class RsyncJob {
     private func flushBuffer() {
         guard !buffer.isEmpty else { return }
         noteUndeleted(buffer)
-        let line = String(decoding: buffer, as: UTF8.self)
+        let line = RsyncCommand.decodeOutput(Data(buffer))
         buffer.removeAll()
         if handleLine(line) { onUpdate?(self) }
     }
@@ -2289,17 +2391,39 @@ final class RsyncJob {
 
         if options.safeLinks == true, line.hasPrefix("ignoring unsafe symlink \""),
            let end = line.range(of: "\" -> \"", options: .backwards, range: line.index(line.startIndex, offsetBy: 25)..<line.endIndex) {
-            let name = RsyncCommand.decodeOutput(Data(line[line.index(line.startIndex, offsetBy: 25)..<end.lowerBound].utf8))
+            let name = String(line[line.index(line.startIndex, offsetBy: 25)..<end.lowerBound])
             if skippedLinks.count < 1000, !skippedLinks.contains(name) { skippedLinks.append(name) }
             return false
         }
 
         if phase == .verify {
             if Self.itemizeRegex.firstMatch(in: line, range: range) != nil {
+                #if os(macOS)
+                if fatAttributes, FATAttributes.isCompanion(FATAttributes.name(ofItemized: raw)) {
+                    companionLines.append(raw)
+                    return false
+                }
+                #endif
                 differenceCount += 1
-                if differences.count < Self.maxDifferences { differences.append(line) }
+                if differences.count < Self.maxDifferences { differences.append(long ? line : raw) }
+                if fatAttributes { listedNames.insert(String(raw.dropFirst(12))) }
                 return differenceCount % 50 == 1
             }
+            // Nezmenená položka („.f          meno“): meno začína za 11 znakmi zápisu a medzerou.
+            if fatAttributes, raw.hasPrefix("."), raw.utf8.count > 12 {
+                listedNames.insert(String(raw.dropFirst(12)))
+                return false
+            }
+        }
+
+        // Pred filtrom hlášok: súbor sa môže volať aj ako začiatok hlášky.
+        if case .transfer = phase, fatAttributes || (phases.contains(.verify) && !RsyncCommand.verifyCoversEverything(options)) {
+            // S name2 (len FATAttributes) rsync hlási aj nezmenené: tie sa neprenášali.
+            if fatAttributes, raw.hasSuffix(" is uptodate") {
+                // Aj ako prenášané meno: súbor sa tak môže naozaj volať.
+                listedNames.insert(String(raw.dropLast(" is uptodate".count)))
+            }
+            sentNames.insert(raw)
         }
 
         if case .transfer = phase, Self.noiseRegex.firstMatch(in: line, range: range) == nil {

@@ -289,6 +289,7 @@ check "poistky proti strate dát: cieľ je zdroj, prázdny zdroj, presun cez ssh
 [[ $MAC == 1 ]] && check "zrkadlenie na FAT a exFAT: mená, filtre, výpis rsyncu (--fatmirror-selftest)" "$BIN" --fatmirror-selftest
 check "súbory nad 4 GB a FAT32 (--fat32-selftest)" "$BIN" --fat32-selftest
 [[ $MAC == 1 ]] && check "súbory nad 4 GB na disku FAT32: odmietnutie a prenos bez nich (fat32_limit_test.py)" $DISK_LIMIT python3 -I scripts/testing/fat32_limit_test.py "$BIN"
+[[ $MAC == 1 ]] && check "atribúty z disku FAT32 a súbor zmenený počas prenosu s preskakovaním (fat_xattr_test.py)" $DISK_LIMIT python3 -I scripts/testing/fat_xattr_test.py "$BIN"
 check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest
 [[ $MAC == 1 ]] && check "pomocné nástroje: verzie, minimá, správca balíkov (--toolupdates-selftest)" "$BIN" --toolupdates-selftest
 [[ $MAC == 1 ]] && check "pomocné nástroje: vlastné cesty k programom (--toolpaths-selftest)" "$BIN" --toolpaths-selftest

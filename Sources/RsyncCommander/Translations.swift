@@ -3,6 +3,8 @@
 // Súbor generuje scripts/l10n/wrap.py z scripts/l10n/en.py – needitovať ručne.
 enum Translations {
     static let en: [String: String] = [
+        "\nRozšírené atribúty sa nepodarilo uložiť:\n": "\nExtended attributes could not be saved:\n",
+        "Súbory sa skopírovali, ale rozšírené atribúty sa nepodarilo uložiť (%@).": "The files were copied, but their extended attributes could not be saved (%@).",
         "Ollama nemá stiahnutý žiadny model. Stiahnite ho v Termináli príkazom ollama pull gemma3 alebo v Nastaveniach → Preklad a dajte znova Načítať zoznam.": "Ollama has no model downloaded. Download one in Terminal with ollama pull gemma3 or in Settings → Translation, then click Load List again.",
         "Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.": "The server returned no model. Download or load a model in it, then click Load List again.",
         "Na adrese %@ nikto neodpovedá. Spustite server na tejto adrese (napr. v LM Studio „Local Server“) a skúste znova.": "Nothing answers at %@. Start the server at this address (e.g. “Local Server” in LM Studio) and try again.",
@@ -4224,6 +4226,8 @@ enum Translations {
         "Preniesť ostatné": "Transfer the Rest",
     ]
     static let fr: [String: String] = [
+        "\nRozšírené atribúty sa nepodarilo uložiť:\n": "\nImpossible d’enregistrer les attributs étendus :\n",
+        "Súbory sa skopírovali, ale rozšírené atribúty sa nepodarilo uložiť (%@).": "Les fichiers ont été copiés, mais leurs attributs étendus n’ont pas pu être enregistrés (%@).",
         "Čaká na vašu odpoveď": "En attente de votre réponse",
         "čaká na vašu odpoveď": "en attente de votre réponse",
         "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Impossible de vérifier à nouveau ce qui se trouve déjà dans la destination – le transfert n’a pas démarré et rien n’a été écrasé.",
@@ -6955,6 +6959,8 @@ enum Translations {
         "Preniesť ostatné": "Transférer le reste",
     ]
     static let es: [String: String] = [
+        "\nRozšírené atribúty sa nepodarilo uložiť:\n": "\nNo se han podido guardar los atributos extendidos:\n",
+        "Súbory sa skopírovali, ale rozšírené atribúty sa nepodarilo uložiť (%@).": "Los archivos se han copiado, pero no se han podido guardar sus atributos extendidos (%@).",
         "Čaká na vašu odpoveď": "Esperando su respuesta",
         "čaká na vašu odpoveď": "esperando su respuesta",
         "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "No se pudo volver a comprobar lo que ya hay en el destino: la transferencia no se inició y no se sobrescribió nada.",
@@ -9686,6 +9692,8 @@ enum Translations {
         "Preniesť ostatné": "Transferir el resto",
     ]
     static let cs: [String: String] = [
+        "\nRozšírené atribúty sa nepodarilo uložiť:\n": "\nRozšířené atributy se nepodařilo uložit:\n",
+        "Súbory sa skopírovali, ale rozšírené atribúty sa nepodarilo uložiť (%@).": "Soubory se zkopírovaly, ale rozšířené atributy se nepodařilo uložit (%@).",
         "Čaká na vašu odpoveď": "Čeká na vaši odpověď",
         "čaká na vašu odpoveď": "čeká na vaši odpověď",
         "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Nepodařilo se znovu zkontrolovat, co už v cíli je – přenos se nespustil a nic se nepřepsalo.",
@@ -12408,6 +12416,8 @@ enum Translations {
         "Preniesť ostatné": "Přenést ostatní",
     ]
     static let pl: [String: String] = [
+        "\nRozšírené atribúty sa nepodarilo uložiť:\n": "\nNie udało się zapisać atrybutów rozszerzonych:\n",
+        "Súbory sa skopírovali, ale rozšírené atribúty sa nepodarilo uložiť (%@).": "Pliki skopiowano, ale nie udało się zapisać ich atrybutów rozszerzonych (%@).",
         "Čaká na vašu odpoveď": "Czeka na Twoją odpowiedź",
         "čaká na vašu odpoveď": "czeka na Twoją odpowiedź",
         "Nepodarilo sa znova skontrolovať, čo v cieli už je – prenos sa nespustil a nič sa neprepísalo.": "Nie udało się ponownie sprawdzić, co już jest w miejscu docelowym – transfer nie został uruchomiony i nic nie zostało nadpisane.",
