@@ -534,9 +534,11 @@ mkdir -p "$PT/bin" "$PT/home-a/.ssh" "$PT/home-b/.ssh" "$PT/home-x" "$PT/hostkey
 RSYNC_FOR_A=""
 # Bez Homebrew (CI) hrá server pribalený rsync appky: so starým openrsync od Applu sa zrkadlenie a presun odmietajú.
 for candidate in /opt/homebrew/bin/rsync /usr/local/bin/rsync "$ROOT/build/mac-rsync/rsync" /usr/bin/rsync; do
-    [[ -x $candidate ]] && "$candidate" --version 2>/dev/null | grep -q "rsync  version 3\.[1-9]" && { RSYNC_FOR_A=$candidate; break }
+    # Bez rúry do grep -q: s pipefail by skorý koniec grepu (SIGPIPE) vyzeral ako „nevyhovuje“.
+    [[ -x $candidate && "$("$candidate" --version 2>/dev/null)" == *"rsync  version 3."[1-9]* ]] && { RSYNC_FOR_A=$candidate; break }
 done
 [[ -z $RSYNC_FOR_A ]] && RSYNC_FOR_A="$(command -v rsync)"
+print "info  server v teste priameho prenosu: $RSYNC_FOR_A"
 ln -sf "$RSYNC_FOR_A" "$PT/bin/rsync"
 cat > "$PT/bin/du" <<'SH'
 #!/bin/sh
