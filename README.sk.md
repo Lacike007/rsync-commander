@@ -55,10 +55,9 @@ pomáha s tým, čo so súbormi aj tak robíte – a nikdy nekoná sama.
 
 Všetko podrobne: **[Všetky funkcie](docs/FEATURES.sk.md)**. Na webe: [všetko, čo vie](https://lacike007.github.io/rsync-commander/sk/features.html) a [ako sa testuje](https://lacike007.github.io/rsync-commander/sk/features.html#testing).
 
-**Novinky v 3.6.0:** **zálohy na disk**, ktoré sa spustia po jeho pripojení a uchovajú predošlé verzie zmenených súborov;
-appka pre Mac má vlastný **GNU rsync** a `openrsync` vstavaný v macOS už nepoužíva (s ním sa presun vie navždy zaseknúť
-a zrkadlenie so staršími verziami vie zmazať súbory bez ich uloženia, hoci ohlási úspech); a opravy **prípadov, keď sa
-mohli stratiť súbory** alebo sa prenos ohlásil ako hotový, hoci niečo chýbalo.
+**Novinky v 3.6.1:** na Macu sa pri kopírovaní a presune z disku FAT32 či exFAT na iný takýto disk už nestrácajú
+značky Findera, komentáre ani ďalšie rozšírené atribúty (týkalo sa to aj 3.6.0 a starších) a presun z takého disku sa
+vždy overí; pri *preskočiť existujúce* či *len novšie* je súbor zmenený počas kopírovania chyba, nie hotový prenos.
 [Poznámky k vydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

@@ -94,7 +94,7 @@ for system in mac linux windows; do
 done
 
 # Časové limity častí v sekundách – s veľkou rezervou nad bežným trvaním (Linux test.sh ~30 min, Qt na Windowse
-# ~10 min, rscc ~8 min).
+# ~10 min vo VM a ~20 min na notebooku, rscc ~8 min).
 part_limit() {
     case "$1" in
         mac/test.sh) print 7200 ;;
@@ -240,7 +240,7 @@ windows_features() {   # funkcie 3.5 a ich čisté testy: falošné programy a s
 windows_qt() {
     local dir="$RSC_TEST_WINDOWS_DIR"
     win "Remove-Item '$dir\\it-done.txt' -ErrorAction SilentlyContinue; schtasks /run /tn '$RSC_TEST_WINDOWS_TASK' | Out-Null
-         for (\$i = 0; \$i -lt 400; \$i++) { if (Test-Path '$dir\\it-done.txt') { break }; Start-Sleep 3 }
+         for (\$i = 0; \$i -lt 700; \$i++) { if (Test-Path '$dir\\it-done.txt') { break }; Start-Sleep 3 }
          Get-Content '$dir\\it-out.txt' -Encoding Unicode | ForEach-Object { \"\$_\" }
          \$rc = Get-Content '$dir\\it-done.txt' -ErrorAction SilentlyContinue
          # it-done.txt: „qt=0 rscc=0 tui=…“ – tu sa hodnotí Qt okno (rscc a panely sa testujú cez ssh zvlášť).

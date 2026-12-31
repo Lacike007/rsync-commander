@@ -96,7 +96,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QChe
                                QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabBar, QTabWidget, QToolButton, QVBoxLayout, QWidget, QAbstractItemDelegate,
                                QStyledItemDelegate)
 
-VERSION = "3.6.0"
+VERSION = "3.6.1"
 ON_WINDOWS = sys.platform == "win32"
 # Kôš v samostatnom procese (rsc_trash): PySide6 pri presune drží GIL a okno by stálo. macOS má vlastnú appku.
 TRASH_HELPER = sys.platform != "darwin"

@@ -55,10 +55,9 @@ it helps with what you already do with files – and it never acts on its own.
 
 Every feature in detail: **[All features](docs/FEATURES.md)**. On the website: [everything it can do](https://lacike007.github.io/rsync-commander/features.html) and [how it is tested](https://lacike007.github.io/rsync-commander/features.html#testing).
 
-**New in 3.6.0:** **backups to a disk** that start when you connect it and keep earlier versions of changed files; the
-Mac app comes with its own **GNU rsync** and no longer uses the `openrsync` built into macOS (with it a move can hang
-forever, and a mirror that keeps older versions can delete files without saving them while reporting success); and
-fixes for **cases where files could be lost** or a transfer was reported as done although something was missing.
+**New in 3.6.1:** on the Mac, copying or moving from a FAT32 or exFAT disk to another such disk no longer loses Finder
+tags, comments and other extended attributes (also in 3.6.0 and earlier), and a move from such a disk is always
+verified; with *skip existing* or *newer only*, a file that changed while being copied is now an error, not done.
 [Release notes](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

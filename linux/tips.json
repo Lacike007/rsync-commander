@@ -376,6 +376,44 @@
      "pl": "Gdy dysk lub folder sieciowy nie odpowiada, aplikacja czeka na niego w tle, a ty możesz dalej pracować."
     }
    }
+  ],
+  "3.6.1": [
+   {
+    "title": {
+     "sk": "Mac: značky ostanú aj medzi diskami FAT32 a exFAT",
+     "en": "Mac: tags are kept between FAT32 and exFAT disks",
+     "fr": "Mac : les tags sont conservés entre disques FAT32 et exFAT",
+     "es": "Mac: las etiquetas se conservan entre discos FAT32 y exFAT",
+     "cs": "Mac: štítky zůstanou i mezi disky FAT32 a exFAT",
+     "pl": "Mac: tagi zostają między dyskami FAT32 i exFAT"
+    },
+    "text": {
+     "sk": "Pri kopírovaní alebo presune z disku FAT32 či exFAT na iný takýto disk sa už nestrácajú značky Findera, komentáre ani ďalšie rozšírené atribúty (stávalo sa to aj vo verzii 3.6.0 a starších). Presun z takého disku sa teraz vždy overí.",
+     "en": "Copying or moving from a FAT32 or exFAT disk to another such disk no longer loses Finder tags, comments and other extended attributes (this also happened in 3.6.0 and earlier). A move from such a disk is now always verified.",
+     "fr": "Copier ou déplacer d'un disque FAT32 ou exFAT vers un autre ne fait plus perdre les tags du Finder, les commentaires ni les autres attributs étendus (cela arrivait aussi avec la version 3.6.0 et les précédentes). Un déplacement depuis un tel disque est désormais toujours vérifié.",
+     "es": "Al copiar o mover de un disco FAT32 o exFAT a otro ya no se pierden las etiquetas del Finder, los comentarios ni otros atributos extendidos (también ocurría en la versión 3.6.0 y anteriores). Al mover desde un disco así, ahora siempre se verifica.",
+     "cs": "Při kopírování nebo přesunu z disku FAT32 či exFAT na jiný takový disk se už neztrácejí štítky Finderu, komentáře ani další rozšířené atributy (stávalo se to i ve verzi 3.6.0 a starších). Přesun z takového disku se nyní vždy ověří.",
+     "pl": "Kopiowanie lub przenoszenie z dysku FAT32 lub exFAT na inny taki dysk nie powoduje już utraty tagów Findera, komentarzy ani innych atrybutów rozszerzonych (zdarzało się to także w wersji 3.6.0 i starszych). Przenoszenie z takiego dysku jest teraz zawsze weryfikowane."
+    }
+   },
+   {
+    "title": {
+     "sk": "Súbor zmenený počas kopírovania je chyba",
+     "en": "A file changed while being copied is an error",
+     "fr": "Un fichier modifié pendant la copie est une erreur",
+     "es": "Un archivo modificado durante la copia es un error",
+     "cs": "Soubor změněný během kopírování je chyba",
+     "pl": "Plik zmieniony podczas kopiowania to błąd"
+    },
+    "text": {
+     "sk": "Pri voľbe „preskočiť existujúce“ alebo „len novšie“ sa súbor, ktorý sa počas kopírovania zmenil, hlási ako chyba, nie ako hotový.",
+     "en": "With “skip existing” or “newer only”, a file that changed while being copied is now reported as an error, not as done.",
+     "fr": "Avec « ignorer les existants » ou « seulement les plus récents », un fichier modifié pendant la copie est désormais signalé comme une erreur et non comme terminé.",
+     "es": "Con «omitir existentes» o «solo más nuevos», un archivo que cambió mientras se copiaba se notifica ahora como error y no como terminado.",
+     "cs": "Při volbě „přeskočit existující“ nebo „jen novější“ se soubor, který se během kopírování změnil, hlásí jako chyba, ne jako hotový.",
+     "pl": "Przy opcji „pomiń istniejące” lub „tylko nowsze” plik zmieniony podczas kopiowania jest teraz zgłaszany jako błąd, a nie jako gotowy."
+    }
+   }
   ]
  }
 }

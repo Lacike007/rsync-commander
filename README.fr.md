@@ -56,11 +56,10 @@ elle vous aide dans ce que vous faites déjà avec vos fichiers – et elle n’
 
 Chaque fonctionnalité en détail : **[Toutes les fonctionnalités](docs/FEATURES.md)**. Sur le site : [tout ce qu’il sait faire](https://lacike007.github.io/rsync-commander/fr/features.html) et [comment il est testé](https://lacike007.github.io/rsync-commander/fr/features.html#testing).
 
-**Nouveautés de la 3.6.0 :** **sauvegardes sur disque** qui démarrent à la connexion du disque et conservent les versions
-précédentes des fichiers modifiés ; l’application Mac contient son propre **GNU rsync** et n’utilise plus l’`openrsync`
-intégré à macOS (avec lui, un déplacement peut rester bloqué indéfiniment et un miroir avec anciennes versions peut
-supprimer des fichiers sans les conserver tout en annonçant une réussite) ; et des corrections de **cas où des fichiers
-pouvaient être perdus** ou un transfert était annoncé terminé alors qu’il manquait quelque chose.
+**Nouveautés de la 3.6.1 :** sur Mac, copier ou déplacer d’un disque FAT32 ou exFAT vers un autre ne fait plus perdre
+les tags du Finder, les commentaires ni les autres attributs étendus (c’était aussi le cas avec la 3.6.0 et les versions
+précédentes), et un déplacement depuis un tel disque est toujours vérifié ; avec *ignorer les existants* ou *seulement
+les plus récents*, un fichier modifié pendant la copie est désormais une erreur et non un transfert terminé. Depuis la 3.6.0, l’application Mac contient son propre **GNU rsync**.
 [Notes de version](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |
