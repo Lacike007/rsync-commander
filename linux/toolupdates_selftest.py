@@ -318,7 +318,9 @@ check(not tu.verify_signature(b"", b"!!!", RFC[0][0]) and not tu.verify_signatur
       and not tu.verify_signature(b"", _b64.b64encode(bytes(64)), "zz"), "verify_signature: nezmyselný podpis a kľúč")
 
 import shutil  # noqa: E402
-openssl = shutil.which("openssl")
+# Podpis ed25519 (-rawin) vie až OpenSSL 3. Na stroji môže byť v PATH aj starý 1.1.1 (bežec GitHubu po aktualizácii Homebrew).
+openssl = next((tool for tool in ("/opt/homebrew/opt/openssl@3/bin/openssl", "/usr/local/opt/openssl@3/bin/openssl", shutil.which("openssl"))
+                if tool and os.access(tool, os.X_OK) and not subprocess.run([tool, "version"], capture_output=True, text=True).stdout.startswith(("OpenSSL 1.", "LibreSSL"))), None)
 
 
 def openssl_pair(folder: str):

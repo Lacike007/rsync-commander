@@ -35333,7 +35333,7 @@ class MainWindow(QMainWindow):
             # Zoznamy, ktoré jadro nechalo pre tento prenos, už nikto nepotrebuje.
             for flag, value in zip(job.flags, job.flags[1:]):
                 if flag in ("--skip-list", "--skip-answered", "--files-from") and os.path.basename(value).startswith("rsc-"):
-                    Path(value).unlink(missing_ok=True)
+                    Path(value).unlink(missing_ok=True)   # ui-ok: malý dočasný zoznam v miestnom dočasnom priečinku
             return
         self.transfers.add(Job(job.mode, job.destination, list(job.sources), without_too_big(job.flags), job.title,
                                network_roots=list(job.network_roots), network_sources=dict(job.network_sources)))

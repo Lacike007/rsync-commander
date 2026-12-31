@@ -23,14 +23,11 @@ enum FAT32Limit {
 
     /// Overenie tieto voľby nedostáva, ale súbor, ktorý sa kvôli nim neprenáša, neprekáža.
     static func skipping(_ o: JobOptions) -> [String] {
-        let extra = RsyncCommand.splitArguments(o.extraArgs)
+        // Rozbor po voľbách: „-u“ aj v zhluku („-au“), no nie hodnota inej voľby začínajúca pomlčkou.
+        let extra = RsyncCommand.extraOptions(o.extraArgs)
         var list: [String] = []
-        if o.ignoreExisting == true || extra.contains("--ignore-existing") { list.append("--ignore-existing") }
-        // „-u“ aj v zhluku krátkych volieb („-au“): presne to, čo overenie z voľby navyše vypustí.
-        if o.updateOnly == true || extra.contains("--update")
-            || extra.contains(where: { $0.hasPrefix("-") && !$0.hasPrefix("--") && RsyncCommand.removing(long: [], short: ["u"], from: [$0]) != [$0] }) {
-            list.append("--update")
-        }
+        if o.ignoreExisting == true || extra.contains(where: { $0.long == "--ignore-existing" }) { list.append("--ignore-existing") }
+        if o.updateOnly == true || extra.contains(where: { $0.long == "--update" || $0.flags.contains("u") }) { list.append("--update") }
         return list
     }
 
