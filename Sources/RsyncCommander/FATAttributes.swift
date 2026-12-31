@@ -40,6 +40,8 @@ enum FATAttributes {
 
     /// Cesta položky v zdroji a v cieli podľa mena, ako ho vypisuje rsync. nil = v niektorom z nich nie je.
     private static func paths(_ name: String, _ o: JobOptions) -> (source: String, destination: String)? {
+        // Meno je z riadku výstupu (pri odkaze aj s cieľom „ -> …“): nesmie viesť mimo zdroja a cieľa.
+        guard !name.hasPrefix("/"), !name.split(separator: "/").contains("..") else { return nil }
         let destination = RsyncCommand.normalizedDestination(o.destination)
         let target = RsyncCommand.isDirectory(destination)
             ? (destination.hasSuffix("/") ? destination + name : destination + "/" + name) : destination

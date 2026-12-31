@@ -114,6 +114,15 @@ try:
     ok, output = engine("copy", EXFAT + "/c", FAT + "/zdroj", "--skip-existing")
     check(ok and attribute(EXFAT + "/c/zdroj/a.txt") == "starý", "preskočenému súboru ostanú jeho atribúty", output)
 
+    # Meno súboru s riadiacim znakom ostane vo výstupe zapísané, terminál ho nedostane.
+    os.makedirs(work + "/esc/s")
+    os.makedirs(work + "/esc/d")
+    for folder, text in (("s", "nový obsah"), ("d", "starý")):
+        with open(f"{work}/esc/{folder}/č\x1b[2J", "w") as handle:
+            handle.write(text)
+    ok, output = engine("copy", work + "/esc/d", work + "/esc/s", "--contents", "--skip-existing")
+    check("rozdiel" in output and "č\\#033[2J" in output and "\x1b" not in output, "riadiaci znak v mene sa nevypíše", repr(output))
+
     for mode, flag in (("copy", "--skip-existing"), ("move", "--update-only")):
         source, target = f"{work}/b-{mode}", f"{work}/d-{mode}"
         os.makedirs(source)

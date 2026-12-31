@@ -2269,7 +2269,7 @@ final class RsyncJob {
         while let i = buffer.firstIndex(where: { $0 == 10 || $0 == 13 }) {
             noteUndeleted(buffer[buffer.startIndex..<i])
             // Z bajtov: bez UTF-8 v prostredí píše rsync diakritiku ako \#ooo, aj len časti písmena.
-            let line = RsyncCommand.decodeOutput(Data(buffer[buffer.startIndex..<i]))
+            let line = Self.shown(Data(buffer[buffer.startIndex..<i]))
             buffer.removeSubrange(buffer.startIndex...i)
             if handleLine(line) { changed = true }
         }
@@ -2328,9 +2328,19 @@ final class RsyncJob {
     private func flushBuffer() {
         guard !buffer.isEmpty else { return }
         noteUndeleted(buffer)
-        let line = RsyncCommand.decodeOutput(Data(buffer))
+        let line = Self.shown(Data(buffer))
         buffer.removeAll()
         if handleLine(line) { onUpdate?(self) }
+    }
+
+    /// Riadok výstupu na zobrazenie a porovnávanie mien: diakritika sa dekóduje, riadiace znaky ostanú zapísané
+    /// (meno súboru nesmie ovládať terminál).
+    private static func shown(_ data: Data) -> String {
+        var line = String.UnicodeScalarView()
+        for scalar in RsyncCommand.decodeOutput(data, keepControls: true).unicodeScalars {
+            line.append((0x80...0x9F).contains(scalar.value) ? "?" : scalar)
+        }
+        return String(line)
     }
 
     /// Vracia true, ak sa zmenilo niečo, čo treba prekresliť.
@@ -2391,7 +2401,7 @@ final class RsyncJob {
 
         if options.safeLinks == true, line.hasPrefix("ignoring unsafe symlink \""),
            let end = line.range(of: "\" -> \"", options: .backwards, range: line.index(line.startIndex, offsetBy: 25)..<line.endIndex) {
-            let name = String(line[line.index(line.startIndex, offsetBy: 25)..<end.lowerBound])
+            let name = RsyncCommand.decodeOutput(Data(line[line.index(line.startIndex, offsetBy: 25)..<end.lowerBound].utf8))
             if skippedLinks.count < 1000, !skippedLinks.contains(name) { skippedLinks.append(name) }
             return false
         }
