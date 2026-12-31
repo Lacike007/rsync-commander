@@ -1966,7 +1966,9 @@ if os.name == "posix":
         mode_pdf.write_bytes(b"%PDF-1.4\n%MODE:" + name.encode() + b"\n")
         return str(mode_pdf)
     saved_command = media.pypdf_child_command
-    media.pypdf_child_command = lambda path: [sys.executable, "-I", media.__file__, "--extract-pdf", os.path.abspath(path), libdir]
+    # Falošné pypdf musí byť prvé: aplikácia priečinok knižnice pridáva na koniec a systémové pypdf (Ubuntu) by malo prednosť.
+    first = "import runpy, sys; sys.path.insert(0, sys.argv[1]); sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name='__main__')"
+    media.pypdf_child_command = lambda path: [sys.executable, "-I", "-c", first, libdir, media.__file__, "--extract-pdf", os.path.abspath(path), libdir]
     rsc_pdf.pdf_library = lambda: fake_pypdf     # „knižnica je“: rodič ju nikdy nenačíta, číta ju len podproces
     saved_which = rsc_pdf.which_safe             # skutočný pdftotext stroja (Linux) by mal prednosť: tu ho skryť
     rsc_pdf.which_safe = lambda name, *rest, **more: None if name == "pdftotext" else saved_which(name, *rest, **more)
@@ -3958,14 +3960,18 @@ check(rt.short_of(rt.CATALOG[2], 8 * rt.GIB, None) == "ram" and rt.short_of(rt.C
 # vlastník v inom procese nezastaví server pod sťahovaním (dva skutočné procesy)
 if os.name != "nt":
     port = spare_port()
-    env = dict(os.environ, RSCC_TRANSLATE_PORT=str(port), RSC_TEST_OLLAMA=str(model_fake), RSC_TEST_OLLAMA_GRACE="1",
+    # Server majiteľa odpovedá pomaly od štartu: inak preloží riadok okamžite, hneď ho zastaví a test ho nestihne zachytiť.
+    slow_model = oll / "ollama-slow-models"
+    slow_model.write_text(model_fake.read_text().replace('"wait": 0.0', '"wait": 8.0'))
+    slow_model.chmod(0o755)
+    env = dict(os.environ, RSCC_TRANSLATE_PORT=str(port), RSC_TEST_OLLAMA=str(slow_model), RSC_TEST_OLLAMA_GRACE="1",
                RSC_TEST_OLLAMA_LOGS=str(oll / "pull-logs"), RSYNCCOMMANDER_LANG="en")
     command = [sys.executable, str(Path(rt.__file__).resolve().parent / "rscc.py"), "translate"]
     (oll / "owner.txt").write_text("text\n")
     host = rt.OllamaHost(port, finder=lambda: None)
     proc_a = _subprocess.Popen(command + [str(oll / "owner.txt"), "--to", "en"], env=env, stdout=_subprocess.PIPE, stderr=_subprocess.PIPE, text=True)
     check(until(lambda: rt.ollama_probe(port) == "ollama", 40), "dva procesy: majiteľ spustil server")
-    set_fake(port, wait=2.0)
+    set_fake(port, wait=2.0)   # sťahovanie 6 × 2 s: trvá dlhšie ako zvyšok prekladu majiteľa
     proc_b = _subprocess.Popen(command + ["--pull", "translategemma:12b", "--yes", "--no-start-ollama"], env=env, stdout=_subprocess.PIPE, stderr=_subprocess.PIPE, text=True)
     out_a, err_a = proc_a.communicate(timeout=90)
     alive = proc_b.poll() is None and rt.ollama_probe(port) == "ollama"

@@ -76,8 +76,8 @@ try:
         handle.write("menší súbor")
     later = os.path.getmtime(f"{folder}/pod/{BIG}") + 3600   # v cieli novší (FAT ukladá čas po 2 s)
     os.utime(f"{target}/zdroj/pod/{BIG}", (later, later))
-    for flag in ("--skip-existing", "--update-only"):
-        done = engine("copy", target, folder, flag)
+    for flag in (("--skip-existing",), ("--update-only",), ("--extra-args", "-au")):
+        done = engine("copy", target, folder, *flag)
         check(done["ok"] and "tooBig" not in done, f"{flag}: veľký súbor, ktorý sa neprenáša, neprekáža", done)
     done = engine("copy", work + "/iny-disk", source("iny"), "--dry-run")
     check(done["ok"] and "tooBig" not in done, "na inom disku než FAT32 sa nič nekontroluje", done)

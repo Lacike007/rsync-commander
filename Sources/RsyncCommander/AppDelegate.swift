@@ -1520,7 +1520,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             + "\n\n" + L("Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.")
         alert.addButton(withTitle: L("Preniesť ostatné"))
         alert.addButton(withTitle: L("Zrušiť"))
-        guard alert.runKeyed() == .alertFirstButtonReturn else { return }
+        guard alert.runKeyed() == .alertFirstButtonReturn else {
+            // Zoznamy, ktoré úloha nechala pre tento prenos, už nikto nepotrebuje.
+            for list in [job.options.skipListPath, job.options.filesFromPath].compactMap({ $0 })
+            where (list as NSString).lastPathComponent.hasPrefix("rsc-") {
+                try? FileManager.default.removeItem(atPath: list)
+            }
+            return
+        }
         var options = job.options
         options.extraArgs = [options.extraArgs, FAT32Limit.skipOption].filter { !$0.isEmpty }.joined(separator: " ")
         start(options)

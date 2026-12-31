@@ -1605,10 +1605,13 @@ try:
           and (_fh / "Documents" / "PowerShell").as_posix() in _m2.replace("\\", "/"), f"{_m1} | {_m2}")
     (_fh / "Documents" / "PowerShell").rmdir()
     # Masky: -draft*, *,v, +x, !x sú obyčajné vzory; „+ x“, „- x“, „!“ sú pravidlá a odmietnu sa
+    # Päť prenosov tesne za sebou: na pomalom stroji ešte všetky bežia a server dovolí najviac MAX_RUNNING_TRANSFERS.
+    _limit, rscc_mcp.MAX_RUNNING_TRANSFERS = rscc_mcp.MAX_RUNNING_TRANSFERS, 100
     _masks_ok = {m: _transfer_error(_on, mode="copy", sources=[str(_fh / "docs")], destination=str(_fh / "docs2"), dry_run=True, exclude=[m])
                  for m in ("-draft*", "*,v", "+x", "!x", "a,b")}
     _masks_bad = {m: _transfer_error(_on, mode="copy", sources=[str(_fh / "docs")], destination=str(_fh), dry_run=True, exclude=[m])
                   for m in ("+ x", "- x", "!", " - x")}
+    rscc_mcp.MAX_RUNNING_TRANSFERS = _limit
     check("mcp --allow-changes: masky -draft*, *,v, +x, !x sa prijmú, pravidlá „+ x“, „- x“, „!“ nie",
           all(v is None for v in _masks_ok.values()) and all(v and "rule" in v for v in _masks_bad.values()), f"{_masks_ok} {_masks_bad}")
     _off_bad = _transfer_error(_off, mode="copy", sources=[str(_fh / "docs")], destination=str(work / "mask ok2"), dry_run=True, exclude=["! "])

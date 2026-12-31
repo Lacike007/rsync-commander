@@ -26,7 +26,11 @@ enum FAT32Limit {
         let extra = RsyncCommand.splitArguments(o.extraArgs)
         var list: [String] = []
         if o.ignoreExisting == true || extra.contains("--ignore-existing") { list.append("--ignore-existing") }
-        if o.updateOnly == true || extra.contains("--update") || extra.contains("-u") { list.append("--update") }
+        // „-u“ aj v zhluku krátkych volieb („-au“): presne to, čo overenie z voľby navyše vypustí.
+        if o.updateOnly == true || extra.contains("--update")
+            || extra.contains(where: { $0.hasPrefix("-") && !$0.hasPrefix("--") && RsyncCommand.removing(long: [], short: ["u"], from: [$0]) != [$0] }) {
+            list.append("--update")
+        }
         return list
     }
 

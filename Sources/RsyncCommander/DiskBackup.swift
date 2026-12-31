@@ -219,7 +219,13 @@ struct DiskBackup: Codable, Equatable {
             return nil
         }
         guard existing == .typeDirectory else { return L("„\(path)“ nie je obyčajný priečinok, záloha sa nespustila.") }
-        for name in (try? fm.contentsOfDirectory(atPath: path)) ?? [] where [.typeRegular, .typeSymbolicLink].contains(type(path + "/" + name)) {
+        // Na Macu Foundation súbory „._meno“ (na FAT a exFAT) vôbec nevypíše: osirený po prerušenej zálohe by tu ostal navždy.
+        #if os(macOS)
+        let names = (try? FATMirror.names(path)) ?? []
+        #else
+        let names = (try? fm.contentsOfDirectory(atPath: path)) ?? []
+        #endif
+        for name in names where [.typeRegular, .typeSymbolicLink].contains(type(path + "/" + name)) {
             _ = removeFile(path + "/" + name)
         }
         return nil

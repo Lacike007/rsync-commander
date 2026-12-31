@@ -859,9 +859,12 @@ def pdf_unlock(paths: list[str], password: str) -> list[str]:
             except Exception as error:  # noqa: BLE001
                 with contextlib.suppress(OSError):
                     os.remove(built)
+                # Staršie pypdf (napr. 4.0.2 v Ubuntu 24.04) neotvorí PDF zamknuté cez qpdf heslom s diakritikou a tvrdí, že
+                # heslo nesedí – preto rozhodne qpdf, ak je.
                 if isinstance(error, RuntimeError):
-                    raise
-                if type(error).__name__ != "DependencyError":
+                    if not which_safe("qpdf"):
+                        raise
+                elif type(error).__name__ != "DependencyError":
                     raise RuntimeError(_pdf_error_text(path)) from None   # text chyby knižnice sa nikdy neprenáša (môže niesť heslo)
         if not which_safe("qpdf"):
             raise _pdf_crypto_missing()

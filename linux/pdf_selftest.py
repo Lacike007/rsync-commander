@@ -12,6 +12,7 @@ import selftest_tmp  # noqa: F401 – prvý: vlastný dočasný priečinok, na k
 import errno
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading  # noqa: F401
@@ -147,8 +148,12 @@ def pdf_tools_suite(label: str, work: Path) -> None:
               f"{label}: cesta s novým riadkom sa spracuje ako obyčajný súbor")
     locked = rc.pdf_lock([str(source)], secret)
     reader = verify_pdf.PdfReader(locked[0])
-    check(Path(locked[0]).name == "zmluva (zamknuté).pdf" and reader.is_encrypted and not reader.decrypt("zle") and bool(reader.decrypt(secret))
-          and len(reader.pages) == 5, f"{label}: zamknutie: súbor chce heslo")
+    opens = bool(reader.decrypt(secret)) and len(reader.pages) == 5
+    if not opens and shutil.which("qpdf"):   # staršie pypdf neotvorí heslo s diakritikou od qpdf (pozri pdf_unlock)
+        answer = subprocess.run(["qpdf", "--password=" + secret, "--show-npages", locked[0]], capture_output=True, text=True)
+        opens = answer.stdout.strip() == "5"
+    check(Path(locked[0]).name == "zmluva (zamknuté).pdf" and verify_pdf.PdfReader(locked[0]).is_encrypted
+          and not verify_pdf.PdfReader(locked[0]).decrypt("zle") and opens, f"{label}: zamknutie: súbor chce heslo")
     fails("zamknutie: už zamknuté", "zamknut", rc.pdf_lock, locked, "x")
     fails("rozdelenie zamknutého", "odomknite", rc.pdf_split, locked)
     fails("vybrať strany zo zamknutého", "odomknite", rc.pdf_extract, locked, "1")

@@ -62,6 +62,8 @@ for fs in ([PART] if PART!='FULL' else []):
         print('     po odpojení:',len(part),'súborov, z toho iných/dočasných:',wrong[:4])
         check(not [k for k in wrong if k in full],f'{fs}: pod pravým menom nie je neúplný súbor')
         print('     zvyšky v dočasnom:',os.listdir(dst+'/.rsync-commander-tmp'))
+        if fs!='APFS':   # osirený „._“ bez svojho súboru (po vytiahnutí ostane len občas, preto ho test vyrobí sám)
+            with open(dst+'/.rsync-commander-tmp/._osirely.bin.abc','wb') as f: f.write(b'x')
         c=run(dst,'--backup-dir','_verzie/2026-12-02_1000'); check(os.listdir(dst+'/.rsync-commander-tmp')==[],f'{fs}: dočasný priečinok je po dokončení prázdny'); got=sums(dst)
         check(c[0]==0 and all(got.get(k)==v for k,v in full.items()),f'{fs}: po pripojení sa dokončila, súčty sedia',c[1][:120])
         check(set(got)==set(full),f'{fs}: žiadne zvyšky po prerušení',str(sorted(set(got)-set(full))[:5]))

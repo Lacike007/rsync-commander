@@ -331,7 +331,10 @@ def openssl_pair(folder: str):
 def openssl_sign(folder: str, key: str, data: bytes) -> bytes:
     src, out = os.path.join(folder, "m"), os.path.join(folder, "s")
     Path(src).write_bytes(data)
-    subprocess.run([openssl, "pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", src, "-out", out], check=True, capture_output=True)
+    done = subprocess.run([openssl, "pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", src, "-out", out], capture_output=True, text=True)
+    if done.returncode:   # bez textu chyby sa zlyhanie v CI nedá vysvetliť
+        version = subprocess.run([openssl, "version", "-a"], capture_output=True, text=True).stdout
+        raise RuntimeError(f"openssl pkeyutl: kód {done.returncode}: {done.stderr[-1500:]}\n{version}")
     return _b64.b64encode(Path(out).read_bytes())
 
 
