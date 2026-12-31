@@ -85,7 +85,7 @@ pdfunite, tesseract, diff tools such as VS Code, Meld, KDiff3 or WinMerge, the A
 Codex) are not part of the app and keep their own licenses (on Windows the app can download whisper.cpp, MIT, and in the x64 BLAS build also OpenBLAS, BSD-3-Clause, from the pinned GitHub release b5907 on demand after a click and checks the SHA-256; it is never bundled, and ffmpeg (with ffprobe) from winget is the user's own installation); **Help → Helper Tools** lists each with its
 purpose. The AI features without a key only open the web pages of Claude, ChatGPT and Gemini, and the checksum
 window only the VirusTotal page – the app sends nothing to them by itself. The Anthropic, OpenAI and Google
-APIs are called only after you enter your own key in Settings → AI → AI with Key, and only when you click Send;
+APIs are called only after you enter your own key in Settings → AI → AI in the App, and only when you click Send;
 the service's terms apply.
 Claude, Anthropic, ChatGPT, OpenAI, Gemini, Google, Ollama, LM Studio, VirusTotal, Total Commander, Norton Commander, FileZilla, PuTTY, macOS, Finder, Windows and other names are trademarks of their owners and are mentioned only to describe what the app works with or resembles; Rsync Commander is
 not affiliated with them.

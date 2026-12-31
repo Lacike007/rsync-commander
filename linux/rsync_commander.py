@@ -535,6 +535,9 @@ EN = {
     "beží na tomto počítači": "running on this computer",
     "Chcete viac? Samostatný program %s prekladá bez internetu.": "Want more? The separate program %s translates without the internet.",
     "Najmenší model; presný názov v Ollame si overte v jej knižnici.": "The smallest model; check its exact name in the Ollama library.",
+    "Malý a rýchly; na jednoduché otázky a popis obrázkov.": "Small and fast; for simple questions and describing pictures.",
+    "Dobrý pomer kvality a rýchlosti na bežnú prácu so súbormi.": "A good balance of quality and speed for everyday work with files.",
+    "Najlepšie odpovede, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": "The best answers, but slow; needs 32 GB of RAM and a graphics card with 16 GB of memory (on a Mac with Apple silicon 32 GB of RAM is enough).",
     "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Fast, but the quality is clearly weaker (in our Slovak test: Czech words, wrong genders).",
     "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Recommended for documents and subtitles; nearly correct in our Slovak test.",
     "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": "Best style for demanding texts, but slow; needs 32 GB RAM and a graphics card with 16 GB of memory (on a Mac with an Apple chip 32 GB RAM is enough).",
@@ -1354,8 +1357,6 @@ EN = {
         "The AI suggested names (%s) – check them in the table, then Rename.",
     "AI odmietla na túto otázku odpovedať.":
         "The AI declined to answer this request.",
-    "AI s vlastným kľúčom":
-        "AI with Your Own Key",
     "AI vrátila prázdnu odpoveď.":
         "The AI returned an empty answer.",
     "AI číta len súbory na tomto počítači.":
@@ -1368,8 +1369,6 @@ EN = {
         "The server address must start with https:// (http:// only for this computer or the local network).",
     "Kde získať kľúč":
         "Where to get a key",
-    "Kľúč nebol prijatý (%s). Skontrolujte ho v Nastaveniach → AI s kľúčom.":
-        "The key was not accepted (%s). Check it in Settings → AI with Key.",
     "Kľúč netreba (len ak ho server vyžaduje).":
         "No key needed (only if the server requires one).",
     "Kľúč sa nepodarilo uložiť (%s).":
@@ -1406,8 +1405,6 @@ EN = {
         "The question and %s file(s) (%s) are sent to %s.",
     "Odpoveď AI":
         "AI Answer",
-    "Odpoveď priamo tu (API kľúč)…":
-        "Answer Right Here (API Key)…",
     "Odpoveď sa ukáže v novom okne.":
         "The answer appears in a new window.",
     "Odpoveď servera sa nedá prečítať.":
@@ -1416,16 +1413,12 @@ EN = {
         "Answer Here – %s (API)",
     "Odstrániť":
         "Remove",
-    "Ollama: nainštalujte ju, stiahnite model (napr. ollama pull gemma3) a kliknite Načítať zoznam. Obrázky čítajú len modely, ktoré vedia pozerať (vision).":
-        "Ollama: install it, download a model (e.g. ollama pull gemma3) and click Load List. Only vision models can read images.",
     "PDF je väčšie ako 20 MB":
         "PDF is larger than 20 MB",
     "PDF tento server nečíta":
         "this server does not read PDF",
     "Pýtam sa %s…":
         "Asking %s…",
-    "S vlastným API kľúčom odpovedá AI priamo v appke: zhrnie či preloží označené súbory, popíše obrázky a navrhne názvy súborov podľa obsahu (Hromadné premenovanie → Navrhnúť názvy cez AI). Platíte službe podľa spotreby; kľúč je bezpečne uložený v systéme (%s). Pred každým odoslaním appka ukáže, ktoré súbory a kam pôjdu.":
-        "With your own API key the AI answers right in the app: it summarizes or translates the selected files, describes images and suggests file names by content (Batch Rename → Suggest Names with AI). You pay the service for what you use; the key is stored securely by the system (%s). Before anything is sent, the app shows which files go where.",
     "Služba nevrátila žiadne modely.":
         "The service returned no models.",
     "Služba odmietla pre limit alebo minutý kredit (429). Skúste neskôr alebo skontrolujte účet.":
@@ -1436,8 +1429,6 @@ EN = {
         "Windows Credential Manager",
     "Spúšťam Ollamu…":
         "Starting Ollama…",
-    "Ollama nemá stiahnutý žiadny model. Stiahnite ho v Termináli príkazom ollama pull gemma3 alebo v Nastaveniach → Preklad a dajte znova Načítať zoznam.":
-        "Ollama has no model downloaded. Download one in Terminal with ollama pull gemma3 or in Settings → Translation, then click Load List again.",
     "Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.":
         "The server returned no model. Download or load a model in it, then click Load List again.",
     "Na adrese %s nikto neodpovedá. Spustite server na tejto adrese (napr. v LM Studio „Local Server“) a skúste znova.":
@@ -1446,18 +1437,10 @@ EN = {
         "Ollama is not installed on this computer. Download it from %s and then try again.",
     "Ollama nebeží a jej automatické spúšťanie je vypnuté (Nastavenia → Preklad). Spustite ju a skúste znova.":
         "Ollama is not running and starting it automatically is turned off (Settings → Translation). Start it and try again.",
-    "Stiahnuť Ollama":
-        "Download Ollama",
-    "Súbory sa posielajú len vtedy, keď kliknete na Odoslať, a len na adresu zvolenej služby. Vlastný server (napr. Ollama na tomto počítači) nechá súbory doma. Citlivé a firemné súbory posielajte len tam, kde to smiete.":
-        "Files are sent only when you click Send, and only to the chosen service's address. An own server (e.g. Ollama on this computer) keeps the files at home. Send sensitive and company files only where you are allowed to.",
-    "Treba vlastný API kľúč: Nastavenia → AI s kľúčom.":
-        "Needs your own API key: Settings → AI with Key.",
-    "Vlastný server (Ollama, LM Studio …)":
-        "Own server (Ollama, LM Studio …)",
     "Vyskúšať":
         "Test",
-    "Zapnúť AI priamo v appke (cez API)":
-        "Turn on AI right in the app (via API)",
+    "Zapnúť AI priamo v appke":
+        "Turn on AI right in the app",
     "Zastavené.":
         "Stopped.",
     "Zastaviť":
@@ -1551,7 +1534,6 @@ EN = {
     "AI prečíta textové súbory (do 200 kB), obrázky (zmenšené) a PDF a navrhne názvy. Priečinky, odkazy a iné súbory sa neodošlú. Nič sa nepremenuje, kým to nepotvrdíte.": "The AI reads text files (up to 200 kB), images (scaled down) and PDFs and suggests names. Folders, links and other files are not sent. Nothing is renamed until you confirm.",
     "AI agent sa spúšťa v priečinku na tomto počítači": "The AI Agent Runs in a Folder on This Computer",
     "AI funguje so súbormi na tomto počítači": "AI Works with Files on This Computer",
-    "AI s kľúčom": "AI with Key",
     "Ak sa súbor dostane do cudzích rúk, také heslo sa dá uhádnuť skúšaním. Bezpečnejšie je aspoň 12 znakov s malými aj veľkými písmenami, číslicami a inými znakmi, alebo niekoľko náhodných slov za sebou.": "If the file gets into the wrong hands, such a password can be guessed by trying. Safer is at least 12 characters with lower and upper case letters, digits and other characters, or several random words in a row.",
     "Heslo je slabé": "The password is weak",
     "Je to program alebo skript. Ak mu dôverujete, najprv ho z archívu skopírujte do priečinka.": "It is a program or a script. If you trust it, copy it out of the archive into a folder first.",
@@ -1778,8 +1760,6 @@ EN = {
     "Roztriediť priečinok (AI)…": "Sort Folder (AI)…",
     "Roztriediť priečinok (AI)": "Sort Folder (AI)",
     "Roztriediť sa dá priečinok na tomto počítači": "Only a folder on this computer can be sorted",
-    "Najprv zapnite AI s kľúčom": "Turn on AI with a key first",
-    "Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "The AI suggests the sorting through its API. Set it up in Settings → AI with a key.",
     "Pokyny (nepovinné) – napr. faktúry podľa roku, fotky zvlášť": "Instructions (optional) – e.g. invoices by year, photos separately",
     "Navrhnúť": "Suggest",
     "Presunúť do": "Move to",
@@ -1826,7 +1806,6 @@ EN = {
     "Návrh funguje pre položky na tomto počítači": "The proposal works for items on this computer",
     "Otvorte v paneli priečinok na disku a označte súbory.": "Open a folder on disk in the pane and select files.",
     "Označte súbory alebo priečinky, s ktorými chcete niečo urobiť.": "Select the files or folders you want to do something with.",
-    "Návrh krokov robí AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "The AI proposes the steps through its API. Set it up in Settings → AI with a Key.",
     "Vrátené späť.": "Undone.",
     "Vrátené späť, okrem %d súborov (na pôvodnom mieste je už iný súbor).": "Undone, except %d files (another file is already in their original place).",
     "Spustí sa, keď skončia prenosy pred ním.": "Starts when the transfers before it finish.",
@@ -2841,6 +2820,34 @@ EN = {
     "Súbory nad 4 GB sa na FAT32 nezmestia": "Files over 4 GB do not fit on FAT32",
     "Nič sa zatiaľ neprenieslo. Ostatné sa dá preniesť bez nich; pre veľké súbory použite disk exFAT.": "Nothing has been transferred yet. The rest can be transferred without them; use an exFAT disk for the large files.",
     "Preniesť ostatné": "Transfer the Rest",
+    "AI priamo v appke": "AI Right in the App",
+    "AI tu odpovedá priamo v appke: zhrnie či preloží označené súbory, popíše obrázky a navrhne názvy súborov podľa obsahu (Hromadné premenovanie → Navrhnúť názvy cez AI). Lokálne AI na tomto počítači nepotrebuje kľúč; online službám platíte podľa spotreby a kľúč je bezpečne uložený v systéme (%s). Pred každým odoslaním appka ukáže, ktoré súbory a kam pôjdu.": "Here the AI answers right in the app: it summarises or translates the selected files, describes pictures and suggests file names by content (Batch Rename → Suggest Names with AI). Local AI on this computer needs no key; online services are paid by use and the key is stored securely in the system (%s). Before every send the app shows which files go where.",
+    "AI v appke": "AI in the App",
+    "Do programu Ollama na tomto počítači sa stiahne model %s.": "The model %s will be downloaded into Ollama on this computer.",
+    "Iný model:": "Other model:",
+    "Knižnica modelov Ollamy (ollama.com/library)": "Ollama model library (ollama.com/library)",
+    "Kľúč nebol prijatý (%s). Skontrolujte ho v Nastaveniach → AI v appke.": "The key was not accepted (%s). Check it in Settings → AI in the App.",
+    "Licencia modelu: Apache 2.0": "Model licence: Apache 2.0",
+    "Lokálne AI na tomto počítači (Ollama)": "Local AI on this computer (Ollama)",
+    "Lokálne AI: model môže bežať priamo na tomto počítači cez program Ollama – bez kľúča.": "Local AI: a model can run right on this computer through Ollama – no key needed.",
+    "Modely pre lokálne AI": "Models for Local AI",
+    "Najprv nastavte AI v appke: Nastavenia → AI → AI v appke.": "Set up AI in the app first: Settings → AI → AI in the App.",
+    "Najprv zapnite AI v appke": "Turn on AI in the App first",
+    "Nastaviť lokálne AI…": "Set Up Local AI…",
+    "Návrh krokov robí AI v appke. Nastavte ju v Nastavenia → AI → AI v appke.": "The AI in the app proposes the steps. Set it up in Settings → AI → AI in the App.",
+    "Odpoveď priamo tu (AI v appke)…": "Answer Right Here (AI in the App)…",
+    "Ollama nemá stiahnutý žiadny model. Stiahnite ho v Nastaveniach → AI → AI v appke (alebo v Termináli príkazom ollama pull gemma4:12b) a dajte znova Načítať zoznam.": "Ollama has no model downloaded. Download one in Settings → AI → AI in the App (or in Terminal with ollama pull gemma4:12b) and click Load List again.",
+    "Prídu oň aj iné programy, ktoré používajú Ollamu; nabudúce by ho bolo treba stiahnuť znova.": "Other programs that use Ollama lose it too; next time it would have to be downloaded again.",
+    "Roztriedenie navrhuje AI v appke. Nastavte ju v Nastavenia → AI → AI v appke.": "The AI in the app suggests the sorting. Set it up in Settings → AI → AI in the App.",
+    "Server musí mať rozhranie ako OpenAI. Spustite ho, zadajte adresu a kliknite Načítať zoznam. Obrázky čítajú len modely, ktoré vedia pozerať (vision).": "The server needs an OpenAI-like interface. Start it, enter the address and click Load List. Pictures are read only by models that can see (vision).",
+    "Súbory sa posielajú len vtedy, keď kliknete na Odoslať, a len na adresu zvolenej služby. Lokálne AI nechá súbory na tomto počítači. Citlivé a firemné súbory posielajte len tam, kde to smiete.": "Files are sent only when you click Send, and only to the address of the chosen service. Local AI keeps the files on this computer. Send sensitive and company files only where you are allowed to.",
+    "Veľkosť, licenciu ani nároky na pamäť appka pri tomto modeli nepozná – overte si ich na stránke modelu.": "The app does not know the size, licence or memory needs of this model – check them on the model's page.",
+    "Vlastný server (LM Studio a iné)": "Own server (LM Studio and others)",
+    "Vyberte model alebo ho stiahnite nižšie. Obrázky čítajú len modely, ktoré vedia pozerať (vision).": "Choose a model or download one below. Pictures are read only by models that can see (vision).",
+    "Číta text aj obrázky · licencia Apache 2.0": "Reads text and pictures · Apache 2.0 licence",
+    "Ďalšie modely v Ollame": "Other Models in Ollama",
+    "Model %s beží mimo tohto počítača (cloud). Lokálne AI ho nepoužije a nič sa neodoslalo. Vyberte iný model v Nastaveniach → AI → AI v appke.": "Model %s runs outside this computer (cloud). Local AI will not use it and nothing was sent. Choose another model in Settings → AI → AI in the App.",
+    "Pri modeli %s sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "It cannot be verified that model %s runs on this computer, so nothing was sent. Check in Settings → AI → AI in the App that it is downloaded.",
 }
 
 
@@ -16201,7 +16208,7 @@ class MultiRenameDialog(QDialog):
         self.ai_names: dict[int, str] = {}
         self.ai_running = False
         self.ai_cancelled = False
-        self.ai_confirmed = False
+        self.ai_confirmed: tuple | None = None   # kam používateľ odoslanie potvrdil (AIAPI.destination)
         # Premenovanie na serveri, ktoré práve beží vo vlákne (None = nebeží).
         self.renaming: dict | None = None
         self.rename_poll = QTimer(self)
@@ -16267,7 +16274,7 @@ class MultiRenameDialog(QDialog):
                                       % AIAPI.endpoint_host(AIAPI.provider()))
         else:
             self.ai_button.setText(T("Navrhnúť názvy cez AI…"))
-            self.ai_button.setToolTip(T("Treba vlastný API kľúč: Nastavenia → AI s kľúčom."))
+            self.ai_button.setToolTip(T("Najprv nastavte AI v appke: Nastavenia → AI → AI v appke."))
         ai_row = QHBoxLayout()
         ai_row.addWidget(self.ai_hint, 1)
         ai_row.addWidget(self.ai_button)
@@ -16427,7 +16434,8 @@ class MultiRenameDialog(QDialog):
         if self.ai_running:
             self.ai_cancelled = True
             return
-        if not self.ai_confirmed:
+        destination = AIAPI.destination()
+        if self.ai_confirmed != destination:
             box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander",
                               T("Odoslať obsah položiek (%s) do %s?") % (len(self.names), AIAPI.endpoint_host(AIAPI.provider())), parent=self)
             box.setInformativeText(T("AI prečíta textové súbory (do 200 kB), obrázky (zmenšené) a PDF a navrhne názvy. Priečinky, odkazy a iné súbory sa neodošlú. Nič sa nepremenuje, kým to nepotvrdíte."))
@@ -16436,10 +16444,10 @@ class MultiRenameDialog(QDialog):
             box.exec()
             if box.clickedButton() is not go:
                 return
-            self.ai_confirmed = True
+            self.ai_confirmed = destination
         self.ai_running, self.ai_cancelled = True, False
         self.ai_button.setText(T("Zastaviť"))
-        provider, hint = AIAPI.provider(), self.ai_hint.text().strip()
+        provider, hint = destination[0], self.ai_hint.text().strip()
         batches = [list(range(i, min(i + 15, len(self.names)))) for i in range(0, len(self.names), 15)]
         self.ai_found = 0
 
@@ -16451,15 +16459,21 @@ class MultiRenameDialog(QDialog):
                 try:
                     self.ai_batch.emit(-1, True, (batch[0] + 1, batch[-1] + 1))
                     items = AIAPI.attachments([os.path.join(self.folder, n) for n in names], provider)
+                    if self.ai_cancelled:   # zastavené alebo zavreté počas čítania súborov: dávka sa už neodošle
+                        break
                     if not any(i[1] != "skipped" for i in items):
                         continue
                     text = AIAPI.send("You name files by their content for a file manager.", AIAPI.rename_prompt(names, hint),
                                       items, AIAPI.RENAME_SCHEMA, provider,
-                                      starting=lambda on, b=batch: self.ai_batch.emit(-2 if on else -1, True, (b[0] + 1, b[-1] + 1)))
+                                      starting=lambda on, b=batch: self.ai_batch.emit(-2 if on else -1, True, (b[0] + 1, b[-1] + 1)),
+                                      destination=destination)
                     if self.ai_cancelled:
                         break
                     found = {batch[i]: name for i, name in AIAPI.rename_results(text, names).items()}
                     self.ai_batch.emit(number, True, found)
+                except AIAPI.Moved:
+                    self.ai_batch.emit(-3, False, None)
+                    return
                 except AIAPI.Failure as error:
                     self.ai_batch.emit(number, False, str(error))
                     return
@@ -16476,6 +16490,15 @@ class MultiRenameDialog(QDialog):
 
     def _ai_batch_done(self, number: int, ok: bool, result) -> None:
         if self.renaming is not None:
+            return
+        if number == -3:   # služba alebo adresa sa zmenila: nič sa neodoslalo, pýtame sa znova
+            self.ai_running = False
+            self.ai_button.setText(T("Navrhnúť názvy cez AI"))
+            self.preview()
+            if self.ai_cancelled or not self.isVisible():   # zavreté okno sa s otázkou na odoslanie nevracia
+                self.status.setText(T("Zastavené."))
+            elif AIAPI.ready():   # inak ostane len náhľad; Nastavenia otvorí až klik na tlačidlo
+                self.ai_suggest()
             return
         if number == -2:
             self.status.setText(T("Spúšťam Ollamu…"))
@@ -17661,7 +17684,7 @@ class AskAIDialog(QDialog):
         # Odpoveď priamo v appke cez vlastný API kľúč; kým nie je nastavená, položka vedie do Nastavení.
         self.service.insertSeparator(self.service.count())
         ready = AIAPI.ready()
-        self.service.addItem(T("Odpoveď tu – %s (API)") % AIAPI.short(AIAPI.provider()) if ready else T("Odpoveď priamo tu (API kľúč)…"),
+        self.service.addItem(T("Odpoveď tu – %s (API)") % AIAPI.short(AIAPI.provider()) if ready else T("Odpoveď priamo tu (AI v appke)…"),
                              "api" if ready else "api-setup")
         self.items: list | None = None
         current = "api" if ready and Prefs.flag("aiAnswerHere") else AI.service()
@@ -17901,6 +17924,7 @@ class CollapsibleNote(QWidget):
 class AISettingsTab(QWidget):
     """Karta AI v Nastaveniach: čo AI v appke robí, ako na to, odkazy a AI agent v termináli."""
     located = Signal(object, object)
+    local_requested = Signal()   # „Nastaviť lokálne AI…“
 
     def __init__(self) -> None:
         super().__init__()
@@ -17973,6 +17997,15 @@ class AISettingsTab(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(9)
+        layout.addWidget(note(T("Lokálne AI: model môže bežať priamo na tomto počítači cez program Ollama – bez kľúča.")))
+        local_row = QHBoxLayout()
+        self.local_button = QPushButton(T("Nastaviť lokálne AI…"))
+        self.local_button.setAutoDefault(False)
+        self.local_button.clicked.connect(lambda _c=False: self.local_requested.emit())
+        local_row.addWidget(self.local_button)
+        local_row.addStretch(1)
+        layout.addLayout(local_row)
+        layout.addSpacing(10)
         layout.addWidget(heading(T("AI v prehliadači")))
         layout.addWidget(CollapsibleNote(T("Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT, Gemini alebo Copilot. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.").replace("⌘V", paste)))
         layout.addWidget(CollapsibleNote(T("Ako na to: označte súbory → pravý klik → AI → Spýtať sa AI… Vyberte hotovú otázku (zhrnutie, preklad, kontrola chýb, popis obrázka …) alebo napíšte vlastnú. Prihlásiť sa treba v prehliadači, ako pri bežnom používaní služby.")))
@@ -18595,7 +18628,124 @@ class AIAPI:
 
     @staticmethod
     def title(provider: str) -> str:
-        return AIAPI.TITLES.get(provider) or T("Vlastný server (Ollama, LM Studio …)")
+        return AIAPI.TITLES.get(provider) or AIAPI.entry_title("own" if AIAPI.own_server() else "local")
+
+    # Položky zoznamu „Služba“: lokálne AI a vlastný server sú obe `custom` (uložené voľby a požiadavky sa nemenia).
+    ENTRIES = ["anthropic", "openai", "gemini", "local", "own"]
+
+    @staticmethod
+    def entry_title(entry: str) -> str:
+        if entry == "local":
+            return T("Lokálne AI na tomto počítači (Ollama)")
+        if entry == "own":
+            return T("Vlastný server (LM Studio a iné)")
+        return AIAPI.TITLES[entry]
+
+    @staticmethod
+    def default_base(base: str) -> bool:
+        return rsc_translate.is_default_ollama_url(base, AIAPI.OLLAMA_PORT)
+
+    @staticmethod
+    def own_server() -> bool:
+        """Vlastný server, nie lokálne AI: vybraný výslovne (aj s predvolenou adresou), alebo adresa nie je predvolená Ollama."""
+        return Prefs.flag("aiApiOwnServer") or not AIAPI.default_base(AIAPI.custom_base())
+
+    @staticmethod
+    def entry() -> str:
+        provider = AIAPI.provider()
+        return provider if provider != "custom" else "own" if AIAPI.own_server() else "local"
+
+    SETTINGS_LOCK = threading.RLock()   # prepnutie služby a odfotenie nastavení pred odoslaním sa neprelínajú
+
+    class Moved(Exception):
+        """Služba alebo adresa sa od potvrdenia zmenila: nič sa neodoslalo."""
+
+    @staticmethod
+    def snapshot(provider: str | None = None) -> tuple[str, bool, str, str]:
+        """(služba, lokálne AI, adresa pre „custom“, model) naraz. Lokálne AI má vždy pevnú adresu: pole adresy je skryté,
+        takže uložená adresa bez /v1 by sa nedala opraviť."""
+        with AIAPI.SETTINGS_LOCK:   # ui-ok: drží sa len počas čítania a zápisu nastavení
+            provider = provider or AIAPI.provider()
+            base = AIAPI.custom_base()
+            local = provider == "custom" and not (Prefs.flag("aiApiOwnServer") or not AIAPI.default_base(base))
+            if local:
+                base = f"http://127.0.0.1:{AIAPI.OLLAMA_PORT}/v1"
+            return provider, local, base, AIAPI.model(provider)
+
+    @staticmethod
+    def destination(provider: str | None = None) -> tuple:
+        """Kam by sa práve teraz odosielalo – na porovnanie s tým, čo používateľ potvrdil."""
+        provider, local, base, _model = AIAPI.snapshot(provider)
+        return (provider, local, base) if provider == "custom" else (provider, False, "")
+
+    @staticmethod
+    def select(entry: str) -> None:
+        """Prepnutie služby. Adresa a model vlastného servera aj lokálny model sa pri prepnutí odložia a pri návrate obnovia."""
+        with AIAPI.SETTINGS_LOCK:   # ui-ok: drží sa len počas čítania a zápisu nastavení
+            AIAPI._select(entry)
+
+    @staticmethod
+    def _select(entry: str) -> None:
+        was_own = AIAPI.own_server()
+        Prefs.set("aiApiProvider", entry if entry in AIAPI.PROVIDERS else "custom")
+        if entry not in ("local", "own"):
+            return
+
+        def saved(key: str) -> str:
+            return Prefs.text(key, "").strip()
+        if entry == "local" and was_own:
+            Prefs.set("aiApiOwnBaseURL", saved("aiApiBaseURL"))
+            Prefs.set("aiApiOwnModel", AIAPI.model("custom"))
+            if not AIAPI.default_base(AIAPI.custom_base()):
+                Prefs.set("aiApiBaseURL", "")
+            Prefs.set("aiApiModel.custom", saved("aiApiLocalModel"))
+        elif entry == "own" and not was_own:
+            Prefs.set("aiApiLocalModel", AIAPI.model("custom"))
+            if saved("aiApiOwnBaseURL"):
+                Prefs.set("aiApiBaseURL", saved("aiApiOwnBaseURL"))
+            Prefs.set("aiApiModel.custom", saved("aiApiOwnModel"))   # aj prázdny: lokálny model sa vlastnému serveru nepodstrčí
+        Prefs.set("aiApiOwnServer", entry == "own")
+
+    @staticmethod
+    def full_model_name(name: str) -> str:
+        """Ollama model bez značky vedie ako „:latest“ a „library/foo“ ako „foo“ – tak je aj v zozname nainštalovaných."""
+        name = rsc_translate.strip_library(name)
+        return name if ":" in name.rsplit("/", 1)[-1] else name + ":latest"
+
+    @staticmethod
+    def model_key(name: str) -> str:
+        """Na porovnávanie: Ollama veľkosť písmen v menách nerozlišuje."""
+        return AIAPI.full_model_name(name).lower()
+
+    @staticmethod
+    def adopt_local_model(name: str, installed: list | None = None) -> bool:
+        """Stiahnutý model sa stane lokálnym modelom, ak žiadny vybraný nie je alebo vybraný už nainštalovaný nie je
+        (`installed` = zoznam zo stavu po stiahnutí, z neho sa berie zápis mena). Vráti True, keď sa vybral."""
+        wanted, own = AIAPI.model_key(name), AIAPI.own_server()
+        current = Prefs.text("aiApiLocalModel", "").strip() if own else AIAPI.model("custom")
+        names = {AIAPI.model_key(str(n)): str(n) for n in installed or []}
+        # Zoznamu sa verí, len keď v ňom stiahnutý model je.
+        if current and AIAPI.model_key(current) != wanted and not (wanted in names and AIAPI.model_key(current) not in names):
+            return False
+        Prefs.set("aiApiLocalModel" if own else "aiApiModel.custom", names.get(wanted) or AIAPI.full_model_name(name))
+        return True
+
+    @staticmethod
+    def forget_local_model(name: str) -> None:
+        """Po zmazaní: model, ktorý už v počítači nie je, neostane vybraný pre lokálne AI."""
+        wanted = AIAPI.model_key(name)
+        keys = ["aiApiLocalModel"] + ([] if AIAPI.own_server() else ["aiApiModel.custom"])
+        for key in keys:
+            saved = Prefs.text(key, "").strip()
+            if saved and AIAPI.model_key(saved) == wanted:
+                Prefs.set(key, "")
+
+    @staticmethod
+    def remember_own_server() -> None:
+        """Doterajší používateľ s vlastnou adresou (ešte bez príznaku): vymazaním či prepísaním adresy sa nesmie stať
+        „lokálnym AI“."""
+        if not AIAPI.default_base(AIAPI.custom_base()):
+            Prefs.set("aiApiOwnServer", True)
 
     @staticmethod
     def short(provider: str) -> str:
@@ -18619,6 +18769,8 @@ class AIAPI:
 
     @staticmethod
     def key(provider: str) -> str | None:
+        if provider == "custom" and not AIAPI.own_server():
+            return None   # lokálne AI kľúč vlastného servera nečíta ani neposiela
         return Secrets.get(AIAPI.key_account(provider))
 
     @staticmethod
@@ -18754,7 +18906,7 @@ class AIAPI:
 
     @staticmethod
     def request(provider: str, model: str, key: str | None, system: str, prompt: str, items: list,
-                schema: dict | None = None) -> tuple[str, dict, dict]:
+                schema: dict | None = None, custom: str | None = None) -> tuple[str, dict, dict]:
         """(adresa, hlavičky, telo) – bez odosielania, kvôli testom."""
         sent = [i for i in items if i[1] != "skipped"]
         b64 = lambda data: base64.b64encode(data).decode("ascii")  # noqa: E731
@@ -18781,7 +18933,7 @@ class AIAPI:
                 body["fallbacks"] = "default"
                 headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
         elif provider in ("openai", "custom"):
-            base = "https://api.openai.com/v1" if provider == "openai" else AIAPI.custom_base()
+            base = "https://api.openai.com/v1" if provider == "openai" else custom or AIAPI.snapshot(provider)[2]
             if provider == "custom" and not AIAPI.base_allowed(base):
                 raise AIAPI.Failure(T("Adresa servera musí začínať https:// (http:// len pre tento počítač alebo miestnu sieť)."))
             url = base.rstrip("/") + "/chat/completions"
@@ -18828,7 +18980,7 @@ class AIAPI:
             error = answer.get("error") if isinstance(answer, dict) else None
             message = (error.get("message") if isinstance(error, dict) else error) or data[:300].decode("utf-8", "replace")
             if status in (401, 403):
-                raise AIAPI.Failure(T("Kľúč nebol prijatý (%s). Skontrolujte ho v Nastaveniach → AI s kľúčom.") % status + "\n\n" + str(message))
+                raise AIAPI.Failure(T("Kľúč nebol prijatý (%s). Skontrolujte ho v Nastaveniach → AI v appke.") % status + "\n\n" + str(message))
             if status == 404:
                 raise AIAPI.Failure(T("Model alebo adresa sa nenašli (404). Skontrolujte model v Nastaveniach.") + "\n\n" + str(message))
             if status == 429:
@@ -18899,12 +19051,35 @@ class AIAPI:
             raise AIAPI.Failure(T("Spojenie so službou zlyhalo: %s") % (getattr(error, "reason", None) or error or type(error).__name__))
 
     @staticmethod
-    def _open_custom(request: urllib.request.Request, timeout: int, starting=None) -> tuple[int, bytes]:
-        """Vlastný server: predvolená Ollama sa spustí, ak nebeží; iný nedostupný server dostane zrozumiteľnú správu."""
+    def _open_custom(request: urllib.request.Request, timeout: int, starting=None, verify: str | None = None) -> tuple[int, bytes]:
+        """Vlastný server: predvolená Ollama sa spustí, ak nebeží; iný nedostupný server dostane zrozumiteľnú správu.
+        `verify`: model lokálneho AI, o ktorom sa tesne pred odoslaním musí potvrdiť, že beží na tomto počítači."""
         try:
             with rsc_translate.ollama_for_url(request.full_url, translate_ollama_auto(), starting, AIAPI.OLLAMA_PORT) as url:
                 request.full_url = url
+                if verify is not None:
+                    AIAPI._assert_local(verify)
                 return AIAPI._open(request, timeout, local_server=True)
+        except rsc_translate.TranslateError as error:
+            raise AIAPI.Failure(str(error)) from None
+
+    @staticmethod
+    def _assert_local(model: str) -> None:
+        """To isté pravidlo ako pri preklade (`assert_local` v jadre), s hlásením pre AI. Čo sa nedá overiť, sa neodošle."""
+        try:
+            local = rsc_translate.Ollama(port=AIAPI.OLLAMA_PORT).runs_locally(model)
+        except rsc_translate.TranslateError:
+            raise AIAPI.Failure(T("Pri modeli %s sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.") % model) from None
+        if not local:
+            raise AIAPI.Failure(T("Model %s beží mimo tohto počítača (cloud). Lokálne AI ho nepoužije a nič sa neodoslalo. Vyberte iný model v Nastaveniach → AI → AI v appke.") % model)
+
+    @staticmethod
+    def _local_models(starting=None) -> list[str]:
+        """„Načítať zoznam“ pri lokálnom AI: len modely, ktoré bežia na tomto počítači."""
+        url = f"http://127.0.0.1:{AIAPI.OLLAMA_PORT}/api/tags"
+        try:
+            with rsc_translate.ollama_for_url(url, translate_ollama_auto(), starting, AIAPI.OLLAMA_PORT):
+                return sorted(rsc_translate.Ollama(port=AIAPI.OLLAMA_PORT).local_models())
         except rsc_translate.TranslateError as error:
             raise AIAPI.Failure(str(error)) from None
 
@@ -18913,20 +19088,29 @@ class AIAPI:
         if provider != "custom":
             return T("Služba nevrátila žiadne modely.")
         if rsc_translate.is_default_ollama_url(AIAPI.custom_base(), AIAPI.OLLAMA_PORT):
-            return T("Ollama nemá stiahnutý žiadny model. Stiahnite ho v Termináli príkazom ollama pull gemma3 alebo v Nastaveniach → Preklad a dajte znova Načítať zoznam.")
+            return T("Ollama nemá stiahnutý žiadny model. Stiahnite ho v Nastaveniach → AI → AI v appke (alebo v Termináli príkazom ollama pull gemma4:12b) a dajte znova Načítať zoznam.")
         return T("Server nevrátil žiadny model. Stiahnite alebo zapnite v ňom model a dajte znova Načítať zoznam.")
 
     @staticmethod
-    def send(system: str, prompt: str, items: list, schema: dict | None = None, provider: str | None = None, starting=None) -> str:
-        """Odošle otázku a vráti text odpovede (blokuje – volať mimo hlavného vlákna)."""
-        provider = provider or AIAPI.provider()
-        url, headers, body = AIAPI.request(provider, AIAPI.model(provider), AIAPI.key(provider), system, prompt, items, schema)
+    def send(system: str, prompt: str, items: list, schema: dict | None = None, provider: str | None = None, starting=None,
+             destination: tuple | None = None) -> str:
+        """Odošle otázku a vráti text odpovede (blokuje – volať mimo hlavného vlákna). Nastavenia sa odfotia raz na začiatku,
+        takže prepnutie počas odosielania nezmieša adresu, kľúč a model. `destination`: čo používateľ potvrdil."""
+        provider, local, base, model = AIAPI.snapshot(provider)
+        if destination is not None and destination != ((provider, local, base) if provider == "custom" else (provider, False, "")):
+            raise AIAPI.Moved
+        verify = model if local else None
+        # Lokálne AI kľúč vlastného servera nečíta; inak sa berie kľúč služby z fotky.
+        key = None if local else Secrets.get(AIAPI.key_account(provider))
+        url, headers, body = AIAPI.request(provider, model, key, system, prompt, items, schema, base)
         request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
-        status, data = AIAPI._open_custom(request, 600, starting) if provider == "custom" else AIAPI._open(request, 600)
+        status, data = AIAPI._open_custom(request, 600, starting, verify) if provider == "custom" else AIAPI._open(request, 600)
         return AIAPI.parse(provider, status, data)
 
     @staticmethod
     def list_models(provider: str, starting=None) -> list[str]:
+        if provider == "custom" and not AIAPI.own_server():
+            return AIAPI._local_models(starting)
         key = AIAPI.key(provider) or ""
         if provider == "anthropic":
             request = urllib.request.Request("https://api.anthropic.com/v1/models?limit=100",
@@ -20274,8 +20458,288 @@ class AIPlanDialog(QDialog):
         super().done(result)
 
 
+class ModelCatalog:
+    """Riadky katalógu modelov pre karty Nastavení (preklad aj lokálne AI): Stiahnuť (veľkosť) / Nainštalovaný + Zmazať… /
+    priebeh so Zrušiť a potvrdenia. Trieda, ktorá ich používa, má `installed` (program Ollama na počítači je) a `ticker`."""
+    installed = True
+    bar: tuple[QProgressBar, QLabel] | None = None
+
+    def show_progress(self) -> None:
+        current = model_downloads().current
+        if current is None or self.bar is None:
+            self.ticker.stop()
+            return
+        bar, label = self.bar
+        bar.setValue(current["percent"])
+        cancelling = current["task"] is not None and current["task"].cancel_event.is_set()
+        label.setText(T("Ruším…") if cancelling else T("%s z %s") % (human_size(current["done"]), human_size(current["total"]))
+                      if current["total"] else T("Pripravujem…"))
+
+    @staticmethod
+    def row_frame(title: str, facts: list[str], tip: str = "") -> tuple[QFrame, QVBoxLayout]:
+        """Rámik s názvom a údajmi vľavo; vracia aj stĺpec vpravo pre tlačidlá."""
+        box = QFrame()
+        box.setFrameShape(QFrame.Shape.StyledPanel)
+        outer = QHBoxLayout(box)
+        outer.setContentsMargins(10, 8, 10, 8)
+        outer.setSpacing(10)
+        layout = QVBoxLayout()
+        layout.setSpacing(4)
+        outer.addLayout(layout, 1)
+        head = QLabel(title)
+        head.setTextFormat(Qt.TextFormat.PlainText)
+        head.setWordWrap(True)
+        font = head.font()
+        font.setBold(True)
+        head.setFont(font)
+        layout.addWidget(head)
+        if facts:
+            info = QLabel("\n".join(facts))
+            info.setWordWrap(True)
+            info.setTextFormat(Qt.TextFormat.PlainText)
+            info.setStyleSheet("color: palette(placeholder-text)")
+            info.setToolTip(tip)
+            layout.addWidget(info)
+        side = QVBoxLayout()
+        side.setSpacing(4)
+        outer.addLayout(side)
+        return box, side
+
+    def add_progress(self, side: QVBoxLayout) -> None:
+        downloads = model_downloads()
+        current = downloads.current
+        bar, label = QProgressBar(), QLabel()
+        bar.setRange(0, 100)
+        bar.setFixedWidth(150)
+        label.setStyleSheet("color: palette(placeholder-text)")
+        self.bar = (bar, label)
+        cancel = QPushButton(T("Zrušiť"))
+        cancel.setObjectName("cancel")
+        cancel.setEnabled(not (current["task"] is not None and current["task"].cancel_event.is_set()))
+        cancel.clicked.connect(downloads.cancel)
+        for widget in (bar, label, cancel):
+            side.addWidget(widget, 0, Qt.AlignmentFlag.AlignRight)
+
+    def model_row(self, entry: dict, facts: list[str], recommended: bool, free: int | None) -> QWidget:
+        title = str(entry.get("label", ""))
+        if recommended:
+            title += "  · " + T("odporúčaný pre tento počítač")
+        name = entry.get("name")
+        box, side = self.row_frame(title, facts, "ollama pull " + str(name) if name else "")
+        downloads = model_downloads()
+        current = downloads.current
+        if current is not None and current["model"] == name:
+            self.add_progress(side)
+        elif entry.get("installed_as"):
+            mark = QLabel("✓ " + T("Nainštalovaný"))
+            remove = QPushButton(T("Mažem…") if downloads.removing == entry["installed_as"] else T("Zmazať…"))
+            remove.setObjectName("remove")
+            remove.setEnabled(not downloads.busy)
+            remove.clicked.connect(lambda _=False, e=entry: self.ask_remove(e))
+            side.addWidget(mark, 0, Qt.AlignmentFlag.AlignRight)
+            side.addWidget(remove, 0, Qt.AlignmentFlag.AlignRight)
+        elif name:
+            get = QPushButton(T("Stiahnuť (%s)") % human_size(int(entry.get("disk") or 0)))
+            get.setObjectName("download")
+            get.setEnabled(not downloads.busy and self.installed)
+            if not self.installed:
+                get.setToolTip(T("Najprv nainštalujte Ollamu."))
+            get.clicked.connect(lambda _=False, e=entry, free=free: self.ask_download(e, free))
+            side.addWidget(get, 0, Qt.AlignmentFlag.AlignRight)
+        side.addStretch(1)
+        return box
+
+    def main_window(self):
+        return WINDOWS[0] if WINDOWS else self.window().parent()
+
+    def ask_download(self, entry: dict, free: int | None) -> None:
+        box, go = model_download_box(self.window(), entry, free)
+        box.exec()
+        if box.clickedButton() is go:
+            model_downloads().start(self.main_window(), str(entry["name"]), ai=bool(entry.get("ai")))
+
+    def ask_remove(self, entry: dict) -> None:
+        box, go = model_remove_box(self.window(), entry)
+        box.exec()
+        if box.clickedButton() is go:
+            model_downloads().remove(str(entry["installed_as"]))
+
+
+class AILocalModels(ModelCatalog, QWidget):
+    """Lokálne AI v karte „AI v appke“: katalóg modelov, vlastný model, ďalšie nainštalované modely a inštalácia Ollamy.
+    Stav sa číta na pozadí a Ollamu nikdy nespúšťa."""
+
+    def __init__(self, tab: "AIAPISettingsTab") -> None:
+        super().__init__()
+        self.tab = tab
+        self.status: dict | None = None
+        self.serial = 0
+        self.ticker = QTimer(self)
+        self.ticker.setInterval(200)
+        self.ticker.timeout.connect(self.show_progress)
+
+        def bold(text: str) -> QLabel:
+            label = QLabel(text)
+            font = label.font()
+            font.setBold(True)
+            label.setFont(font)
+            return label
+
+        def small() -> QLabel:
+            label = QLabel()
+            label.setWordWrap(True)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setStyleSheet("color: palette(placeholder-text)")
+            return label
+
+        self.hardware = small()
+        self.install_button = QPushButton(T("Nainštalovať Ollamu…"))
+        self.install_button.clicked.connect(lambda: offer_ollama_install(self.window(), self.refresh))
+        self.install_button.setVisible(False)
+        self.catalog_box = QVBoxLayout()
+        self.catalog_box.setSpacing(8)
+        self.other_name = QLineEdit()
+        self.other_name.setPlaceholderText("qwen3:8b")
+        self.other_button = QPushButton(T("Stiahnuť"))
+        self.other_button.setAutoDefault(False)
+        self.other_button.clicked.connect(self.download_other)
+        other_row = QHBoxLayout()
+        other_row.addWidget(QLabel(T("Iný model:")))
+        other_row.addWidget(self.other_name, 1)
+        other_row.addWidget(self.other_button)
+        library = QLabel(f'<a href="{OLLAMA_LIBRARY_URL}">{html.escape(T("Knižnica modelov Ollamy (ollama.com/library)"))}</a>')
+        library.setTextFormat(Qt.TextFormat.RichText)
+        library.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+        library.linkActivated.connect(open_external)
+        self.others_title = bold(T("Ďalšie modely v Ollame"))
+        self.others_box = QVBoxLayout()
+        self.others_box.setSpacing(8)
+        self.note = small()
+        self.note.setVisible(False)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(9)
+        layout.addWidget(bold(T("Modely pre lokálne AI")))
+        layout.addWidget(self.hardware)
+        row = QHBoxLayout()
+        row.addWidget(self.install_button)
+        row.addStretch(1)
+        layout.addLayout(row)
+        layout.addLayout(self.catalog_box)
+        layout.addLayout(other_row)
+        layout.addWidget(library)
+        layout.addWidget(self.others_title)
+        layout.addLayout(self.others_box)
+        layout.addWidget(self.note)
+        self.others_title.setVisible(False)
+        model_downloads().changed.connect(self.downloads_changed)
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        """Po inštalácii či stiahnutí mimo appky stačí vrátiť sa do okna."""
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and not self.isHidden():
+            self.refresh()
+        super().changeEvent(event)
+
+    def refresh(self) -> None:
+        self.serial += 1
+        serial = self.serial
+
+        def work() -> dict:
+            return {"status": translate_status_now(), "installed": ollama_installed()}
+
+        def done(value) -> None:
+            if serial == self.serial and isinstance(value, dict):
+                self.fill(value["status"], value["installed"])
+        run_in_thread(self, work, done)
+
+    def fill(self, status: dict, program: bool) -> None:
+        self.status = status
+        self.installed = program or status.get("state") != "not_running"
+        self.install_button.setVisible(not self.installed)
+        ram = status.get("ram")
+        best = next((c for c in status.get("ai_catalog") or [] if c.get("id") == status.get("ai_recommended")), None)
+        self.hardware.setText(T("Pamäť RAM sa nepodarilo zistiť.") if not ram else
+                              T("Pamäť RAM: %s · odporúčaný model: %s") % (memory_size(ram), best["label"]) if best else
+                              T("Pamäť RAM: %s · nestačí ani na najmenší model z katalógu") % memory_size(ram))
+        self.tab.enable_box.setChecked(AIAPI.enabled())
+        self.tab.installed_models([str(n) for n in status.get("installed") or []])
+        downloads = model_downloads()
+        self.bar = None
+        for box in (self.catalog_box, self.others_box):
+            while box.count():
+                item = box.takeAt(0)
+                if item.widget() is not None:
+                    item.widget().hide()
+                    item.widget().deleteLater()
+        for entry in status.get("ai_catalog") or []:
+            facts = [T("na disku %s · pamäť RAM od %s") % (human_size(int(entry.get("disk") or 0)), memory_size(int(entry.get("ram") or 0))),
+                     T("Číta text aj obrázky · licencia Apache 2.0")]
+            if entry.get("note"):
+                facts.append(T(str(entry["note"])))
+            self.catalog_box.addWidget(self.model_row({**entry, "ai": True}, facts, entry.get("id") == status.get("ai_recommended"),
+                                                      status.get("free")))
+        for model in status.get("ai_other") or []:
+            box, side = self.row_frame(str(model["name"]), [human_size(int(model["size"]))] if model.get("size") else [])
+            remove = QPushButton(T("Mažem…") if downloads.removing == model["name"] else T("Zmazať…"))
+            remove.setObjectName("removeOther")
+            remove.setEnabled(not downloads.busy)
+            remove.clicked.connect(lambda _=False, m=model: self.ask_remove_other(m))
+            side.addWidget(remove)
+            self.others_box.addWidget(box)
+        # Sťahovaný vlastný model ešte nie je v žiadnom zozname – dostane vlastný riadok s priebehom.
+        known = [c.get("name") for c in (status.get("ai_catalog") or []) + (status.get("catalog") or [])]
+        if downloads.current is not None and downloads.current["model"] not in known:
+            box, side = self.row_frame(downloads.current["model"], [])
+            self.add_progress(side)
+            self.others_box.addWidget(box)
+        self.others_title.setVisible(self.others_box.count() > 0)
+        self.other_button.setEnabled(not downloads.busy and self.installed)
+        self.show_note()
+        if downloads.current is not None:
+            self.show_progress()
+            self.ticker.start()
+
+    def show_note(self, text: str = "", error: bool = False) -> None:
+        if not text:
+            text, error = model_downloads().message or ("", False)
+        self.note.setText(text)
+        self.note.setStyleSheet("color: #e5484d" if error else "color: palette(placeholder-text)")
+        self.note.setVisible(bool(text))
+
+    def downloads_changed(self) -> None:
+        if AIAPI.entry() != "local":
+            return
+        if self.status is not None:
+            self.fill(self.status, self.installed)
+        if not model_downloads().busy:
+            self.refresh()
+
+    def download_other(self) -> None:
+        name = rsc_translate.strip_library(self.other_name.text().strip())
+        if not name:
+            return
+        try:
+            rsc_translate.custom_model_name(name)
+        except rsc_translate.TranslateError as problem:
+            self.show_note(str(problem), True)
+            return
+        self.ask_custom(name, (self.status or {}).get("free"))
+
+    def ask_custom(self, name: str, free: int | None) -> None:
+        box, go = model_custom_box(self.window(), name, free)
+        box.exec()
+        if box.clickedButton() is go:
+            model_downloads().start(self.main_window(), name, custom=True, ai=True)
+
+    def ask_remove_other(self, model: dict) -> None:
+        box, go = model_remove_box(self.window(), {"installed_as": model["name"], "size": model.get("size")})
+        box.exec()
+        if box.clickedButton() is go:
+            model_downloads().remove(str(model["name"]), custom=True)
+
+
 class AIAPISettingsTab(QWidget):
-    """Karta „AI s kľúčom“ v Nastaveniach: služba, kľúč, model, vyskúšanie."""
+    """Karta „AI v appke“ v Nastaveniach: služba, kľúč, model, vyskúšanie; pri lokálnom AI katalóg modelov (AILocalModels)."""
     finished = Signal(object, bool, object)
     starting = Signal(object, bool)
 
@@ -20288,22 +20752,21 @@ class AIAPISettingsTab(QWidget):
             label.setStyleSheet("color: palette(placeholder-text)")
             return label
 
-        heading = QLabel(T("AI s vlastným kľúčom"))
+        heading = QLabel(T("AI priamo v appke"))
         font = heading.font()
         font.setBold(True)
         heading.setFont(font)
-        intro = CollapsibleNote(T("S vlastným API kľúčom odpovedá AI priamo v appke: zhrnie či preloží označené súbory, popíše obrázky a navrhne názvy súborov podľa obsahu (Hromadné premenovanie → Navrhnúť názvy cez AI). Platíte službe podľa spotreby; kľúč je bezpečne uložený v systéme (%s). Pred každým odoslaním appka ukáže, ktoré súbory a kam pôjdu.") % self.store())
-        self.enable_box = QCheckBox(T("Zapnúť AI priamo v appke (cez API)"))
+        intro = CollapsibleNote(T("AI tu odpovedá priamo v appke: zhrnie či preloží označené súbory, popíše obrázky a navrhne názvy súborov podľa obsahu (Hromadné premenovanie → Navrhnúť názvy cez AI). Lokálne AI na tomto počítači nepotrebuje kľúč; online službám platíte podľa spotreby a kľúč je bezpečne uložený v systéme (%s). Pred každým odoslaním appka ukáže, ktoré súbory a kam pôjdu.") % self.store())
+        self.enable_box = QCheckBox(T("Zapnúť AI priamo v appke"))
         self.enable_box.setChecked(AIAPI.enabled())
         self.enable_box.clicked.connect(lambda on: Prefs.set("aiApiEnabled", bool(on)))
         self.provider_box = QComboBox()
-        for name in AIAPI.PROVIDERS:
-            self.provider_box.addItem(AIAPI.title(name), name)
-        self.provider_box.setCurrentIndex(max(0, self.provider_box.findData(AIAPI.provider())))
+        for name in AIAPI.ENTRIES:
+            self.provider_box.addItem(AIAPI.entry_title(name), name)
         self.provider_box.activated.connect(self._provider_chosen)
         self.base = QLineEdit(AIAPI.custom_base())
         self.base.setPlaceholderText("http://localhost:11434/v1")
-        self.base.textChanged.connect(lambda text: Prefs.set("aiApiBaseURL", text.strip()))
+        self.base.textChanged.connect(self._base_edited)
         self.base_label = QLabel(T("Adresa:"))
         self.key_field = QLineEdit()
         self.key_field.setEchoMode(QLineEdit.EchoMode.Password)
@@ -20342,13 +20805,21 @@ class AIAPISettingsTab(QWidget):
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
-        form = QFormLayout()
+        self.form = form = QFormLayout()
         form.addRow(T("Služba:"), self.provider_box)
         form.addRow(self.base_label, self.base)
-        form.addRow(T("Kľúč:"), key_row)
-        form.addRow("", status_row)
+        # Vo vlastných widgetoch, aby sa pri lokálnom AI dali skryť aj s popisom.
+        self.key_row, self.key_status_row = QWidget(), QWidget()
+        for widget, row in ((self.key_row, key_row), (self.key_status_row, status_row)):
+            row.setContentsMargins(0, 0, 0, 0)
+            widget.setLayout(row)
+        self.key_label = QLabel(T("Kľúč:"))
+        form.addRow(self.key_label, self.key_row)
+        form.addRow("", self.key_status_row)
         form.addRow(T("Model:"), model_row)
-        layout = QVBoxLayout(self)
+        self.local = AILocalModels(self)
+        content = QWidget()
+        layout = QVBoxLayout(content)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(9)
         layout.addWidget(heading)
@@ -20357,24 +20828,56 @@ class AIAPISettingsTab(QWidget):
         layout.addLayout(form)
         layout.addLayout(test_row)
         layout.addWidget(self.status)
-        layout.addWidget(CollapsibleNote(T("Súbory sa posielajú len vtedy, keď kliknete na Odoslať, a len na adresu zvolenej služby. Vlastný server (napr. Ollama na tomto počítači) nechá súbory doma. Citlivé a firemné súbory posielajte len tam, kde to smiete.")))
+        layout.addWidget(self.local)
+        layout.addWidget(CollapsibleNote(T("Súbory sa posielajú len vtedy, keď kliknete na Odoslať, a len na adresu zvolenej služby. Lokálne AI nechá súbory na tomto počítači. Citlivé a firemné súbory posielajte len tam, kde to smiete.")))
         layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(content)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
         self.finished.connect(self._finished)
         self.starting.connect(self._starting)
         self.refresh()
 
-    def chosen(self) -> str:
+    def chosen_entry(self) -> str:
         return self.provider_box.currentData() or "anthropic"
+
+    def chosen(self) -> str:
+        entry = self.chosen_entry()
+        return entry if entry in AIAPI.PROVIDERS else "custom"
+
+    def _base_edited(self, text: str) -> None:
+        AIAPI.remember_own_server()
+        Prefs.set("aiApiBaseURL", text.strip())
+
+    def choose_local(self) -> None:
+        """Tlačidlo „Nastaviť lokálne AI…“ na karte Základ."""
+        AIAPI.select("local")
+        self.refresh()
 
     @staticmethod
     def store() -> str:
         return T("Správca poverení Windowsu") if ON_WINDOWS else T("peňaženka systému cez secret-tool")
 
     def refresh(self) -> None:
-        provider = self.chosen()
-        custom = provider == "custom"
-        self.base.setVisible(custom)
-        self.base_label.setVisible(custom)
+        # Zoznam podľa uloženej voľby (mohlo ju zmeniť aj tlačidlo na karte Základ alebo dokončené sťahovanie).
+        AIAPI.remember_own_server()
+        self.enable_box.setChecked(AIAPI.enabled())
+        self.provider_box.setCurrentIndex(max(0, self.provider_box.findData(AIAPI.entry())))
+        entry, provider = self.chosen_entry(), self.chosen()
+        self.base.setVisible(entry == "own")
+        self.base_label.setVisible(entry == "own")
+        for widget in (self.key_label, self.key_row, self.key_status_row):
+            widget.setVisible(entry != "local")
+        self.key_link.setVisible(entry != "own")
+        self.local.setVisible(entry == "local")
+        if self.base.text() != AIAPI.custom_base():
+            self.base.blockSignals(True)
+            self.base.setText(AIAPI.custom_base())
+            self.base.blockSignals(False)
         self.model_box.blockSignals(True)
         self.model_box.clear()
         if AIAPI.DEFAULT_MODELS.get(provider):
@@ -20382,7 +20885,7 @@ class AIAPISettingsTab(QWidget):
         self.model_box.setCurrentText(AIAPI.model(provider))
         self.model_box.blockSignals(False)
         self.key_field.clear()
-        stored = Secrets.presence(AIAPI.key_account(provider))
+        stored = False if entry == "local" else Secrets.presence(AIAPI.key_account(provider))
         if stored is None:
             self.key_status.setText(T("Peňaženka neodpovedá – či je kľúč uložený, sa nedá zistiť."))
             self.key_status.setStyleSheet("color: #c77700")
@@ -20392,16 +20895,28 @@ class AIAPISettingsTab(QWidget):
         else:
             self.key_status.setText(T("Kľúč zatiaľ nie je uložený.") if AIAPI.needs_key(provider) else T("Kľúč netreba (len ak ho server vyžaduje)."))
             self.key_status.setStyleSheet("color: #c77700" if AIAPI.needs_key(provider) else "color: palette(placeholder-text)")
-        link = T("Stiahnuť Ollama") if custom else T("Kde získať kľúč")
-        self.key_link.setText(f'<a href="{AIAPI.KEY_PAGES[provider]}">{html.escape(link)}</a>')
-        self._status(T("Ollama: nainštalujte ju, stiahnite model (napr. ollama pull gemma3) a kliknite Načítať zoznam. Obrázky čítajú len modely, ktoré vedia pozerať (vision).") if custom else "")
+        self.key_link.setText(f'<a href="{AIAPI.KEY_PAGES[provider]}">{html.escape(T("Kde získať kľúč"))}</a>')
+        self._status(T("Vyberte model alebo ho stiahnite nižšie. Obrázky čítajú len modely, ktoré vedia pozerať (vision).") if entry == "local" else
+                     T("Server musí mať rozhranie ako OpenAI. Spustite ho, zadajte adresu a kliknite Načítať zoznam. Obrázky čítajú len modely, ktoré vedia pozerať (vision).") if entry == "own" else "")
+        if entry == "local":
+            self.local.refresh()
+
+    def installed_models(self, names: list[str]) -> None:
+        """Lokálne AI: vo výbere modelu je každý nainštalovaný model (aj stiahnutý mimo appky); zvolený sa nemení."""
+        if self.chosen_entry() != "local":
+            return
+        self.model_box.blockSignals(True)
+        self.model_box.clear()
+        self.model_box.addItems(names)
+        self.model_box.setCurrentText(AIAPI.model("custom"))
+        self.model_box.blockSignals(False)
 
     def _status(self, text: str, color: str = "palette(placeholder-text)") -> None:
         self.status.setText(text)
         self.status.setStyleSheet(f"color: {color}")
 
     def _provider_chosen(self, _index: int) -> None:
-        Prefs.set("aiApiProvider", self.chosen())
+        AIAPI.select(self.chosen_entry())
         self.refresh()
 
     def _save_key(self) -> None:
@@ -20435,7 +20950,7 @@ class AIAPISettingsTab(QWidget):
         off_window(self, work, finished, key="keyring", say=lambda text: self._status(text) if text else None,
                    waiting=T("Peňaženka zatiaľ neodpovedá – čaká sa na ňu."))
 
-    def _run(self, kind: str, job) -> None:
+    def _in_thread(self, job, kind: tuple) -> None:
         def work() -> None:
             try:
                 result, ok = job(), True
@@ -20447,10 +20962,18 @@ class AIAPISettingsTab(QWidget):
                 pass
         threading.Thread(target=work, daemon=True).start()
 
+    def _asked(self, action: str) -> tuple:
+        """Výsledok patrí len voľbe, pre ktorú sa pýtalo: lokálne AI aj vlastný server majú rovnakú službu, preto sa
+        porovnáva voľba v zozname a adresa."""
+        return action, self.chosen_entry(), AIAPI.custom_base()
+
+    def _still_shown(self, kind: tuple) -> bool:
+        return kind[1:] == (self.chosen_entry(), AIAPI.custom_base())
+
     def _load_models(self) -> None:
-        provider = self.chosen()
+        provider, kind = self.chosen(), self._asked("models")
         self._status(T("Načítavam…"))
-        self._run("models:" + provider, lambda: AIAPI.list_models(provider, self._start_report("models", provider)))
+        self._in_thread(lambda: AIAPI.list_models(provider, self._start_report(kind)), kind)
 
     def _test(self) -> None:
         provider = self.chosen()
@@ -20459,26 +20982,27 @@ class AIAPISettingsTab(QWidget):
             self._status(T("Najprv vyberte model."))
             return
         self._status(T("Pýtam sa %s…") % AIAPI.short(provider))
-        self._run("test:" + provider, lambda: AIAPI.send("You are a connection test.", "Reply with the single word OK.", [], provider=provider,
-                                                       starting=self._start_report("test", provider)))
+        kind = self._asked("test")
+        self._in_thread(lambda: AIAPI.send("You are a connection test.", "Reply with the single word OK.", [], provider=provider,
+                                           starting=self._start_report(kind)), kind)
 
-    def _start_report(self, action: str, provider: str):
+    def _start_report(self, kind: tuple):
         """Hlásenie z pracovného vlákna, že sa spúšťa Ollama."""
         def report(on: bool) -> None:
             try:
-                self.starting.emit(f"{action}:{provider}", on)
+                self.starting.emit(kind, on)
             except RuntimeError:
                 pass  # okno je už zavreté
         return report
 
-    def _starting(self, kind: str, on: bool) -> None:
-        action, provider = kind.split(":", 1)
-        if provider == self.chosen():
+    def _starting(self, kind: tuple, on: bool) -> None:
+        action, provider = kind[0], self.chosen()
+        if self._still_shown(kind):
             self._status(T("Spúšťam Ollamu…") if on else T("Pýtam sa %s…") % AIAPI.short(provider) if action == "test" else T("Načítavam…"))
 
-    def _finished(self, kind: str, ok: bool, result) -> None:
-        action, provider = kind.split(":", 1)
-        if provider != self.chosen():
+    def _finished(self, kind: tuple, ok: bool, result) -> None:
+        action, provider = kind[0], self.chosen()
+        if not self._still_shown(kind):
             return
         if not ok:
             self._status(result, "#e5484d")
@@ -25956,7 +26480,7 @@ class SettingsDialog(QDialog):
         tray_note.setWordWrap(True)
         tray_note.setStyleSheet("color: palette(placeholder-text)")
 
-        # Šesť kariet ako na macOS: Všeobecné · Vzhľad · Súbory a prenosy (Súbory / Prenosy) · Bezpečnosť · Terminál · AI (Základ / AI s kľúčom / MCP).
+        # Šesť kariet ako na macOS: Všeobecné · Vzhľad · Súbory a prenosy (Súbory / Prenosy) · Bezpečnosť · Terminál · AI (Základ / AI v appke / MCP).
         def page() -> tuple[QWidget, QVBoxLayout]:
             widget = QWidget()
             box = QVBoxLayout(widget)
@@ -26119,7 +26643,8 @@ class SettingsDialog(QDialog):
         self.ai_tab = AISettingsTab()
         self.ai_tabs.addTab(self.ai_tab, T("Základ"))
         self.ai_api_tab = AIAPISettingsTab()
-        self.ai_tabs.addTab(self.ai_api_tab, T("AI s kľúčom"))
+        self.ai_tabs.addTab(self.ai_api_tab, T("AI v appke"))
+        self.ai_tab.local_requested.connect(self.show_local_ai)
         self.mcp_tab = MCPSettingsTab()
         self.ai_tabs.addTab(self.mcp_tab, "MCP")
         self.whisper_tab = WhisperSettingsTab()
@@ -26161,6 +26686,10 @@ class SettingsDialog(QDialog):
         outer.addWidget(self.tabs)
         outer.addLayout(row)
         self._load_custom()
+
+    def show_local_ai(self) -> None:
+        self.ai_api_tab.choose_local()
+        self.ai_tabs.setCurrentWidget(self.ai_api_tab)
 
     def _update_passwords(self) -> None:
         machine = machine_passwords_allowed()
@@ -27469,16 +27998,25 @@ class ModelDownloads(QObject):
     def busy(self) -> bool:
         return self.current is not None or self.removing is not None
 
-    def refresh_status(self) -> None:
+    @staticmethod
+    def select(name: str, installed: list | None = None) -> None:
+        """Model stiahnutý z karty AI v appke sa vyberie pre lokálne AI a – ako pri uložení kľúča – AI sa zapne."""
+        if AIAPI.adopt_local_model(name, installed) and AIAPI.entry() == "local":
+            Prefs.set("aiApiEnabled", True)
+
+    def refresh_status(self, adopt: str | None = None) -> None:
         TRANSLATE_CACHE["time"] = 0.0
 
-        def done(_value) -> None:
+        def done(value) -> None:
+            if adopt and isinstance(value, dict):   # vybraný, ale už nenainštalovaný model nahradí ten stiahnutý
+                self.select(adopt, value.get("installed"))
             self.changed.emit()
             self.finished.emit()
         run_in_thread(QApplication.instance(), translate_status_now, done)
 
-    def start(self, window, name: str) -> None:
-        """Po potvrdení: stiahne model v úlohe na pozadí."""
+    def start(self, window, name: str, custom: bool = False, ai: bool = False) -> None:
+        """Po potvrdení: stiahne model v úlohe na pozadí. `custom`: model mimo katalógov; `ai`: po stiahnutí sa vyberie pre
+        lokálne AI, ak ešte žiadny lokálny model vybraný nie je."""
         if self.busy:
             return
         self.message = None
@@ -27490,7 +28028,8 @@ class ModelDownloads(QObject):
                 report(percent, T("%s z %s") % (human_size(done), human_size(total)))
             try:
                 report(0, T("Pripravujem…"))
-                rsc_translate.pull_model(name, rsc_translate.ollama_host(), rsc_translate.Ollama(), progress, cancel, translate_ollama_auto())
+                rsc_translate.pull_model(name, rsc_translate.ollama_host(), rsc_translate.Ollama(), progress, cancel, translate_ollama_auto(),
+                                         *((True,) if custom else ()))
             except Exception as problem:  # noqa: BLE001 – ukáže sa ako text
                 cancelled = isinstance(problem, rsc_translate.Cancelled) or cancel.is_set()
                 text = (T("Sťahovanie zrušené.") if cancelled else
@@ -27501,10 +28040,13 @@ class ModelDownloads(QObject):
             return {"ok": True, "cancelled": False, "paths": [], "warnings": [], "error": "", "text": T("Model %s je stiahnutý a overený.") % name}
 
         def finish(_task, result: dict) -> None:
+            adopt = name if ai and result.get("ok") else None
+            if adopt:
+                self.select(adopt)
             self.current = None
             self.message = (str(result.get("text") or result.get("error") or ""), not result.get("ok") and not result.get("cancelled"))
             self.changed.emit()
-            self.refresh_status()
+            self.refresh_status(adopt)
         current["task"] = start_media_task(window, T("Sťahujem model %s") % name, work, finish, show=False)
         self.changed.emit()
 
@@ -27513,7 +28055,7 @@ class ModelDownloads(QObject):
             self.current["task"].cancel()
             self.changed.emit()
 
-    def remove(self, name: str) -> None:
+    def remove(self, name: str, custom: bool = False) -> None:
         """Po potvrdení: zmaže model (jadro odmietne, kým Ollamu niekto používa)."""
         if self.busy:
             return
@@ -27521,13 +28063,15 @@ class ModelDownloads(QObject):
         self.removing = name
 
         def work() -> None:
-            rsc_translate.delete_model(name, rsc_translate.ollama_host(), rsc_translate.Ollama(), None, translate_ollama_auto())
+            rsc_translate.delete_model(name, rsc_translate.ollama_host(), rsc_translate.Ollama(), None, translate_ollama_auto(),
+                                       *((True,) if custom else ()))
 
         def done(value) -> None:
             self.removing = None
             if isinstance(value, Exception):
                 self.message = (str(value) if isinstance(value, rsc_translate.TranslateError) else f"{type(value).__name__}: {value}", True)
             else:
+                AIAPI.forget_local_model(name)
                 self.message = (T("Model %s je zmazaný.") % name, False)
             self.changed.emit()
             self.refresh_status()
@@ -27556,16 +28100,40 @@ def model_confirm_text(entry: dict, free: int | None) -> str:
         lines.append(T("Upozornenie: model chce viac pamäte (RAM), než tento počítač má; bude veľmi pomalý alebo sa nespustí."))
     if entry.get("short_of") == "gpu":
         lines.append(T("Upozornenie: model chce grafickú kartu s aspoň 16 GB pamäte; bez nej bude veľmi pomalý."))
-    lines.append(T("Model podlieha podmienkam Gemma (Gemma Terms of Use):"))
+    lines.append(T("Licencia modelu: Apache 2.0") if entry.get("ai") else T("Model podlieha podmienkam Gemma (Gemma Terms of Use):"))
+    return "\n\n".join(lines)
+
+
+# Katalóg lokálneho AI (Gemma 4): licencia Apache 2.0.
+AI_MODEL_CARD_URL = "https://ai.google.dev/gemma/docs/core/model_card_4"
+OLLAMA_LIBRARY_URL = "https://ollama.com/library"
+
+
+def model_custom_text(name: str, free: int | None) -> str:
+    """Potvrdenie stiahnutia modelu mimo katalógov: presné meno a voľné miesto; ostatné appka nevie."""
+    lines = [T("Do programu Ollama na tomto počítači sa stiahne model %s.") % name]
+    if free is not None:
+        lines.append(T("Voľné miesto na disku: %s.") % human_size(free))
+    lines.append(T("Veľkosť, licenciu ani nároky na pamäť appka pri tomto modeli nepozná – overte si ich na stránke modelu."))
     return "\n\n".join(lines)
 
 
 def model_download_box(parent: QWidget, entry: dict, free: int | None) -> tuple[QMessageBox, QPushButton]:
-    box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Stiahnuť model %s?") % entry.get("label", ""), parent=parent)
+    url = AI_MODEL_CARD_URL if entry.get("ai") else rsc_translate.GEMMA_TERMS_URL
+    return model_confirm_box(parent, T("Stiahnuť model %s?") % entry.get("label", ""), model_confirm_text(entry, free), url)
+
+
+def model_custom_box(parent: QWidget, name: str, free: int | None) -> tuple[QMessageBox, QPushButton]:
+    return model_confirm_box(parent, T("Stiahnuť model %s?") % name, model_custom_text(name, free), rsc_translate.model_page(name))
+
+
+def model_confirm_box(parent: QWidget, title: str, text: str, url: str) -> tuple[QMessageBox, QPushButton]:
+    """Predvolené tlačidlo je Zrušiť."""
+    box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", title, parent=parent)
     box.setTextFormat(Qt.TextFormat.RichText)
-    url = rsc_translate.GEMMA_TERMS_URL
-    box.setText(html.escape(T("Stiahnuť model %s?") % entry.get("label", "")))
-    box.setInformativeText(html.escape(model_confirm_text(entry, free)).replace("\n", "<br>") + f'<br><a href="{url}">{url}</a>')
+    box.setText(html.escape(title))
+    link = html.escape(url)
+    box.setInformativeText(html.escape(text).replace("\n", "<br>") + f'<br><a href="{link}">{link}</a>')
     go = box.addButton(T("Stiahnuť"), QMessageBox.ButtonRole.AcceptRole)
     keep = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(keep)
@@ -27578,8 +28146,9 @@ def model_remove_box(parent: QWidget, entry: dict) -> tuple[QMessageBox, QPushBu
     name = str(entry.get("installed_as"))
     box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Zmazať model %s?") % name, parent=parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
+    size = int(entry.get("size") or entry.get("disk") or 0)
     box.setInformativeText(T("Uvoľní sa približne %s. Prídu oň aj iné programy, ktoré používajú Ollamu; nabudúce by ho bolo treba stiahnuť znova.")
-                           % human_size(int(entry.get("size") or entry.get("disk") or 0)))
+                           % human_size(size) if size else T("Prídu oň aj iné programy, ktoré používajú Ollamu; nabudúce by ho bolo treba stiahnuť znova."))
     go = box.addButton(T("Zmazať"), QMessageBox.ButtonRole.DestructiveRole)
     keep = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(keep)
@@ -28780,7 +29349,7 @@ class TranslateDialog(QDialog):
                 "tracks": {p: t["id"] for p in self.track_boxes if (t := self.chosen_track(p))}}
 
 
-class TranslateSettingsTab(QWidget):
+class TranslateSettingsTab(ModelCatalog, QWidget):
     """Karta Preklad v Nastaveniach (AI): stav Ollamy, nainštalované prekladové modely, odporúčanie podľa pamäte RAM, predvolený model,
     jazyk a tón (predvyplnia okno Preložiť…) a katalóg modelov s tlačidlami Stiahnuť / Zmazať… (po potvrdení, ModelDownloads)
     a „Nainštalovať Ollamu…“, keď chýba. Stav sa číta na pozadí, hlavné vlákno nikdy nečaká."""
@@ -28982,17 +29551,6 @@ class TranslateSettingsTab(QWidget):
         if self.status is not None:
             self.fill_catalog(self.status)
 
-    def show_progress(self) -> None:
-        current = model_downloads().current
-        if current is None or self.bar is None:
-            self.ticker.stop()
-            return
-        bar, label = self.bar
-        bar.setValue(current["percent"])
-        cancelling = current["task"] is not None and current["task"].cancel_event.is_set()
-        label.setText(T("Ruším…") if cancelling else T("%s z %s") % (human_size(current["done"]), human_size(current["total"]))
-                      if current["total"] else T("Pripravujem…"))
-
     def open_guide(self) -> None:
         translate_status_async(self, lambda status: TranslateInstallDialog(self.window(), status).exec())
 
@@ -29067,24 +29625,6 @@ class TranslateSettingsTab(QWidget):
             self.ticker.start()
 
     def catalog_row(self, entry: dict, status: dict) -> QWidget:
-        box = QFrame()
-        box.setFrameShape(QFrame.Shape.StyledPanel)
-        outer = QHBoxLayout(box)
-        outer.setContentsMargins(10, 8, 10, 8)
-        outer.setSpacing(10)
-        layout = QVBoxLayout()
-        layout.setSpacing(4)
-        outer.addLayout(layout, 1)
-        title = str(entry.get("label", ""))
-        if entry.get("id") == status.get("recommended"):
-            title += "  · " + T("odporúčaný pre tento počítač")
-        head = QLabel(title)
-        head.setTextFormat(Qt.TextFormat.PlainText)
-        head.setWordWrap(True)
-        font = head.font()
-        font.setBold(True)
-        head.setFont(font)
-        layout.addWidget(head)
         languages = entry.get("languages")
         facts = [T("na disku %s · pamäť RAM od %s") % (human_size(int(entry.get("disk") or 0)), memory_size(int(entry.get("ram") or 0))),
                  T("Jazyky: všetky z ponuky") if languages == "all"
@@ -29092,65 +29632,7 @@ class TranslateSettingsTab(QWidget):
                  else T("Jazyky: nie sú známe (preklad sa nezakazuje)")]
         if entry.get("note"):
             facts.append(T(str(entry["note"])))
-        info = QLabel("\n".join(facts))
-        info.setWordWrap(True)
-        info.setTextFormat(Qt.TextFormat.PlainText)
-        info.setStyleSheet("color: palette(placeholder-text)")
-        layout.addWidget(info)
-        # Tlačidlá ako pri modeloch na prepis reči: Stiahnuť (veľkosť) / Nainštalovaný + Zmazať… / priebeh so Zrušiť.
-        name = entry.get("name")
-        downloads = model_downloads()
-        side = QVBoxLayout()
-        side.setSpacing(4)
-        current = downloads.current
-        if current is not None and current["model"] == name:
-            bar, label = QProgressBar(), QLabel()
-            bar.setRange(0, 100)
-            bar.setFixedWidth(150)
-            label.setStyleSheet("color: palette(placeholder-text)")
-            self.bar = (bar, label)
-            cancel = QPushButton(T("Zrušiť"))
-            cancel.setObjectName("cancel")
-            cancel.setEnabled(not (current["task"] is not None and current["task"].cancel_event.is_set()))
-            cancel.clicked.connect(downloads.cancel)
-            for widget in (bar, label, cancel):
-                side.addWidget(widget, 0, Qt.AlignmentFlag.AlignRight)
-        elif entry.get("installed_as"):
-            mark = QLabel("✓ " + T("Nainštalovaný"))
-            remove = QPushButton(T("Mažem…") if downloads.removing == entry["installed_as"] else T("Zmazať…"))
-            remove.setObjectName("remove")
-            remove.setEnabled(not downloads.busy)
-            remove.clicked.connect(lambda _=False, e=entry: self.ask_remove(e))
-            side.addWidget(mark, 0, Qt.AlignmentFlag.AlignRight)
-            side.addWidget(remove, 0, Qt.AlignmentFlag.AlignRight)
-        elif name:
-            get = QPushButton(T("Stiahnuť (%s)") % human_size(int(entry.get("disk") or 0)))
-            get.setObjectName("download")
-            get.setEnabled(not downloads.busy and self.installed)
-            if not self.installed:
-                get.setToolTip(T("Najprv nainštalujte Ollamu."))
-            get.clicked.connect(lambda _=False, e=entry, free=status.get("free"): self.ask_download(e, free))
-            side.addWidget(get, 0, Qt.AlignmentFlag.AlignRight)
-        side.addStretch(1)
-        outer.addLayout(side)
-        if name:
-            info.setToolTip("ollama pull " + str(name))
-        return box
-
-    def main_window(self):
-        return WINDOWS[0] if WINDOWS else self.window().parent()
-
-    def ask_download(self, entry: dict, free: int | None) -> None:
-        box, go = model_download_box(self.window(), entry, free)
-        box.exec()
-        if box.clickedButton() is go:
-            model_downloads().start(self.main_window(), str(entry["name"]))
-
-    def ask_remove(self, entry: dict) -> None:
-        box, go = model_remove_box(self.window(), entry)
-        box.exec()
-        if box.clickedButton() is go:
-            model_downloads().remove(str(entry["installed_as"]))
+        return self.model_row(entry, facts, entry.get("id") == status.get("recommended"), status.get("free"))
 
 
 def translate_tools() -> list[dict]:
@@ -33552,7 +34034,7 @@ class MainWindow(QMainWindow):
             self.warn(T("Roztriediť sa dá priečinok na tomto počítači"), T("Otvorte v paneli priečinok na disku."))
             return
         if not AIAPI.ready():
-            self.warn(T("Najprv zapnite AI s kľúčom"), T("Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom."))
+            self.warn(T("Najprv zapnite AI v appke"), T("Roztriedenie navrhuje AI v appke. Nastavte ju v Nastavenia → AI → AI v appke."))
             self.open_settings("aiapi")
             return
         dialog = TidyDialog(self, pane.path, pane.show_hidden)
@@ -33573,7 +34055,7 @@ class MainWindow(QMainWindow):
             self.warn(T("Nie je nič označené"), T("Označte súbory alebo priečinky, s ktorými chcete niečo urobiť."))
             return
         if not AIAPI.ready():
-            self.warn(T("Najprv zapnite AI s kľúčom"), T("Návrh krokov robí AI cez API. Nastavte ju v Nastavenia → AI s kľúčom."))
+            self.warn(T("Najprv zapnite AI v appke"), T("Návrh krokov robí AI v appke. Nastavte ju v Nastavenia → AI → AI v appke."))
             self.open_settings("aiapi")
             return
         other_pane = self.passive

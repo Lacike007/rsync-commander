@@ -984,15 +984,23 @@ ten istý terminál sa použije aj pre Otvoriť Terminál v tomto priečinku –
 zobrazovať v menu po pravom kliku. Čo do AI vložíte, spracuje daná služba podľa svojich podmienok –
 citlivé a firemné súbory posielajte len tam, kde to smiete.
 
-### AI s vlastným kľúčom (odpovede priamo v appke)
+### AI v appke (odpovede priamo v appke)
 
-Ak máte API kľúč (Claude, OpenAI alebo Gemini) alebo vlastný server ako [Ollama](https://ollama.com)
-či LM Studio, AI môže odpovedať priamo v appke. Predvolene je to vypnuté.
+AI môže odpovedať priamo v appke: cez **Lokálne AI** na tomto počítači ([Ollama](https://ollama.com), bez kľúča),
+cez vlastný server (LM Studio a iné) alebo s vlastným API kľúčom (Claude, OpenAI, Gemini). Predvolene je to vypnuté.
 
-1. **Nastavenia → AI → AI s kľúčom**: vyberte službu, vložte kľúč a **Uložiť** (kľúč ide do Kľúčenky,
-   na Linuxe do peňaženky systému cez `secret-tool`, na Windowse do Správcu poverení). Odkaz
+**Lokálne AI:** v **Nastaveniach → AI → Základ** kliknite na **Nastaviť lokálne AI…**. Ak Ollama chýba, ponúkne sa
+jej inštalácia. V katalógu je Gemma 4 (E2B 4,6 GB od 8 GB RAM, 12B 8 GB od 16 GB, 26B 18,7 GB od 32 GB; licencia
+Apache 2.0, číta text aj obrázky). **Stiahnuť** sa najprv opýta, priebeh je v okne Prenosy so Zrušiť. Do **Iný model**
+môžete zadať meno z [knižnice Ollamy](https://ollama.com/library) (napr. `qwen3:8b`) alebo `hf.co/priestor/repozitár`;
+jeho veľkosť, licenciu a nároky na pamäť si overte na stránke modelu. Vo výbere modelu sú všetky modely z Ollamy,
+ktoré bežia na tomto počítači – cloudové a vzdialené lokálne AI nepoužije. Po stiahnutí z tejto karty sa model vyberie
+a AI v appke sa zapne (ak iný nainštalovaný model vybraný nemáte).
+
+1. **Nastavenia → AI → AI v appke**: vyberte službu. Pri online službe vložte kľúč a **Uložiť** (kľúč ide do
+   Kľúčenky, na Linuxe do peňaženky systému cez `secret-tool`, na Windowse do Správcu poverení). Odkaz
    **Kde získať kľúč** otvorí stránku služby. Pri vlastnom serveri zadajte adresu
-   (napr. `http://localhost:11434/v1`) – kľúč netreba.
+   (napr. `http://localhost:1234/v1`) – kľúč netreba.
 2. **Načítať zoznam** ukáže modely, ktoré služba ponúka; pre Claude je predvolený `claude-opus-5-5`.
    **Vyskúšať** pošle krátku skúšobnú otázku.
 3. V okne **Spýtať sa AI** vyberte **Odpoveď tu – … (API)**. Pod otázkou vidíte, čo a kam sa odošle

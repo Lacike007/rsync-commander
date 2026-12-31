@@ -15,7 +15,7 @@ enum AIAPI {
             case .anthropic: return "Claude (Anthropic)"
             case .openai: return "OpenAI"
             case .gemini: return "Gemini (Google)"
-            case .custom: return L("Vlastný server (Ollama, LM Studio …)")
+            case .custom: return (AIAPI.ownServer ? Entry.own : Entry.local).title
             }
         }
 
@@ -84,8 +84,101 @@ enum AIAPI {
 
     static var customHost: String? { URL(string: customBase)?.host }
 
+    /// Adresa, na ktorú idú požiadavky „custom“. Lokálne AI má vždy túto pevnú (pole adresy je skryté, takže uložená
+    /// adresa bez /v1 by sa nedala opraviť).
+    static var requestBase: String { ownServer ? customBase : "http://127.0.0.1:\(ollamaPort)/v1" }
+
+    /// Kam by sa práve teraz odosielalo (služba, voľba, adresa) – na porovnanie s tým, čo používateľ potvrdil.
+    static var destination: String {
+        let p = provider
+        return p == .custom ? "\(entry.rawValue)|\(requestBase)" : p.rawValue
+    }
+
+    // MARK: Položky zoznamu „Služba“: lokálne AI a vlastný server sú obe `custom` (uložené voľby a požiadavky sa nemenia)
+
+    enum Entry: String, CaseIterable {
+        case anthropic, openai, gemini, local, own
+
+        var provider: Provider { Provider(rawValue: rawValue) ?? .custom }
+
+        var title: String {
+            switch self {
+            case .local: return L("Lokálne AI na tomto počítači (Ollama)")
+            case .own: return L("Vlastný server (LM Studio a iné)")
+            default: return provider.title
+            }
+        }
+    }
+
+    /// Vlastný server, nie lokálne AI: vybraný výslovne (aj s predvolenou adresou), alebo adresa nie je predvolená Ollama.
+    static var ownServer: Bool {
+        UserDefaults.standard.bool(forKey: "aiApiOwnServer") || !isDefaultOllama(URL(string: customBase))
+    }
+
+    static var entry: Entry {
+        let p = provider
+        return p != .custom ? Entry(rawValue: p.rawValue) ?? .anthropic : ownServer ? .own : .local
+    }
+
+    /// Prepnutie služby. Adresa a model vlastného servera aj lokálny model sa pri prepnutí odložia a pri návrate obnovia.
+    static func select(_ entry: Entry) {
+        let defaults = UserDefaults.standard, wasOwn = ownServer
+        provider = entry.provider
+        guard entry.provider == .custom else { return }
+        let saved = { (key: String) in defaults.string(forKey: key) ?? "" }
+        if entry == .local, wasOwn {
+            defaults.set(saved("aiApiBaseURL"), forKey: "aiApiOwnBaseURL")
+            defaults.set(model(.custom), forKey: "aiApiOwnModel")
+            if !isDefaultOllama(URL(string: customBase)) { customBase = "" }
+            setModel(saved("aiApiLocalModel"), for: .custom)
+        } else if entry == .own, !wasOwn {
+            defaults.set(model(.custom), forKey: "aiApiLocalModel")
+            if !saved("aiApiOwnBaseURL").isEmpty { customBase = saved("aiApiOwnBaseURL") }
+            setModel(saved("aiApiOwnModel"), for: .custom)   // aj prázdny: lokálny model sa vlastnému serveru nepodstrčí
+        }
+        defaults.set(entry == .own, forKey: "aiApiOwnServer")
+    }
+
+    /// Ollama model bez značky vedie ako „:latest“ – tak je aj v zozname nainštalovaných.
+    static func fullModelName(_ typed: String) -> String {
+        let name = ModelDownloads.stripLibrary(typed)
+        return (name.split(separator: "/", omittingEmptySubsequences: false).last?.contains(":") ?? false) ? name : name + ":latest"
+    }
+
+    /// Stiahnutý model sa stane lokálnym modelom, ak žiadny vybraný nie je alebo vybraný už nainštalovaný nie je
+    /// (`installed` = zoznam zo stavu po stiahnutí). Vráti true, keď sa vybral.
+    @discardableResult
+    static func adoptLocalModel(_ name: String, installed: [String] = []) -> Bool {
+        // Ollama veľkosť písmen v menách nerozlišuje; ukladá sa zápis zo zoznamu nainštalovaných.
+        let key = { (value: String) in fullModelName(value).lowercased() }
+        let own = ownServer, wanted = key(name)
+        let current = own ? UserDefaults.standard.string(forKey: "aiApiLocalModel") ?? "" : model(.custom)
+        let names = Dictionary(installed.map { (key($0), $0) }, uniquingKeysWith: { first, _ in first })
+        // Zoznamu sa verí, len keď v ňom stiahnutý model je.
+        guard current.isEmpty || key(current) == wanted || (names[wanted] != nil && names[key(current)] == nil) else { return false }
+        let full = names[wanted] ?? fullModelName(name)
+        if own { UserDefaults.standard.set(full, forKey: "aiApiLocalModel") } else { setModel(full, for: .custom) }
+        return true
+    }
+
+    /// Po zmazaní: model, ktorý už v počítači nie je, neostane vybraný pre lokálne AI.
+    static func forgetLocalModel(_ name: String) {
+        let key = { (value: String) in fullModelName(value).lowercased() }
+        let full = key(name)
+        if let saved = UserDefaults.standard.string(forKey: "aiApiLocalModel"), !saved.isEmpty, key(saved) == full {
+            UserDefaults.standard.removeObject(forKey: "aiApiLocalModel")
+        }
+        if !ownServer, !model(.custom).isEmpty, key(model(.custom)) == full { setModel("", for: .custom) }
+    }
+
+    /// Doterajší používateľ s vlastnou adresou (ešte bez príznaku): vymazaním či prepísaním adresy sa nesmie stať „lokálnym AI“.
+    static func rememberOwnServer() {
+        if !isDefaultOllama(URL(string: customBase)) { UserDefaults.standard.set(true, forKey: "aiApiOwnServer") }
+    }
+
     static func keyAccount(_ provider: Provider) -> String { "ai-api:\(provider.rawValue)" }
-    static func key(_ provider: Provider) -> String? { Keychain.get(keyAccount(provider)) }
+    /// Lokálne AI kľúč vlastného servera nečíta ani neposiela.
+    static func key(_ provider: Provider) -> String? { provider == .custom && !ownServer ? nil : Keychain.get(keyAccount(provider)) }
     static func hasKey(_ provider: Provider) -> Bool { Keychain.exists(keyAccount(provider)) }
 
     /// Je AI cez API pripravená (zapnutá, s kľúčom a modelom)?
@@ -340,8 +433,8 @@ enum AIAPI {
                 headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
             }
         case .openai, .custom:
-            guard let base = URL(string: provider == .openai ? "https://api.openai.com/v1" : customBase),
-                  provider == .openai || baseAllowed(customBase) else {
+            guard let base = URL(string: provider == .openai ? "https://api.openai.com/v1" : requestBase),
+                  provider == .openai || baseAllowed(requestBase) else {
                 throw Failure(message: L("Adresa servera musí začínať https:// (http:// len pre tento počítač alebo miestnu sieť)."))
             }
             url = base.appendingPathComponent("chat/completions")
@@ -403,7 +496,7 @@ enum AIAPI {
             let message = (error?["message"] as? String) ?? (json?["error"] as? String)
                 ?? String(decoding: data.prefix(300), as: UTF8.self)
             switch status {
-            case 401, 403: throw Failure(message: L("Kľúč nebol prijatý (\(status)). Skontrolujte ho v Nastaveniach → AI s kľúčom.") + "\n\n" + message)
+            case 401, 403: throw Failure(message: L("Kľúč nebol prijatý (\(status)). Skontrolujte ho v Nastaveniach → AI v appke.") + "\n\n" + message)
             case 404: throw Failure(message: L("Model alebo adresa sa nenašli (404). Skontrolujte model v Nastaveniach.") + "\n\n" + message)
             case 429: throw Failure(message: L("Služba odmietla pre limit alebo minutý kredit (429). Skúste neskôr alebo skontrolujte účet.") + "\n\n" + message)
             default: throw Failure(message: "HTTP \(status): \(message)")
@@ -451,7 +544,9 @@ enum AIAPI {
             return nil
         }
         let handle = AITask()
-        deliver(request, provider: provider, handle: handle, starting: starting) { data, response, error in
+        // Lokálne AI: tesne pred každým odoslaním sa overí, že model beží na tomto počítači.
+        let verify = provider == .custom && !ownServer ? model ?? self.model(provider) : nil
+        deliver(request, provider: provider, handle: handle, starting: starting, verify: verify) { data, response, error in
             let result: Result<String, Error>
             if let error {
                 result = (error as NSError).code == NSURLErrorCancelled ? .failure(CancellationError()) : .failure(error)
@@ -466,6 +561,8 @@ enum AIAPI {
     /// Zoznam modelov, ktoré služba ponúka (na výber v Nastaveniach).
     static func listModels(provider: Provider, starting: ((Bool) -> Void)? = nil,
                            completion: @escaping (Result<[String], Error>) -> Void) {
+        // Lokálne AI: len modely, ktoré naozaj bežia na tomto počítači (/api/tags bez cloudových a vzdialených).
+        let local = provider == .custom && !ownServer
         var request: URLRequest
         switch provider {
         case .anthropic:
@@ -473,12 +570,12 @@ enum AIAPI {
             request.setValue(key(provider) ?? "", forHTTPHeaderField: "x-api-key")
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         case .openai, .custom:
-            guard let base = URL(string: provider == .openai ? "https://api.openai.com/v1" : customBase),
-                  provider == .openai || baseAllowed(customBase) else {
+            guard let base = URL(string: provider == .openai ? "https://api.openai.com/v1" : requestBase),
+                  provider == .openai || baseAllowed(requestBase) else {
                 completion(.failure(Failure(message: L("Adresa servera musí začínať https:// (http:// len pre tento počítač alebo miestnu sieť)."))))
                 return
             }
-            request = URLRequest(url: base.appendingPathComponent("models"))
+            request = URLRequest(url: local ? ollamaURL(base, "/api/tags") : base.appendingPathComponent("models"))
             if let key = key(provider), !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         case .gemini:
             request = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200")!)
@@ -490,7 +587,7 @@ enum AIAPI {
                 if let error { throw error }
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 if status != 200 { _ = try parse(provider: provider, status: status, data: data ?? Data()) }
-                return modelNames(provider: provider, data: data ?? Data())
+                return local ? localModelNames(data ?? Data()) : modelNames(provider: provider, data: data ?? Data())
             }
             DispatchQueue.main.async { completion(result) }
         }
@@ -989,11 +1086,11 @@ final class AIAnswerController: NSObject, NSWindowDelegate {
     }
 }
 
-// MARK: - Karta „AI s kľúčom“ v Nastaveniach
+// MARK: - Karta „AI v appke“ v Nastaveniach
 
 final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate {
     let view = NSStackView()
-    private let enableToggle = NSButton(checkboxWithTitle: L("Zapnúť AI priamo v appke (cez API)"), target: nil, action: nil)
+    private let enableToggle = NSButton(checkboxWithTitle: L("Zapnúť AI priamo v appke"), target: nil, action: nil)
     private let providerPopup = NSPopUpButton()
     private let baseField = NSTextField(string: "")
     private let baseRow = NSStackView()
@@ -1003,6 +1100,20 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
     private let keyLink = NSButton()
     private let modelBox = NSComboBox()
     private let status = NSTextField(wrappingLabelWithString: "")
+    private let keyStatusRow = NSStackView()
+    // Lokálne AI: katalóg, vlastný model, ďalšie nainštalované modely, inštalácia Ollamy.
+    private let localBox = NSStackView()
+    private let hardware = NSTextField(wrappingLabelWithString: "")
+    let install = NSButton(title: OllamaInstall.title, target: nil, action: nil)
+    private let catalog = ModelCatalogView()
+    private let otherField = NSTextField(string: "")
+    private let otherButton = NSButton()
+    private let others = ModelCatalogView()
+    private let othersTitle = NSTextField(labelWithString: L("Ďalšie modely v Ollame"))
+    private let downloadNote = NSTextField(wrappingLabelWithString: "")
+    private var installed = true
+    private var observers: [NSObjectProtocol] = []
+    private(set) var lastStatus: TranslateStatus?
 
     override init() {
         super.init()
@@ -1030,13 +1141,12 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
             return button
         }
 
-        let intro = CollapsibleNote(L("S vlastným API kľúčom odpovedá AI priamo v appke: zhrnie či preloží označené súbory, popíše obrázky a navrhne názvy súborov podľa obsahu (Hromadné premenovanie → Navrhnúť názvy cez AI). Platíte službe podľa spotreby; kľúč je uložený v Kľúčenke. Pred každým odoslaním appka ukáže, ktoré súbory a kam pôjdu."))
+        let intro = CollapsibleNote(L("AI tu odpovedá priamo v appke: zhrnie či preloží označené súbory, popíše obrázky a navrhne názvy súborov podľa obsahu (Hromadné premenovanie → Navrhnúť názvy cez AI). Lokálne AI na tomto počítači nepotrebuje kľúč; online službám platíte podľa spotreby a kľúč je uložený v Kľúčenke. Pred každým odoslaním appka ukáže, ktoré súbory a kam pôjdu."))
         enableToggle.state = AIAPI.enabled ? .on : .off
         enableToggle.target = self
         enableToggle.action = #selector(enableToggled)
 
-        for provider in AIAPI.Provider.allCases { providerPopup.addItem(withTitle: provider.title) }
-        providerPopup.selectItem(at: AIAPI.Provider.allCases.firstIndex(of: AIAPI.provider) ?? 0)
+        for entry in AIAPI.Entry.allCases { providerPopup.addItem(withTitle: entry.title) }
         providerPopup.target = self
         providerPopup.action = #selector(providerChosen)
 
@@ -1067,54 +1177,206 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
         status.textColor = .secondaryLabelColor
         status.preferredMaxLayoutWidth = 410
 
-        let privacy = CollapsibleNote(L("Súbory sa posielajú len vtedy, keď kliknete na Odoslať, a len na adresu zvolenej služby. Vlastný server (napr. Ollama na tomto počítači) nechá súbory doma. Citlivé a firemné súbory posielajte len tam, kde to smiete."))
+        let privacy = CollapsibleNote(L("Súbory sa posielajú len vtedy, keď kliknete na Odoslať, a len na adresu zvolenej služby. Lokálne AI nechá súbory na tomto počítači. Citlivé a firemné súbory posielajte len tam, kde to smiete."))
+
+        keyStatusRow.addArrangedSubview(keyStatus)
+        keyStatusRow.addArrangedSubview(keyLink)
+        keyStatusRow.spacing = 8
+        buildLocalBox(heading: heading, note: note, button: button)
 
         view.orientation = .vertical
         view.alignment = .leading
         view.spacing = 10
-        for item in [heading(L("AI s vlastným kľúčom")), intro, enableToggle,
+        for item in [heading(L("AI priamo v appke")), intro, enableToggle,
                      row([NSTextField(labelWithString: L("Služba:")), providerPopup]), baseRow, keyRow,
-                     row([keyStatus, keyLink]),
+                     keyStatusRow,
                      row([NSTextField(labelWithString: L("Model:")), modelBox, button(L("Načítať zoznam"), #selector(loadModels))]),
-                     row([button(L("Vyskúšať"), #selector(test))]), status, privacy] as [NSView] {
+                     row([button(L("Vyskúšať"), #selector(test))]), status, localBox, privacy] as [NSView] {
             view.addArrangedSubview(item)
         }
+        observers.append(NotificationCenter.default.addObserver(forName: ModelDownloads.changed, object: nil, queue: .main) { [weak self] _ in self?.downloadsChanged() })
+        // Nainštalovanú Ollamu či model stiahnutý mimo appky ukáže návrat do okna (stav Ollamu nespúšťa).
+        observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, (note.object as? NSWindow) === self.view.window, self.view.window != nil, self.entry == .local else { return }
+            self.loadStatus(force: true)
+        })
+        // Po stiahnutí či zmazaní je známy nový stav Ollamy (katalóg by inak ostal starý).
+        observers.append(NotificationCenter.default.addObserver(forName: ModelDownloads.finished, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.entry == .local else { return }
+            self.enableToggle.state = AIAPI.enabled ? .on : .off
+            self.loadStatus(force: false)
+        })
         refresh()
     }
 
-    private var provider: AIAPI.Provider { AIAPI.Provider.allCases[max(0, providerPopup.indexOfSelectedItem)] }
+    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+
+    private func buildLocalBox(heading: (String) -> NSTextField, note: (String) -> NSTextField, button: (String, Selector) -> NSButton) {
+        hardware.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        hardware.textColor = .secondaryLabelColor
+        hardware.preferredMaxLayoutWidth = 410
+        install.bezelStyle = .rounded
+        install.target = self
+        install.action = #selector(installClicked)
+        install.isHidden = true
+        otherField.placeholderString = "qwen3:8b"
+        otherField.widthAnchor.constraint(equalToConstant: 200).isActive = true
+        otherButton.title = L("Stiahnuť")
+        otherButton.bezelStyle = .rounded
+        otherButton.target = self
+        otherButton.action = #selector(downloadOther)
+        let otherRow = NSStackView(views: [NSTextField(labelWithString: L("Iný model:")), otherField, otherButton])
+        otherRow.spacing = 8
+        let library = NSButton(title: L("Knižnica modelov Ollamy (ollama.com/library)"), target: self, action: #selector(openLibrary))
+        library.isBordered = false
+        library.contentTintColor = .linkColor
+        library.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        othersTitle.font = NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize)
+        downloadNote.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        downloadNote.preferredMaxLayoutWidth = 410
+        downloadNote.isHidden = true
+        localBox.orientation = .vertical
+        localBox.alignment = .leading
+        localBox.spacing = 10
+        for item in [heading(L("Modely pre lokálne AI")), hardware, install, catalog, otherRow, library, othersTitle, others, downloadNote] as [NSView] {
+            localBox.addArrangedSubview(item)
+        }
+    }
+
+    private var entry: AIAPI.Entry { AIAPI.Entry.allCases[max(0, providerPopup.indexOfSelectedItem)] }
+    private var provider: AIAPI.Provider { entry.provider }
+
+    /// Tlačidlo „Nastaviť lokálne AI…“ na karte Základ.
+    func chooseLocal() {
+        AIAPI.select(.local)
+        refresh()
+    }
 
     private func refresh() {
-        let p = provider
-        baseRow.isHidden = p != .custom
+        // Zoznam podľa uloženej voľby (mohlo ju zmeniť aj tlačidlo na karte Základ alebo dokončené sťahovanie).
+        AIAPI.rememberOwnServer()
+        providerPopup.selectItem(at: AIAPI.Entry.allCases.firstIndex(of: AIAPI.entry) ?? 0)
+        enableToggle.state = AIAPI.enabled ? .on : .off
+        let e = entry, p = provider
+        baseRow.isHidden = e != .own
+        keyRow.isHidden = e == .local
+        keyStatusRow.isHidden = e == .local
+        keyLink.isHidden = e == .own
+        localBox.isHidden = e != .local
         baseField.stringValue = AIAPI.customBase
         modelBox.stringValue = AIAPI.model(p)
         modelBox.removeAllItems()
         if !p.defaultModel.isEmpty { modelBox.addItem(withObjectValue: p.defaultModel) }
         keyField.stringValue = ""
-        if AIAPI.hasKey(p) {
+        if e != .local, AIAPI.hasKey(p) {
             keyStatus.stringValue = L("✓ Kľúč je uložený v Kľúčenke.")
             keyStatus.textColor = .systemGreen
         } else {
             keyStatus.stringValue = p.needsKey ? L("Kľúč zatiaľ nie je uložený.") : L("Kľúč netreba (len ak ho server vyžaduje).")
             keyStatus.textColor = p.needsKey ? .systemOrange : .secondaryLabelColor
         }
-        keyLink.title = p == .custom ? L("Stiahnuť Ollama") : L("Kde získať kľúč")
-        status.stringValue = p == .custom
-            ? L("Ollama: nainštalujte ju, stiahnite model (napr. ollama pull gemma3) a kliknite Načítať zoznam. Obrázky čítajú len modely, ktoré vedia pozerať (vision).")
+        keyLink.title = L("Kde získať kľúč")
+        status.stringValue = e == .local ? L("Vyberte model alebo ho stiahnite nižšie. Obrázky čítajú len modely, ktoré vedia pozerať (vision).")
+            : e == .own ? L("Server musí mať rozhranie ako OpenAI. Spustite ho, zadajte adresu a kliknite Načítať zoznam. Obrázky čítajú len modely, ktoré vedia pozerať (vision).")
             : ""
         status.textColor = .secondaryLabelColor
+        if e == .local {
+            if let lastStatus { fillLocal(lastStatus) }
+            loadStatus(force: false)
+        }
+        NotificationCenter.default.post(name: CollapsibleNote.changed, object: self)   // karta zmenila výšku
+    }
+
+    /// Stav z jadra: zoznam nainštalovaných modelov a katalóg. Ollama sa tým nespúšťa.
+    private func loadStatus(force: Bool) {
+        TranslateController.shared.refresh(force: force) { [weak self] status in
+            DispatchQueue.global(qos: .utility).async {
+                let program = OllamaInstall.isInstalled
+                DispatchQueue.main.async { self?.fill(status, program: program) }
+            }
+        }
+    }
+
+    func fill(_ status: TranslateStatus, program: Bool) {
+        lastStatus = status
+        installed = program || status.state != "not_running"
+        enableToggle.state = AIAPI.enabled ? .on : .off
+        guard entry == .local else { return }
+        fillLocal(status)
+        NotificationCenter.default.post(name: CollapsibleNote.changed, object: self)
+    }
+
+    private func fillLocal(_ status: TranslateStatus) {
+        install.isHidden = installed || status.engineProblem != nil
+        hardware.stringValue = status.engineProblem != nil ? status.message : status.ram.map { ram in
+            status.aiCatalog.first { $0.id == status.aiRecommended }.map { L("Pamäť RAM: \(Translate.size(ram)) · odporúčaný model: \($0.label)") }
+                ?? L("Pamäť RAM: \(Translate.size(ram)) · nestačí ani na najmenší model z katalógu")
+        } ?? L("Pamäť RAM sa nepodarilo zistiť.")
+        // Vo výbere modelu je každý nainštalovaný model (aj stiahnutý mimo appky); zvolený sa nemení.
+        let chosen = AIAPI.model(.custom)
+        modelBox.removeAllItems()
+        modelBox.addItems(withObjectValues: status.installed)
+        modelBox.stringValue = chosen
+        let downloads = ModelDownloads.shared
+        catalog.clear()
+        for item in status.aiCatalog {
+            var facts = [L("na disku \(Translate.size(item.disk)) · pamäť RAM od \(Translate.size(item.ram))"),
+                         L("Číta text aj obrázky · licencia Apache 2.0")]
+            if !item.note.isEmpty { facts.append(Translate.localizedNote(item.note)) }
+            catalog.add(item, recommended: item.id == status.aiRecommended, facts: facts, status: status, installed: installed)
+        }
+        others.clear()
+        for model in status.aiOther { others.add(other: model, status: status) }
+        // Sťahovaný vlastný model ešte nie je v žiadnom zozname – dostane vlastný riadok s priebehom.
+        if let current = downloads.current, !(status.aiCatalog + status.catalog).contains(where: { $0.pullName == current.model }) {
+            others.addDownloading(current)
+        }
+        othersTitle.isHidden = others.arrangedSubviews.isEmpty
+        otherButton.isEnabled = !downloads.isBusy && installed && status.engineProblem == nil
+        downloadNote.isHidden = downloads.message == nil
+        downloadNote.stringValue = downloads.message?.text ?? ""
+        downloadNote.textColor = downloads.message?.isError == true ? .systemRed : .secondaryLabelColor
+        catalog.showProgress()
+        others.showProgress()
+    }
+
+    private func downloadsChanged() {
+        guard entry == .local else { return }
+        if ModelCatalogView.busyKey != catalog.shownBusy {
+            if let lastStatus { fillLocal(lastStatus) }
+            if !ModelDownloads.shared.isBusy { loadStatus(force: false) }   // po skončení je stav už obnovený
+            NotificationCenter.default.post(name: CollapsibleNote.changed, object: self)
+        } else {
+            catalog.showProgress()
+            others.showProgress()
+            // Chyba mena sa hlási bez zmeny toho, čo beží.
+            downloadNote.isHidden = ModelDownloads.shared.message == nil
+            downloadNote.stringValue = ModelDownloads.shared.message?.text ?? ""
+            downloadNote.textColor = ModelDownloads.shared.message?.isError == true ? .systemRed : .secondaryLabelColor
+        }
+    }
+
+    @objc private func installClicked() { OllamaInstall.run() }
+    @objc private func openLibrary() { NSWorkspace.shared.open(URL(string: ModelDownloads.library)!) }
+
+    @objc private func downloadOther() {
+        let name = otherField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        ModelDownloads.shared.downloadCustom(name, free: lastStatus?.free)
     }
 
     @objc private func enableToggled() { AIAPI.enabled = enableToggle.state == .on }
 
     @objc private func providerChosen() {
-        AIAPI.provider = provider
+        AIAPI.select(entry)
         refresh()
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        if (obj.object as? NSTextField) === baseField { AIAPI.customBase = baseField.stringValue }
+        if (obj.object as? NSTextField) === baseField {
+            AIAPI.rememberOwnServer()
+            AIAPI.customBase = baseField.stringValue
+        }
         if (obj.object as? NSTextField) === modelBox { AIAPI.setModel(modelBox.stringValue, for: provider) }
     }
 
@@ -1148,15 +1410,22 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
         if let url = URL(string: provider.keyPage) { NSWorkspace.shared.open(url) }
     }
 
+    /// Výsledok „Načítať zoznam“ a „Vyskúšať“ patrí len voľbe, pre ktorú sa pýtalo: lokálne AI aj vlastný server majú
+    /// rovnakú službu, preto sa porovnáva voľba v zozname a adresa.
+    private func stillShown() -> () -> Bool {
+        let asked = entry, base = AIAPI.customBase
+        return { [weak self] in self?.entry == asked && AIAPI.customBase == base }
+    }
+
     @objc private func loadModels() {
-        let p = provider
+        let p = provider, current = stillShown()
         status.stringValue = L("Načítavam…")
         status.textColor = .secondaryLabelColor
         AIAPI.listModels(provider: p, starting: { [weak self] on in
-            guard let self, self.provider == p else { return }
+            guard let self, current() else { return }
             self.status.stringValue = on ? L("Spúšťam Ollamu…") : L("Načítavam…")
         }) { [weak self] result in
-            guard let self, self.provider == p else { return }
+            guard let self, current() else { return }
             switch result {
             case .success(let names):
                 self.modelBox.removeAllItems()
@@ -1182,10 +1451,12 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
         }
         status.stringValue = L("Pýtam sa \(p.short)…")
         status.textColor = .secondaryLabelColor
+        let current = stillShown()
         AIAPI.send(system: "You are a connection test.", prompt: "Reply with the single word OK.", attachments: [], provider: p, starting: { [weak self] on in
+            guard current() else { return }
             self?.status.stringValue = on ? L("Spúšťam Ollamu…") : L("Pýtam sa \(p.short)…")
         }) { [weak self] result in
-            guard let self else { return }
+            guard let self, current() else { return }
             switch result {
             case .success(let text):
                 self.status.stringValue = L("✓ Funguje. Odpoveď: \(text.prefix(80))")

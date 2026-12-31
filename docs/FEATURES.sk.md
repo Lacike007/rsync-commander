@@ -137,7 +137,7 @@ pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminá
 - **AI** (`⌥⌘J`): označené súbory do Claude, ChatGPT alebo Gemini s hotovou či vlastnou otázkou (bez kľúča,
   appka nič neodosiela sama) a AI agent (Claude Code, Gemini CLI, Codex) v Termináli v priečinku; Nastavenia → AI → Základ.
   S vlastným API kľúčom (Claude, OpenAI, Gemini) alebo vlastným serverom (Ollama, LM Studio) odpovedá AI priamo
-  v appke a navrhne názvy súborov podľa obsahu v Hromadnom premenovaní; predvolene vypnuté, Nastavenia → AI → AI s kľúčom.
+  v appke a navrhne názvy súborov podľa obsahu v Hromadnom premenovaní; predvolene vypnuté, Nastavenia → AI → AI v appke.
 - **TFTP** (Nástroje): odoslať firmvér či konfiguráciu do switcha, routera a pod. alebo stiahnuť súbor z neho.
 - **Sériová konzola** (Nástroje): sama nájde USB konzolový kábel aj rýchlosť linky a otvorí konzolu switcha či routera v termináli (na Windowse v PuTTY).
 - **Dátum a atribúty** (`⌥⌘A`): dátum zmeny (aj podľa EXIF fotky), len na čítanie, skrytý, spustiteľný – hromadne.

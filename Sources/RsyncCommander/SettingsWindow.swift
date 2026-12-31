@@ -245,7 +245,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
             ])
             return page
         }
-        // Vnútorné karty (Súbory / Prenosy, Základ / AI s kľúčom / MCP): veľkosť podľa najvyššej z nich.
+        // Vnútorné karty (Súbory / Prenosy, Základ / AI v appke / MCP): veľkosť podľa najvyššej z nich.
         func inner(_ items: [(NSView, String, String)]) -> NSView {
             let tabView = NSTabView()
             tabView.controlSize = .small
@@ -312,7 +312,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
                      (inner([(files, "files", L("Súbory")), (transfersPage, "transfers", L("Prenosy"))]), "filesTransfers", L("Súbory a prenosy")),
                      (page(backupPane.view), "backups", L("Zálohy")),
                      (security, "security", L("Bezpečnosť")), (terminal, "terminal", L("Terminál")),
-                     (inner([(page(aiPane.view), "ai", L("Základ")), (page(apiPane.view), "aiapi", L("AI s kľúčom")),
+                     (inner([(page(aiPane.view), "ai", L("Základ")), (ScrollPage(page(apiPane.view)), "aiapi", L("AI v appke")),
                              (page(mcpPane.view), "mcp", "MCP"), (page(whisperPane.view), "whisper", L("Prepis reči")),
                              (ScrollPage(page(translatePane.view)), "translate", L("Preklad"))]), "aiTabs", L("AI"))]
         for (view, id, label) in pages {
@@ -337,6 +337,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
         ])
         tabsWidth = width
         tabsHeight = height
+        aiPane.setUpLocal = { [weak self] in self?.showLocalAI() }
         fitTabs()
         // Rozbalená poznámka („Viac…“) môže kartu predĺžiť – okno sa zväčší, horný okraj ostane na mieste.
         NotificationCenter.default.addObserver(forName: CollapsibleNote.changed, object: nil, queue: .main) { [weak self] _ in
@@ -404,6 +405,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
             if let holder = item.view as? InnerTabsHolder {
                 for sub in holder.tabView.tabViewItems {
                     holder.tabView.selectTabViewItem(sub)
+                    RunLoop.main.run(until: Date().addingTimeInterval(1.5))   // stav Ollamy a katalógy prídu z jadra
                     shoot((sub.identifier as? String) ?? "tab")
                 }
             } else {
@@ -441,6 +443,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
         backupPane.refresh()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    private func showLocalAI() {
+        apiPane.chooseLocal()
+        for tabView in innerTabs where tabView.indexOfTabViewItem(withIdentifier: "aiapi") != NSNotFound { tabView.selectTabViewItem(withIdentifier: "aiapi") }
+        fitTabs(keepTop: true)
     }
 
     func showAI(api: Bool = false, translate: Bool = false, whisper: Bool = false) {

@@ -289,9 +289,9 @@ final class AskAIController: NSObject, NSTextViewDelegate {
             servicePopup.addItem(withTitle: service == .custom ? (URL(string: AI.customURL)?.host ?? service.title) : service.title)
             servicePopup.lastItem?.representedObject = service.rawValue
         }
-        // Odpoveď priamo v appke cez vlastný API kľúč; kým nie je nastavená, položka vedie do Nastavení.
+        // Odpoveď priamo v appke (AI v appke); kým nie je nastavená, položka vedie do Nastavení.
         servicePopup.menu?.addItem(.separator())
-        servicePopup.addItem(withTitle: AIAPI.ready ? L("Odpoveď tu – \(AIAPI.provider.short) (API)") : L("Odpoveď priamo tu (API kľúč)…"))
+        servicePopup.addItem(withTitle: AIAPI.ready ? L("Odpoveď tu – \(AIAPI.provider.short) (API)") : L("Odpoveď priamo tu (AI v appke)…"))
         servicePopup.lastItem?.representedObject = AIAPI.ready ? "api" : "api-setup"
         let current = AI.answerHere && AIAPI.ready ? "api" : AI.service.rawValue
         servicePopup.selectItem(at: max(0, servicePopup.itemArray.firstIndex { $0.representedObject as? String == current } ?? 0))
@@ -564,6 +564,8 @@ final class AISettingsPane: NSObject, NSTextFieldDelegate {
     private let terminalPopup = NSPopUpButton()
     private let agentStatus = NSTextField(labelWithString: "")
     private let agentLink = NSButton()
+    /// „Nastaviť lokálne AI…“: okno Nastavení prepne na kartu „AI v appke“.
+    var setUpLocal: (() -> Void)?
     override init() {
         super.init()
         func note(_ text: String) -> NSTextField {
@@ -659,11 +661,16 @@ final class AISettingsPane: NSObject, NSTextFieldDelegate {
         view.orientation = .vertical
         view.alignment = .leading
         view.spacing = 10
-        for item in [heading(L("AI v prehliadači")), intro, how, showToggle, serviceRow, customRow, customNote, appToggle, links,
+        let localNote = note(L("Lokálne AI: model môže bežať priamo na tomto počítači cez program Ollama – bez kľúča."))
+        let localButton = NSButton(title: L("Nastaviť lokálne AI…"), target: self, action: #selector(localTapped))
+        localButton.bezelStyle = .rounded
+        for item in [localNote, localButton, heading(L("AI v prehliadači")), intro, how, showToggle, serviceRow, customRow, customNote, appToggle, links,
                      heading(L("AI agent v Termináli")), agentRow, terminalRow, agentStatusRow, agentNote,
                      privacy] as [NSView] {
             view.addArrangedSubview(item)
         }
+        view.setCustomSpacing(6, after: localNote)
+        view.setCustomSpacing(18, after: localButton)
         view.setCustomSpacing(18, after: links)
         view.setCustomSpacing(18, after: agentNote)
         refreshAgent()
@@ -673,6 +680,7 @@ final class AISettingsPane: NSObject, NSTextFieldDelegate {
         if let id = sender.identifier?.rawValue, let url = URL(string: id) { NSWorkspace.shared.open(url) }
     }
 
+    @objc private func localTapped() { setUpLocal?() }
     @objc private func showToggled() { AI.showInMenu = showToggle.state == .on }
     @objc private func appToggled() { AI.useClaudeApp = appToggle.state == .on }
 

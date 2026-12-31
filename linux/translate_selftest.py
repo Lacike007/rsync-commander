@@ -2577,7 +2577,7 @@ else:
     check(not alive(pid_a) and rt.ollama_probe(port) == "absent", "Ollama: po výdrži sa naša Ollama zastaví")
     check(states[:1] == ["starting"] and "started_by_us" in states and states[-2:] == ["stopping", "stopped"], f"Ollama: stavy starting → started_by_us → stopping → stopped {states}")
 
-    # AI na predvolenú Ollamu (okno „AI s kľúčom“): spustí ju pre požiadavku, drží ju a potom uvoľní; iná adresa sa nemení
+    # AI na predvolenú Ollamu (okno „AI v appke“): spustí ju pre požiadavku, drží ju a potom uvoľní; iná adresa sa nemení
     port = free_port()
     ai_host, ai_states = make_host(port), []
     ai_url = f"http://localhost:{port}/v1/models"
@@ -3845,6 +3845,47 @@ try:
     check(row["installed_as"] == "translategemma:12b-q8" and row["size"] == 8_000_000_000, "stav: skutočná veľkosť")
     # V Linuxe sa priečinok servera, ktorý nespustila appka, nedá určiť s istotou: o mieste sa nič netvrdí.
     check(found["free"] is None if sys.platform.startswith("linux") else bool(found["free"]), f"stav: voľné miesto ({found['free']})")
+
+    # Lokálne AI: vlastný katalóg (Gemma 4), presná zhoda značky, preklad sa tým nemení; vlastné modely len s custom=True.
+    check([m["name"] for m in rt.AI_CATALOG] == ["gemma4:e2b", "gemma4:12b", "gemma4:26b"]
+          and not any(m.get("name", "").startswith("gemma4") for m in rt.CATALOG), "AI katalóg je oddelený od prekladového")
+    before_translation = rt.recommend_model(16 * rt.GIB, None, "darwin")["id"]
+    check(before_translation == "translategemma:12b" and rt.recommend_model(16 * rt.GIB, None, "darwin", rt.AI_CATALOG)["id"] == "gemma4:12b"
+          and rt.recommend_model(8 * rt.GIB, None, "darwin", rt.AI_CATALOG)["id"] == "gemma4:e2b"
+          and rt.recommend_model(32 * rt.GIB, None, "linux", rt.AI_CATALOG)["id"] == "gemma4:12b"
+          and rt.recommend_model(32 * rt.GIB, 16 * rt.GIB, "linux", rt.AI_CATALOG)["id"] == "gemma4:26b", "AI odporúčanie podľa pamäte a karty")
+    set_fake(mport, models=[{"name": "gemma4:12b", "size": 8_000_000_000}, {"name": "qwen3:8b", "size": 5_000_000_000},
+                            {"name": "hf.co/a/b:Q4_K_M", "size": 2_000_000_000}], deletes=[], pulls=[], script=[["done"]])
+    info = rt.status(client, ram=16 * rt.GIB, vram=None)
+    rows = {c["id"]: c["installed_as"] for c in info["ai_catalog"]}
+    check(rows == {"gemma4:e2b": None, "gemma4:12b": "gemma4:12b", "gemma4:26b": None}, f"AI katalóg: len presná značka ({rows})")
+    check([m["name"] for m in info["ai_other"]] == ["qwen3:8b", "hf.co/a/b:Q4_K_M"] and info["state"] == "missing"
+          and info["recommended"] == "translategemma:12b" and not any(c["installed_as"] for c in info["catalog"]),
+          "AI model neovplyvní preklad; ďalšie modely sú zvlášť")
+    for good in ("gemma4:e2b", "gemma4:26b"):
+        rt.pull_model(good, host, client, lambda *a: None, None, True)
+    check([p["model"] for p in set_fake(mport)["pulls"]] == ["gemma4:e2b", "gemma4:26b"], "AI katalóg: sťahuje presné mená")
+    for bad in ("gemma4", "gemma4:latest", "gemma4:12b-q8", "gemma4:31b-cloud", "qwen3:8b"):
+        raises(f"AI katalóg: „{bad}“ sa bez custom nesťahuje", lambda: rt.pull_model(bad, host, client, lambda *a: None, None, True), words="katalógu")
+    for name in ("qwen3:8b", "llama3", "someone/model-x:latest", "hf.co/bartowski/Qwen2.5-7B-GGUF:Q4_K_M", "nomic-embed-text:v1.5"):
+        check(rt.custom_model_name(name) == name, f"vlastný model: „{name}“ je platné meno")
+    for name in ("", "-x", "a b", "a\n", "qwen3:8b ", "http://x/y", "evil.com/ns/model", "evil.example/x", "host:5000/x", "hf.co/x", "hf.co/a/b/c",
+                 "a/b/c", "../x", "a..b", "x:..", "gpt-oss:120b-cloud", "x:cloud", "a:b:c", "x@sha256", "a" * 129, "huggingface.co/a/b", None, 5):
+        raises(f"vlastný model: {name!r:.40} sa odmietne", lambda: rt.custom_model_name(name), words="nie je platné")
+    set_fake(mport, pulls=[])
+    raises("vlastný model: zlé meno sa k Ollame nedostane", lambda: rt.pull_model("evil.com/ns/m", host, client, lambda *a: None, None, True, True), words="nie je platné")
+    rt.pull_model("mistral", host, client, lambda *a: None, None, True, True)
+    check([p["model"] for p in set_fake(mport)["pulls"]] == ["mistral"], "vlastný model: sťahuje sa len s custom")
+    check(rt.model_page("qwen3:8b") == "https://ollama.com/library/qwen3" and rt.model_page("a/b") == "https://ollama.com/a/b"
+          and rt.model_page("hf.co/a/b:Q4") == "https://huggingface.co/a/b", "stránka modelu")
+    set_fake(mport, models=[{"name": n} for n in ("qwen3:8b", "gemma4:12b", "translategemma:4b", "x:cloud")], deletes=[])
+    raises("AI: model mimo katalógov sa bez custom nezmaže", lambda: rt.delete_model("qwen3:8b", host, client), words="katalógu")
+    for name in ("gemma4:12b", "translategemma:4b", "x:cloud"):
+        raises(f"AI: custom mazanie „{name}“ sa odmietne", lambda: rt.delete_model(name, host, client, custom=True), words="katalógu")
+    raises("AI: custom mazanie nenainštalovaného", lambda: rt.delete_model("nothing:1b", host, client, custom=True), words="nie je nainštalovaný")
+    rt.delete_model("qwen3:8b", host, client, custom=True)
+    rt.delete_model("gemma4:12b", host, client)
+    check(set_fake(mport)["deletes"] == ["qwen3:8b", "gemma4:12b"] and host.refs == 0, "AI: zmažú sa presne vybrané značky")
 
     rt.T = real_T
     # rscc translate --models / --pull / --remove (bez terminálu sa nič nespraví bez --yes)

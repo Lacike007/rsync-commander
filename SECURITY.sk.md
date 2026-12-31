@@ -68,7 +68,7 @@ Hlásenie zostane súkromné, kým nevyjde oprava.
   proces je jej vlastný potomok, takže kľúč odpozorovaný z iného procesu je nanič.
   V Nastaveniach sa dá navyše zapnúť **Touch ID alebo heslo k Macu** pred každým použitím
   uloženého hesla. Najbezpečnejšie prihlásenie je aj tak kľúč SSH namiesto hesla.
-- **API kľúče pre AI** (Nastavenia → AI → AI s kľúčom) sú v Kľúčenke (Linux: peňaženka systému cez
+- **API kľúče pre AI** (Nastavenia → AI → AI v appke) sú v Kľúčenke (Linux: peňaženka systému cez
   `secret-tool`, Windows: Správca poverení), nikdy v súbore nastavení. Súbory idú do služby AI až po
   kliknutí na Odoslať a okno vopred ukáže, ktoré a kam. Vlastný server AI musí byť `https://`; obyčajné
   `http://` je povolené len pre tento počítač a súkromné adresy miestnej siete, takže kľúč ani súbory

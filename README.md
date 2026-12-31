@@ -68,7 +68,7 @@ verified; with *skip existing* or *newer only*, a file that changed while being 
 | **Right-click a video** | **AI from the right-click menu** |
 | ![Helper Tools for audio and video: one is missing, with the command to install it, and one uses your own path](docs/screenshots/en/helper-media.png) | ![Proposal to sort eight files into four folders, each row can be unticked](docs/screenshots/en/ai-tidy.png) |
 | **It checks its helper tools** | **Sort a folder** |
-| ![AI menu](docs/screenshots/en/ai-menu.png) | ![Settings – AI with Key](docs/screenshots/en/settings-ai.png) |
+| ![AI menu](docs/screenshots/en/ai-menu.png) | ![Settings – AI in the App](docs/screenshots/en/settings-ai.png) |
 | **AI menu** next to Tools | **Settings → AI** – Claude, OpenAI, Gemini or a local model |
 | ![Tools menu](docs/screenshots/en/tools.png) | ![Folder comparison](docs/screenshots/en/compare.png) |
 | **Tools menu** | **Folder comparison** – choose the direction for each file |

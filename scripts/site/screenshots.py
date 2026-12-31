@@ -467,7 +467,7 @@ settle(600)
 save(grab(answer), "ai-answer")
 answer.close()
 
-# Nastavenia → AI → AI s kľúčom (vlastný kľúč, služby) a MCP (Claude Desktop a Claude Code)
+# Nastavenia → AI → AI v appke (vlastný kľúč, služby) a MCP (Claude Desktop a Claude Code)
 pending["next"] = ("settings-ai", 700, None)
 rc.SettingsDialog(window, "aiapi").exec()
 pending["next"] = ("settings-mcp", 700, lambda dialog: dialog.ai_tabs.setCurrentWidget(dialog.mcp_tab))

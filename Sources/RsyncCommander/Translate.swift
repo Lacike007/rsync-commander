@@ -203,6 +203,9 @@ enum Translate {
     static func localizedNote(_ note: String) -> String {
         switch note {
         case "Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.": return L("Najmenší model. V oficiálnej knižnici Ollamy nie je, appka ho preto nesťahuje; ak ho máte, použije ho.")
+        case "Malý a rýchly; na jednoduché otázky a popis obrázkov.": return L("Malý a rýchly; na jednoduché otázky a popis obrázkov.")
+        case "Dobrý pomer kvality a rýchlosti na bežnú prácu so súbormi.": return L("Dobrý pomer kvality a rýchlosti na bežnú prácu so súbormi.")
+        case "Najlepšie odpovede, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": return L("Najlepšie odpovede, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).")
         case "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": return L("Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).")
         case "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": return L("Odporúčaný na dokumenty a titulky; takmer správna slovenčina.")
         case "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": return L("Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).")
@@ -253,6 +256,13 @@ struct TranslateStatus: Equatable {
         var shortOf: String?
         /// Skutočná veľkosť nainštalovaného modelu (keď ju Ollama povedala).
         var size: Int64?
+        /// Model z katalógu lokálneho AI (iná licencia a po stiahnutí sa vyberie pre AI).
+        var ai = false
+    }
+
+    struct OtherModel: Equatable {
+        var name: String
+        var size: Int64?
     }
 
     var state = "not_running"
@@ -263,6 +273,9 @@ struct TranslateStatus: Equatable {
     var recommended: String?
     var message = ""
     var catalog: [CatalogItem] = []
+    var aiCatalog: [CatalogItem] = []
+    var aiRecommended: String?
+    var aiOther: [OtherModel] = []
     /// Voľné miesto na disku s modelmi (nil = nedá sa zistiť).
     var free: Int64?
     /// Pomocník (Python, rscc.py) sa nedal spustiť – to nie je „Ollama nebeží“; krátky text do ponuky.
@@ -281,8 +294,14 @@ struct TranslateStatus: Equatable {
         return n.doubleValue.isFinite ? n.doubleValue : nil
     }
 
+    /// Meno modelu sa posiela späť (výber, mazanie): také, ktoré by čistenie zmenilo alebo skrátilo, sa neponúkne.
+    private static func modelName(_ value: Any?) -> String? {
+        guard let name = value as? String, !name.isEmpty, name.count <= 200, FileInfo.clean(name, limit: 200) == name else { return nil }
+        return name
+    }
+
     private static func names(_ value: Any?) -> [String] {
-        ((value as? [Any]) ?? []).prefix(200).compactMap { ($0 as? String).map { FileInfo.clean($0, limit: 120) } }.filter { !$0.isEmpty }
+        ((value as? [Any]) ?? []).prefix(200).compactMap(modelName)
     }
 
     private static func languageKind(_ value: Any?) -> String {
@@ -292,6 +311,25 @@ struct TranslateStatus: Equatable {
 
     private static func languageCodes(_ value: Any?) -> [String] {
         ((value as? [Any]) ?? []).prefix(200).compactMap { ($0 as? String).map { FileInfo.clean($0, limit: 12) } }
+    }
+
+    private static func items(_ value: Any?, ai: Bool = false) -> [CatalogItem] {
+        var result: [CatalogItem] = []
+        for case let item as [String: Any] in ((value as? [Any]) ?? []).prefix(20) {
+            guard let id = item["id"] as? String, let label = item["label"] as? String else { continue }
+            let tier = (item["tier"] as? String) ?? ""
+            result.append(CatalogItem(
+                id: FileInfo.clean(id, limit: 120), label: FileInfo.clean(label, limit: 120),
+                tier: ["minimum", "lowest", "recommended", "best"].contains(tier) ? tier : "",
+                note: FileInfo.clean((item["note"] as? String) ?? "", limit: 300),
+                installedAs: modelName(item["installed_as"]),
+                disk: Int64(max(0, min(number(item["disk"]) ?? 0, 1e13))), ram: Int64(max(0, min(number(item["ram"]) ?? 0, 1e13))),
+                languages: languageKind(item["languages"]), languageList: languageCodes(item["languages"]),
+                pullName: (item["name"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 },
+                shortOf: (item["short_of"] as? String).flatMap { ["ram", "gpu"].contains($0) ? $0 : nil },
+                size: number(item["size"]).flatMap { $0 > 0 && $0 < 1e15 ? Int64($0) : nil }, ai: ai))
+        }
+        return result
     }
 
     static func from(_ body: [String: Any]) -> TranslateStatus {
@@ -306,19 +344,13 @@ struct TranslateStatus: Equatable {
         s.recommended = (body["recommended"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 }
         s.message = FileInfo.clean((body["message"] as? String) ?? "", limit: 600)
         if let f = number(body["free"]), f >= 0, f < 1e18 { s.free = Int64(f) }
-        for case let item as [String: Any] in ((body["catalog"] as? [Any]) ?? []).prefix(20) {
-            guard let id = item["id"] as? String, let label = item["label"] as? String else { continue }
-            let tier = (item["tier"] as? String) ?? ""
-            s.catalog.append(CatalogItem(
-                id: FileInfo.clean(id, limit: 120), label: FileInfo.clean(label, limit: 120),
-                tier: ["minimum", "lowest", "recommended", "best"].contains(tier) ? tier : "",
-                note: FileInfo.clean((item["note"] as? String) ?? "", limit: 300),
-                installedAs: (item["installed_as"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 },
-                disk: Int64(max(0, min(number(item["disk"]) ?? 0, 1e13))), ram: Int64(max(0, min(number(item["ram"]) ?? 0, 1e13))),
-                languages: Self.languageKind(item["languages"]), languageList: Self.languageCodes(item["languages"]),
-                pullName: (item["name"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 },
-                shortOf: (item["short_of"] as? String).flatMap { ["ram", "gpu"].contains($0) ? $0 : nil },
-                size: number(item["size"]).flatMap { $0 > 0 && $0 < 1e15 ? Int64($0) : nil }))
+        s.catalog = items(body["catalog"])
+        // Katalóg lokálneho AI (odpovede priamo v appke) a nainštalované modely mimo oboch katalógov.
+        s.aiCatalog = items(body["ai_catalog"], ai: true)
+        s.aiRecommended = (body["ai_recommended"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 }
+        for case let item as [String: Any] in ((body["ai_other"] as? [Any]) ?? []).prefix(200) {
+            guard let name = modelName(item["name"]) else { continue }
+            s.aiOther.append(OtherModel(name: name, size: number(item["size"]).flatMap { $0 > 0 && $0 < 1e15 ? Int64($0) : nil }))
         }
         return s
     }
@@ -553,6 +585,12 @@ final class TranslateController {
     private var cache: (time: Date, status: TranslateStatus)?
     private var refreshing = false
     private var waiters: [(TranslateStatus) -> Void] = []
+    /// Poradové číslo dopytu: odpoveď, koniec procesu aj časovač smú ukončiť len ten svoj.
+    private var query = 0
+    /// Počas dopytu prišlo invalidate() alebo vynútené obnovenie: po ňom sa spustí ešte jeden.
+    private var outdated = false
+    /// Len pre testy: kratší limit čakania na stav.
+    var statusTimeout: TimeInterval = 20
 
     private struct Pending {
         let path: String
@@ -579,7 +617,10 @@ final class TranslateController {
     }
 
     /// Zabudnutý stav (po spustení alebo zastavení Ollamy je iný).
-    func invalidate() { cache = cache.map { (Date.distantPast, $0.status) } }   // starý stav sa ukáže, no obnoví sa na pozadí
+    func invalidate() {   // starý stav sa ukáže, no obnoví sa na pozadí
+        cache = cache.map { (Date.distantPast, $0.status) }
+        if refreshing { outdated = true }
+    }
 
     private func endLeaseIfIdle() {
         guard leaseHeld, current == nil, queue.isEmpty else { return }
@@ -628,11 +669,24 @@ final class TranslateController {
             return
         }
         waiters.append(done)
-        guard !refreshing else { return }
+        guard !refreshing else {
+            if force { outdated = true }
+            return
+        }
+        startQuery()
+    }
+
+    private func startQuery() {
         refreshing = true
+        outdated = false
+        query += 1
+        let mine = query
+        func current() -> Bool { refreshing && query == mine }
         func finish(_ status: TranslateStatus) {
-            guard refreshing else { return }
+            guard current() else { return }
             refreshing = false
+            // Stav zo starého dopytu nikomu: čakajúci dostanú až ten nový.
+            if outdated { return startQuery() }
             cache = (Date(), status)
             let list = waiters
             waiters = []
@@ -663,8 +717,8 @@ final class TranslateController {
             return finish(failure(L("Jadro prekladu sa nepodarilo spustiť: ") + error.localizedDescription))
         }
         connection.send(["cmd": "status"])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
-            if self.refreshing {
+        DispatchQueue.main.asyncAfter(deadline: .now() + statusTimeout) {
+            if current() {
                 var late = TranslateStatus()
                 late.message = L("Ollama neodpovedala včas.")
                 finish(late)

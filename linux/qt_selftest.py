@@ -4349,12 +4349,17 @@ check(explained.answer.toPlainText() == "Odpoveď zo servera" and "code 23" in a
       and len(api_requests[-1]["messages"][-1]["content"]) == 1, "AI API: vysvetlenie chyby (len text chyby)")
 explained.close()
 rename_dialog = rc.MultiRenameDialog(window, str(ai_dir), ["poznamka.txt", "obr.bin"], ["poznamka.txt", "obr.bin"])
-rename_dialog.ai_confirmed = True  # potvrdenie „Odoslať obsah … do …?“ test preskočí
+rename_dialog.ai_confirmed = rc.AIAPI.destination()  # potvrdenie „Odoslať obsah … do …?“ test preskočí
 rename_dialog.ai_suggest()
 wait(lambda: not rename_dialog.ai_running, 15)
 check(rename_dialog.results == ["Poznámka o obsahu.txt", "obr.bin"] and rename_dialog.rename_button.isEnabled(),
       f"AI API: názvy podľa obsahu v hromadnom premenovaní {rename_dialog.results} {rename_dialog.status.text()}")
 rename_dialog.done(0)
+asked, original_suggest = [], rename_dialog.ai_suggest
+rename_dialog.ai_suggest = lambda: asked.append(True)
+rename_dialog._ai_batch_done(-3, False, None)   # služba sa zmenila a okno je už zavreté
+check(not asked and not rename_dialog.ai_running, "AI API: zavreté okno premenovania sa na odoslanie znova nepýta")
+rename_dialog.ai_suggest = original_suggest
 # AI z vety: hľadanie, výnimky, plán, roztriedenie, zhrnutie porovnania, kontrola pred odoslaním
 criteria = rc.AIAPI.SearchCriteria({"masks": ["*.jpg", "a/b", "", "x\\y"], "text": "t" * 300, "min_mb": 5, "max_mb": 0,
                                     "after": "2024-06-01", "before": "2024-08-31"})
@@ -4743,8 +4748,188 @@ settings_dialog = rc.SettingsDialog(window, "aiapi")
 check(settings_dialog.ai_tabs.currentWidget() is settings_dialog.ai_api_tab and settings_dialog.ai_api_tab.base.isVisibleTo(settings_dialog.ai_api_tab),
       "AI API: karta AI s kľúčom")
 settings_dialog.done(0)
+# Služba: lokálne AI a vlastný server sú obe „custom“; prepínanie nestratí adresu ani model vlastného servera.
+own_base = f"http://127.0.0.1:{fake.server_port}/v1"
+check(rc.AIAPI.entry() == "own", "AI služba: vlastná adresa = vlastný server (doterajší používatelia bez zmeny)")
+rc.AIAPI.select("local")
+check(rc.AIAPI.entry() == "local" and rc.AIAPI.provider() == "custom" and rc.AIAPI.custom_base() == "http://localhost:11434/v1"
+      and rc.AIAPI.model("custom") == "", "AI služba: lokálne AI má predvolenú adresu")
+rc.AIAPI.adopt_local_model("qwen3")
+check(rc.AIAPI.model("custom") == "qwen3:latest", "AI služba: stiahnutý model sa vyberie, keď žiadny nie je")
+rc.AIAPI.adopt_local_model("gemma4:12b")
+check(rc.AIAPI.model("custom") == "qwen3:latest", "AI služba: vybraný model sa neprepíše")
+rc.AIAPI.select("anthropic")
+rc.AIAPI.select("own")
+check(rc.AIAPI.entry() == "own" and rc.AIAPI.custom_base() == own_base and rc.AIAPI.model("custom") == "a-model",
+      "AI služba: vlastná adresa a model sa vrátia")
+rc.AIAPI.select("local")
+check(rc.AIAPI.model("custom") == "qwen3:latest", "AI služba: lokálny model sa vrátil")
+rc.Prefs.set("aiApiOwnBaseURL", "")
+rc.AIAPI.select("own")
+rc.Prefs.set("aiApiBaseURL", "")
+check(rc.AIAPI.entry() == "own", "AI služba: vlastný server s predvolenou adresou sa neprepne späť")
+rc.AIAPI.select("local")
+rc.Prefs.set("aiApiOwnModel", "")
+rc.AIAPI.select("own")
+check(rc.AIAPI.model("custom") == "", "AI služba: prázdny model vlastného servera nezdedí lokálny")
+rc.Prefs.set("aiApiOwnServer", False)
+rc.Prefs.set("aiApiBaseURL", own_base)
+rc.AIAPI.remember_own_server()   # otvorenie karty a úprava adresy
+rc.Prefs.set("aiApiBaseURL", "")
+check(rc.AIAPI.entry() == "own", "AI služba: doterajší vlastný server ostane vlastným aj po vymazaní adresy")
+rc.Prefs.set("aiApiOwnServer", False)
+rc.Prefs.set("aiApiEnabled", False)
+rc.Prefs.set("aiApiModel.custom", "")
+rc.ModelDownloads.select("qwen3")
+check(rc.AIAPI.model("custom") == "qwen3:latest" and rc.AIAPI.enabled(), "lokálne AI: stiahnutý model sa vyberie a AI sa zapne")
+rc.Prefs.set("aiApiEnabled", False)
+rc.ModelDownloads.select("gemma4:12b", ["qwen3:latest", "gemma4:12b"])
+check(rc.AIAPI.model("custom") == "qwen3:latest" and not rc.AIAPI.enabled(), "lokálne AI: nainštalovaný vybraný model sa neprepíše")
+rc.ModelDownloads.select("gemma4:12b", ["gemma4:12b"])
+check(rc.AIAPI.model("custom") == "gemma4:12b" and rc.AIAPI.enabled(), "lokálne AI: vybraný, ale nenainštalovaný model nahradí stiahnutý")
+rc.Prefs.set("aiApiLocalModel", "gemma4:12b")
+rc.AIAPI.forget_local_model("gemma4:12b")
+check(rc.AIAPI.model("custom") == "" and not rc.Prefs.text("aiApiLocalModel", ""), "lokálne AI: zmazaný model sa prestane vyberať")
+rc.Prefs.set("aiApiModel.custom", "")
+rc.ModelDownloads.select(rc.rsc_translate.strip_library("Library/Qwen3:8B"))
+rc.ModelDownloads.select("Qwen3:8B", ["qwen3:8b"])
+check(rc.AIAPI.model("custom") == "qwen3:8b" and rc.AIAPI.full_model_name("library/qwen3") == "qwen3:latest"
+      and rc.rsc_translate._norm_model("library/qwen3") == "qwen3:latest",
+      "lokálne AI: bez library/, bez ohľadu na veľkosť písmen, so zápisom zo zoznamu")
+rc.AIAPI.forget_local_model("library/QWEN3:8b")
+check(rc.AIAPI.model("custom") == "", "lokálne AI: zmazanie nerozlišuje veľkosť písmen")
+rc.Prefs.set("aiApiModel.custom", "qwen3")
+rc.AIAPI.forget_local_model("qwen3:latest")
+check(rc.AIAPI.model("custom") == "", "lokálne AI: zmazanie porovnáva aj značku :latest")
+
+
+# Lokálne AI proti falošnej Ollame: cloudový, vzdialený ani neoveriteľný model nič nedostane, kľúč sa nečíta.
+class FakeLocal(http.server.BaseHTTPRequestHandler):
+    chats: list = []
+    paths: list = []
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, value, status=200):
+        data = json_module.dumps(value).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path == "/api/version":
+            return self.reply({"version": "0.0"})
+        self.reply({"models": [{"name": "good:latest", "size": 5 * 10**9}, {"name": "big:120b-cloud", "size": 5 * 10**9},
+                               {"name": "far:latest", "size": 5 * 10**9, "remote_host": "https://example.invalid"},
+                               {"name": "stub:latest", "size": 300}, {"name": "sneaky:latest", "size": 5 * 10**9}]})
+
+    def do_POST(self):
+        body = json_module.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/show":
+            if body["model"] == "nope":
+                return self.reply({"error": "not found"}, 404)
+            return self.reply({"remote_model": "x"} if body["model"] == "sneaky" else {"details": {}})
+        FakeLocal.paths.append(self.path)
+        FakeLocal.chats.append((body["model"], self.headers.get("Authorization")))
+        self.reply({"choices": [{"message": {"content": "lokalna odpoved"}, "finish_reason": "stop"}]})
+
+
+local_fake = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeLocal)
+threading.Thread(target=local_fake.serve_forever, daemon=True).start()
+real_port, real_get, asked_keys = rc.AIAPI.OLLAMA_PORT, rc.Secrets.get, []
+rc.AIAPI.OLLAMA_PORT = local_fake.server_port
+rc.Secrets.get = staticmethod(lambda account: asked_keys.append(account) or "tajny-kluc")
+rc.Prefs.set("aiApiOwnServer", False)
+rc.Prefs.set("aiApiBaseURL", f"http://localhost:{local_fake.server_port}/v1")
+check(rc.AIAPI.entry() == "local" and rc.AIAPI.list_models("custom") == ["good:latest", "sneaky:latest"],
+      "lokálne AI: v zozname len modely na tomto počítači")
+for model in ("big:120b-cloud", "far", "stub:latest", "sneaky", "nope"):
+    rc.Prefs.set("aiApiModel.custom", model)
+    try:
+        rc.AIAPI.fill("S", "x", rc.AIAPI.EXCLUDE_SCHEMA)
+        refused = False
+    except rc.AIAPI.Failure as error:
+        refused = model in str(error)
+    check(refused and not FakeLocal.chats, f"lokálne AI: model {model} nič nedostane")
+rc.Prefs.set("aiApiModel.custom", "good")
+rc.Prefs.set("aiApiBaseURL", f"http://localhost:{local_fake.server_port}")   # uložená adresa bez /v1
+check(rc.AIAPI.send("S", "x", [], provider="custom") == "lokalna odpoved" and FakeLocal.chats == [("good", None)] and not asked_keys,
+      "lokálne AI: odoslanie bez kľúča vlastného servera")
+check(FakeLocal.paths == ["/v1/chat/completions"], "lokálne AI: požiadavky idú na pevnú adresu s /v1")
+
+
+def switching_key(account):   # prepnutie služby uprostred odosielania na vlastný server
+    rc.AIAPI.select("local")
+    rc.Prefs.set("aiApiBaseURL", f"http://localhost:{local_fake.server_port}/v1")   # „predvolená“ Ollama tohto testu
+    return "tajny-kluc"
+
+
+rc.Secrets.get = staticmethod(switching_key)
+rc.Prefs.set("aiApiOwnServer", True)
+rc.Prefs.set("aiApiBaseURL", own_base)
+rc.Prefs.set("aiApiModel.custom", "a-model")
+api_requests.clear()
+FakeLocal.chats.clear()
+rc.AIAPI.send("S", "x", [], provider="custom")
+check(len(api_requests) == 1 and api_requests[0]["model"] == "a-model" and not FakeLocal.chats,
+      "AI: prepnutie počas odosielania nepošle kľúč vlastného servera lokálnej Ollame")
+confirmed = rc.AIAPI.destination("custom")
+rc.AIAPI.select("own")
+try:
+    rc.AIAPI.send("S", "x", [], provider="custom", destination=confirmed)
+    moved = False
+except rc.AIAPI.Moved:
+    moved = True
+check(moved and len(api_requests) == 1 and not FakeLocal.chats, "AI: po zmene cieľa sa potvrdené odoslanie neuskutoční")
+rc.AIAPI.OLLAMA_PORT, rc.Secrets.get = real_port, real_get
+local_fake.shutdown()
+rc.Prefs.set("aiApiBaseURL", "")
+rc.Prefs.set("aiApiOwnServer", True)
+rc.Prefs.set("aiApiModel.custom", "a-model")
+rc.Prefs.set("aiApiLocalModel", "qwen3:latest")
+entry_dialog = rc.SettingsDialog(window, "aiapi")
+entry_tab = entry_dialog.ai_api_tab
+check(entry_tab.chosen_entry() == "own" and entry_tab.base.isVisibleTo(entry_tab) and not entry_tab.local.isVisibleTo(entry_tab),
+      "AI v appke: vlastný server ukazuje adresu")
+check(entry_dialog.ai_tabs.tabText(entry_dialog.ai_tabs.indexOf(entry_tab)) == rc.T("AI v appke"), "AI v appke: názov karty")
+entry_dialog.ai_tabs.setCurrentWidget(entry_dialog.ai_tab)
+entry_dialog.ai_tab.local_button.click()
+check(entry_dialog.ai_tabs.currentWidget() is entry_tab and entry_tab.chosen_entry() == "local" and entry_tab.local.isVisibleTo(entry_tab)
+      and not entry_tab.base.isVisibleTo(entry_tab) and not entry_tab.key_row.isVisibleTo(entry_tab),
+      "AI v appke: Nastaviť lokálne AI… otvorí lokálny model bez adresy a kľúča")
+ai_status = {"state": "ready", "installed": ["qwen3:latest", "gemma4:12b"], "ram": 16 << 30, "free": 10**11, "catalog": [],
+             "ai_recommended": "gemma4:12b",
+             "ai_catalog": [{**m, "installed_as": "gemma4:12b" if m["name"] == "gemma4:12b" else None, "short_of": None} for m in rc.rsc_translate.AI_CATALOG],
+             "ai_other": [{"name": "qwen3:latest", "size": 5 * 10**9}]}
+entry_tab.local.serial += 1   # odpoveď skutočného stavu z pozadia už test neprepíše
+entry_tab.local.fill(ai_status, True)
+names = [b.objectName() for b in entry_tab.local.findChildren(rc.QPushButton) if not b.isHidden()]
+check(names.count("download") == 2 and names.count("remove") == 1 and names.count("removeOther") == 1,
+      f"AI v appke: katalóg so Stiahnuť/Zmazať a ďalší model so Zmazať ({names})")
+check([entry_tab.model_box.itemText(i) for i in range(entry_tab.model_box.count())] == ["qwen3:latest", "gemma4:12b"]
+      and entry_tab.model_box.currentText() == "qwen3:latest", "AI v appke: vo výbere sú všetky nainštalované modely")
+ai_text = rc.model_confirm_text({**rc.rsc_translate.AI_CATALOG[0], "ai": True}, 10**11)
+check(rc.T("Licencia modelu: Apache 2.0") in ai_text and "Gemma Terms" not in ai_text, "AI v appke: potvrdenie má licenciu Apache 2.0")
+custom_box, custom_go = rc.model_custom_box(window, "qwen3:8b", 10**11)
+check(custom_box.defaultButton() is not custom_go and "qwen3:8b" in custom_box.informativeText()
+      and "https://ollama.com/library/qwen3" in custom_box.informativeText(), "AI v appke: vlastný model sa potvrdzuje")
+entry_tab.local.other_name.setText("evil.com/ns/m")
+entry_tab.local.download_other()
+check(not entry_tab.local.note.isHidden() and not rc.model_downloads().busy, "AI v appke: zlé meno sa odmietne hneď")
+# Výsledok „Načítať zoznam“ pre inú voľbu (obe sú „custom“) sa zahodí.
+kind = entry_tab._asked("models")
+entry_tab.model_box.setCurrentText("")
+rc.Prefs.set("aiApiModel.custom", "")
+entry_tab._finished((kind[0], "own", kind[2]), True, ["cudzi"])
+check(rc.AIAPI.model("custom") == "" and entry_tab.model_box.currentText() == "", "AI v appke: výsledok pre inú voľbu sa zahodí")
+entry_tab._finished(kind, True, ["vlastny"])
+check(rc.AIAPI.model("custom") == "vlastny", "AI v appke: výsledok pre zvolenú voľbu sa použije")
+entry_dialog.done(0)
 fake.shutdown()
-for key in ("aiApiEnabled", "aiApiProvider", "aiApiBaseURL", "aiApiModel.custom", "aiAnswerHere"):
+for key in ("aiApiEnabled", "aiApiProvider", "aiApiBaseURL", "aiApiModel.custom", "aiAnswerHere", "aiApiOwnServer", "aiApiOwnBaseURL",
+            "aiApiOwnModel", "aiApiLocalModel"):
     rc.Favorites.settings().remove(key)
 
 # Porovnanie súborov podľa obsahu

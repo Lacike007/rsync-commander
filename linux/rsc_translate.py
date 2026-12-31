@@ -68,6 +68,9 @@ EN_TEXTS = {
     "Slovník má priveľa riadkov: tabuľka ich zobrazí najviac %d.": "The glossary has too many rows: the table shows at most %d.",
     "čiastočný": "partial",
     "Najmenší model; presný názov v Ollame si overte v jej knižnici.": "The smallest model; check its exact name in the Ollama library.",
+    "Malý a rýchly; na jednoduché otázky a popis obrázkov.": "Small and fast; for simple questions and describing pictures.",
+    "Dobrý pomer kvality a rýchlosti na bežnú prácu so súbormi.": "A good balance of quality and speed for everyday work with files.",
+    "Najlepšie odpovede, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": "The best answers, but slow; needs 32 GB of RAM and a graphics card with 16 GB of memory (on a Mac with Apple silicon 32 GB of RAM is enough).",
     "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Fast, but the quality is clearly weaker (in our Slovak test: Czech words, wrong genders).",
     "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Recommended for documents and subtitles; nearly correct in our Slovak test.",
     "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM).": "Best style for demanding texts, but slow; needs 32 GB RAM and a graphics card with 16 GB of memory (on a Mac with an Apple chip 32 GB RAM is enough).",
@@ -120,6 +123,8 @@ EN_TEXTS = {
 }
 
 EN_TEXTS.update({
+    "Meno modelu nie je platné. Zadajte ho v tvare meno:značka, priestor/meno alebo hf.co/priestor/repozitár (cloudové modely sa nesťahujú).":
+        "The model name is not valid. Enter it as name:tag, namespace/name or hf.co/namespace/repo (cloud models are not downloaded).",
     "Model „%s“ sa odtiaľto nesťahuje ani nemaže; appka pracuje len s modelmi zo svojho katalógu.": "Model “%s” is not downloaded or deleted from here; the app works only with the models of its catalog.",
     "Už sa sťahuje iný model. Počkajte, kým sa skončí.": "Another model is already being downloaded. Wait until it finishes.",
     "Na disku s modelmi nie je dosť miesta: model má %s, voľných je %s (appka necháva rezervu %s).": "Not enough space on the disk with the models: the model has %s, %s is free (the app keeps a reserve of %s).",
@@ -160,6 +165,18 @@ CATALOG = (
      "disk": 8_100_000_000, "ram": 16 * GIB, "note": "Odporúčaný na dokumenty a titulky; takmer správna slovenčina."},
     {"id": "translategemma:27b", "label": "TranslateGemma 27B", "tier": "best", "name": "translategemma:27b", "languages": "all",
      "disk": 17_000_000_000, "ram": 32 * GIB, "note": "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM)."},
+)
+
+# Katalóg pre lokálne AI (odpovede priamo v appke), ZVLÁŠŤ od prekladového: do odporúčania, automatického výberu ani jazykov prekladu
+# sa nezapočítava. Overené v registri Ollamy: licencia Apache 2.0, čítajú text aj obrázky. Zhoda nainštalovaného modelu je len presná
+# (gemma4:12b neznamená, že je nainštalovaná gemma4:e2b).
+AI_CATALOG = (
+    {"id": "gemma4:e2b", "label": "Gemma 4 E2B", "tier": "lowest", "name": "gemma4:e2b", "disk": 4_600_000_000, "ram": 8 * GIB,
+     "note": "Malý a rýchly; na jednoduché otázky a popis obrázkov."},
+    {"id": "gemma4:12b", "label": "Gemma 4 12B", "tier": "recommended", "name": "gemma4:12b", "disk": 8_000_000_000, "ram": 16 * GIB,
+     "note": "Dobrý pomer kvality a rýchlosti na bežnú prácu so súbormi."},
+    {"id": "gemma4:26b", "label": "Gemma 4 26B", "tier": "best", "name": "gemma4:26b", "disk": 18_700_000_000, "ram": 32 * GIB,
+     "note": "Najlepšie odpovede, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM)."},
 )
 
 # Jazyky z dokumentácie TranslateGemma („55 languages“ = WMT24++, kde sú niektoré jazyky dvakrát v regionálnych variantoch, napr. pt-BR/pt-PT);
@@ -435,12 +452,12 @@ def gpu_memory() -> int | None:
         return _GPU_CACHE[0]
 
 
-def recommend_model(ram: int | None, vram: int | None = None, platform: str | None = None) -> dict | None:
+def recommend_model(ram: int | None, vram: int | None = None, platform: str | None = None, catalog: tuple = CATALOG) -> dict | None:
     """Najlepší model z katalógu, na ktorý počítač stačí (podľa CATALOG, orientačne); None, keď nestačí ani na najmenší.
     Mimo macOS (tam je pamäť spoločná) sa najväčší model odporučí len s grafickou kartou s aspoň 16 GB."""
     if ram is None:
         return None
-    fitting = [m for m in CATALOG if ram >= m["ram"] * RAM_TOLERANCE]
+    fitting = [m for m in catalog if ram >= m["ram"] * RAM_TOLERANCE]
     if (platform or sys.platform) != "darwin" and not (vram and vram >= GPU_MIN_VRAM):
         fitting = [m for m in fitting if m["tier"] != "best"]
     return fitting[-1] if fitting else None
@@ -476,9 +493,14 @@ def catalog_match(entry: dict, name: str) -> bool:
 
 # ---------------------------------------------------------------- klient Ollamy
 
+def strip_library(name: str) -> str:
+    """„library/qwen3:8b“ vedie Ollama ako „qwen3:8b“."""
+    return name[len("library/"):] if name.lower().startswith("library/") else name
+
+
 def _norm_model(name: object) -> str:
-    """„foo“ a „foo:latest“ sú ten istý model."""
-    text = name if isinstance(name, str) else ""
+    """„foo“, „foo:latest“ a „library/foo“ sú ten istý model."""
+    text = strip_library(name) if isinstance(name, str) else ""
     return text if ":" in text.rsplit("/", 1)[-1] else text + ":latest"
 
 
@@ -572,7 +594,7 @@ class Ollama:
         def number(value) -> int:
             return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 1 << 50 else 0
         try:
-            # Len meno: nikdy „insecure“ ani iný register (meno je z katalógu, pozri catalog_model).
+            # Len meno: nikdy „insecure“ ani iný register (meno je z katalógu alebo overené, pozri catalog_model a custom_model_name).
             connection.request("POST", "/api/pull", body=json.dumps({"model": name, "stream": True}).encode(),
                                headers={"Content-Type": "application/json"})
             sock = connection.sock   # odpoveď s „Connection: close“ si spojenie z objektu odoberie
@@ -650,14 +672,21 @@ class Ollama:
             raise TranslateError(T("Ollama odpovedala neočakávane (%s).") % "show")
         return data
 
+    def local_models(self) -> list[str]:
+        """Mená z /api/tags, ktoré bežia na tomto počítači (bez cloudových a vzdialených)."""
+        return [e["name"] for e in self.tags() if not is_cloud_name(e["name"]) and not _is_remote(e)]
+
+    def runs_locally(self, name: str) -> bool:
+        """False, keď model podľa mena, /api/tags alebo /api/show beží inde; výnimka, keď sa to nedá zistiť."""
+        if is_cloud_name(name):
+            return False
+        if any(_norm_model(e.get("name")) == _norm_model(name) and _is_remote(e) for e in self.tags()):
+            return False
+        return not _is_remote_entry(self.show(name))
+
     def assert_local(self, name: str) -> None:
         """Odmietne model mimo počítača: podľa mena, /api/tags aj /api/show (volá sa pri stave aj tesne pred prekladom)."""
-        if is_cloud_name(name):
-            raise TranslateError(T("Model „%s“ beží mimo tohto počítača (cloud). Preklad by poslal text von, preto sa odmieta. Použite lokálny model.") % name)
-        for entry in self.tags():
-            if _norm_model(entry.get("name")) == _norm_model(name) and _is_remote(entry):
-                raise TranslateError(T("Model „%s“ beží mimo tohto počítača (cloud). Preklad by poslal text von, preto sa odmieta. Použite lokálny model.") % name)
-        if _is_remote_entry(self.show(name)):
+        if not self.runs_locally(name):
             raise TranslateError(T("Model „%s“ beží mimo tohto počítača (cloud). Preklad by poslal text von, preto sa odmieta. Použite lokálny model.") % name)
 
     def chat(self, model: str, system: str | None, user: str, cancel: threading.Event | None = None,
@@ -688,6 +717,10 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
                     "can_start": False, "app_only": False}
     result["catalog"] = [{**item, "installed_as": None, "short_of": short_of(item, ram, vram)} for item in CATALOG]
     result["free"] = None
+    local_ai = recommend_model(ram, vram, catalog=AI_CATALOG)
+    result["ai_recommended"] = local_ai["id"] if local_ai else None
+    result["ai_catalog"] = [{**item, "installed_as": None, "short_of": short_of(item, ram, vram)} for item in AI_CATALOG]
+    result["ai_other"] = []
     try:
         entries = client.tags()
         result["free"] = free_space(models_folder(external=not _runs_by_us(client.port)))
@@ -699,6 +732,7 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
         result["installed"] = [n for n in disk_models(folder) if not is_cloud_name(n)]
         for item in result["catalog"]:
             item["installed_as"] = _installed_as(item, result["installed"])
+        _ai_installed(result, [])
         result["can_start"], result["app_only"] = find_ollama() is not None, ollama_app_only()   # appka ju vie spustiť sama (ak to dovolí nastavenie)
         result["message"] = str(error) if "Ollama" in str(error) else T("Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje.")
         return result
@@ -713,6 +747,7 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
         size = next((e.get("size") for e in entries if e["name"] == item["installed_as"]), None)
         if isinstance(size, int) and not isinstance(size, bool) and 0 < size < 1 << 50:
             item["size"] = size   # skutočná veľkosť na disku (pre potvrdenie mazania)
+    _ai_installed(result, entries)
     if model:
         chosen = model
         if is_cloud_name(model) or model in result["skipped_cloud"]:
@@ -760,12 +795,55 @@ OLLAMA_INSTALL_COMMAND = "curl -fsSL https://ollama.com/install.sh | sh"   # len
 _LINUX_SERVICE_HOME = "/usr/share/ollama"
 
 
-def catalog_model(name: object) -> dict:
+def _ai_entry(name: str) -> dict | None:
+    """Položka katalógu lokálneho AI pre nainštalovaný model: len presná značka."""
+    return next((c for c in AI_CATALOG if _norm_model(c["name"]) == _norm_model(name)), None)
+
+
+def _ai_installed(result: dict, entries: list[dict]) -> None:
+    """Doplní do stavu nainštalované modely katalógu lokálneho AI a „ďalšie“ (mimo oboch katalógov, napr. stiahnuté mimo appky)."""
+    sizes = {e["name"]: e.get("size") for e in entries}
+
+    def size_of(name) -> int | None:
+        size = sizes.get(name)
+        return size if isinstance(size, int) and not isinstance(size, bool) and 0 < size < 1 << 50 else None
+    for item in result["ai_catalog"]:
+        item["installed_as"] = next((n for n in result["installed"] if _norm_model(n) == _norm_model(item["name"])), None)
+        if size_of(item["installed_as"]):
+            item["size"] = size_of(item["installed_as"])
+    result["ai_other"] = [{"name": n, "size": size_of(n)} for n in result["installed"]
+                          if not _ai_entry(n) and not any(catalog_match(c, n) for c in CATALOG)]
+
+
+def catalog_model(name: object, catalog: tuple | None = None) -> dict:
     """Položka katalógu, ktorú možno stiahnuť: presne jej meno (žiadny iný register, žiadny cloud)."""
-    entry = next((c for c in CATALOG if c.get("name") and c["name"] == name), None)
+    entry = next((c for c in (CATALOG + AI_CATALOG if catalog is None else catalog) if c.get("name") and c["name"] == name), None)
     if entry is None or is_cloud_name(str(name)):
         raise TranslateError(T("Model „%s“ sa odtiaľto nesťahuje ani nemaže; appka pracuje len s modelmi zo svojho katalógu.") % str(name)[:80])
     return entry
+
+
+CUSTOM_NAME_MAX = 128
+_PART = r"[A-Za-z0-9][A-Za-z0-9._-]*"
+_TAG = r"(?::[A-Za-z0-9_][A-Za-z0-9._-]*)?"
+# „meno[:značka]“, „priestor/meno[:značka]“ (priestor bez bodky, aby nemohol byť menom servera) alebo „hf.co/priestor/repozitár[:značka]“.
+_CUSTOM_NAME = re.compile(rf"(?:hf\.co/{_PART}/{_PART}|(?:[A-Za-z0-9][A-Za-z0-9_-]*/)?{_PART}){_TAG}")
+
+
+def custom_model_name(name: object) -> str:
+    """Meno modelu, ktoré zadal používateľ („Iný model“): prísne overené – žiadny iný server, schéma, „..“, medzery ani cloud."""
+    if (not isinstance(name, str) or len(name) > CUSTOM_NAME_MAX or ".." in name or not _CUSTOM_NAME.fullmatch(name)
+            or is_cloud_name(name)):
+        raise TranslateError(T("Meno modelu nie je platné. Zadajte ho v tvare meno:značka, priestor/meno alebo hf.co/priestor/repozitár (cloudové modely sa nesťahujú)."))
+    return name
+
+
+def model_page(name: str) -> str:
+    """Stránka modelu, kde si používateľ overí veľkosť, licenciu a nároky."""
+    path = name.rsplit(":", 1)[0] if ":" in name.rsplit("/", 1)[-1] else name
+    if path.startswith("hf.co/"):
+        return "https://huggingface.co/" + path[len("hf.co/"):]
+    return "https://ollama.com/" + (path if "/" in path else "library/" + path)
 
 
 def short_of(entry: dict, ram: int | None, vram: int | None, platform: str | None = None) -> str | None:
@@ -812,7 +890,7 @@ def free_space(folder: str | None) -> int | None:
 def disk_models(folder: str | None) -> list[str]:
     """Mená modelov z priečinka manifestov (len keď Ollama nebeží); cloudové „modely“ bez váh sa odlíšia menom."""
     found: set[str] = set()
-    for base, host in (("manifests", "registry.ollama.ai"), ("manifests-v2", "ollama.com")):
+    for base, host in (("manifests", "registry.ollama.ai"), ("manifests-v2", "ollama.com"), ("manifests", "hf.co")):
         root = Path(folder or os.devnull) / base / host
         try:
             for index, tag in enumerate(root.glob("*/*/*")):
@@ -820,7 +898,8 @@ def disk_models(folder: str | None) -> list[str]:
                     break
                 namespace, name = tag.parent.parent.name, tag.parent.name
                 if tag.is_file():
-                    found.add(("" if namespace == "library" else namespace + "/") + f"{name}:{tag.name}")
+                    prefix = "hf.co/" if host == "hf.co" else ""
+                    found.add(prefix + ("" if namespace == "library" else namespace + "/") + f"{name}:{tag.name}")
         except OSError:
             continue
     return sorted(found)
@@ -853,10 +932,11 @@ def partial_note() -> str:
 
 
 def pull_model(name: str, host: "OllamaHost", client: Ollama, progress: Callable[[int, int, int], None],
-               cancel: threading.Event | None = None, auto: bool = True) -> None:
-    """Stiahne model z katalógu cez lokálnu Ollamu. Po celý čas drží zámok Ollamy (spustí ju, ak treba a smie), naraz sťahuje len
+               cancel: threading.Event | None = None, auto: bool = True, custom: bool = False) -> None:
+    """Stiahne model z katalógu (s `custom` model, ktorého meno zadal používateľ) cez lokálnu Ollamu. Po celý čas drží zámok Ollamy (spustí ju, ak treba a smie), naraz sťahuje len
     jeden proces; po stiahnutí overí, že model je nainštalovaný a beží na tomto počítači."""
-    entry = catalog_model(name)
+    # Vlastné meno ide len výslovnou voľbou; bez nej platí zoznam povolených z katalógov.
+    entry = {"name": custom_model_name(name), "disk": 0} if custom else catalog_model(name)
     descriptor = None
     path = ollama_lock_path(host.port, host.lock_folder)
     if path is not None:
@@ -869,16 +949,16 @@ def pull_model(name: str, host: "OllamaHost", client: Ollama, progress: Callable
     try:
         host.acquire(cancel, auto)
         try:
-            if not any(_norm_model(e["name"]) == _norm_model(name) for e in client.tags()):
+            if not any(_norm_model(e["name"]).lower() == _norm_model(name).lower() for e in client.tags()):
                 folder = models_folder(external=not host.ours)
                 free = free_space(folder)
                 # Odmietne sa len istý nedostatok: náš server (vieme, kam ukladá) a nič rozpracované. Inak stačí varovanie
                 # v potvrdení; skutočný nedostatok ohlási Ollama.
-                if host.ours and free is not None and free < entry["disk"] + PULL_RESERVE and not partial_data(folder):
+                if entry["disk"] and host.ours and free is not None and free < entry["disk"] + PULL_RESERVE and not partial_data(folder):
                     raise TranslateError(T("Na disku s modelmi nie je dosť miesta: model má %s, voľných je %s (appka necháva rezervu %s).")
                                          % (human_size(entry["disk"]), human_size(free), human_size(PULL_RESERVE)))
             client.pull(name, progress, cancel, entry["disk"])
-            if not any(_norm_model(e["name"]) == _norm_model(name) for e in client.tags()):
+            if not any(_norm_model(e["name"]).lower() == _norm_model(name).lower() for e in client.tags()):
                 raise TranslateError(T("Sťahovanie sa skončilo, ale model medzi nainštalovanými nie je. Skúste to znova."))
             client.assert_local(name)
         finally:
@@ -887,9 +967,12 @@ def pull_model(name: str, host: "OllamaHost", client: Ollama, progress: Callable
         _drop_lock(descriptor)
 
 
-def delete_model(name: str, host: "OllamaHost", client: Ollama, cancel: threading.Event | None = None, auto: bool = True) -> None:
-    """Zmaže presne túto značku modelu z katalógu (volajúci si to predtým dal potvrdiť); odmietne, kým Ollamu niekto používa."""
-    if not isinstance(name, str) or is_cloud_name(name) or not any(catalog_match(c, name) for c in CATALOG):
+def delete_model(name: str, host: "OllamaHost", client: Ollama, cancel: threading.Event | None = None, auto: bool = True,
+                 custom: bool = False) -> None:
+    """Zmaže presne túto značku modelu z katalógu (volajúci si to predtým dal potvrdiť); odmietne, kým Ollamu niekto používa.
+    `custom`: model mimo oboch katalógov („Ďalšie modely“) – musí byť presne v zozname nainštalovaných."""
+    listed = isinstance(name, str) and (_ai_entry(name) is not None or any(catalog_match(c, name) for c in CATALOG))
+    if not isinstance(name, str) or not 0 < len(name) <= 200 or is_cloud_name(name) or listed == custom:
         raise TranslateError(T("Model „%s“ sa odtiaľto nesťahuje ani nemaže; appka pracuje len s modelmi zo svojho katalógu.") % str(name)[:80])
     host.acquire(cancel, auto)
     try:

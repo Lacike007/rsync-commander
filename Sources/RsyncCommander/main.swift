@@ -2730,10 +2730,50 @@ if (modeFlag("--translate-selftest") != nil) {
     pane.fill(langStatus, program: true)
     check(pane.view.arrangedSubviews.count >= 10, "karta Preklad: zostaví sa a ukáže katalóg")
 
+    // Stav Ollamy: časovač starého dopytu nezruší novší a po invalidate()/vynútení nikto nedostane starý stav.
+    if let python = TerminalCommand.python() {
+        let core = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-status-\(Platform.pid).py")
+        let count = core.path + ".n"
+        try? """
+        import os, sys, json, time
+        for line in sys.stdin:
+            if json.loads(line).get("cmd") == "status":
+                open(sys.argv[1], "a").write("x")
+                n = os.path.getsize(sys.argv[1])
+                if n > 1:
+                    time.sleep(1.5)
+                print(json.dumps({"event": "status", "state": "missing", "ram": n}), flush=True)
+        """.write(to: core, atomically: true, encoding: .utf8)
+        let previous = TranslateConnection.testCommand
+        TranslateConnection.testCommand = (python, ["-I", core.path, count])
+        let controller = TranslateController()
+        controller.statusTimeout = 3
+        var got: [Int64] = []
+        func until(_ n: Int) {
+            let end = Date().addingTimeInterval(12)
+            while got.count < n, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        }
+        controller.refresh(force: false) { got.append($0.ram ?? -1) }
+        until(1)
+        RunLoop.main.run(until: Date().addingTimeInterval(2))   // časovač prvého dopytu (3 s) padne do druhého
+        controller.refresh(force: true) { got.append($0.ram ?? -1) }
+        until(2)
+        check(got == [1, 2], "stav: časovač starého dopytu nezruší novší \(got)")
+        got = []
+        controller.refresh(force: true) { got.append($0.ram ?? -1) }
+        controller.invalidate()
+        controller.refresh(force: true) { got.append($0.ram ?? -1) }
+        until(2)
+        check(got == [4, 4], "stav: vynútené obnovenie počas dopytu spustí ešte jeden \(got)")
+        TranslateConnection.testCommand = previous
+        try? FileManager.default.removeItem(at: core)
+        try? FileManager.default.removeItem(atPath: count)
+    }
+
     // Čistenie a overenie udalostí.
     let st = TranslateStatus.from(["state": "hack", "model": 5, "installed": ["a\u{7}b", 3, "translategemma:4b"], "ram": -4, "recommended": "x",
                                    "message": "Ollama\u{202E} nebeží\u{1B}[31m", "catalog": [["id": "i", "label": "L", "tier": "evil", "note": "n", "disk": 1e99, "ram": "x"], ["label": "bez id"], 7]])
-    check(st.state == "not_running" && st.model == nil && st.installed == ["ab", "translategemma:4b"] && st.ram == nil && st.recommended == "x"
+    check(st.state == "not_running" && st.model == nil && st.installed == ["translategemma:4b"] && st.ram == nil && st.recommended == "x"
           && !st.message.unicodeScalars.contains { $0.value < 32 || $0.value == 0x202E } && st.catalog.count == 1 && st.catalog[0].tier == "" && st.catalog[0].disk <= 10_000_000_000_000 && st.catalog[0].ram == 0,
           "stav: zlé typy, riadiace znaky a rozsahy sa nahradia bezpečnými hodnotami")
     let ok = TranslateStatus.from(["state": "ready", "model": "translategemma:12b", "installed": ["translategemma:12b"], "ram": 17_179_869_184.0,
@@ -3734,7 +3774,78 @@ if (modeFlag("--translate-selftest") != nil) {
     check(sent.filter { ($0["cmd"] as? String) == "remove" }.map { $0["model"] as? String } == ["translategemma:4b"], "model: jadro dostane na zmazanie len zvolenú značku")
     spin(2) { false }
     for task in ShredTasks.all.dropFirst(rows) { ShredTasks.remove(task) }
+    downloads.start(model: "qwen3:4b", custom: true)
+    spin(10) { downloads.current == nil }
+    downloads.startRemoval(model: "qwen3:4b", custom: true)
+    spin(10) { downloads.removing == nil }
+    let customSent = ((try? String(contentsOfFile: modelLog, encoding: .utf8)) ?? "").split(separator: "\n")
+        .compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    check(customSent.filter { ($0["custom"] as? Bool) == true }.map { "\($0["cmd"] ?? "") \($0["model"] ?? "")" } == ["pull qwen3:4b", "remove qwen3:4b"],
+          "vlastný model: jadro dostane sťahovanie aj zmazanie s príznakom custom, katalógové bez neho")
+    for task in ShredTasks.all.dropFirst(rows) { ShredTasks.remove(task) }
     TranslateConnection.testCommand = queueCommand
+    for name in ["qwen3:8b", "llama3", "someone/model-x:latest", "hf.co/bartowski/Qwen2.5-7B-GGUF:Q4_K_M", "nomic-embed-text:v1.5"] {
+        check(ModelDownloads.validCustomName(name), "vlastný model: „\(name)“ je platné meno")
+    }
+    for name in ["", "-x", "a b", "a\n", "qwen3:8b ", "http://x/y", "evil.com/ns/model", "evil.example/x", "host:5000/x", "hf.co/x", "hf.co/a/b/c", "a/b/c",
+                 "../x", "a..b", "gpt-oss:120b-cloud", "x:cloud", "a:b:c", "x@sha256", String(repeating: "a", count: 129), "huggingface.co/a/b"] {
+        check(!ModelDownloads.validCustomName(name), "vlastný model: „\(name.prefix(40))“ sa odmietne")
+    }
+    check(ModelDownloads.modelPage("qwen3:8b") == "https://ollama.com/library/qwen3" && ModelDownloads.modelPage("a/b") == "https://ollama.com/a/b"
+          && ModelDownloads.modelPage("hf.co/a/b:Q4") == "https://huggingface.co/a/b", "stránka modelu")
+    let aiStatus = TranslateStatus.from(["state": "missing", "installed": ["qwen3:8b", "gemma4:12b"], "ram": 17_179_869_184, "ai_recommended": "gemma4:12b",
+        "ai_catalog": [["id": "gemma4:e2b", "label": "Gemma 4 E2B", "tier": "lowest", "name": "gemma4:e2b", "disk": 4_600_000_000, "ram": 8_589_934_592],
+                       ["id": "gemma4:12b", "label": "Gemma 4 12B", "tier": "recommended", "name": "gemma4:12b", "disk": 8_000_000_000, "ram": 17_179_869_184, "installed_as": "gemma4:12b"]],
+        "ai_other": [["name": "qwen3:8b", "size": 5_000_000_000], ["name": "a\u{202E}b"]]])
+    check(aiStatus.aiCatalog.count == 2 && aiStatus.aiCatalog.allSatisfy(\.ai) && aiStatus.catalog.isEmpty && aiStatus.aiRecommended == "gemma4:12b"
+          && aiStatus.aiOther == [.init(name: "qwen3:8b", size: 5_000_000_000)], "lokálne AI: katalóg a ďalšie modely zo stavu")
+    let aiConfirm = ModelDownloads.confirmText(aiStatus.aiCatalog[0], free: 1_000_000)
+    check(aiConfirm.contains("Apache 2.0") && !aiConfirm.contains("Gemma Terms") && ModelDownloads.confirmCustomText("qwen3:8b", free: nil).contains("qwen3:8b"),
+          "lokálne AI: potvrdenie má licenciu Apache 2.0, vlastný model presné meno")
+    let asksCustom = ModelDownloads.confirmCustom("qwen3:8b", free: nil)
+    check(asksCustom.buttons[0].keyEquivalent == "" && asksCustom.buttons[1].keyEquivalent == "\r", "vlastný model: predvolené tlačidlo je Zrušiť")
+    do {
+        let keys = ["aiApiBaseURL", "aiApiProvider", "aiApiModel.custom", "aiApiOwnServer", "aiApiOwnBaseURL", "aiApiOwnModel", "aiApiLocalModel"]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        for key in keys { UserDefaults.standard.removeObject(forKey: key) }
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        func titles(_ view: NSView) -> [String] { view.isHidden ? [] : ((view as? NSButton).map { [$0.title] } ?? []) + view.subviews.flatMap(titles) }
+        let pane = AIAPISettingsPane()
+        pane.chooseLocal()
+        pane.fill(aiStatus, program: true)
+        let shownTitles = titles(pane.view)
+        check(AIAPI.entry == .local && shownTitles.filter { $0 == L("Zmazať…") }.count == 2 && shownTitles.contains(L("Stiahnuť (\(Translate.size(4_600_000_000)))"))
+              && !shownTitles.contains(L("Uložiť")) && pane.install.isHidden, "karta AI v appke: katalóg, ďalší model, bez kľúča a adresy \(shownTitles)")
+        check(all(pane.view).compactMap({ $0 as? NSComboBox }).first?.objectValues as? [String] == ["qwen3:8b", "gemma4:12b"],
+              "karta AI v appke: vo výbere sú všetky nainštalované modely")
+        if let folder = ProcessInfo.processInfo.environment["RSC_SHOT"] {   // obrázky na prezretie
+            for (view, name) in [(pane.view as NSView, "ai-app-local"), (AISettingsPane().view as NSView, "ai-basics")] {
+                let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+                host.appearance = NSAppearance(named: .aqua)
+                view.translatesAutoresizingMaskIntoConstraints = false
+                let holder = NSView()
+                holder.addSubview(view)
+                NSLayoutConstraint.activate([view.topAnchor.constraint(equalTo: holder.topAnchor, constant: 20), view.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 24),
+                                             view.widthAnchor.constraint(equalToConstant: 412)])
+                host.contentView = holder
+                holder.layoutSubtreeIfNeeded()
+                host.setContentSize(NSSize(width: 460, height: view.fittingSize.height + 40))
+                holder.layoutSubtreeIfNeeded()
+                if let rep = holder.bitmapImageRepForCachingDisplay(in: holder.bounds) {
+                    holder.cacheDisplay(in: holder.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder + "/\(name).png"))
+                }
+                view.removeFromSuperview()
+            }
+        }
+        var down = aiStatus
+        down.state = "not_running"
+        pane.fill(down, program: false)
+        check(!pane.install.isHidden, "karta AI v appke: bez Ollamy Nainštalovať Ollamu…")
+        for (key, value) in zip(keys, saved) {
+            if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+    }
     let catalogStatus = TranslateStatus.from(["state": "ready", "free": 500_000_000_000, "catalog": [
         ["id": "translategemma:4b", "label": "TranslateGemma 4B", "tier": "low", "name": "translategemma:4b", "disk": 3_300_000_000, "installed_as": "translategemma:4b", "size": 3_338_801_804],
         ["id": "translategemma:27b", "label": "TranslateGemma 27B", "tier": "high", "name": "translategemma:27b", "disk": 17_000_000_000, "short_of": "ram"]]])
@@ -5488,8 +5599,10 @@ if let flag = modeFlag("--ai-api-selftest"), flag + 1 >= CommandLine.arguments.c
 if let flag = modeFlag("--ai-api-selftest"), flag + 1 < CommandLine.arguments.count {
     let base = CommandLine.arguments[flag + 1]
     // Skutočné nastavenia AI sa po teste vrátia (test beží aj na počítači, kde ich niekto používa).
-    let keys = ["aiApiBaseURL", "aiApiProvider", "aiApiModel.custom", "aiApiEnabled"]
+    let keys = ["aiApiBaseURL", "aiApiProvider", "aiApiModel.custom", "aiApiEnabled",
+                "aiApiOwnServer", "aiApiOwnBaseURL", "aiApiOwnModel", "aiApiLocalModel"]
     let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+    for key in keys { UserDefaults.standard.removeObject(forKey: key) }
     AIAPI.customBase = base + "/v1"
     AIAPI.provider = .custom
     AIAPI.setModel("a-model", for: .custom)
@@ -5500,6 +5613,66 @@ if let flag = modeFlag("--ai-api-selftest"), flag + 1 < CommandLine.arguments.co
     }
     let file = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-ai-\(Platform.pid).txt")
     try? Data("obsah súboru".utf8).write(to: file)
+    // Služba: lokálne AI a vlastný server sú obe `custom`; prepínanie nestratí adresu ani model vlastného servera.
+    expect(AIAPI.entry == .own, "AI služba: vlastná adresa = vlastný server (doterajší používatelia bez zmeny)")
+    AIAPI.select(.local)
+    expect(AIAPI.entry == .local && AIAPI.provider == .custom && AIAPI.customBase == "http://localhost:11434/v1" && AIAPI.model(.custom) == "",
+           "AI služba: lokálne AI má predvolenú adresu")
+    AIAPI.adoptLocalModel("qwen3")
+    AIAPI.adoptLocalModel("gemma4:12b")
+    expect(AIAPI.model(.custom) == "qwen3:latest", "AI služba: stiahnutý model sa vyberie len keď žiadny nie je")
+    AIAPI.select(.anthropic)
+    AIAPI.select(.own)
+    expect(AIAPI.entry == .own && AIAPI.customBase == base + "/v1" && AIAPI.model(.custom) == "a-model", "AI služba: vlastná adresa a model sa vrátia")
+    AIAPI.select(.local)
+    expect(AIAPI.model(.custom) == "qwen3:latest", "AI služba: lokálny model sa vrátil")
+    UserDefaults.standard.removeObject(forKey: "aiApiOwnBaseURL")
+    AIAPI.select(.own)
+    AIAPI.customBase = ""
+    expect(AIAPI.entry == .own, "AI služba: vlastný server s predvolenou adresou sa neprepne späť")
+    AIAPI.select(.local)
+    UserDefaults.standard.removeObject(forKey: "aiApiOwnModel")
+    AIAPI.select(.own)
+    expect(AIAPI.model(.custom) == "", "AI služba: prázdny model vlastného servera nezdedí lokálny")
+    UserDefaults.standard.removeObject(forKey: "aiApiOwnServer")
+    AIAPI.customBase = base + "/v1"
+    AIAPI.rememberOwnServer()   // otvorenie karty a úprava adresy
+    AIAPI.customBase = ""
+    expect(AIAPI.entry == .own, "AI služba: doterajší vlastný server ostane vlastným aj po vymazaní adresy")
+    UserDefaults.standard.removeObject(forKey: "aiApiOwnServer")
+    AIAPI.enabled = false
+    AIAPI.setModel("", for: .custom)
+    ModelDownloads.select("qwen3")
+    expect(AIAPI.model(.custom) == "qwen3:latest" && AIAPI.enabled, "lokálne AI: stiahnutý model sa vyberie a AI sa zapne")
+    AIAPI.enabled = false
+    ModelDownloads.select("gemma4:12b", installed: ["qwen3:latest", "gemma4:12b"])
+    expect(AIAPI.model(.custom) == "qwen3:latest" && !AIAPI.enabled, "lokálne AI: nainštalovaný vybraný model sa neprepíše")
+    ModelDownloads.select("gemma4:12b", installed: ["gemma4:12b"])
+    expect(AIAPI.model(.custom) == "gemma4:12b" && AIAPI.enabled, "lokálne AI: vybraný, ale nenainštalovaný model nahradí stiahnutý")
+    UserDefaults.standard.set("gemma4:12b", forKey: "aiApiLocalModel")
+    AIAPI.forgetLocalModel("gemma4:12b")
+    expect(AIAPI.model(.custom) == "" && UserDefaults.standard.string(forKey: "aiApiLocalModel") == nil, "lokálne AI: zmazaný model sa prestane vyberať")
+    AIAPI.setModel("qwen3", for: .custom)
+    AIAPI.forgetLocalModel("qwen3:latest")
+    expect(AIAPI.model(.custom) == "", "lokálne AI: zmazanie porovnáva aj značku :latest")
+    AIAPI.setModel("", for: .custom)
+    ModelDownloads.select(ModelDownloads.stripLibrary("Library/Qwen3:8B"))
+    ModelDownloads.select("Qwen3:8B", installed: ["qwen3:8b"])
+    expect(AIAPI.model(.custom) == "qwen3:8b" && AIAPI.fullModelName("library/qwen3") == "qwen3:latest",
+           "lokálne AI: bez library/, bez ohľadu na veľkosť písmen, so zápisom zo zoznamu")
+    AIAPI.forgetLocalModel("library/QWEN3:8b")
+    expect(AIAPI.model(.custom) == "", "lokálne AI: zmazanie nerozlišuje veľkosť písmen")
+    AIAPI.customBase = "http://localhost:11434"
+    expect(AIAPI.requestBase == "http://127.0.0.1:11434/v1" && AIAPI.destination == "local|http://127.0.0.1:11434/v1",
+           "lokálne AI: požiadavky idú na pevnú adresu aj pri uloženej adrese bez /v1")
+    AIAPI.customBase = base + "/v1"
+    expect(AIAPI.destination == "own|" + base + "/v1", "potvrdenie odoslania je viazané na voľbu a adresu")
+    AIAPI.setModel("a-model", for: .custom)
+    let longName = "hf.co/" + String(repeating: "a", count: 130) + "/m:latest"
+    let parsedStatus = TranslateStatus.from(["installed": [longName, "zlé\u{202E}:1", String(repeating: "x", count: 201)]])
+    expect(parsedStatus.installed == [longName], "lokálne AI: dlhé meno sa neskráti, upravené čistením sa vynechá")
+    AIAPI.customBase = base + "/v1"
+    AIAPI.setModel("a-model", for: .custom)
     func wait(_ body: (@escaping () -> Void) -> Void) {
         var done = false
         body { done = true }
@@ -5526,6 +5699,20 @@ if let flag = modeFlag("--ai-api-selftest"), flag + 1 < CommandLine.arguments.co
         }
     }
     // Hľadanie slovami: masky, veľkosť, dátumy; nezmysly sa zahodia.
+    do {
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        for (changes, expected) in [(false, "a-model"), (true, "")] {
+            AIAPI.customBase = base + "/v1"
+            AIAPI.setModel("", for: .custom)
+            let pane = AIAPISettingsPane()
+            all(pane.view).compactMap { $0 as? NSButton }.first { $0.title == L("Načítať zoznam") }?.performClick(nil)
+            if changes { AIAPI.customBase = base + "/other" }
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            expect(AIAPI.model(.custom) == expected, "Načítať zoznam: výsledok sa použije len pre voľbu, pre ktorú sa pýtalo (\(changes))")
+        }
+        AIAPI.customBase = base + "/v1"
+        AIAPI.setModel("a-model", for: .custom)
+    }
     let criteria = AIAPI.SearchCriteria(["masks": ["*.jpg", "a/b", ""], "text": "", "min_mb": 5, "max_mb": 0,
                                           "after": "2024-06-01", "before": "2024-08-31"])
     let june = AIAPI.SearchCriteria.day("2024-06-15", endOfDay: false)
@@ -5608,12 +5795,28 @@ if let flag = modeFlag("--ai-api-selftest"), flag + 1 < CommandLine.arguments.co
         let core = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-ai-core-\(Platform.pid).py")
         let log = core.path + ".log"
         try? """
-        import sys, json, threading, http.server
+        import os, sys, json, threading, http.server
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a): pass
+            def reply(self, value, status=200):
+                data = json.dumps(value).encode()
+                self.send_response(status); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+            def full(self):
+                return os.path.exists(sys.argv[1] + ".models")
             def do_GET(self):
-                data = b'{"object":"list","data":null}'
-                self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+                if not self.full():
+                    return self.reply({"object": "list", "data": None})
+                self.reply({"models": [{"name": "good:latest", "size": 5000000000}, {"name": "big:120b-cloud", "size": 5000000000},
+                    {"name": "far:latest", "size": 5000000000, "remote_host": "https://example.invalid"},
+                    {"name": "stub:latest", "size": 300}, {"name": "sneaky:latest", "size": 5000000000}]})
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/api/show":
+                    if body["model"] == "nope":
+                        return self.reply({"error": "not found"}, 404)
+                    return self.reply({"remote_model": "x"} if body["model"] == "sneaky" else {"details": {}})
+                open(sys.argv[1], "a").write("CHAT %s %s %s\\n" % (body["model"], self.headers.get("Authorization"), self.path))
+                self.reply({"choices": [{"message": {"content": "lokalna odpoved"}, "finish_reason": "stop"}]})
         def out(o):
             sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
         server = None
@@ -5649,6 +5852,7 @@ if let flag = modeFlag("--ai-api-selftest"), flag + 1 < CommandLine.arguments.co
         }
         let local = "http://localhost:\(port)/v1"
         Translate.autoOllama = true
+        UserDefaults.standard.removeObject(forKey: "aiApiOwnServer")   // lokálne AI
         AIAPI.ollamaInstalled = { false }
         models(local, "Ollama nie je nainštalovaná: správa s odkazom", { failed($0, OllamaInstall.page) })
         AIAPI.ollamaInstalled = { true }
@@ -5663,6 +5867,25 @@ if let flag = modeFlag("--ai-api-selftest"), flag + 1 < CommandLine.arguments.co
         while !commands().contains("ollama_release"), Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         expect(commands().contains("ollama_release") && !OllamaKeeper.shared.isHeld, "po odpovedi sa Ollama uvoľní")
         expect(AIAPI.emptyModelsText(.custom).contains("ollama pull"), "prázdny zoznam: ako stiahnuť model")
+        // Lokálne AI nikdy nepošle nič modelu, ktorý beží mimo počítača, ani takému, ktorý sa nedá overiť.
+        FileManager.default.createFile(atPath: log + ".models", contents: Data())
+        models(local, "lokálne AI: v zozname len modely na tomto počítači", { (try? $0.get()) == ["good:latest", "sneaky:latest"] })
+        func ask(_ model: String, _ ok: @escaping (Result<String, Error>) -> Bool) {
+            wait { finish in
+                AIAPI.send(system: "S", prompt: "x", attachments: [], provider: .custom, model: model) { result in
+                    expect(ok(result), "lokálne AI, odoslanie modelu \(model): \(result)")
+                    finish()
+                }
+            }
+        }
+        for model in ["big:120b-cloud", "far", "stub:latest", "sneaky", "nope"] {
+            ask(model) { if case .failure(let error) = $0 { return error.localizedDescription.contains(model) }; return false }
+        }
+        expect(!commands().contains("CHAT "), "lokálne AI: odmietnutému modelu sa nič neodoslalo")
+        AIAPI.customBase = "http://localhost:\(port)"   // uložená adresa bez /v1
+        ask("good") { (try? $0.get()) == "lokalna odpoved" }
+        expect(commands().contains("CHAT good None /v1/chat/completions") && AIAPI.key(.custom) == nil, "lokálne AI: odoslanie bez kľúča na /v1")
+        try? FileManager.default.removeItem(atPath: log + ".models")
         OllamaKeeper.shared.shutdownForQuit()
         TranslateConnection.testCommand = previous
         AIAPI.ollamaInstalled = installed

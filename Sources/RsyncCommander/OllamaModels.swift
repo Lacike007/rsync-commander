@@ -1,4 +1,4 @@
-// Sťahovanie a mazanie prekladových modelov (cez jadro `rscc translate-serve` a lokálnu Ollamu) a inštalácia Ollamy.
+// Sťahovanie a mazanie modelov pre preklad aj lokálne AI (cez jadro `rscc translate-serve` a lokálnu Ollamu) a inštalácia Ollamy.
 // Nič sa nesťahuje ani neinštaluje bez kliknutia a potvrdenia. Sťahovanie žije mimo okna Nastavení: má riadok v Prenosoch
 // so Zrušiť, takže zatvorenie okna ho nezastaví; naraz beží jedno.
 #if canImport(AppKit)
@@ -11,6 +11,9 @@ final class ModelDownloads {
     /// Po stiahnutí alebo zmazaní, keď je známy nový stav (Pomocné nástroje a Funkcie sa obnovia).
     static let finished = Notification.Name("ModelDownloadsFinished")
     static let gemmaTerms = "https://ai.google.dev/gemma/terms"
+    /// Katalóg lokálneho AI (Gemma 4): licencia Apache 2.0.
+    static let apacheCard = "https://ai.google.dev/gemma/docs/core/model_card_4"
+    static let library = "https://ollama.com/library"
     /// Rezerva voľného miesta, ktorú jadro pri sťahovaní necháva (PULL_RESERVE).
     static let reserve: Int64 = 2_000_000_000
 
@@ -36,12 +39,18 @@ final class ModelDownloads {
         NotificationCenter.default.post(name: Self.changed, object: nil)
     }
 
-    fileprivate func refreshStatus() {
+    fileprivate func refreshStatus(adopt: String? = nil) {
         TranslateController.shared.invalidate()
-        TranslateController.shared.refresh(force: true) { [weak self] _ in
+        TranslateController.shared.refresh(force: true) { [weak self] status in
+            if let adopt { Self.select(adopt, installed: status.installed) }
             self?.notify()
             NotificationCenter.default.post(name: Self.finished, object: nil)
         }
+    }
+
+    /// Model stiahnutý z karty AI v appke sa vyberie pre lokálne AI a – ako pri uložení kľúča – AI sa zapne.
+    static func select(_ name: String, installed: [String] = []) {
+        if AIAPI.adoptLocalModel(name, installed: installed), AIAPI.entry == .local { AIAPI.enabled = true }
     }
 
     // MARK: Sťahovanie
@@ -55,16 +64,72 @@ final class ModelDownloads {
         }
         if item.shortOf == "ram" { lines.append(L("Upozornenie: model chce viac pamäte (RAM), než tento počítač má; bude veľmi pomalý alebo sa nespustí.")) }
         if item.shortOf == "gpu" { lines.append(L("Upozornenie: model chce grafickú kartu s aspoň 16 GB pamäte; bez nej bude veľmi pomalý.")) }
-        lines.append(L("Model podlieha podmienkam Gemma (Gemma Terms of Use):"))
+        lines.append(item.ai ? L("Licencia modelu: Apache 2.0") : L("Model podlieha podmienkam Gemma (Gemma Terms of Use):"))
         return lines.joined(separator: "\n\n")
     }
 
     static func confirmDownload(_ item: TranslateStatus.CatalogItem, free: Int64?) -> NSAlert {
+        confirm(title: L("Stiahnuť model \(item.label)?"), text: confirmText(item, free: free), url: item.ai ? apacheCard : gemmaTerms)
+    }
+
+    // MARK: Vlastný model („Iný model“)
+
+    /// Rovnaké pravidlo ako `custom_model_name` v jadre (to rozhoduje; tu len aby sa zlé meno odmietlo pred potvrdením):
+    /// meno[:značka], priestor/meno[:značka] alebo hf.co/priestor/repozitár[:značka]; žiadny iný server, „..“ ani cloud.
+    static func validCustomName(_ name: String) -> Bool {
+        let part = "[A-Za-z0-9][A-Za-z0-9._-]*"
+        let pattern = "(?:hf\\.co/\(part)/\(part)|(?:[A-Za-z0-9][A-Za-z0-9_-]*/)?\(part))(?::[A-Za-z0-9_][A-Za-z0-9._-]*)?"
+        guard name.utf8.count <= 128, !name.contains(".."),
+              name.range(of: pattern, options: .regularExpression) == name.startIndex..<name.endIndex else { return false }
+        return !name.lowercased().split(whereSeparator: { !($0.isASCII && ($0.isLetter || $0.isNumber)) }).contains("cloud")
+    }
+
+    static var invalidNameText: String {
+        L("Meno modelu nie je platné. Zadajte ho v tvare meno:značka, priestor/meno alebo hf.co/priestor/repozitár (cloudové modely sa nesťahujú).")
+    }
+
+    /// Stránka modelu, kde si používateľ overí veľkosť, licenciu a nároky.
+    static func modelPage(_ name: String) -> String {
+        var path = name
+        if let colon = name.lastIndex(of: ":"), !name[colon...].contains("/") { path = String(name[..<colon]) }
+        if path.hasPrefix("hf.co/") { return "https://huggingface.co/" + path.dropFirst("hf.co/".count) }
+        return "https://ollama.com/" + (path.contains("/") ? path : "library/" + path)
+    }
+
+    static func confirmCustomText(_ name: String, free: Int64?) -> String {
+        var lines = [L("Do programu Ollama na tomto počítači sa stiahne model \(name).")]
+        if let free { lines.append(L("Voľné miesto na disku: \(Translate.size(free)).")) }
+        lines.append(L("Veľkosť, licenciu ani nároky na pamäť appka pri tomto modeli nepozná – overte si ich na stránke modelu."))
+        return lines.joined(separator: "\n\n")
+    }
+
+    static func confirmCustom(_ name: String, free: Int64?) -> NSAlert {
+        confirm(title: L("Stiahnuť model \(name)?"), text: confirmCustomText(name, free: free), url: modelPage(name))
+    }
+
+    /// „library/qwen3:8b“ vedie Ollama ako „qwen3:8b“; predpona sa preto zahodí ešte pred potvrdením a sťahovaním.
+    static func stripLibrary(_ name: String) -> String {
+        name.lowercased().hasPrefix("library/") ? String(name.dropFirst("library/".count)) : name
+    }
+
+    func downloadCustom(_ typed: String, free: Int64?) {
+        guard !isBusy else { return }
+        let name = Self.stripLibrary(typed)
+        guard Self.validCustomName(name) else {
+            message = (Self.invalidNameText, true)
+            return notify()
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        guard Self.confirmCustom(name, free: free).runKeyed() == .alertFirstButtonReturn else { return }
+        start(model: name, custom: true, ai: true)
+    }
+
+    private static func confirm(title: String, text: String, url: String) -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = L("Stiahnuť model \(item.label)?")
-        alert.informativeText = confirmText(item, free: free)
-        let link = NSTextField(labelWithAttributedString: NSAttributedString(string: gemmaTerms, attributes: [
-            .link: URL(string: gemmaTerms)!, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)]))
+        alert.messageText = title
+        alert.informativeText = text
+        let link = NSTextField(labelWithAttributedString: NSAttributedString(string: url, attributes: [
+            .link: URL(string: url)!, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)]))
         link.allowsEditingTextAttributes = true
         link.isSelectable = true
         alert.accessoryView = link
@@ -80,11 +145,12 @@ final class ModelDownloads {
         guard let name = item.pullName, !isBusy else { return }
         NSApp.activate(ignoringOtherApps: true)
         guard Self.confirmDownload(item, free: free).runKeyed() == .alertFirstButtonReturn else { return }
-        start(model: name)
+        start(model: name, ai: item.ai)
     }
 
-    /// Po potvrdení: riadok v Prenosoch a požiadavka `pull` jadru.
-    func start(model name: String) {
+    /// Po potvrdení: riadok v Prenosoch a požiadavka `pull` jadru. `custom`: model mimo katalógov; `ai`: po stiahnutí sa vyberie
+    /// pre lokálne AI, ak ešte žiadny lokálny model vybraný nie je.
+    func start(model name: String, custom: Bool = false, ai: Bool = false) {
         guard !isBusy else { return }
         message = nil
         guard let fresh = TranslateConnection() else {
@@ -102,7 +168,9 @@ final class ModelDownloads {
             case .pull(let model, let state, let done, let total, let percent, let cancelled, let text) where model == name:
                 switch state {
                 case "progress": self.progress(done: done, total: total, percent: percent)
-                case "finished": self.end(L("Model \(name) je stiahnutý a overený."), failed: false, cancelled: false)
+                case "finished":
+                    if ai { Self.select(name) }
+                    self.end(L("Model \(name) je stiahnutý a overený."), failed: false, cancelled: false, adopt: ai ? name : nil)
                 default: self.end(text, failed: true, cancelled: cancelled)
                 }
             case .ollama(let state, _, _) where state == "starting" && self.current?.percent == 0:
@@ -124,7 +192,9 @@ final class ModelDownloads {
         task = row
         current = Current(model: name)
         ShredTasks.add(row)
-        fresh.send(["cmd": "pull", "model": name, "auto": Translate.autoOllama])
+        var request: [String: Any] = ["cmd": "pull", "model": name, "auto": Translate.autoOllama]
+        if custom { request["custom"] = true }
+        fresh.send(request)
         notify()
     }
 
@@ -152,7 +222,7 @@ final class ModelDownloads {
         notify()
     }
 
-    private func end(_ text: String, failed: Bool, cancelled: Bool) {
+    private func end(_ text: String, failed: Bool, cancelled: Bool, adopt: String? = nil) {
         guard current != nil else { return }
         current = nil
         message = (text, failed && !cancelled)
@@ -172,7 +242,7 @@ final class ModelDownloads {
         task = nil
         close(&connection)
         notify()
-        refreshStatus()
+        refreshStatus(adopt: adopt)   // vybraný, ale už nenainštalovaný model nahradí ten stiahnutý
     }
 
     /// Jadro po zavretí zastaví Ollamu, ktorú spustilo, ak ju nikto iný nepoužíva.
@@ -192,10 +262,14 @@ final class ModelDownloads {
     // MARK: Mazanie
 
     static func confirmRemoval(_ item: TranslateStatus.CatalogItem) -> NSAlert {
-        let name = item.installedAs ?? item.label
+        confirmRemoval(name: item.installedAs ?? item.label, size: item.size ?? item.disk)
+    }
+
+    static func confirmRemoval(name: String, size: Int64?) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = L("Zmazať model \(name)?")
-        alert.informativeText = L("Uvoľní sa približne \(Translate.size(item.size ?? item.disk)). Prídu oň aj iné programy, ktoré používajú Ollamu; nabudúce by ho bolo treba stiahnuť znova.")
+        alert.informativeText = size.map { L("Uvoľní sa približne \(Translate.size($0)). Prídu oň aj iné programy, ktoré používajú Ollamu; nabudúce by ho bolo treba stiahnuť znova.") }
+            ?? L("Prídu oň aj iné programy, ktoré používajú Ollamu; nabudúce by ho bolo treba stiahnuť znova.")
         alert.alertStyle = .warning
         alert.addButton(withTitle: L("Zmazať"))
         alert.addButton(withTitle: L("Zrušiť"))
@@ -212,7 +286,15 @@ final class ModelDownloads {
         startRemoval(model: name)
     }
 
-    func startRemoval(model name: String) {
+    /// Model mimo katalógov („Ďalšie modely“).
+    func removeOther(_ model: TranslateStatus.OtherModel) {
+        guard !isBusy else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        guard Self.confirmRemoval(name: model.name, size: model.size).runKeyed() == .alertFirstButtonReturn else { return }
+        startRemoval(model: model.name, custom: true)
+    }
+
+    func startRemoval(model name: String, custom: Bool = false) {
         guard !isBusy else { return }
         message = nil
         guard let fresh = TranslateConnection() else {
@@ -223,6 +305,7 @@ final class ModelDownloads {
             guard let self, let fresh, self.removal === fresh else { return }
             switch event {
             case .removed(let model, let ok, let text) where model == name:
+                if ok { AIAPI.forgetLocalModel(name) }
                 self.endRemoval(ok ? L("Model \(name) je zmazaný.") : text, failed: !ok)
             case .error(let text): self.endRemoval(text, failed: true)
             default: break
@@ -238,7 +321,9 @@ final class ModelDownloads {
         }
         removal = fresh
         removing = name
-        fresh.send(["cmd": "remove", "model": name, "auto": Translate.autoOllama])
+        var request: [String: Any] = ["cmd": "remove", "model": name, "auto": Translate.autoOllama]
+        if custom { request["custom"] = true }
+        fresh.send(request)
         notify()
     }
 
@@ -249,6 +334,125 @@ final class ModelDownloads {
         close(&removal)
         notify()
         refreshStatus()
+    }
+}
+
+/// Riadky katalógu modelov (spoločné pre preklad a lokálne AI): Stiahnuť (veľkosť) / Nainštalovaný + Zmazať… / priebeh so Zrušiť.
+final class ModelCatalogView: NSStackView {
+    private var actions: [ButtonAction] = []
+    private var bar: (progress: NSProgressIndicator, label: NSTextField)?
+    private(set) var shownBusy: String?
+
+    static var busyKey: String? {
+        let downloads = ModelDownloads.shared
+        return downloads.current.map { "pull " + $0.model + ($0.cancelling ? " stop" : "") } ?? downloads.removing.map { "remove " + $0 }
+    }
+
+    func clear() {
+        for old in arrangedSubviews { removeArrangedSubview(old); old.removeFromSuperview() }
+        actions = []
+        bar = nil
+        shownBusy = Self.busyKey
+        orientation = .vertical
+        alignment = .leading
+        spacing = 8
+    }
+
+    /// Položka katalógu; `facts` sú riadky pod názvom, `installed` = program Ollama na počítači je.
+    func add(_ item: TranslateStatus.CatalogItem, recommended: Bool, facts: [String], status: TranslateStatus, installed: Bool) {
+        let downloads = ModelDownloads.shared
+        var title = item.label
+        if recommended { title += "  · " + L("odporúčaný pre tento počítač") }
+        let side = NSStackView()
+        if let current = downloads.current, current.model == item.pullName {
+            showBar(in: side, current)
+        } else if item.installedAs != nil {
+            let mark = NSTextField(labelWithString: "✓ " + L("Nainštalovaný"))
+            mark.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            let remove = button(downloads.removing == item.installedAs ? L("Mažem…") : L("Zmazať…")) { downloads.remove(item) }
+            remove.isEnabled = !downloads.isBusy && status.engineProblem == nil
+            side.addArrangedSubview(mark)
+            side.addArrangedSubview(remove)
+        } else if item.pullName != nil {
+            let get = button(L("Stiahnuť (\(Translate.size(item.disk)))")) { downloads.download(item, free: status.free) }
+            get.isEnabled = !downloads.isBusy && installed && status.engineProblem == nil
+            if !installed { get.toolTip = L("Najprv nainštalujte Ollamu.") }
+            side.addArrangedSubview(get)
+        }
+        addRow(title, facts: facts, tip: item.pullName.map { "ollama pull " + $0 }, side: side)
+    }
+
+    /// Model mimo katalógov: nainštalovaný, dá sa zmazať; počas sťahovania vlastného modelu riadok s priebehom.
+    func add(other model: TranslateStatus.OtherModel, status: TranslateStatus) {
+        let downloads = ModelDownloads.shared
+        let side = NSStackView()
+        let remove = button(downloads.removing == model.name ? L("Mažem…") : L("Zmazať…")) { downloads.removeOther(model) }
+        remove.isEnabled = !downloads.isBusy && status.engineProblem == nil
+        side.addArrangedSubview(remove)
+        addRow(model.name, facts: model.size.map { [Translate.size($0)] } ?? [], tip: nil, side: side)
+    }
+
+    func addDownloading(_ current: ModelDownloads.Current) {
+        let side = NSStackView()
+        showBar(in: side, current)
+        addRow(current.model, facts: [], tip: nil, side: side)
+    }
+
+    private func showBar(in side: NSStackView, _ current: ModelDownloads.Current) {
+        let progress = NSProgressIndicator()
+        progress.isIndeterminate = false
+        progress.maxValue = 100
+        progress.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        let label = NSTextField(labelWithString: "")
+        label.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        label.textColor = .secondaryLabelColor
+        bar = (progress, label)
+        let cancel = button(L("Zrušiť")) { ModelDownloads.shared.cancel() }
+        cancel.isEnabled = !current.cancelling
+        for view in [progress, label, cancel] as [NSView] { side.addArrangedSubview(view) }
+    }
+
+    private func addRow(_ title: String, facts: [String], tip: String?, side: NSStackView) {
+        let head = NSTextField(wrappingLabelWithString: title)
+        head.preferredMaxLayoutWidth = 270
+        head.font = NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize)
+        let info = NSTextField(wrappingLabelWithString: facts.joined(separator: "\n"))
+        info.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        info.textColor = .secondaryLabelColor
+        info.preferredMaxLayoutWidth = 270
+        info.isHidden = facts.isEmpty
+        let texts = NSStackView(views: [head, info])
+        texts.orientation = .vertical
+        texts.alignment = .leading
+        texts.spacing = 2
+        texts.widthAnchor.constraint(equalToConstant: 275).isActive = true
+        side.orientation = .vertical
+        side.alignment = .trailing
+        side.spacing = 4
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let line = NSStackView(views: [texts, spacer, side])
+        line.alignment = .top
+        line.spacing = 6
+        line.widthAnchor.constraint(equalToConstant: 410).isActive = true
+        texts.toolTip = tip
+        addArrangedSubview(line)
+    }
+
+    func showProgress() {
+        guard let bar, let current = ModelDownloads.shared.current else { return }
+        bar.progress.doubleValue = Double(current.percent)
+        bar.label.stringValue = current.cancelling ? L("Ruším…")
+            : current.total > 0 ? "\(current.percent) % · " + L("\(Translate.size(current.done)) z \(Translate.size(current.total))") : L("Pripravujem…")
+    }
+
+    private func button(_ title: String, _ action: @escaping () -> Void) -> NSButton {
+        let handler = ButtonAction(action)
+        actions.append(handler)
+        let button = NSButton(title: title, target: handler, action: #selector(ButtonAction.fire))
+        button.bezelStyle = .rounded
+        button.controlSize = .small
+        return button
     }
 }
 

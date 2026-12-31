@@ -71,7 +71,7 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
     private let aiSpinner = NSProgressIndicator()
     private var aiTask: AITask?
     private var aiCancelled = false
-    private var aiConfirmed = false
+    private var aiConfirmed: String?   // kam používateľ odoslanie potvrdil (AIAPI.destination)
 
     /// Volá sa po premenovaní s novými názvami (na označenie v paneli) a prípadnou chybou.
     var onDone: ((Set<String>, String?) -> Void)?
@@ -157,7 +157,7 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
             aiButton.toolTip = L("Obsah označených súborov sa odošle do \(AIAPI.endpointHost(AIAPI.provider)); AI navrhne názvy a vy ich v tabuľke skontrolujete.")
         } else {
             aiButton.title = L("Navrhnúť názvy cez AI…")
-            aiButton.toolTip = L("Treba vlastný API kľúč: Nastavenia → AI s kľúčom.")
+            aiButton.toolTip = L("Najprv nastavte AI v appke: Nastavenia → AI → AI v appke.")
         }
         let aiRow = NSStackView(views: [aiHint, aiButton, aiSpinner])
         aiRow.orientation = .horizontal
@@ -421,7 +421,8 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
             return
         }
         // Pred prvým odoslaním v tomto okne povedať, čo a kam pôjde.
-        if !aiConfirmed {
+        let destination = AIAPI.destination
+        if aiConfirmed != destination {
             let alert = NSAlert()
             alert.messageText = L("Odoslať obsah položiek (\(names.count)) do \(AIAPI.endpointHost(AIAPI.provider))?")
             alert.informativeText = L("AI prečíta textové súbory (do 200 kB), obrázky (zmenšené) a PDF a navrhne názvy. Priečinky, odkazy a iné súbory sa neodošlú. Nič sa nepremenuje, kým to nepotvrdíte.")
@@ -429,7 +430,7 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
             alert.addButton(withTitle: L("Zrušiť"))
             alert.beginSheetModal(for: panel) { [weak self] response in
                 guard let self, response == .alertFirstButtonReturn else { return }
-                self.aiConfirmed = true
+                self.aiConfirmed = destination
                 self.aiTapped()
             }
             return
@@ -444,6 +445,7 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
         aiButton.title = L("Zastaviť")
         var found = 0
         var failure: String?
+        var moved = false
         let total = names.count
         func finish() {
             aiTask = nil
@@ -453,9 +455,11 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
             recompute()
             if let failure {
                 status.stringValue = failure
-            } else {
+            } else if !moved {
                 status.stringValue = L("AI navrhla názvy (\(found)) – skontrolujte ich v tabuľke a potom Premenovať.") + " " + status.stringValue
             }
+            // Nenastavená nová služba: ostane len náhľad – klik na tlačidlo otvorí Nastavenia, okno sa nezavrie samo.
+            if moved, AIAPI.ready { aiTapped() }
         }
         func run(_ next: Int) {
             guard next < batches.count, !aiCancelled else {
@@ -472,9 +476,14 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
                     guard let self else { return }
                     // Zastavené počas čítania súborov: táto dávka sa už neodošle.
                     guard !self.aiCancelled, attachments.contains(where: \.sent) else { return run(next + 1) }
+                    // Služba alebo adresa sa medzitým zmenila: nič sa neodošle a appka sa opýta znova.
+                    guard AIAPI.destination == destination else {
+                        moved = true
+                        return finish()
+                    }
                     self.aiTask = AIAPI.send(system: "You name files by their content for a file manager.",
                                              prompt: AIAPI.renamePrompt(names: batchNames, hint: hint),
-                                             attachments: attachments, schema: AIAPI.renameSchema, starting: { [weak self] on in
+                                             attachments: attachments, schema: AIAPI.renameSchema, provider: provider, starting: { [weak self] on in
                                                  self?.status.stringValue = on ? L("Spúšťam Ollamu…")
                                                      : L("AI číta súbory \(batch[0] + 1)–\(batch[batch.count - 1] + 1) z \(total)…")
                                              }) { [weak self] result in

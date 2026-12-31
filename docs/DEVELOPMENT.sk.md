@@ -81,7 +81,7 @@ pdfunite, tesseract, nástroje na porovnávanie súborov ako VS Code, Meld, KDif
 Gemini CLI a Codex), v appke nie sú a platia pre ne ich vlastné licencie (na Windowse appka na požiadanie po kliknutí stiahne whisper.cpp, MIT, a v zostave x64 BLAS aj OpenBLAS, BSD-3-Clause, z pripnutého vydania b5907 na GitHube a overí SHA-256; nikdy nie je pribalený, a ffmpeg (s ffprobe) z wingetu je vlastná inštalácia používateľa); zoznam s účelom každého je
 v **Pomocník → Pomocné nástroje**. Funkcie AI bez kľúča len otvárajú stránky služieb Claude, ChatGPT a Gemini
 a kontrola súčtov len stránku VirusTotal – appka do nich nič sama neposiela. API služieb Anthropic, OpenAI
-a Google appka volá len vtedy, keď v Nastaveniach → AI → AI s kľúčom zadáte vlastný kľúč, a len po kliknutí na
+a Google appka volá len vtedy, keď v Nastaveniach → AI → AI v appke zadáte vlastný kľúč, a len po kliknutí na
 Odoslať; platia pre to podmienky danej služby.
 Claude, Anthropic, ChatGPT, OpenAI, Gemini, Google, Ollama, LM Studio, VirusTotal, Total Commander, Norton Commander, FileZilla, PuTTY, macOS, Finder, Windows a ďalšie názvy sú ochranné známky svojich vlastníkov a spomínajú sa len na opis toho, s čím appka pracuje alebo čo pripomína; Rsync Commander
 s nimi nie je nijako spojený.

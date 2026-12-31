@@ -70,7 +70,7 @@ The report stays private until a fix is released.
   In Settings you can also require **Touch ID or your Mac password** before every use of a
   saved password. The safest way to log in is still an SSH key instead of a password.
 - **The server's host key** is verified as with plain ssh; for an unknown server the app asks.
-- **AI API keys** (Settings → AI → AI with Key) are stored in the Keychain (Linux: system keyring via
+- **AI API keys** (Settings → AI → AI in the App) are stored in the Keychain (Linux: system keyring via
   `secret-tool`, Windows: Credential Manager), never in the settings file. Files go to an AI service
   only after you click Send, and the window shows which files go where first. A custom AI server must
   be `https://`; plain `http://` is accepted only for this computer and private network addresses, so

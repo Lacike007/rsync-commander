@@ -1006,15 +1006,23 @@ Konsole, GNOME Terminal, Ghostty, kitty and others, on Windows Windows Terminal,
 the same terminal is used for Open Terminal in This Folder – and whether AI appears in the right-click menu. Whatever you put into an AI is processed by that
 service under its terms – send sensitive and company files only where you are allowed to.
 
-### AI with your own key (answers right in the app)
+### AI in the app (answers right in the app)
 
-With an API key (Claude, OpenAI or Gemini) or your own server such as [Ollama](https://ollama.com)
-or LM Studio, the AI can answer right in the app. It is off by default.
+The AI can answer right in the app: through **Local AI** on this computer ([Ollama](https://ollama.com), no key),
+through your own server (LM Studio and others) or with your own API key (Claude, OpenAI, Gemini). It is off by default.
 
-1. **Settings → AI → AI with Key**: choose the service, paste the key and **Save** (the key goes to the
-   Keychain; on Linux to the system keyring through `secret-tool`, on Windows to the Credential
+**Local AI:** in **Settings → AI → Basics** click **Set Up Local AI…**. If Ollama is missing, its installation is
+offered. The catalog has Gemma 4 (E2B 4.6 GB from 8 GB of RAM, 12B 8 GB from 16 GB, 26B 18.7 GB from 32 GB;
+Apache 2.0 licence, reads text and pictures). **Download** asks first; progress is in the Transfers window with Cancel.
+In **Other model** you can enter a name from the [Ollama library](https://ollama.com/library) (e.g. `qwen3:8b`) or
+`hf.co/namespace/repo`; check its size, licence and memory needs on the model's page. The model list shows every model
+in Ollama that runs on this computer – Local AI never uses cloud or remote ones. A model downloaded from this tab is
+selected and AI in the app is turned on (unless another installed model is already selected).
+
+1. **Settings → AI → AI in the App**: choose the service. For an online service paste the key and **Save** (the key
+   goes to the Keychain; on Linux to the system keyring through `secret-tool`, on Windows to the Credential
    Manager). **Where to get a key** opens the service's page. For your own server enter its address
-   (e.g. `http://localhost:11434/v1`) – no key needed.
+   (e.g. `http://localhost:1234/v1`) – no key needed.
 2. **Load List** shows the models the service offers; for Claude the default is `claude-opus-5-5`.
    **Test** sends a short test question.
 3. In the **Ask AI** window choose **Answer Here – … (API)**. Below the question you see what is sent

@@ -68,7 +68,7 @@ vždy overí; pri *preskočiť existujúce* či *len novšie* je súbor zmenený
 | **Pravý klik na video** | **AI z pravého kliku** |
 | ![Pomocné nástroje pre zvuk a video: jeden chýba a je pri ňom príkaz na inštaláciu, jeden má vlastnú cestu](docs/screenshots/sk/helper-media.png) | ![Návrh roztriediť osem súborov do štyroch priečinkov, každý riadok sa dá odznačiť](docs/screenshots/sk/ai-tidy.png) |
 | **Kontroluje pomocné nástroje** | **Roztriediť priečinok** |
-| ![Ponuka AI](docs/screenshots/sk/ai-menu.png) | ![Nastavenia – AI s kľúčom](docs/screenshots/sk/settings-ai.png) |
+| ![Ponuka AI](docs/screenshots/sk/ai-menu.png) | ![Nastavenia – AI v appke](docs/screenshots/sk/settings-ai.png) |
 | **Ponuka AI** vedľa Nástrojov | **Nastavenia → AI** – Claude, OpenAI, Gemini alebo lokálny model |
 | ![Ponuka Nástroje](docs/screenshots/sk/tools.png) | ![Porovnanie priečinkov](docs/screenshots/sk/compare.png) |
 | **Ponuka Nástroje** | **Porovnanie priečinkov** – smer pri každom súbore |

@@ -1463,7 +1463,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             return
         }
         guard AIAPI.ready else {
-            warn(L("Najprv zapnite AI s kľúčom"), L("Návrh krokov robí AI cez API. Nastavte ju v Nastavenia → AI s kľúčom."))
+            warn(L("Najprv zapnite AI v appke"), L("Návrh krokov robí AI v appke. Nastavte ju v Nastavenia → AI → AI v appke."))
             NotificationCenter.default.post(name: AI.showSettings, object: "api")
             return
         }
@@ -1496,7 +1496,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             return
         }
         guard AIAPI.ready else {
-            warn(L("Najprv zapnite AI s kľúčom"), L("Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom."))
+            warn(L("Najprv zapnite AI v appke"), L("Roztriedenie navrhuje AI v appke. Nastavte ju v Nastavenia → AI → AI v appke."))
             NotificationCenter.default.post(name: AI.showSettings, object: "api")
             return
         }

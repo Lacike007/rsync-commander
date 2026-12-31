@@ -5717,7 +5717,7 @@ def cmd_translate_model(engine, action: str, name: str, assume_yes: bool, auto: 
     info = engine.status()
     try:
         if action == "--pull":
-            entry = engine.catalog_model(name)
+            entry = engine.catalog_model(name, engine.CATALOG)   # len prekladové modely
         else:
             # aj iný nainštalovaný variant toho istého modelu (napr. translategemma:4b-it-q8_0)
             entry = next((c for c in engine.CATALOG if name in info["installed"] and engine.catalog_match(c, name)), None)
@@ -6204,15 +6204,16 @@ class TranslateServe(CastServe):
                 self.error(T("Neplatná hodnota: %s") % "model")
                 return False
             auto = translate_ollama_auto(request.get("auto"))
+            custom = request.get("custom") is True   # model mimo katalógov (meno zadal používateľ)
             if cmd == "remove":
-                threading.Thread(target=self.remove_model, args=(model, auto), daemon=True).start()
+                threading.Thread(target=self.remove_model, args=(model, auto, custom), daemon=True).start()
                 return False
             if self.pull_thread is not None and self.pull_thread.is_alive():
                 self.emit({"event": "pull", "model": model, "state": "failed", "cancelled": False,
                            "message": T("Už sa sťahuje iný model. Počkajte, kým sa skončí.")})
                 return False
             self.pull_cancel = threading.Event()
-            self.pull_thread = threading.Thread(target=self.pull_model, args=(model, auto, self.pull_cancel), daemon=True)
+            self.pull_thread = threading.Thread(target=self.pull_model, args=(model, auto, self.pull_cancel, custom), daemon=True)
             self.pull_thread.start()
             return False
         if cmd == "pull_stop":
@@ -6277,7 +6278,7 @@ class TranslateServe(CastServe):
         self.error(T("Neznámy príkaz: %s") % cmd[:40])
         return False
 
-    def pull_model(self, model: str, auto: bool, cancel: threading.Event) -> None:
+    def pull_model(self, model: str, auto: bool, cancel: threading.Event, custom: bool = False) -> None:
         engine = self.engine
         last = [0.0, -1]
 
@@ -6287,7 +6288,7 @@ class TranslateServe(CastServe):
                 last[:] = [now, percent]
                 self.emit({"event": "pull", "model": model, "state": "progress", "done": done, "total": total, "percent": percent})
         try:
-            engine.pull_model(model, self.host, self.client or engine.Ollama(), progress, cancel, auto)
+            engine.pull_model(model, self.host, self.client or engine.Ollama(), progress, cancel, auto, custom)
         except Exception as problem:   # noqa: BLE001 – každá chyba sa ukáže ako udalosť
             cancelled = isinstance(problem, engine.Cancelled) or cancel.is_set()
             text = str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
@@ -6299,10 +6300,10 @@ class TranslateServe(CastServe):
             return
         self.emit({"event": "pull", "model": model, "state": "finished"})
 
-    def remove_model(self, model: str, auto: bool) -> None:
+    def remove_model(self, model: str, auto: bool, custom: bool = False) -> None:
         engine, message = self.engine, ""
         try:
-            engine.delete_model(model, self.host, self.client or engine.Ollama(), self.cancel, auto)
+            engine.delete_model(model, self.host, self.client or engine.Ollama(), self.cancel, auto, custom)
         except Exception as problem:   # noqa: BLE001 – každá chyba sa ukáže ako udalosť
             message = (str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}")[:600]
         self.emit({"event": "removed", "model": model, "ok": not message, "message": message})
