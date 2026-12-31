@@ -202,6 +202,11 @@ windows_sync() {
         || return 1
     scp -q "${SSH_OPTS[@]}" "$ROOT"/linux/*.py "$ROOT/linux/l10n.json" "$ROOT/linux/tips.json" "$ROOT/linux/features.json" "$RSC_TEST_WINDOWS:$dir/linux/" || return 1
     scp -q "${SSH_OPTS[@]}" "$ROOT"/linux/*.py "$ROOT/linux/l10n.json" "$ROOT/linux/tips.json" "$ROOT/linux/features.json" "$RSC_TEST_WINDOWS:$dir/tui/linux/" || return 1
+    # Qt okno beží z priečinka testov: chce pribalené ikony a vzorový obrázok na rozpoznanie textu (bez obrazovky
+    # Windows text do obrázka nenakreslí).
+    win "New-Item -ItemType Directory -Force '$RSC_TEST_WINDOWS_DIR\\Resources', '$RSC_TEST_WINDOWS_DIR\\scripts\\testing' | Out-Null" || return 1
+    scp -qr "${SSH_OPTS[@]}" "$ROOT/Resources/Emoji" "$RSC_TEST_WINDOWS:$dir/Resources/" || return 1
+    scp -q "${SSH_OPTS[@]}" "$ROOT/scripts/testing/ocr-sample.jpg" "$RSC_TEST_WINDOWS:$dir/scripts/testing/" || return 1
     # Skúšobné servery pre testy panelov (TFTP).
     scp -q "${SSH_OPTS[@]}" "$ROOT"/scripts/testing/*.py "$RSC_TEST_WINDOWS:$dir/tui/scripts/testing/" || return 1
     # Samotesty chcú vidieť zdrojový strom (translate_selftest.py, rscc) a inštalátor (features_selftest.py).
