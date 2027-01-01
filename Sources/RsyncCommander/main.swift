@@ -3732,15 +3732,21 @@ if (modeFlag("--translate-selftest") != nil) {
         r = json.loads(line); log.write(line); log.flush()
         cmd, model = r.get("cmd"), r.get("model")
         if cmd == "pull":
+            last = model
+            if model == "gemma4:e2b":
+                out({"event": "pull", "model": model, "state": "progress", "done": 1220000000, "total": 6980000000, "percent": 17})
+                continue
             out({"event": "pull", "model": model, "state": "progress", "done": 1000000, "total": 4000000, "percent": 25})
             if model.endswith(":4b"):
                 out({"event": "pull", "model": model, "state": "finished"})
             elif model.endswith(":27b"):
                 out({"event": "pull", "model": model, "state": "failed", "cancelled": False, "message": "plný disk"})
         elif cmd == "pull_stop":
-            out({"event": "pull", "model": "translategemma:12b", "state": "failed", "cancelled": True, "message": "Zrušené."})
+            out({"event": "pull", "model": last, "state": "failed", "cancelled": True, "message": "Zrušené."})
         elif cmd == "remove":
             out({"event": "removed", "model": model, "ok": True, "message": ""})
+        elif cmd == "unfinished_delete":
+            out({"event": "unfinished", "ok": True, "freed": 2000000, "kept": 0, "message": ""})
         elif cmd == "quit":
             break
     """.write(toFile: modelScript, atomically: true, encoding: .utf8)
@@ -3774,6 +3780,13 @@ if (modeFlag("--translate-selftest") != nil) {
     check(sent.filter { ($0["cmd"] as? String) == "remove" }.map { $0["model"] as? String } == ["translategemma:4b"], "model: jadro dostane na zmazanie len zvolenú značku")
     spin(2) { false }
     for task in ShredTasks.all.dropFirst(rows) { ShredTasks.remove(task) }
+    downloads.startUnfinishedRemoval()
+    spin(10) { downloads.removing == nil }
+    check(downloads.removing == nil && downloads.message?.text == L("Nedokončené sťahovanie je zmazané (uvoľnené \(Translate.size(2_000_000))).")
+          && downloads.message?.isError == false, "model: zmazanie nedokončeného sťahovania")
+    let asksUnfinished = ModelDownloads.confirmUnfinished(size: 2_000_000)
+    check(asksUnfinished.buttons[0].keyEquivalent == "" && asksUnfinished.buttons[1].keyEquivalent == "\r"
+          && asksUnfinished.informativeText.contains(Translate.size(2_000_000)), "nedokončené: predvolené tlačidlo je Zrušiť")
     downloads.start(model: "qwen3:4b", custom: true)
     spin(10) { downloads.current == nil }
     downloads.startRemoval(model: "qwen3:4b", custom: true)
@@ -3838,6 +3851,59 @@ if (modeFlag("--translate-selftest") != nil) {
                 view.removeFromSuperview()
             }
         }
+        var leftover = aiStatus
+        leftover.unfinished = 1_234_000_000
+        let clearTitle = L("Zmazať nedokončené sťahovanie (\(Translate.size(1_234_000_000)))…")
+        pane.fill(leftover, program: true)
+        check(titles(pane.view).filter { $0 == clearTitle }.count == 1, "karta AI v appke: Zmazať nedokončené sťahovanie s veľkosťou")
+        var kept = aiStatus
+        kept.unfinishedKept = 5_000_000_000
+        pane.fill(kept, program: true)
+        check(all(pane.view).contains { ($0 as? NSTextField)?.stringValue == ModelDownloads.unfinishedKeptText(5_000_000_000) }
+              && ModelDownloads.confirmUnfinished(size: 1, kept: 5_000_000_000).informativeText.contains(ModelDownloads.unfinishedKeptText(5_000_000_000)),
+              "karta AI v appke: povie, prečo celé súbory ostávajú")
+        // Priebeh v riadku modelu sa nesmie orezať (ani dlhý údaj z gigabajtov).
+        TranslateConnection.testCommand = (python, ["-I", modelScript, modelLog])
+        downloads.start(model: "gemma4:e2b")
+        spin(10) { (downloads.current?.total ?? 0) > 0 }
+        pane.fill(leftover, program: true)
+        NotificationCenter.default.post(name: ModelDownloads.changed, object: nil)
+        pane.view.layoutSubtreeIfNeeded()
+        let progressLabels = all(pane.view).compactMap { $0 as? NSTextField }.filter { $0.stringValue.hasPrefix("17 %") }
+        check(progressLabels.count == 1 && progressLabels.allSatisfy { $0.frame.width + 0.5 >= $0.intrinsicContentSize.width },
+              "karta AI v appke: priebeh sa neoreže \(progressLabels.map { [$0.frame.width, $0.intrinsicContentSize.width] })")
+        check(!titles(pane.view).contains(clearTitle), "karta AI v appke: počas sťahovania sa zmazanie neponúka")
+        if let folder = ProcessInfo.processInfo.environment["RSC_SHOT"] {
+            let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+            host.appearance = NSAppearance(named: .aqua)
+            func shoot(_ name: String) {
+                let view = pane.view
+                view.translatesAutoresizingMaskIntoConstraints = false
+                let holder = NSView()
+                holder.addSubview(view)
+                NSLayoutConstraint.activate([view.topAnchor.constraint(equalTo: holder.topAnchor, constant: 20), view.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 24),
+                                             view.widthAnchor.constraint(equalToConstant: 412)])
+                host.contentView = holder
+                holder.layoutSubtreeIfNeeded()
+                host.setContentSize(NSSize(width: 460, height: view.fittingSize.height + 40))
+                holder.layoutSubtreeIfNeeded()
+                if let rep = holder.bitmapImageRepForCachingDisplay(in: holder.bounds) {
+                    holder.cacheDisplay(in: holder.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder + "/\(name).png"))
+                }
+                view.removeFromSuperview()
+            }
+            shoot("ai-app-progress")
+            downloads.cancel()
+            spin(10) { downloads.current == nil }
+            pane.fill(leftover, program: true)
+            shoot("ai-app-unfinished")
+        } else {
+            downloads.cancel()
+            spin(10) { downloads.current == nil }
+        }
+        for task in ShredTasks.all.dropFirst(rows) { ShredTasks.remove(task) }
+        TranslateConnection.testCommand = queueCommand
         var down = aiStatus
         down.state = "not_running"
         pane.fill(down, program: false)

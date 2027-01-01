@@ -1325,6 +1325,7 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
             if !item.note.isEmpty { facts.append(Translate.localizedNote(item.note)) }
             catalog.add(item, recommended: item.id == status.aiRecommended, facts: facts, status: status, installed: installed)
         }
+        catalog.addUnfinished(status)
         others.clear()
         for model in status.aiOther { others.add(other: model, status: status) }
         // Sťahovaný vlastný model ešte nie je v žiadnom zozname – dostane vlastný riadok s priebehom.

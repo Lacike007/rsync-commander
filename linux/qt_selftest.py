@@ -4915,6 +4915,16 @@ check(rc.T("Licencia modelu: Apache 2.0") in ai_text and "Gemma Terms" not in ai
 custom_box, custom_go = rc.model_custom_box(window, "qwen3:8b", 10**11)
 check(custom_box.defaultButton() is not custom_go and "qwen3:8b" in custom_box.informativeText()
       and "https://ollama.com/library/qwen3" in custom_box.informativeText(), "AI v appke: vlastný model sa potvrdzuje")
+check(not entry_tab.local.findChildren(rc.QPushButton, "unfinished"), "AI v appke: bez nedokončených dát sa zmazanie neponúka")
+entry_tab.local.fill({**ai_status, "unfinished": 1_234_000_000}, True)
+_clear = [b for b in entry_tab.local.findChildren(rc.QPushButton, "unfinished") if not b.isHidden()]
+check(len(_clear) == 1 and rc.human_size(1_234_000_000) in _clear[-1].text(), "AI v appke: Zmazať nedokončené sťahovanie s veľkosťou")
+_box, _go = rc.unfinished_confirm_box(window, 1_234_000_000)
+check(_box.defaultButton() is not _go and rc.human_size(1_234_000_000) in _box.informativeText(), "AI v appke: predvolené je Zrušiť")
+entry_tab.local.fill({**ai_status, "unfinished_kept": 5_000_000_000}, True)
+_kept = [w for w in entry_tab.local.findChildren(rc.QLabel, "unfinishedKept") if not w.isHidden()]
+check(_kept and rc.human_size(5_000_000_000) in _kept[-1].text(), "AI v appke: povie, prečo celé súbory ostávajú")
+check(rc.unfinished_kept_text(5_000_000_000) in rc.unfinished_confirm_box(window, 1, 5_000_000_000)[0].informativeText(), "AI v appke: potvrdenie povie, čo ostane")
 entry_tab.local.other_name.setText("evil.com/ns/m")
 entry_tab.local.download_other()
 check(not entry_tab.local.note.isHidden() and not rc.model_downloads().busy, "AI v appke: zlé meno sa odmietne hneď")
@@ -9520,6 +9530,16 @@ try:
         check(wait(lambda: not _models.busy) and _calls[-1] == ("delete", _named[0]["name"]), "preklad: zmaže sa len zvolená značka")
         for _task in list(window.transfers.media_tasks)[_before:]:
             window.transfers.remove_media(_task)
+        _tab.fill({**_missing, "unfinished": 2_000_000}, True, "0.5.0")
+        check(len(_buttons(_tab, "unfinished")) == 1, "preklad: karta Preklad ponúka zmazanie nedokončeného sťahovania")
+        _real_unfinished = _rt.delete_unfinished
+        _rt.delete_unfinished = lambda *a: _calls.append(("unfinished",)) or (2_000_000, 0)
+        try:
+            _models.delete_unfinished()
+            check(_models.busy and wait(lambda: not _models.busy) and _calls[-1] == ("unfinished",) and not _models.message[1],
+                  "preklad: zmazanie nedokončeného beží v jadre a ohlási výsledok")
+        finally:
+            _rt.delete_unfinished = _real_unfinished
     finally:
         _gate.set()
         _rt.pull_model, _rt.delete_model, _rt.status = _real_pull, _real_delete, _real_status_fn

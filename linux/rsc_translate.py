@@ -120,6 +120,10 @@ EN_TEXTS = {
     "Zatiaľ nie je nič preložené.": "Nothing has been translated yet.",
     "Model %s nemá v katalógu uvedené podporované jazyky; výsledok pre vybrané jazyky nie je overený.": "The catalog does not list the languages model %s supports; the result for the chosen languages is not verified.",
     "Model %s tento jazyk podľa svojej dokumentácie nepodporuje; výsledok môže byť zlý.": "Model %s does not support this language according to its documentation; the result may be poor.",
+    "Nič sa nezmazalo: nedá sa bezpečne zistiť, ktoré súbory v priečinku modelov ešte treba.": "Nothing was deleted: it cannot be safely determined which files in the model folder are still needed.",
+    "Nič sa nezmazalo: priečinok modelov Ollamy sa nedá spoľahlivo určiť.": "Nothing was deleted: Ollama's model folder cannot be determined reliably.",
+    "Nič sa nezmazalo: do priečinka modelov sa pred chvíľou zapisovalo (možno ešte niečo sťahuje). Skúste to o pár minút.": "Nothing was deleted: the model folder was written to a moment ago (something may still be downloading). Try again in a few minutes.",
+    "Nedokončené sťahovanie sa nepodarilo zmazať celé: %s": "The unfinished download could not be deleted completely: %s",
 }
 
 EN_TEXTS.update({
@@ -170,12 +174,14 @@ CATALOG = (
 # Katalóg pre lokálne AI (odpovede priamo v appke), ZVLÁŠŤ od prekladového: do odporúčania, automatického výberu ani jazykov prekladu
 # sa nezapočítava. Overené v registri Ollamy: licencia Apache 2.0, čítajú text aj obrázky. Zhoda nainštalovaného modelu je len presná
 # (gemma4:12b neznamená, že je nainštalovaná gemma4:e2b).
+# „disk_mlx“: na Macu s čipom Apple tá istá značka stiahne zostavenie MLX s inou veľkosťou (overené v registri Ollamy;
+# TranslateGemma taký variant nemá).
 AI_CATALOG = (
-    {"id": "gemma4:e2b", "label": "Gemma 4 E2B", "tier": "lowest", "name": "gemma4:e2b", "disk": 4_600_000_000, "ram": 8 * GIB,
+    {"id": "gemma4:e2b", "label": "Gemma 4 E2B", "tier": "lowest", "name": "gemma4:e2b", "disk": 4_600_000_000, "disk_mlx": 7_480_000_000, "ram": 8 * GIB,
      "note": "Malý a rýchly; na jednoduché otázky a popis obrázkov."},
-    {"id": "gemma4:12b", "label": "Gemma 4 12B", "tier": "recommended", "name": "gemma4:12b", "disk": 8_000_000_000, "ram": 16 * GIB,
+    {"id": "gemma4:12b", "label": "Gemma 4 12B", "tier": "recommended", "name": "gemma4:12b", "disk": 8_000_000_000, "disk_mlx": 7_710_000_000, "ram": 16 * GIB,
      "note": "Dobrý pomer kvality a rýchlosti na bežnú prácu so súbormi."},
-    {"id": "gemma4:26b", "label": "Gemma 4 26B", "tier": "best", "name": "gemma4:26b", "disk": 18_700_000_000, "ram": 32 * GIB,
+    {"id": "gemma4:26b", "label": "Gemma 4 26B", "tier": "best", "name": "gemma4:26b", "disk": 18_700_000_000, "disk_mlx": 16_150_000_000, "ram": 32 * GIB,
      "note": "Najlepšie odpovede, no pomalý; chce 32 GB RAM a grafickú kartu so 16 GB pamäte (na Macu s čipom Apple stačí 32 GB RAM)."},
 )
 
@@ -463,6 +469,14 @@ def recommend_model(ram: int | None, vram: int | None = None, platform: str | No
     return fitting[-1] if fitting else None
 
 
+def for_this_computer(entry: dict, platform: str | None = None, machine: str | None = None) -> dict:
+    """Položka katalógu s veľkosťou, aká sa na tomto počítači naozaj stiahne."""
+    if "disk_mlx" not in entry:
+        return entry
+    mlx = (platform or sys.platform) == "darwin" and (machine or os.uname().machine) == "arm64"
+    return {**{k: v for k, v in entry.items() if k != "disk_mlx"}, "disk": entry["disk_mlx"] if mlx else entry["disk"]}
+
+
 def is_cloud_name(name: str) -> bool:
     """Meno modelu so značkou cloud („gpt-oss:120b-cloud“, „x:cloud“): beží mimo počítača."""
     return "cloud" in re.split(r"[^a-z0-9]+", str(name).lower())
@@ -723,8 +737,9 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
     result["free"] = None
     local_ai = recommend_model(ram, vram, catalog=AI_CATALOG)
     result["ai_recommended"] = local_ai["id"] if local_ai else None
-    result["ai_catalog"] = [{**item, "installed_as": None, "short_of": short_of(item, ram, vram)} for item in AI_CATALOG]
+    result["ai_catalog"] = [{**for_this_computer(item), "installed_as": None, "short_of": short_of(item, ram, vram)} for item in AI_CATALOG]
     result["ai_other"] = []
+    result["unfinished"], result["unfinished_kept"] = unfinished_sizes(client.port)
     try:
         entries = client.tags()
         result["free"] = free_space(models_folder(external=not _runs_by_us(client.port)))
@@ -864,6 +879,27 @@ def _installed_as(entry: dict, names: list[str]) -> str | None:
     return exact if exact in names else next((n for n in names if catalog_match(entry, n)), None)
 
 
+def _own_server_lock(port: int, lock_folder: str | None) -> str | None:
+    """Zámok, ktorý drží proces appky, kým beží `ollama serve`, ktorý sám spustil."""
+    path = ollama_lock_path(port, lock_folder)
+    return None if path is None else path[:-len(".lock")] + "-own.lock"
+
+
+def app_server(port: int, lock_folder: str | None = None) -> bool:
+    """Server na porte spustila appka (tento alebo iný jej proces) a ešte ho stráži."""
+    if _runs_by_us(port):
+        return True
+    path = _own_server_lock(port, lock_folder)
+    if path is None:
+        return False
+    try:
+        taken = _take_lock(path, False)   # zdieľaný: dve súčasné kontroly si neprekážajú, prekáža len výhradný zámok majiteľa
+    except OSError:
+        return False
+    _drop_lock(taken)
+    return taken is None
+
+
 def _runs_by_us(port: int) -> bool:
     host = _OLLAMA_HOSTS.get(port)
     return bool(host and host.ours)
@@ -912,7 +948,8 @@ def disk_models(folder: str | None) -> list[str]:
 def partial_data(folder: str | None) -> bool:
     """Sú v priečinku modelov rozpracované časti sťahovania? (Potom treba menej miesta, než má celý model.)"""
     try:
-        return folder is not None and next(Path(folder, "blobs").glob("sha256-*-partial*"), None) is not None
+        # „*.tmp“: rozrobené súbory zostavení MLX
+        return folder is not None and any(next(Path(folder, "blobs").glob(p), None) is not None for p in ("sha256-*-partial*", "sha256-*.tmp"))
     except OSError:
         return False
 
@@ -935,12 +972,294 @@ def partial_note() -> str:
     return T("Stiahnuté časti ostávajú v Ollame: keď sťahovanie spustíte znova, Ollama obvykle pokračuje tam, kde skončila; staršie verzie môžu začať odznova.")
 
 
+# ---------------------------------------------------------------- nedokončené sťahovania
+#
+# Nedokončené = súbor priamo v <modely>/blobs (celý alebo časť), na ktorý neodkazuje žiadny manifest. Pri každej pochybnosti
+# sa nemaže nič. Celý súbor bez manifestu môže byť aj práve overované sťahovanie iného programu: kým na porte beží cudzia
+# Ollama, maže sa až po hodine.
+
+UNFINISHED_AGE = 120.0   # mladší súbor môže práve zapisovať iný program
+UNFINISHED_WHOLE_AGE = 3600.0   # celý súbor, kým beží Ollama, ktorú nespustila appka
+_BLOB_FILE = re.compile(r"sha256-[0-9a-fA-F]{64}(\.tmp|-partial(-[0-9]+)?)?")
+_DIGEST = re.compile(r"sha256[:-]([0-9a-fA-F]{64})")
+_DIGEST_FULL = re.compile(r"sha256[:-][0-9a-fA-F]{64}")
+_MANIFEST_DIRS = ("manifests", "manifests-v2")
+_MANIFEST_MAX = 4 * 1024 * 1024
+_ENTRIES_MAX = 20000
+_SYSTEM_FILES = (".DS_Store", "Thumbs.db", "desktop.ini")
+
+
+class _Unsafe(Exception):
+    """Čo manifesty používajú, sa nedá zistiť s istotou."""
+
+
+def unfinished_folder(port: int = DEFAULT_PORT, lock_folder: str | None = None) -> str | None:
+    """Priečinok modelov, v ktorom sa smie mazať; None, keď sa nedá určiť spoľahlivo (v Linuxe server, ktorý nespustila
+    appka, môže byť systémová služba s iným priečinkom)."""
+    given = os.environ.get("OLLAMA_MODELS", "")
+    if given and not os.path.isabs(given):
+        return None
+    if sys.platform.startswith("linux") and not app_server(port, lock_folder):
+        if os.path.isdir(_LINUX_SERVICE_HOME) or ollama_probe(port) != "absent":
+            return None
+    return models_folder(external=False)
+
+
+def _read_manifest(path: str) -> bytes:
+    with open(path, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            raise _Unsafe
+        data = handle.read(_MANIFEST_MAX + 1)
+    if len(data) > _MANIFEST_MAX:
+        raise _Unsafe
+    return data
+
+
+def _referenced(folder: str) -> set[str]:
+    """Šestnástkové odtlačky všetkého, na čo odkazuje hociktorý manifest (vrátane samotných manifestov uložených v blobs,
+    zoznamov manifestov a ich potomkov). Čokoľvek neprečítateľné či neznámeho tvaru = _Unsafe."""
+    used: set[str] = set()
+    blobs = os.path.join(folder, "blobs")
+    seen = 0
+
+    def strings(value: object) -> None:
+        if isinstance(value, str):
+            used.update(m.lower() for m in _DIGEST.findall(value))
+        elif isinstance(value, dict):
+            for item in value.values():
+                strings(item)
+        elif isinstance(value, list):
+            for item in value:
+                strings(item)
+
+    def digest_of(item: object) -> str:
+        digest = item.get("digest") if isinstance(item, dict) else None
+        if not isinstance(digest, str) or not _DIGEST_FULL.fullmatch(digest):
+            raise _Unsafe
+        return digest[7:].lower()
+
+    def manifest(data: bytes, depth: int = 0) -> None:
+        used.add(hashlib.sha256(data).hexdigest())   # Ollama vedie manifest aj ako blob s týmto menom
+        value = json.loads(data.decode("utf-8"))
+        parsed(value, depth)
+
+    def child(digest: str, depth: int) -> None:
+        used.add(digest)
+        try:
+            data = _read_manifest(os.path.join(blobs, "sha256-" + digest))
+        except FileNotFoundError:
+            return   # zoznam manifestov má aj varianty, ktoré sa nesťahovali
+        manifest(data, depth + 1)
+
+    def parsed(value: object, depth: int) -> None:
+        if depth > 3 or not isinstance(value, dict) or value.get("schemaVersion") != 2:
+            raise _Unsafe
+        strings(value)
+        if "manifests" in value:
+            items = value["manifests"]
+            if not isinstance(items, list) or not items:
+                raise _Unsafe
+            for item in items:
+                if isinstance(item, dict) and "layers" in item:
+                    parsed({**item, "schemaVersion": 2}, depth + 1)
+                else:
+                    child(digest_of(item), depth)
+            return
+        layers, config = value.get("layers"), value.get("config")
+        if not isinstance(layers, list) or not isinstance(config, dict):
+            raise _Unsafe
+        if not layers or config.get("digest"):   # cloudový model má len config a prázdne layers
+            digest_of(config)
+        for layer in layers:
+            digest = digest_of(layer)
+            if "manifest" in str(layer.get("mediaType", "")):
+                child(digest, depth)
+
+    def walk(path: str, depth: int) -> None:
+        nonlocal seen
+        if depth > 8:
+            raise _Unsafe
+        with os.scandir(path) as entries:
+            for entry in entries:
+                seen += 1
+                if seen > _ENTRIES_MAX:
+                    raise _Unsafe
+                if entry.is_symlink():
+                    # manifests-v2: odkaz na manifest uložený v blobs; iný odkaz nepoznáme
+                    target = os.path.realpath(entry.path)
+                    name = os.path.basename(target)
+                    if (os.path.dirname(target) != os.path.realpath(blobs) or not _BLOB_FILE.fullmatch(name)
+                            or len(name) != 71):
+                        raise _Unsafe
+                    used.add(name[7:].lower())
+                    manifest(_read_manifest(target))
+                elif entry.is_dir(follow_symlinks=False):
+                    walk(entry.path, depth + 1)
+                elif entry.name not in _SYSTEM_FILES:
+                    if not entry.is_file(follow_symlinks=False):
+                        raise _Unsafe
+                    manifest(_read_manifest(entry.path))
+
+    found = False
+    try:
+        with os.scandir(folder) as entries:
+            roots = [e for e in entries if e.name.startswith("manifests")]
+        for root in roots:
+            if root.name not in _MANIFEST_DIRS or root.is_symlink():
+                raise _Unsafe
+            found = True
+            walk(root.path, 0)
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+        raise _Unsafe from None
+    if not found:
+        raise _Unsafe
+    return used
+
+
+def _allocated(path: str, info: os.stat_result) -> int:
+    """Koľko súbor naozaj zaberá: časti GGUF (-partial) sú vopred natiahnuté na plnú veľkosť, ale riedke."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCompressedFileSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
+        kernel.GetCompressedFileSizeW.restype = wintypes.DWORD
+        high = wintypes.DWORD(0)
+        ctypes.set_last_error(0)
+        low = kernel.GetCompressedFileSizeW(path, ctypes.byref(high))
+        if low == 0xFFFFFFFF and ctypes.get_last_error():
+            return info.st_size
+        return min(info.st_size, (high.value << 32) | low)
+    blocks = getattr(info, "st_blocks", None)
+    return info.st_size if blocks is None else min(info.st_size, blocks * 512)
+
+
+def _unfinished(folder: str) -> list[tuple[str, int, float]]:
+    """(meno, zabrané miesto, čas zmeny) súborov v blobs bez odkazu; _Unsafe, keď sa to nedá zistiť."""
+    used = _referenced(folder)
+    result = []
+    try:
+        blobs = os.path.join(folder, "blobs")
+        if not stat.S_ISDIR(os.lstat(blobs).st_mode):
+            raise _Unsafe
+        with os.scandir(blobs) as entries:
+            names = [e.name for e in entries if _BLOB_FILE.fullmatch(e.name) and e.name[7:71].lower() not in used]
+        for name in names:
+            path = os.path.join(blobs, name)
+            try:
+                info = os.stat(path, follow_symlinks=False)   # nie DirEntry.stat: vo Windowse môže mať starý čas
+            except FileNotFoundError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                result.append((name, _allocated(path, info), info.st_mtime))
+    except FileNotFoundError:
+        return result
+    except OSError:
+        raise _Unsafe from None
+    return result
+
+
+def _split_unfinished(folder: str, port: int, lock_folder: str | None) -> tuple[list, list]:
+    """(čo sa smie zmazať, celé súbory, ktoré zatiaľ ostávajú, lebo ich môže potrebovať bežiaca Ollama).
+    Aj server appky môže práve overovať (zrušené sťahovanie, iný program), preto rozhoduje len to, či na porte niekto odpovedá."""
+    found = _unfinished(folder)
+    if not found or ollama_probe(port) == "absent":
+        return found, []
+    now = time.time()
+    # Celé súbory sa posudzujú spolu: kým je jeden mladý, sťahovanie sa možno ešte dokončuje a potrebuje aj tie staršie.
+    whole = [f for f in found if len(f[0]) == 71]
+    kept = whole if any(now - f[2] < UNFINISHED_WHOLE_AGE for f in whole) else []
+    return [f for f in found if f not in kept], kept
+
+
+def unfinished_sizes(port: int = DEFAULT_PORT, lock_folder: str | None = None) -> tuple[int, int]:
+    """(koľko sa dá zmazať, koľko zatiaľ ostane); (0, 0) aj vtedy, keď sa nič nedá bezpečne zistiť."""
+    try:
+        folder = unfinished_folder(port, lock_folder)
+        if not folder:
+            return 0, 0
+        found, kept = _split_unfinished(folder, port, lock_folder)
+        return sum(f[1] for f in found), sum(f[1] for f in kept)
+    except (_Unsafe, OSError):
+        return 0, 0
+
+
+def delete_unfinished(port: int = DEFAULT_PORT, lock_folder: str | None = None) -> tuple[int, int]:
+    """Zmaže nedokončené sťahovania (volajúci si to predtým dal potvrdiť) a vráti (uvoľnené bajty, ponechané bajty). Zoznam sa
+    počíta znova, pod rovnakým zámkom ako sťahovanie; pri pochybnosti TranslateError a nič sa nezmaže."""
+    unsure = T("Nič sa nezmazalo: nedá sa bezpečne zistiť, ktoré súbory v priečinku modelov ešte treba.")
+    folder = unfinished_folder(port, lock_folder)
+    if not folder:
+        raise TranslateError(T("Nič sa nezmazalo: priečinok modelov Ollamy sa nedá spoľahlivo určiť."))
+    path = ollama_lock_path(port, lock_folder)
+    if path is None:
+        raise TranslateError(unsure)
+    try:
+        descriptor = _take_lock(path[:-len(".lock")] + "-pull.lock", True)
+    except OSError:
+        raise TranslateError(unsure) from None
+    if descriptor is None:
+        raise ModelBusy(T("Už sa sťahuje iný model. Počkajte, kým sa skončí."))
+    blobs, opened = os.path.join(folder, "blobs"), None
+    try:
+        try:
+            found, kept = _split_unfinished(folder, port, lock_folder)
+        except _Unsafe:
+            raise TranslateError(unsure) from None
+        recent = T("Nič sa nezmazalo: do priečinka modelov sa pred chvíľou zapisovalo (možno ešte niečo sťahuje). Skúste to o pár minút.")
+        partly = T("Nedokončené sťahovanie sa nepodarilo zmazať celé: %s")
+        now = time.time()
+        if any(now - f[2] < UNFINISHED_AGE for f in found + kept):
+            raise TranslateError(recent)
+        freed = 0
+        started = False
+        try:
+            if os.unlink in os.supports_dir_fd:
+                opened = os.open(blobs, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+            def look(name: str) -> tuple:
+                target, where = (name, opened) if opened is not None else (os.path.join(blobs, name), None)
+                return target, where, os.stat(target, dir_fd=where, follow_symlinks=False)
+
+            # najprv sa pozrie na všetky: kým je čo len jeden čerstvý, nezmaže sa žiadny
+            names = []
+            for name, _size, _changed in found:
+                try:
+                    info = look(name)[2]
+                except FileNotFoundError:
+                    continue
+                if stat.S_ISREG(info.st_mode):
+                    if time.time() - info.st_mtime < UNFINISHED_AGE:
+                        raise TranslateError(recent)
+                    names.append(name)
+            for name in names:
+                try:
+                    target, where, info = look(name)
+                except FileNotFoundError:
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                if time.time() - info.st_mtime < UNFINISHED_AGE:
+                    raise TranslateError(partly % name[:19] if started else recent)
+                size = _allocated(os.path.join(blobs, name), info)
+                os.unlink(target, dir_fd=where)
+                started = True
+                freed += size
+        except OSError as error:
+            raise TranslateError(partly % (error.strerror or error)) from None
+        return freed, sum(f[1] for f in kept)
+    finally:
+        if opened is not None:
+            os.close(opened)
+        _drop_lock(descriptor)
+
+
 def pull_model(name: str, host: "OllamaHost", client: Ollama, progress: Callable[[int, int, int], None],
                cancel: threading.Event | None = None, auto: bool = True, custom: bool = False) -> None:
     """Stiahne model z katalógu (s `custom` model, ktorého meno zadal používateľ) cez lokálnu Ollamu. Po celý čas drží zámok Ollamy (spustí ju, ak treba a smie), naraz sťahuje len
     jeden proces; po stiahnutí overí, že model je nainštalovaný a beží na tomto počítači."""
     # Vlastné meno ide len výslovnou voľbou; bez nej platí zoznam povolených z katalógov.
-    entry = {"name": custom_model_name(name), "disk": 0} if custom else catalog_model(name)
+    entry = {"name": custom_model_name(name), "disk": 0} if custom else for_this_computer(catalog_model(name))
     descriptor = None
     path = ollama_lock_path(host.port, host.lock_folder)
     if path is not None:
@@ -1626,7 +1945,7 @@ class OllamaHost:
     def _supervise(self, argv, env, kwargs, log, box, started, stop) -> None:
         """Jedno dlhodobé vlákno: spustí proces, stráži ho a na pokyn (alebo keď appka skončí) ho zastaví."""
         import rsc_mkv
-        process = guard = None
+        process = guard = marker = None
         try:
             try:
                 guard = _start_guard(ollama_lock_path(self.port, self.lock_folder), self.kill_grace)
@@ -1647,6 +1966,15 @@ class OllamaHost:
                     _end_guard(guard, leave=False)
                     guard = None
             job = _kill_on_close_job(process)
+            own = _own_server_lock(self.port, self.lock_folder)
+            for _ in range(20):   # iný proces ho práve skúša: o chvíľu je voľný
+                if own is None:
+                    break
+                with contextlib.suppress(OSError):
+                    marker = _take_lock(own, True)
+                if marker is not None:
+                    break
+                time.sleep(0.05)
             with self.lock:
                 self.proc, self.thread, self.stop_event = process, threading.current_thread(), stop
                 self.guard, self.job = guard, job
@@ -1665,6 +1993,7 @@ class OllamaHost:
                             os.truncate(self.log_path, 0)
         finally:
             started.set()
+            _drop_lock(marker)
             if process is None:
                 _end_guard(guard, leave=False)
             else:

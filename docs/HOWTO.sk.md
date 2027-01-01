@@ -990,12 +990,14 @@ AI môže odpovedať priamo v appke: cez **Lokálne AI** na tomto počítači ([
 cez vlastný server (LM Studio a iné) alebo s vlastným API kľúčom (Claude, OpenAI, Gemini). Predvolene je to vypnuté.
 
 **Lokálne AI:** v **Nastaveniach → AI → Základ** kliknite na **Nastaviť lokálne AI…**. Ak Ollama chýba, ponúkne sa
-jej inštalácia. V katalógu je Gemma 4 (E2B 4,6 GB od 8 GB RAM, 12B 8 GB od 16 GB, 26B 18,7 GB od 32 GB; licencia
+jej inštalácia. V katalógu je Gemma 4 (E2B 4,6 GB od 8 GB RAM, 12B 8 GB od 16 GB, 26B 18,7 GB od 32 GB; na Macu s čipom Apple 7,5 / 7,7 / 16,1 GB; licencia
 Apache 2.0, číta text aj obrázky). **Stiahnuť** sa najprv opýta, priebeh je v okne Prenosy so Zrušiť. Do **Iný model**
 môžete zadať meno z [knižnice Ollamy](https://ollama.com/library) (napr. `qwen3:8b`) alebo `hf.co/priestor/repozitár`;
 jeho veľkosť, licenciu a nároky na pamäť si overte na stránke modelu. Vo výbere modelu sú všetky modely z Ollamy,
 ktoré bežia na tomto počítači – cloudové a vzdialené lokálne AI nepoužije. Po stiahnutí z tejto karty sa model vyberie
 a AI v appke sa zapne (ak iný nainštalovaný model vybraný nemáte).
+
+Po zrušenom sťahovaní ostávajú v Ollame časti súborov; tlačidlo **Zmazať nedokončené sťahovanie…** (tu aj v **AI → Preklad**) ich po potvrdení zmaže, dokončené modely ostanú. Celé súbory bez modelu sa pri bežiacej Ollame, ktorú appka nespustila, mažú až po hodine (alebo po jej ukončení). V Linuxe sa tlačidlo ponúka len vtedy, keď Ollamu spúšťa sama appka (nie pri systémovej službe ani pri Ollame, ktorú ste spustili vy).
 
 1. **Nastavenia → AI → AI v appke**: vyberte službu. Pri online službe vložte kľúč a **Uložiť** (kľúč ide do
    Kľúčenky, na Linuxe do peňaženky systému cez `secret-tool`, na Windowse do Správcu poverení). Odkaz

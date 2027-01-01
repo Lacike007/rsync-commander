@@ -259,6 +259,66 @@ final class ModelDownloads {
         removal?.killNow()
     }
 
+    // MARK: Nedokončené sťahovania
+
+    static func unfinishedKeptText(_ kept: Int64) -> String {
+        L("Celé súbory (\(Translate.size(kept))) ostávajú: Ollama beží a môže ich ešte potrebovať. Ukončite Ollamu alebo to skúste o hodinu.")
+    }
+
+    static func confirmUnfinished(size: Int64, kept: Int64 = 0) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = L("Zmazať nedokončené sťahovanie?")
+        alert.informativeText = L("Uvoľní sa približne \(Translate.size(size)). Dokončené modely ostanú. Ďalšie sťahovanie sa začne od začiatku. Prídu o ne aj rozrobené sťahovania iných programov do tej istej Ollamy.")
+        if kept > 0 { alert.informativeText += "\n\n" + unfinishedKeptText(kept) }
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: L("Zmazať"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        // Predvolené tlačidlo (Enter) je Zrušiť.
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\r"
+        return alert
+    }
+
+    func deleteUnfinished(size: Int64, kept: Int64) {
+        guard !isBusy else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        guard Self.confirmUnfinished(size: size, kept: kept).runKeyed() == .alertFirstButtonReturn else { return }
+        startUnfinishedRemoval()
+    }
+
+    /// Po potvrdení: jadro zoznam spočíta znova (veľkosť ani cesty z okna sa neposielajú).
+    func startUnfinishedRemoval() {
+        guard !isBusy else { return }
+        message = nil
+        guard let fresh = TranslateConnection() else {
+            message = (L("Jadro prekladu sa nepodarilo spustiť: ") + L("Chýba súčasť aplikácie (rscc.py)."), true)
+            return notify()
+        }
+        fresh.onEvent = { [weak self, weak fresh] event in
+            guard let self, let fresh, self.removal === fresh else { return }
+            switch event {
+            case .unfinished(let ok, let freed, let kept, let text):
+                var done = freed > 0 || kept == 0 ? [L("Nedokončené sťahovanie je zmazané (uvoľnené \(Translate.size(freed))).")] : []
+                if kept > 0 { done.append(Self.unfinishedKeptText(kept)) }
+                self.endRemoval(ok ? done.joined(separator: " ") : text, failed: !ok)
+            case .error(let text): self.endRemoval(text, failed: true)
+            default: break
+            }
+        }
+        fresh.onExit = { [weak self, weak fresh] in
+            guard let self, let fresh, self.removal === fresh else { return }
+            self.endRemoval(L("Jadro prekladu skončilo bez výsledku."), failed: true)
+        }
+        do { try fresh.launch() } catch {
+            message = (L("Jadro prekladu sa nepodarilo spustiť: ") + error.localizedDescription, true)
+            return notify()
+        }
+        removal = fresh
+        removing = ""   // nezhoduje sa so žiadnym modelom, len blokuje ďalšie akcie
+        fresh.send(["cmd": "unfinished_delete"])
+        notify()
+    }
+
     // MARK: Mazanie
 
     static func confirmRemoval(_ item: TranslateStatus.CatalogItem) -> NSAlert {
@@ -364,8 +424,9 @@ final class ModelCatalogView: NSStackView {
         var title = item.label
         if recommended { title += "  · " + L("odporúčaný pre tento počítač") }
         let side = NSStackView()
+        var below: NSView?
         if let current = downloads.current, current.model == item.pullName {
-            showBar(in: side, current)
+            below = progressRow(current)
         } else if item.installedAs != nil {
             let mark = NSTextField(labelWithString: "✓ " + L("Nainštalovaný"))
             mark.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -379,7 +440,7 @@ final class ModelCatalogView: NSStackView {
             if !installed { get.toolTip = L("Najprv nainštalujte Ollamu.") }
             side.addArrangedSubview(get)
         }
-        addRow(title, facts: facts, tip: item.pullName.map { "ollama pull " + $0 }, side: side)
+        addRow(title, facts: facts, tip: item.pullName.map { "ollama pull " + $0 }, side: side, below: below)
     }
 
     /// Model mimo katalógov: nainštalovaný, dá sa zmazať; počas sťahovania vlastného modelu riadok s priebehom.
@@ -393,12 +454,25 @@ final class ModelCatalogView: NSStackView {
     }
 
     func addDownloading(_ current: ModelDownloads.Current) {
-        let side = NSStackView()
-        showBar(in: side, current)
-        addRow(current.model, facts: [], tip: nil, side: side)
+        addRow(current.model, facts: [], tip: nil, side: NSStackView(), below: progressRow(current))
     }
 
-    private func showBar(in side: NSStackView, _ current: ModelDownloads.Current) {
+    /// „Zmazať nedokončené sťahovanie (…)…“ – len keď nejaké je a nič práve nebeží.
+    func addUnfinished(_ status: TranslateStatus) {
+        let size = status.unfinished, kept = status.unfinishedKept
+        guard size > 0 || kept > 0, !ModelDownloads.shared.isBusy else { return }
+        guard size > 0 else {   // niet čo zmazať, ale treba povedať prečo
+            let note = NSTextField(wrappingLabelWithString: ModelDownloads.unfinishedKeptText(kept))
+            note.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            note.textColor = .secondaryLabelColor
+            note.preferredMaxLayoutWidth = 410
+            return addArrangedSubview(note)
+        }
+        addArrangedSubview(button(L("Zmazať nedokončené sťahovanie (\(Translate.size(size)))…")) { ModelDownloads.shared.deleteUnfinished(size: size, kept: kept) })
+    }
+
+    /// Priebeh má vlastný riadok na celú šírku: v úzkom stĺpci vpravo sa text orezával.
+    private func progressRow(_ current: ModelDownloads.Current) -> NSView {
         let progress = NSProgressIndicator()
         progress.isIndeterminate = false
         progress.maxValue = 100
@@ -409,10 +483,14 @@ final class ModelCatalogView: NSStackView {
         bar = (progress, label)
         let cancel = button(L("Zrušiť")) { ModelDownloads.shared.cancel() }
         cancel.isEnabled = !current.cancelling
-        for view in [progress, label, cancel] as [NSView] { side.addArrangedSubview(view) }
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        progress.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let row = NSStackView(views: [progress, label, cancel])
+        row.spacing = 8
+        return row
     }
 
-    private func addRow(_ title: String, facts: [String], tip: String?, side: NSStackView) {
+    private func addRow(_ title: String, facts: [String], tip: String?, side: NSStackView, below: NSView? = nil) {
         let head = NSTextField(wrappingLabelWithString: title)
         head.preferredMaxLayoutWidth = 270
         head.font = NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize)
@@ -436,7 +514,12 @@ final class ModelCatalogView: NSStackView {
         line.spacing = 6
         line.widthAnchor.constraint(equalToConstant: 410).isActive = true
         texts.toolTip = tip
-        addArrangedSubview(line)
+        guard let below else { return addArrangedSubview(line) }
+        let both = NSStackView(views: [line, below])
+        both.orientation = .vertical
+        both.alignment = .leading
+        both.spacing = 6
+        addArrangedSubview(both)
     }
 
     func showProgress() {

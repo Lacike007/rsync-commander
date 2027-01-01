@@ -2430,4 +2430,9 @@ EN = {
 "Ďalšie modely v Ollame": "Other Models in Ollama",
 "Model %@ beží mimo tohto počítača (cloud). Lokálne AI ho nepoužije a nič sa neodoslalo. Vyberte iný model v Nastaveniach → AI → AI v appke.": "Model %@ runs outside this computer (cloud). Local AI will not use it and nothing was sent. Choose another model in Settings → AI → AI in the App.",
 "Pri modeli %@ sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "It cannot be verified that model %@ runs on this computer, so nothing was sent. Check in Settings → AI → AI in the App that it is downloaded.",
+"Zmazať nedokončené sťahovanie (%@)…": "Delete Unfinished Download (%@)…",
+"Zmazať nedokončené sťahovanie?": "Delete the unfinished download?",
+"Uvoľní sa približne %@. Dokončené modely ostanú. Ďalšie sťahovanie sa začne od začiatku. Prídu o ne aj rozrobené sťahovania iných programov do tej istej Ollamy.": "About %@ will be freed. Finished models stay. A later download starts from zero. Downloads that other programs have in progress into the same Ollama are lost too.",
+"Nedokončené sťahovanie je zmazané (uvoľnené %@).": "The unfinished download was deleted (%@ freed).",
+"Celé súbory (%@) ostávajú: Ollama beží a môže ich ešte potrebovať. Ukončite Ollamu alebo to skúste o hodinu.": "Complete files (%@) are kept: Ollama is running and may still need them. Quit Ollama or try again in an hour.",
 }

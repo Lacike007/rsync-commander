@@ -1012,12 +1012,14 @@ The AI can answer right in the app: through **Local AI** on this computer ([Olla
 through your own server (LM Studio and others) or with your own API key (Claude, OpenAI, Gemini). It is off by default.
 
 **Local AI:** in **Settings → AI → Basics** click **Set Up Local AI…**. If Ollama is missing, its installation is
-offered. The catalog has Gemma 4 (E2B 4.6 GB from 8 GB of RAM, 12B 8 GB from 16 GB, 26B 18.7 GB from 32 GB;
+offered. The catalog has Gemma 4 (E2B 4.6 GB from 8 GB of RAM, 12B 8 GB from 16 GB, 26B 18.7 GB from 32 GB, on a Mac with Apple silicon 7.5 / 7.7 / 16.1 GB;
 Apache 2.0 licence, reads text and pictures). **Download** asks first; progress is in the Transfers window with Cancel.
 In **Other model** you can enter a name from the [Ollama library](https://ollama.com/library) (e.g. `qwen3:8b`) or
 `hf.co/namespace/repo`; check its size, licence and memory needs on the model's page. The model list shows every model
 in Ollama that runs on this computer – Local AI never uses cloud or remote ones. A model downloaded from this tab is
 selected and AI in the app is turned on (unless another installed model is already selected).
+
+A cancelled download leaves parts of files in Ollama; the **Delete Unfinished Download…** button (here and in **AI → Translation**) removes them after you confirm, and finished models stay. While an Ollama the app did not start is running, complete files without a model are removed only after an hour (or once you quit it). On Linux the button is offered only when the app runs Ollama itself (not for a system service or an Ollama you started).
 
 1. **Settings → AI → AI in the App**: choose the service. For an online service paste the key and **Save** (the key
    goes to the Keychain; on Linux to the system keyring through `secret-tool`, on Windows to the Credential

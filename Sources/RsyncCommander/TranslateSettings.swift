@@ -337,6 +337,7 @@ final class TranslateSettingsPane: NSObject {
             if !item.note.isEmpty { facts.append(Translate.localizedNote(item.note)) }
             catalog.add(item, recommended: item.id == status.recommended, facts: facts, status: status, installed: installed)
         }
+        catalog.addUnfinished(status)
         downloadNote.isHidden = downloads.message == nil
         downloadNote.stringValue = downloads.message?.text ?? ""
         downloadNote.textColor = downloads.message?.isError == true ? .systemRed : .secondaryLabelColor

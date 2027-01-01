@@ -10,6 +10,8 @@ Len dočasné súbory. Spúšťa scripts/test.sh.
 from __future__ import annotations
 
 import http.server
+import subprocess
+import hashlib
 import io
 import json
 import os
@@ -3988,7 +3990,7 @@ import ast  # noqa: E402
 rscc.translate_engine()
 _wanted: set = set()
 for _path, _names in (("rscc.py", {"cmd_translate_models", "cmd_translate_model", "pull_model", "remove_model"}),
-                      ("rsc_translate.py", {"catalog_model", "pull_model", "delete_model", "_pull_error", "partial_note", "status"})):
+                      ("rsc_translate.py", {"catalog_model", "pull_model", "delete_model", "_pull_error", "partial_note", "status", "delete_unfinished"})):
     for _node in ast.walk(ast.parse((Path(rt.__file__).resolve().parent / _path).read_text(encoding="utf-8"))):
         if isinstance(_node, ast.FunctionDef) and _node.name in _names:
             _wanted |= {c.args[0].value for c in ast.walk(_node) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "T"
@@ -3997,6 +3999,230 @@ _l10n = json.loads((Path(rt.__file__).resolve().parent / "l10n.json").read_text(
 _missing = sorted([("en", k) for k in _wanted if k not in rscc.EN]
                   + [(lang, k) for lang in ("cs", "fr", "es", "pl") for k in _wanted if k.replace("%s", "%@").replace("%d", "%@") not in _l10n[lang]])
 check(len(_wanted) > 25 and not _missing, f"preklady nových príkazov v šiestich jazykoch {_missing[:4]}")
+
+# veľkosti: na Macu s čipom Apple sa sťahuje zostavenie MLX
+_sizes = lambda platform, machine: [rt.for_this_computer(m, platform, machine)["disk"] for m in rt.AI_CATALOG]
+check(_sizes("darwin", "arm64") == [7_480_000_000, 7_710_000_000, 16_150_000_000]
+      and _sizes("darwin", "x86_64") == _sizes("linux", "aarch64") == _sizes("win32", "ARM64") == [4_600_000_000, 8_000_000_000, 18_700_000_000]
+      and not any("disk_mlx" in rt.for_this_computer(m) for m in rt.AI_CATALOG), "katalóg: veľkosť podľa počítača")
+
+# nedokončené sťahovania (všetko v dočasnom priečinku)
+_models_before = os.environ.get("OLLAMA_MODELS")
+_locks = str(folder("unfinished-locks"))
+_port = spare_port()
+_real_service = rt._LINUX_SERVICE_HOME
+rt._LINUX_SERVICE_HOME = str(Path(_locks) / "nie-je")
+
+
+def hexof(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def make_store(name: str, age: float = 600.0) -> tuple:
+    store = Path(folder("unfinished-" + name))
+    blobs, manifests = store / "blobs", store / "manifests" / "registry.ollama.ai" / "library"
+    blobs.mkdir(parents=True)
+    (manifests / "m").mkdir(parents=True)
+    kept = [c * 64 for c in "abc"]
+    (manifests / "m" / "latest").write_text(json.dumps({"schemaVersion": 2, "config": {"digest": "sha256:" + kept[0]},
+                                                        "layers": [{"digest": "sha256:" + kept[1]}, {"digest": "sha256:" + kept[2]}]}))
+    for d in kept:
+        (blobs / ("sha256-" + d)).write_bytes(b"k" * 10)
+    loose = ["sha256-" + "d" * 64, "sha256-" + "e" * 64 + "-partial", "sha256-" + "e" * 64 + "-partial-3", "sha256-" + "f" * 64 + ".tmp"]
+    for n in loose:
+        (blobs / n).write_bytes(b"x" * 100)
+    (blobs / "poznámky.txt").write_text("cudzí súbor")
+    for f in blobs.iterdir():
+        os.utime(f, (time.time() - age,) * 2)
+    os.environ["OLLAMA_MODELS"] = str(store)
+    return store, blobs, manifests, loose
+
+
+def delete_here() -> int:
+    return rt.delete_unfinished(_port, _locks)[0]
+
+
+def size_here() -> int:
+    return rt.unfinished_sizes(_port, _locks)[0]
+
+
+
+_UNSURE = "Nič sa nezmazalo: nedá sa bezpečne zistiť, ktoré súbory v priečinku modelov ešte treba."
+
+
+def refuses(name: str, spoil, words: str = _UNSURE, age: float = 600.0) -> None:
+    store, blobs, manifests, loose = make_store(name, age)
+    spoil(store, blobs, manifests)
+    size = size_here()
+    raises("nedokončené: " + name, delete_here, words=rt.T(words))
+    check(all((blobs / n).exists() for n in loose) and (age < 600 or size == 0), f"nedokončené: {name} – nič sa nezmazalo ({size})")
+
+
+store, blobs, manifests, loose = make_store("ok")
+check(size_here() == 400, f"nedokončené: veľkosť ({size_here()})")
+check(delete_here() == 400 and sorted(f.name for f in blobs.iterdir()) == sorted(["sha256-" + c * 64 for c in "abc"] + ["poznámky.txt"])
+      and size_here() == 0, "nedokončené: zmažú sa len súbory bez odkazu, používané a cudzie ostanú")
+
+# zoznam manifestov, manifest uložený ako blob a odkaz v manifests-v2
+store, blobs, manifests, loose = make_store("list")
+_child = json.dumps({"schemaVersion": 2, "config": {"digest": "sha256:" + "1" * 64}, "layers": [{"digest": "sha256:" + "d" * 64}]}).encode()
+_list = json.dumps({"schemaVersion": 2, "mediaType": "application/vnd.ollama.manifest.list.v2+json",
+                    "manifests": [{"mediaType": "application/vnd.docker.distribution.manifest.v2+json", "digest": "sha256:" + hexof(_child)}]}).encode()
+for data in (_child, _list):
+    (blobs / ("sha256-" + hexof(data))).write_bytes(data)
+    os.utime(blobs / ("sha256-" + hexof(data)), (time.time() - 600,) * 2)
+if os.name != "nt":
+    (store / "manifests-v2" / "ollama.com" / "library" / "m").mkdir(parents=True)
+    os.symlink(os.path.relpath(blobs / ("sha256-" + hexof(_list)), store / "manifests-v2" / "ollama.com" / "library" / "m"),
+               store / "manifests-v2" / "ollama.com" / "library" / "m" / "new")
+else:
+    (manifests / "m" / "new").write_bytes(_list)
+check(delete_here() == 300 and (blobs / loose[0]).exists() and (blobs / ("sha256-" + hexof(_child))).exists()
+      and (blobs / ("sha256-" + hexof(_list))).exists(), "nedokončené: zoznam manifestov a jeho potomok sa zachovajú")
+
+refuses("poškodený manifest", lambda s, b, m: (m / "m" / "zly").write_text("{"))
+refuses("neznámy tvar", lambda s, b, m: (m / "m" / "zly").write_text('{"schemaVersion": 2}'))
+refuses("iná schéma", lambda s, b, m: (m / "m" / "zly").write_text('{"schemaVersion": 9, "layers": [], "config": {}}'))
+refuses("zlý odtlačok", lambda s, b, m: (m / "m" / "zly").write_text('{"schemaVersion": 2, "config": {}, "layers": [{"digest": "x"}]}'))
+refuses("bez manifestov", lambda s, b, m: shutil.rmtree(s / "manifests"))
+refuses("neznámy priečinok manifestov", lambda s, b, m: (s / "manifests-v9").mkdir())
+if os.name != "nt":
+    refuses("odkaz v manifestoch", lambda s, b, m: os.symlink(s, m / "m" / "odkaz"))
+    refuses("priečinok manifestov je odkaz", lambda s, b, m: (os.rename(s / "manifests", s / "inde"), os.symlink(s / "inde", s / "manifests")))
+    if os.getuid() != 0:
+        _locked: list = []
+        refuses("neprečítateľný priečinok", lambda s, b, m: (os.chmod(m / "m", 0), _locked.append(m / "m")))
+        os.chmod(_locked[0], 0o700)
+refuses("čerstvý súbor", lambda s, b, m: None, words="Nič sa nezmazalo: do priečinka modelov sa pred chvíľou zapisovalo (možno ešte niečo sťahuje). Skúste to o pár minút.", age=5.0)
+
+store, blobs, manifests, loose = make_store("lock")
+_held = rt._take_lock(rt.ollama_lock_path(_port, _locks)[:-len(".lock")] + "-pull.lock", True)
+raises("nedokončené: počas sťahovania", delete_here, words=rt.T("Už sa sťahuje iný model. Počkajte, kým sa skončí."))
+rt._drop_lock(_held)
+check(all((blobs / n).exists() for n in loose), "nedokončené: počas sťahovania sa nič nezmazalo")
+if os.name != "nt":
+    outside = Path(folder("unfinished-outside")) / "cenné"
+    outside.write_bytes(b"z" * 50)
+    os.symlink(outside, blobs / ("sha256-" + "9" * 64))
+    delete_here()
+    check(outside.exists() and (blobs / ("sha256-" + "9" * 64)).is_symlink(), "nedokončené: odkaz v blobs sa nenasleduje ani nemaže")
+os.environ["OLLAMA_MODELS"] = "relatívna/cesta"
+raises("nedokončené: neurčitý priečinok", delete_here, words=rt.T("Nič sa nezmazalo: priečinok modelov Ollamy sa nedá spoľahlivo určiť."))
+check(size_here() == 0, "nedokončené: pri neurčitom priečinku sa nič neponúka")
+
+os.environ.pop("OLLAMA_MODELS", None)
+
+
+class _Version(http.server.BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        body = b'{"version":"1.0"}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+_foreign = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Version)
+threading.Thread(target=_foreign.serve_forever, daemon=True).start()
+_port, _absent_port = _foreign.server_address[1], _port
+_linux = sys.platform.startswith("linux")   # tam sa pri cudzom serveri neponúka nič
+whole, parts = "sha256-" + "d" * 64, ["sha256-" + "e" * 64 + "-partial", "sha256-" + "e" * 64 + "-partial-3", "sha256-" + "f" * 64 + ".tmp"]
+if not _linux:
+    store, blobs, manifests, loose = make_store("foreign")
+    check(rt.unfinished_sizes(_port, _locks) == (300, 100), f"nedokončené: pri cudzom serveri celé súbory ostávajú ({rt.unfinished_sizes(_port, _locks)})")
+    check(rt.delete_unfinished(_port, _locks) == (300, 100) and (blobs / whole).exists() and not any((blobs / n).exists() for n in parts),
+          "nedokončené: pri cudzom serveri sa zmažú len časti")
+    os.utime(blobs / whole, (time.time() - 3700,) * 2)
+    check(rt.delete_unfinished(_port, _locks) == (100, 0) and not (blobs / whole).exists(), "nedokončené: po hodine sa zmaže aj celý súbor")
+    store, blobs, manifests, loose = make_store("marker")
+    _marker = rt._take_lock(rt._own_server_lock(_port, _locks), True)
+    check(rt.app_server(_port, _locks) and rt.delete_unfinished(_port, _locks) == (300, 100), "nedokončené: aj pri serveri appky celé mladé súbory ostávajú")
+    rt._drop_lock(_marker)
+    check(not rt.app_server(_port, _locks), "nedokončené: po skončení servera appky značka neplatí")
+    _checker = rt._take_lock(rt._own_server_lock(_port, _locks), False)   # iná kontrola práve prebieha
+    check(not rt.app_server(_port, _locks), "nedokončené: súčasná kontrola sa neberie ako server appky")
+    rt._drop_lock(_checker)
+_foreign.shutdown()
+_foreign.server_close()
+_port = _absent_port
+
+fake_setting()
+_mine = py_host(spare_port(), lock_folder=_locks)
+_mine.acquire()
+check(rt.app_server(_mine.port, _locks) and not rt._runs_by_us(_mine.port), "nedokončené: spustený server appky vidí aj iný proces")
+_mine.release()
+_mine.shutdown()
+check(until(lambda: not rt.app_server(_mine.port, _locks)), "nedokončené: po zastavení servera sa značka uvoľní")
+
+# riedky (vopred natiahnutý) súbor: počíta sa len zabrané miesto
+store, blobs, manifests, loose = make_store("sparse")
+_sparse = blobs / ("sha256-" + "8" * 64 + "-partial")
+with _sparse.open("wb") as handle:
+    if os.name == "nt":
+        subprocess.run(["fsutil", "sparse", "setflag", str(_sparse)], capture_output=True)
+    handle.truncate(64 * 1024 * 1024)
+os.utime(_sparse, (time.time() - 600,) * 2)
+if getattr(_sparse.stat(), "st_blocks", 0) * 512 < 1 << 20:   # súborový systém vie riedke súbory
+    _seen = size_here()
+    _freed = delete_here()
+    check(_seen < 16 << 20 and _freed < 16 << 20 and not _sparse.exists(),   # NTFS drží pár MB navyše
+          f"nedokončené: riedky súbor sa neráta celou veľkosťou ({_seen}, {_freed}, ostal {_sparse.exists()})")
+
+# cloudový model: len config, prázdne layers
+store, blobs, manifests, loose = make_store("cloud")
+(manifests / "m" / "cloud").write_text(json.dumps({"schemaVersion": 2, "config": {"digest": "sha256:" + "d" * 64}, "layers": []}))
+check(delete_here() == 300 and (blobs / whole).exists(), "nedokončené: manifest cloudového modelu nebráni mazaniu a jeho config ostane")
+refuses("prázdne layers bez configu", lambda s, b, m: (m / "m" / "zly").write_text('{"schemaVersion": 2, "config": {}, "layers": []}'))
+refuses("chýbajúce layers", lambda s, b, m: (m / "m" / "zly").write_text('{"schemaVersion": 2, "config": {"digest": "sha256:' + "a" * 64 + '"}}'))
+refuses("layers nie je zoznam", lambda s, b, m: (m / "m" / "zly").write_text('{"schemaVersion": 2, "config": {"digest": "sha256:' + "a" * 64 + '"}, "layers": {}}'))
+
+# čerstvý čas sa zistí až pri druhom pohľade (Windows: DirEntry.stat): nesmie sa zmazať nič
+store, blobs, manifests, loose = make_store("stale")
+_real_list = rt._unfinished
+
+
+def _stale(folder_: str) -> list:
+    found = _real_list(folder_)
+    os.utime(blobs / sorted(n for n, _, _ in found)[-1])
+    return found
+
+
+rt._unfinished = _stale
+raises("nedokončené: čerstvý až pri mazaní", delete_here,
+       words=rt.T("Nič sa nezmazalo: do priečinka modelov sa pred chvíľou zapisovalo (možno ešte niečo sťahuje). Skúste to o pár minút."))
+rt._unfinished = _real_list
+check(all((blobs / n).exists() for n in loose), "nedokončené: čerstvý až pri mazaní – nič sa nezmazalo")
+
+# príkaz pre okná (Mac aj Qt)
+store, blobs, manifests, loose = make_store("serve", 4000.0)
+_proc = subprocess.Popen([sys.executable, str(Path(rt.__file__).resolve().parent / "rscc.py"), "translate-serve"], text=True,
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+_watchdog = threading.Timer(60, _proc.kill)
+_watchdog.start()
+_proc.stdin.write('{"cmd": "unfinished_delete"}\n')
+_proc.stdin.flush()
+_done = []
+for _line in _proc.stdout:
+    if '"unfinished"' in _line:
+        _done = [json.loads(_line)]
+        break
+_watchdog.cancel()
+_proc.stdin.close()
+_proc.wait(timeout=30)
+if sys.platform.startswith("linux") and (os.path.isdir(_real_service) or rt.ollama_probe() != "absent"):
+    check(all((blobs / n).exists() for n in loose), "translate-serve: cudzí server v Linuxe – nič sa nezmaže")
+else:
+    check(bool(_done) and _done[0]["ok"] and _done[0]["freed"] == 400 and not (blobs / loose[0]).exists(),
+          f"translate-serve: zmazanie nedokončených ({_done})")
+
+rt._LINUX_SERVICE_HOME = _real_service
+if _models_before is None:
+    os.environ.pop("OLLAMA_MODELS", None)
+else:
+    os.environ["OLLAMA_MODELS"] = _models_before
 
 # modely na disku, keď Ollama nebeží
 manifests = Path(rt.models_folder(external=False)) / "manifests" / "registry.ollama.ai"

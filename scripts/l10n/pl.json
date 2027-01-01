@@ -3397,5 +3397,14 @@
  "Číta text aj obrázky · licencia Apache 2.0": "Czyta tekst i obrazy · licencja Apache 2.0",
  "Ďalšie modely v Ollame": "Inne modele w Ollamie",
  "Model %@ beží mimo tohto počítača (cloud). Lokálne AI ho nepoužije a nič sa neodoslalo. Vyberte iný model v Nastaveniach → AI → AI v appke.": "Model %@ działa poza tym komputerem (chmura). Lokalne AI go nie użyje i nic nie wysłano. Wybierz inny model w Ustawienia → AI → AI w aplikacji.",
- "Pri modeli %@ sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "Nie można potwierdzić, że model %@ działa na tym komputerze, więc nic nie wysłano. Sprawdź w Ustawienia → AI → AI w aplikacji, czy jest pobrany."
+ "Pri modeli %@ sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "Nie można potwierdzić, że model %@ działa na tym komputerze, więc nic nie wysłano. Sprawdź w Ustawienia → AI → AI w aplikacji, czy jest pobrany.",
+ "Zmazať nedokončené sťahovanie (%@)…": "Usuń niedokończone pobieranie (%@)…",
+ "Zmazať nedokončené sťahovanie?": "Usunąć niedokończone pobieranie?",
+ "Uvoľní sa približne %@. Dokončené modely ostanú. Ďalšie sťahovanie sa začne od začiatku. Prídu o ne aj rozrobené sťahovania iných programov do tej istej Ollamy.": "Zwolni się około %@. Ukończone modele zostaną. Następne pobieranie zacznie się od zera. Przepadną też niedokończone pobierania innych programów do tej samej Ollamy.",
+ "Nedokončené sťahovanie je zmazané (uvoľnené %@).": "Niedokończone pobieranie usunięto (zwolniono %@).",
+ "Nič sa nezmazalo: nedá sa bezpečne zistiť, ktoré súbory v priečinku modelov ešte treba.": "Niczego nie usunięto: nie można bezpiecznie ustalić, które pliki w folderze modeli są jeszcze potrzebne.",
+ "Nič sa nezmazalo: priečinok modelov Ollamy sa nedá spoľahlivo určiť.": "Niczego nie usunięto: nie można wiarygodnie ustalić folderu modeli Ollamy.",
+ "Nič sa nezmazalo: do priečinka modelov sa pred chvíľou zapisovalo (možno ešte niečo sťahuje). Skúste to o pár minút.": "Niczego nie usunięto: przed chwilą coś zapisywano w folderze modeli (może coś jeszcze się pobiera). Spróbuj za kilka minut.",
+ "Nedokončené sťahovanie sa nepodarilo zmazať celé: %@": "Nie udało się całkowicie usunąć niedokończonego pobierania: %@",
+ "Celé súbory (%@) ostávajú: Ollama beží a môže ich ešte potrebovať. Ukončite Ollamu alebo to skúste o hodinu.": "Kompletne pliki (%@) zostają: Ollama działa i może ich jeszcze potrzebować. Zamknij Ollamę lub spróbuj za godzinę."
 }

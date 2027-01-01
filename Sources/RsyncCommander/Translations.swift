@@ -4232,6 +4232,11 @@ enum Translations {
         "Ďalšie modely v Ollame": "Other Models in Ollama",
         "Model %@ beží mimo tohto počítača (cloud). Lokálne AI ho nepoužije a nič sa neodoslalo. Vyberte iný model v Nastaveniach → AI → AI v appke.": "Model %@ runs outside this computer (cloud). Local AI will not use it and nothing was sent. Choose another model in Settings → AI → AI in the App.",
         "Pri modeli %@ sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "It cannot be verified that model %@ runs on this computer, so nothing was sent. Check in Settings → AI → AI in the App that it is downloaded.",
+        "Zmazať nedokončené sťahovanie (%@)…": "Delete Unfinished Download (%@)…",
+        "Zmazať nedokončené sťahovanie?": "Delete the unfinished download?",
+        "Uvoľní sa približne %@. Dokončené modely ostanú. Ďalšie sťahovanie sa začne od začiatku. Prídu o ne aj rozrobené sťahovania iných programov do tej istej Ollamy.": "About %@ will be freed. Finished models stay. A later download starts from zero. Downloads that other programs have in progress into the same Ollama are lost too.",
+        "Nedokončené sťahovanie je zmazané (uvoľnené %@).": "The unfinished download was deleted (%@ freed).",
+        "Celé súbory (%@) ostávajú: Ollama beží a môže ich ešte potrebovať. Ukončite Ollamu alebo to skúste o hodinu.": "Complete files (%@) are kept: Ollama is running and may still need them. Quit Ollama or try again in an hour.",
     ]
     static let fr: [String: String] = [
         "\nRozšírené atribúty sa nepodarilo uložiť:\n": "\nImpossible d’enregistrer les attributs étendus :\n",
@@ -6997,6 +7002,11 @@ enum Translations {
         "Ďalšie modely v Ollame": "Autres modèles dans Ollama",
         "Model %@ beží mimo tohto počítača (cloud). Lokálne AI ho nepoužije a nič sa neodoslalo. Vyberte iný model v Nastaveniach → AI → AI v appke.": "Le modèle %@ s’exécute hors de cet ordinateur (cloud). L’IA locale ne l’utilisera pas et rien n’a été envoyé. Choisissez un autre modèle dans Réglages → IA → IA dans l’app.",
         "Pri modeli %@ sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "Impossible de vérifier que le modèle %@ s’exécute sur cet ordinateur, donc rien n’a été envoyé. Vérifiez dans Réglages → IA → IA dans l’app qu’il est téléchargé.",
+        "Zmazať nedokončené sťahovanie (%@)…": "Supprimer le téléchargement inachevé (%@)…",
+        "Zmazať nedokončené sťahovanie?": "Supprimer le téléchargement inachevé ?",
+        "Uvoľní sa približne %@. Dokončené modely ostanú. Ďalšie sťahovanie sa začne od začiatku. Prídu o ne aj rozrobené sťahovania iných programov do tej istej Ollamy.": "Environ %@ seront libérés. Les modèles terminés restent. Un prochain téléchargement repartira de zéro. Les téléchargements en cours d’autres programmes vers le même Ollama seront aussi perdus.",
+        "Nedokončené sťahovanie je zmazané (uvoľnené %@).": "Le téléchargement inachevé a été supprimé (%@ libérés).",
+        "Celé súbory (%@) ostávajú: Ollama beží a môže ich ešte potrebovať. Ukončite Ollamu alebo to skúste o hodinu.": "Les fichiers complets (%@) sont conservés : Ollama est en cours d’exécution et peut encore en avoir besoin. Quittez Ollama ou réessayez dans une heure.",
     ]
     static let es: [String: String] = [
         "\nRozšírené atribúty sa nepodarilo uložiť:\n": "\nNo se han podido guardar los atributos extendidos:\n",
@@ -9762,6 +9772,11 @@ enum Translations {
         "Ďalšie modely v Ollame": "Otros modelos en Ollama",
         "Model %@ beží mimo tohto počítača (cloud). Lokálne AI ho nepoužije a nič sa neodoslalo. Vyberte iný model v Nastaveniach → AI → AI v appke.": "El modelo %@ se ejecuta fuera de este ordenador (nube). La IA local no lo usará y no se ha enviado nada. Elija otro modelo en Ajustes → IA → IA en la app.",
         "Pri modeli %@ sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "No se puede verificar que el modelo %@ se ejecute en este ordenador, así que no se ha enviado nada. Compruebe en Ajustes → IA → IA en la app que esté descargado.",
+        "Zmazať nedokončené sťahovanie (%@)…": "Eliminar la descarga incompleta (%@)…",
+        "Zmazať nedokončené sťahovanie?": "¿Eliminar la descarga incompleta?",
+        "Uvoľní sa približne %@. Dokončené modely ostanú. Ďalšie sťahovanie sa začne od začiatku. Prídu o ne aj rozrobené sťahovania iných programov do tej istej Ollamy.": "Se liberarán aproximadamente %@. Los modelos terminados se conservan. La próxima descarga empezará desde cero. También se perderán las descargas que otros programas tengan a medias en el mismo Ollama.",
+        "Nedokončené sťahovanie je zmazané (uvoľnené %@).": "Se ha eliminado la descarga incompleta (%@ liberados).",
+        "Celé súbory (%@) ostávajú: Ollama beží a môže ich ešte potrebovať. Ukončite Ollamu alebo to skúste o hodinu.": "Los archivos completos (%@) se conservan: Ollama está en ejecución y puede que aún los necesite. Cierre Ollama o vuelva a intentarlo en una hora.",
     ]
     static let cs: [String: String] = [
         "\nRozšírené atribúty sa nepodarilo uložiť:\n": "\nRozšířené atributy se nepodařilo uložit:\n",
@@ -12518,6 +12533,11 @@ enum Translations {
         "Ďalšie modely v Ollame": "Další modely v Ollamě",
         "Model %@ beží mimo tohto počítača (cloud). Lokálne AI ho nepoužije a nič sa neodoslalo. Vyberte iný model v Nastaveniach → AI → AI v appke.": "Model %@ běží mimo tento počítač (cloud). Lokální AI ho nepoužije a nic se neodeslalo. Vyberte jiný model v Nastavení → AI → AI v aplikaci.",
         "Pri modeli %@ sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "U modelu %@ nelze ověřit, že běží na tomto počítači, proto se nic neodeslalo. Zkontrolujte v Nastavení → AI → AI v aplikaci, že je stažený.",
+        "Zmazať nedokončené sťahovanie (%@)…": "Smazat nedokončené stahování (%@)…",
+        "Zmazať nedokončené sťahovanie?": "Smazat nedokončené stahování?",
+        "Uvoľní sa približne %@. Dokončené modely ostanú. Ďalšie sťahovanie sa začne od začiatku. Prídu o ne aj rozrobené sťahovania iných programov do tej istej Ollamy.": "Uvolní se přibližně %@. Dokončené modely zůstanou. Další stahování začne od začátku. Přijdete i o rozpracovaná stahování jiných programů do stejné Ollamy.",
+        "Nedokončené sťahovanie je zmazané (uvoľnené %@).": "Nedokončené stahování je smazáno (uvolněno %@).",
+        "Celé súbory (%@) ostávajú: Ollama beží a môže ich ešte potrebovať. Ukončite Ollamu alebo to skúste o hodinu.": "Celé soubory (%@) zůstávají: Ollama běží a může je ještě potřebovat. Ukončete Ollamu nebo to zkuste za hodinu.",
     ]
     static let pl: [String: String] = [
         "\nRozšírené atribúty sa nepodarilo uložiť:\n": "\nNie udało się zapisać atrybutów rozszerzonych:\n",
@@ -15274,6 +15294,11 @@ enum Translations {
         "Ďalšie modely v Ollame": "Inne modele w Ollamie",
         "Model %@ beží mimo tohto počítača (cloud). Lokálne AI ho nepoužije a nič sa neodoslalo. Vyberte iný model v Nastaveniach → AI → AI v appke.": "Model %@ działa poza tym komputerem (chmura). Lokalne AI go nie użyje i nic nie wysłano. Wybierz inny model w Ustawienia → AI → AI w aplikacji.",
         "Pri modeli %@ sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "Nie można potwierdzić, że model %@ działa na tym komputerze, więc nic nie wysłano. Sprawdź w Ustawienia → AI → AI w aplikacji, czy jest pobrany.",
+        "Zmazať nedokončené sťahovanie (%@)…": "Usuń niedokończone pobieranie (%@)…",
+        "Zmazať nedokončené sťahovanie?": "Usunąć niedokończone pobieranie?",
+        "Uvoľní sa približne %@. Dokončené modely ostanú. Ďalšie sťahovanie sa začne od začiatku. Prídu o ne aj rozrobené sťahovania iných programov do tej istej Ollamy.": "Zwolni się około %@. Ukończone modele zostaną. Następne pobieranie zacznie się od zera. Przepadną też niedokończone pobierania innych programów do tej samej Ollamy.",
+        "Nedokončené sťahovanie je zmazané (uvoľnené %@).": "Niedokończone pobieranie usunięto (zwolniono %@).",
+        "Celé súbory (%@) ostávajú: Ollama beží a môže ich ešte potrebovať. Ukončite Ollamu alebo to skúste o hodinu.": "Kompletne pliki (%@) zostają: Ollama działa i może ich jeszcze potrzebować. Zamknij Ollamę lub spróbuj za godzinę.",
     ]
 
     static func table(_ language: String) -> [String: String] {

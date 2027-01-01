@@ -3397,5 +3397,14 @@
  "Číta text aj obrázky · licencia Apache 2.0": "Lee texto e imágenes · licencia Apache 2.0",
  "Ďalšie modely v Ollame": "Otros modelos en Ollama",
  "Model %@ beží mimo tohto počítača (cloud). Lokálne AI ho nepoužije a nič sa neodoslalo. Vyberte iný model v Nastaveniach → AI → AI v appke.": "El modelo %@ se ejecuta fuera de este ordenador (nube). La IA local no lo usará y no se ha enviado nada. Elija otro modelo en Ajustes → IA → IA en la app.",
- "Pri modeli %@ sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "No se puede verificar que el modelo %@ se ejecute en este ordenador, así que no se ha enviado nada. Compruebe en Ajustes → IA → IA en la app que esté descargado."
+ "Pri modeli %@ sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "No se puede verificar que el modelo %@ se ejecute en este ordenador, así que no se ha enviado nada. Compruebe en Ajustes → IA → IA en la app que esté descargado.",
+ "Zmazať nedokončené sťahovanie (%@)…": "Eliminar la descarga incompleta (%@)…",
+ "Zmazať nedokončené sťahovanie?": "¿Eliminar la descarga incompleta?",
+ "Uvoľní sa približne %@. Dokončené modely ostanú. Ďalšie sťahovanie sa začne od začiatku. Prídu o ne aj rozrobené sťahovania iných programov do tej istej Ollamy.": "Se liberarán aproximadamente %@. Los modelos terminados se conservan. La próxima descarga empezará desde cero. También se perderán las descargas que otros programas tengan a medias en el mismo Ollama.",
+ "Nedokončené sťahovanie je zmazané (uvoľnené %@).": "Se ha eliminado la descarga incompleta (%@ liberados).",
+ "Nič sa nezmazalo: nedá sa bezpečne zistiť, ktoré súbory v priečinku modelov ešte treba.": "No se ha eliminado nada: no se puede determinar con seguridad qué archivos de la carpeta de modelos siguen siendo necesarios.",
+ "Nič sa nezmazalo: priečinok modelov Ollamy sa nedá spoľahlivo určiť.": "No se ha eliminado nada: la carpeta de modelos de Ollama no se puede determinar con fiabilidad.",
+ "Nič sa nezmazalo: do priečinka modelov sa pred chvíľou zapisovalo (možno ešte niečo sťahuje). Skúste to o pár minút.": "No se ha eliminado nada: se ha escrito en la carpeta de modelos hace un momento (puede que aún se esté descargando algo). Vuelva a intentarlo en unos minutos.",
+ "Nedokončené sťahovanie sa nepodarilo zmazať celé: %@": "No se ha podido eliminar por completo la descarga incompleta: %@",
+ "Celé súbory (%@) ostávajú: Ollama beží a môže ich ešte potrebovať. Ukončite Ollamu alebo to skúste o hodinu.": "Los archivos completos (%@) se conservan: Ollama está en ejecución y puede que aún los necesite. Cierre Ollama o vuelva a intentarlo en una hora."
 }

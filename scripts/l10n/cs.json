@@ -3397,5 +3397,14 @@
  "Číta text aj obrázky · licencia Apache 2.0": "Čte text i obrázky · licence Apache 2.0",
  "Ďalšie modely v Ollame": "Další modely v Ollamě",
  "Model %@ beží mimo tohto počítača (cloud). Lokálne AI ho nepoužije a nič sa neodoslalo. Vyberte iný model v Nastaveniach → AI → AI v appke.": "Model %@ běží mimo tento počítač (cloud). Lokální AI ho nepoužije a nic se neodeslalo. Vyberte jiný model v Nastavení → AI → AI v aplikaci.",
- "Pri modeli %@ sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "U modelu %@ nelze ověřit, že běží na tomto počítači, proto se nic neodeslalo. Zkontrolujte v Nastavení → AI → AI v aplikaci, že je stažený."
+ "Pri modeli %@ sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "U modelu %@ nelze ověřit, že běží na tomto počítači, proto se nic neodeslalo. Zkontrolujte v Nastavení → AI → AI v aplikaci, že je stažený.",
+ "Zmazať nedokončené sťahovanie (%@)…": "Smazat nedokončené stahování (%@)…",
+ "Zmazať nedokončené sťahovanie?": "Smazat nedokončené stahování?",
+ "Uvoľní sa približne %@. Dokončené modely ostanú. Ďalšie sťahovanie sa začne od začiatku. Prídu o ne aj rozrobené sťahovania iných programov do tej istej Ollamy.": "Uvolní se přibližně %@. Dokončené modely zůstanou. Další stahování začne od začátku. Přijdete i o rozpracovaná stahování jiných programů do stejné Ollamy.",
+ "Nedokončené sťahovanie je zmazané (uvoľnené %@).": "Nedokončené stahování je smazáno (uvolněno %@).",
+ "Nič sa nezmazalo: nedá sa bezpečne zistiť, ktoré súbory v priečinku modelov ešte treba.": "Nic se nesmazalo: nelze bezpečně zjistit, které soubory ve složce modelů jsou ještě potřeba.",
+ "Nič sa nezmazalo: priečinok modelov Ollamy sa nedá spoľahlivo určiť.": "Nic se nesmazalo: složku modelů Ollamy nelze spolehlivě určit.",
+ "Nič sa nezmazalo: do priečinka modelov sa pred chvíľou zapisovalo (možno ešte niečo sťahuje). Skúste to o pár minút.": "Nic se nesmazalo: do složky modelů se před chvílí zapisovalo (možná ještě něco stahuje). Zkuste to za pár minut.",
+ "Nedokončené sťahovanie sa nepodarilo zmazať celé: %@": "Nedokončené stahování se nepodařilo smazat celé: %@",
+ "Celé súbory (%@) ostávajú: Ollama beží a môže ich ešte potrebovať. Ukončite Ollamu alebo to skúste o hodinu.": "Celé soubory (%@) zůstávají: Ollama běží a může je ještě potřebovat. Ukončete Ollamu nebo to zkuste za hodinu."
 }

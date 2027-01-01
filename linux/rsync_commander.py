@@ -2848,6 +2848,11 @@ EN = {
     "Ďalšie modely v Ollame": "Other Models in Ollama",
     "Model %s beží mimo tohto počítača (cloud). Lokálne AI ho nepoužije a nič sa neodoslalo. Vyberte iný model v Nastaveniach → AI → AI v appke.": "Model %s runs outside this computer (cloud). Local AI will not use it and nothing was sent. Choose another model in Settings → AI → AI in the App.",
     "Pri modeli %s sa nedá overiť, že beží na tomto počítači, preto sa nič neodoslalo. Skontrolujte v Nastaveniach → AI → AI v appke, či je stiahnutý.": "It cannot be verified that model %s runs on this computer, so nothing was sent. Check in Settings → AI → AI in the App that it is downloaded.",
+    "Zmazať nedokončené sťahovanie (%s)…": "Delete Unfinished Download (%s)…",
+    "Zmazať nedokončené sťahovanie?": "Delete the unfinished download?",
+    "Uvoľní sa približne %s. Dokončené modely ostanú. Ďalšie sťahovanie sa začne od začiatku. Prídu o ne aj rozrobené sťahovania iných programov do tej istej Ollamy.": "About %s will be freed. Finished models stay. A later download starts from zero. Downloads that other programs have in progress into the same Ollama are lost too.",
+    "Nedokončené sťahovanie je zmazané (uvoľnené %s).": "The unfinished download was deleted (%s freed).",
+    "Celé súbory (%s) ostávajú: Ollama beží a môže ich ešte potrebovať. Ukončite Ollamu alebo to skúste o hodinu.": "Complete files (%s) are kept: Ollama is running and may still need them. Quit Ollama or try again in an hour.",
 }
 
 
@@ -20505,6 +20510,33 @@ class ModelCatalog:
         outer.addLayout(side)
         return box, side
 
+    def unfinished_row(self, status: dict) -> QWidget | None:
+        """„Zmazať nedokončené sťahovanie (…)…“ – len keď nejaké je a nič práve nebeží."""
+        size, kept = (value if isinstance(value, int) and value > 0 else 0 for value in (status.get("unfinished"), status.get("unfinished_kept")))
+        if not (size or kept) or model_downloads().busy:
+            return None
+        if not size:   # niet čo zmazať, ale treba povedať prečo
+            note = QLabel(unfinished_kept_text(kept))
+            note.setObjectName("unfinishedKept")
+            note.setWordWrap(True)
+            return note
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        button = QPushButton(T("Zmazať nedokončené sťahovanie (%s)…") % human_size(size))
+        button.setObjectName("unfinished")
+        button.setAutoDefault(False)
+        button.clicked.connect(lambda _=False, size=size, kept=kept: self.ask_unfinished(size, kept))
+        layout.addWidget(button)
+        layout.addStretch(1)
+        return row
+
+    def ask_unfinished(self, size: int, kept: int) -> None:
+        box, go = unfinished_confirm_box(self.window(), size, kept)
+        box.exec()
+        if box.clickedButton() is go:
+            model_downloads().delete_unfinished()
+
     def add_progress(self, side: QVBoxLayout) -> None:
         downloads = model_downloads()
         current = downloads.current
@@ -20678,6 +20710,9 @@ class AILocalModels(ModelCatalog, QWidget):
                 facts.append(T(str(entry["note"])))
             self.catalog_box.addWidget(self.model_row({**entry, "ai": True}, facts, entry.get("id") == status.get("ai_recommended"),
                                                       status.get("free")))
+        unfinished = self.unfinished_row(status)
+        if unfinished is not None:
+            self.catalog_box.addWidget(unfinished)
         for model in status.get("ai_other") or []:
             box, side = self.row_frame(str(model["name"]), [human_size(int(model["size"]))] if model.get("size") else [])
             remove = QPushButton(T("Mažem…") if downloads.removing == model["name"] else T("Zmazať…"))
@@ -28055,6 +28090,30 @@ class ModelDownloads(QObject):
             self.current["task"].cancel()
             self.changed.emit()
 
+    def delete_unfinished(self) -> None:
+        """Po potvrdení: jadro zoznam spočíta znova a zmaže nedokončené sťahovania."""
+        if self.busy:
+            return
+        self.message = None
+        self.removing = ""   # nezhoduje sa so žiadnym modelom, len blokuje ďalšie akcie
+
+        def work() -> int:
+            host = rsc_translate.ollama_host()
+            return rsc_translate.delete_unfinished(host.port, host.lock_folder)   # (uvoľnené, ponechané)
+
+        def done(value) -> None:
+            self.removing = None
+            if isinstance(value, Exception):
+                self.message = (str(value) if isinstance(value, rsc_translate.TranslateError) else f"{type(value).__name__}: {value}", True)
+            else:
+                freed, kept = value
+                text = [T("Nedokončené sťahovanie je zmazané (uvoľnené %s).") % human_size(freed)] if freed or not kept else []
+                self.message = (" ".join(text + ([unfinished_kept_text(kept)] if kept else [])), False)
+            self.changed.emit()
+            self.refresh_status()
+        run_in_thread(QApplication.instance(), work, done)
+        self.changed.emit()
+
     def remove(self, name: str, custom: bool = False) -> None:
         """Po potvrdení: zmaže model (jadro odmietne, kým Ollamu niekto používa)."""
         if self.busy:
@@ -28080,6 +28139,20 @@ class ModelDownloads(QObject):
 
 
 _MODEL_DOWNLOADS: list = []
+
+
+def unfinished_kept_text(kept: int) -> str:
+    return T("Celé súbory (%s) ostávajú: Ollama beží a môže ich ešte potrebovať. Ukončite Ollamu alebo to skúste o hodinu.") % human_size(kept)
+
+
+def unfinished_confirm_box(parent, size: int, kept: int = 0) -> tuple:
+    """Potvrdenie zmazania nedokončených sťahovaní; predvolené je Zrušiť."""
+    box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Zmazať nedokončené sťahovanie?"), parent=parent)
+    box.setInformativeText(T("Uvoľní sa približne %s. Dokončené modely ostanú. Ďalšie sťahovanie sa začne od začiatku. Prídu o ne aj rozrobené sťahovania iných programov do tej istej Ollamy.")
+                           % human_size(size) + ("\n\n" + unfinished_kept_text(kept) if kept else ""))
+    go = box.addButton(T("Zmazať"), QMessageBox.ButtonRole.DestructiveRole)
+    box.setDefaultButton(box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole))
+    return box, go
 
 
 def model_downloads() -> ModelDownloads:
@@ -29616,6 +29689,9 @@ class TranslateSettingsTab(ModelCatalog, QWidget):
                 item.widget().deleteLater()
         for entry in status.get("catalog") or []:
             self.catalog_box.addWidget(self.catalog_row(entry, status))
+        unfinished = self.unfinished_row(status)
+        if unfinished is not None:
+            self.catalog_box.addWidget(unfinished)
         text, error = downloads.message or ("", False)
         self.download_note.setText(text)
         self.download_note.setStyleSheet("color: #e5484d" if error else "color: palette(placeholder-text)")

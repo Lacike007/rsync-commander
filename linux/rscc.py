@@ -6219,6 +6219,9 @@ class TranslateServe(CastServe):
         if cmd == "pull_stop":
             self.pull_cancel.set()
             return False
+        if cmd == "unfinished_delete":   # len po potvrdení v okne appky
+            threading.Thread(target=self.delete_unfinished, daemon=True).start()
+            return False
         if cmd == "tracks":
             try:
                 path = self.source_file(request.get("path"))
@@ -6307,6 +6310,14 @@ class TranslateServe(CastServe):
         except Exception as problem:   # noqa: BLE001 – každá chyba sa ukáže ako udalosť
             message = (str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}")[:600]
         self.emit({"event": "removed", "model": model, "ok": not message, "message": message})
+
+    def delete_unfinished(self) -> None:
+        engine, message, freed, kept = self.engine, "", 0, 0
+        try:
+            freed, kept = engine.delete_unfinished(self.host.port, self.host.lock_folder)
+        except Exception as problem:   # noqa: BLE001 – každá chyba sa ukáže ako udalosť
+            message = (str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}")[:600]
+        self.emit({"event": "unfinished", "ok": not message, "freed": freed, "kept": kept, "message": message})
 
     def check_glossary(self, path) -> None:
         entries, message, found = 0, "", {}

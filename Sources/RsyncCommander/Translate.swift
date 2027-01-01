@@ -276,6 +276,10 @@ struct TranslateStatus: Equatable {
     var aiCatalog: [CatalogItem] = []
     var aiRecommended: String?
     var aiOther: [OtherModel] = []
+    /// Koľko zaberajú nedokončené sťahovania (0 = nič alebo sa to nedá bezpečne zistiť).
+    var unfinished: Int64 = 0
+    /// Celé súbory bez manifestu, ktoré ostávajú, kým beží Ollama, ktorú appka nespustila.
+    var unfinishedKept: Int64 = 0
     /// Voľné miesto na disku s modelmi (nil = nedá sa zistiť).
     var free: Int64?
     /// Pomocník (Python, rscc.py) sa nedal spustiť – to nie je „Ollama nebeží“; krátky text do ponuky.
@@ -345,6 +349,8 @@ struct TranslateStatus: Equatable {
         s.message = FileInfo.clean((body["message"] as? String) ?? "", limit: 600)
         if let f = number(body["free"]), f >= 0, f < 1e18 { s.free = Int64(f) }
         s.catalog = items(body["catalog"])
+        if let size = number(body["unfinished"]), size > 0, size < 1e15 { s.unfinished = Int64(size) }
+        if let size = number(body["unfinished_kept"]), size > 0, size < 1e15 { s.unfinishedKept = Int64(size) }
         // Katalóg lokálneho AI (odpovede priamo v appke) a nainštalované modely mimo oboch katalógov.
         s.aiCatalog = items(body["ai_catalog"], ai: true)
         s.aiRecommended = (body["ai_recommended"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 }
@@ -420,6 +426,7 @@ enum TranslateEvent: Equatable {
     /// Sťahovanie modelu: progress, finished alebo failed.
     case pull(model: String, state: String, done: Int64, total: Int64, percent: Int, cancelled: Bool, message: String)
     case removed(model: String, ok: Bool, message: String)
+    case unfinished(ok: Bool, freed: Int64, kept: Int64, message: String)
     case error(String)
 
     static func == (lhs: TranslateEvent, rhs: TranslateEvent) -> Bool { String(describing: lhs) == String(describing: rhs) }
@@ -494,6 +501,10 @@ enum TranslateEvent: Equatable {
         case "removed":
             return .removed(model: FileInfo.clean((body["model"] as? String) ?? "", limit: 200), ok: (body["ok"] as? Bool) == true,
                             message: FileInfo.clean((body["message"] as? String) ?? "", limit: 600))
+        case "unfinished":
+            return .unfinished(ok: (body["ok"] as? Bool) == true, freed: Int64(int(body["freed"], max: 1e15) ?? 0),
+                               kept: Int64(int(body["kept"], max: 1e15) ?? 0),
+                               message: FileInfo.clean((body["message"] as? String) ?? "", limit: 600))
         case "error":
             return .error(FileInfo.clean((body["message"] as? String) ?? "", limit: 300))
         default:
