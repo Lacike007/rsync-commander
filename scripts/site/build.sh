@@ -16,7 +16,7 @@ printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Zlá ver
 printf '%s' "$KEY" | grep -Eq '^[0-9A-F]{40}$' || { echo "Zlý odtlačok kľúča: $KEY" >&2; exit 1; }
 
 LANGS="sk cs fr es pl"   # angličtina je koreň stránky; snímky sú v docs/screenshots/<jazyk>
-PAGES="index.html features.html"
+PAGES="index.html features.html privacy.html"
 for lang in $LANGS; do mkdir -p "$OUT/$lang"; PAGES="$PAGES $lang/index.html $lang/features.html"; done
 mkdir -p "$OUT/assets/screenshots" "$OUT/assets/flags"
 for page in $PAGES; do
