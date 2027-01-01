@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rsync Commander – Privacy</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main>
+<div class="wrap">
+<p><a href="./">← Rsync Commander</a></p>
+<h1>Privacy policy</h1>
+<p>Last updated: 1 January 2027. It covers the Rsync Commander app for Windows, macOS and Linux, including its terminal version.</p>
+
+<h2>In short</h2>
+<p>The project has no server of its own, no account, no advertising, no analytics, no telemetry and no crash reporting. The author does not receive your files, passwords or usage data. The app does connect to the network, as described below.</p>
+
+<h2>Connections the app makes by itself</h2>
+<ul>
+<li><b>Update check</b> (on by default, at most once a day): a request to GitHub for the latest version. You can turn it off in Settings.</li>
+<li><b>List of minimum safe tool versions</b> (at most once a day, while the update check or the weekly tool check is on): a signed file downloaded from GitHub. The request includes the app version.</li>
+<li><b>Weekly tool check</b> (off by default): asks the system package manager (on Windows, winget) for newer versions of helper tools.</li>
+</ul>
+<p>As with any web request, GitHub and the other services see your IP address.</p>
+
+<h2>Connections you start</h2>
+<ul>
+<li><b>Your servers and devices</b> (SSH, rsync, SMB, TFTP, serial console): data goes directly to the machine you choose. When you open or edit a connection, the app may check whether the server is reachable. TFTP is not encrypted.</li>
+<li><b>Local network</b>: looking for servers and for playback devices (mDNS, SSDP). When you cast a file, the app serves it to your local network from a temporary address for the playback device.</li>
+<li><b>Cloud storage</b> (S3, OneDrive, Dropbox, Google Drive, Proton): handled by rclone, directly between your computer and the provider. You sign in with the provider.</li>
+<li><b>Cloud AI</b> (off by default, with your own API key): your question, file names and the contents of the files you send go to the provider you chose (Anthropic, OpenAI, Google or an address you enter).</li>
+<li><b>AI web pages</b> (Claude, ChatGPT, Gemini, Copilot or your own): the app opens the page in your browser. Your question, and the contents of small text files you include, can be part of the web address; other files are copied to the clipboard.</li>
+<li><b>AI agents and MCP</b>: an AI program you connect can read what you let it work with (for example file listings, search results and transfer status) and may send it to its provider.</li>
+<li><b>Local AI, translation and speech to text</b> run on your computer. Downloading their models and programs connects to Ollama, Hugging Face or GitHub.</li>
+<li><b>Updates and helper tools</b>: installing them downloads from GitHub or through the system package manager.</li>
+<li><b>Links</b>: help, download and vendor pages open in your browser. The VirusTotal link puts the checksum of the file (not the file) in the address.</li>
+</ul>
+<p>Each of these services has its own privacy terms.</p>
+
+<h2>What is stored on your computer</h2>
+<ul>
+<li>Settings, favourites, recent destinations and saved or scheduled transfers (on Windows in the registry; the portable version keeps them in its own folder).</li>
+<li>Server passwords and AI keys in the system password store (Windows Credential Manager, macOS Keychain, Linux Secret Service). Saving server passwords can be turned off.</li>
+<li>Cloud sign-in tokens in the app's own encrypted rclone configuration.</li>
+<li>Logs, which can contain file paths and server names, and temporary files.</li>
+</ul>
+<p>None of this is sent to the author. You can delete it at any time.</p>
+
+<h2>Website</h2>
+<p>This website is hosted on GitHub Pages and uses no analytics and no third-party scripts. GitHub may keep technical access logs.</p>
+
+<h2>Contact</h2>
+<p><a href="mailto:rsynccommander.relapse181@passmail.net">rsynccommander.relapse181@passmail.net</a> or <a href="https://github.com/Lacike007/rsync-commander/issues">GitHub issues</a>. Changes to this policy are published on this page.</p>
+</div>
+</main>
+</body>
+</html>
