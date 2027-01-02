@@ -4163,7 +4163,9 @@ _sparse = blobs / ("sha256-" + "8" * 64 + "-partial")
 with _sparse.open("wb") as handle:
     if os.name == "nt":
         subprocess.run(["fsutil", "sparse", "setflag", str(_sparse)], capture_output=True)
-    handle.truncate(64 * 1024 * 1024)
+    # Nie truncate: Python vo Windowse pri ňom zapisuje skutočné nuly a zabrané miesto potom rastie, ako sa zapisujú na disk.
+    handle.seek(64 * 1024 * 1024 - 1)
+    handle.write(b"\0")
 os.utime(_sparse, (time.time() - 600,) * 2)
 if getattr(_sparse.stat(), "st_blocks", 0) * 512 < 1 << 20:   # súborový systém vie riedke súbory
     _seen = size_here()

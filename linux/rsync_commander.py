@@ -25393,9 +25393,12 @@ class PreviewWindow(QDialog):
             if error is not None:
                 raise error
             self.reading_path = None
-            if data is not None and not whole and len(data) > limit and qt_safe(path) and self._reader(data, path)[0].canRead():
-                self._read(pane, entry, details, True)   # obrázok bez obvyklej prípony: treba ho celý
-                return
+            if data is not None and not whole and len(data) > limit and qt_safe(path):
+                # Zásobník musí mať vlastné meno: bez neho sa uvoľní skôr, než ho čítač prečíta, a appka spadne.
+                reader, _buffer = self._reader(data, path)
+                if reader.canRead():
+                    self._read(pane, entry, details, True)   # obrázok bez obvyklej prípony: treba ho celý
+                    return
             self._present(pane, entry, details, data)
 
         def waiting(text: str) -> None:

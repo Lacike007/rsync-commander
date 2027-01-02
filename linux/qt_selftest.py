@@ -1965,6 +1965,17 @@ check(wait(lambda: "Disk" in dict(pw.panel.rows) and (WIN or "Práva" in dict(pw
       and "1\u00a0200 bajtov" in dict(pw.panel.rows)["Veľkosť"], f"náhľad: binárny súbor ukáže presnú veľkosť ({pw.panel.rows})")
 window.toggle_preview()
 check(pw.panel.gen > 0 and not pw.isVisible(), "náhľad: zatvorenie zastaví prácu na pozadí")
+# Súbor väčší ako limit textu bez prípony obrázka (napr. mp3): appka pri ňom padala na uvoľnenom zásobníku.
+_big = work / "pieseň.mp3"
+_big.write_bytes(b"ID3\x04\0\0" + os.urandom(pw.TEXT_LIMIT + 1000))
+_entry = rc.Entry(_big.name, str(_big), False, _big.stat().st_size, int(_big.stat().st_mtime))
+window.toggle_preview()
+for _ in range(20):
+    pw.show_entry(window.left, _entry)
+    check(wait(lambda: pw.reading_path is None and pw.kind == "info" and _big.name in pw.info.text(), 10),
+          "náhľad: veľký súbor, ktorý nie je obrázok, appku nezhodí")
+window.toggle_preview()
+_big.unlink()
 
 # Informácie (Alt+Enter): súbor, priečinok s počítaním, viac položiek, klávesová skratka
 from PySide6.QtCore import Qt, QEvent  # noqa: E402
