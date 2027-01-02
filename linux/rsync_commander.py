@@ -86,7 +86,7 @@ from PySide6.QtCore import (QBuffer, QIODevice, QAbstractTableModel, QEvent, QPo
                             QItemSelection, QItemSelectionRange, QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths,
                             Qt, QTimer,
                             QUrl, SLOT, Signal, Slot)
-from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QFontMetrics, QIcon, QImage, QImageReader, QPolygonF, QKeySequence, QPainter, QPalette, QTextCursor,
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QFontMetrics, QIcon, QImage, QImageReader, QPolygonF, QKeyEvent, QKeySequence, QPainter, QPalette, QTextCursor,
                            QPixmap, QShortcut, QTextOption)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QCheckBox, QColorDialog, QComboBox, QDialog,
                                QDialogButtonBox, QFrame, QGridLayout,
@@ -7702,6 +7702,10 @@ class PaneTable(QTableView):
     def keyPressEvent(self, event) -> None:  # noqa: N802
         self.keyPressed.emit(event)
         if not event.isAccepted():
+            # Tab príde cez prepínanie fokusu (focusNextPrevChild): keby ostal neprijatý, Qt by po prepnutí panela
+            # posunulo fokus ešte o prvok ďalej.
+            if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                event.accept()
             return
         super().keyPressEvent(event)
 
@@ -9969,7 +9973,7 @@ class Pane(QWidget):
             self.open_current()
         elif key == Qt.Key.Key_Backspace:
             self.go_up()
-        elif key == Qt.Key.Key_Tab:
+        elif key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
             self.command.emit("switch")
         elif key == Qt.Key.Key_Space or (key == Qt.Key.Key_Y and mods == Qt.KeyboardModifier.ControlModifier):
             self.command.emit("preview")
@@ -25321,9 +25325,12 @@ class PreviewWindow(QDialog):
         self.pane: "Pane | None" = None
         self.entries: list = []  # viac označených položiek: šípky vľavo/vpravo medzi nimi listujú
         self.index = 0
+        # Listovanie šípkami preskakuje, čo nemá náhľad: (smer, kde sa začalo – poradie medzi označenými alebo cesta
+        # v paneli, cesta práve skúšanej položky, panel).
+        self.skip: "tuple | None" = None
 
     def show_selection(self, pane: "Pane", entries: list) -> None:
-        self.pane, self.entries, self.index = pane, list(entries), 0
+        self.pane, self.entries, self.index, self.skip = pane, list(entries), 0, None
         self.show_entry(pane, self.entries[0] if self.entries else None)
         self._count()
 
@@ -25333,12 +25340,52 @@ class PreviewWindow(QDialog):
 
     def step(self, delta: int) -> None:
         if len(self.entries) > 1 and self.pane is not None:
+            # Ďalšie stlačenie počas preskakovania: začiatok ostáva ten pôvodný.
+            origin = self.skip[1] if self.skip is not None and self.skip[0] == delta else self.index
             self.index = (self.index + delta) % len(self.entries)
+            self.skip = (delta, origin, self.entries[self.index].path, self.pane)
             self.show_entry(self.pane, self.entries[self.index])
             self._count()
 
+    def _walk(self, delta: int) -> bool:
+        """Kurzor v paneli o riadok ďalej (náhľad ho nasleduje); False na konci zoznamu."""
+        pane = self.window_.active
+        row = pane.table.currentIndex().row()
+        target = row + delta
+        if not 0 <= target < len(pane.model.rows) or pane.model.rows[target].is_parent:
+            return False
+        if self.skip is not None and self.skip[0] == delta and self.skip[3] is pane:
+            origin = self.skip[1]
+        else:
+            origin = pane.model.rows[row].path if 0 <= row < len(pane.model.rows) else ""
+        self.skip = (delta, origin, pane.model.rows[target].path, pane)
+        key = Qt.Key.Key_Down if delta > 0 else Qt.Key.Key_Up
+        QApplication.sendEvent(pane.table, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
+        return True
+
+    def _skip_on(self, path: str) -> None:
+        """Položka `path` nemá náhľad: ďalšia v tom istom smere; keď už žiadna nie je, späť tam, odkiaľ sa išlo."""
+        if self.skip is None or self.skip[2] != path or not self.isVisible():
+            return
+        delta, origin, _path, pane = self.skip
+        if len(self.entries) < 2 and pane is not self.window_.active:   # medzitým sa prešlo do druhého panela
+            self.skip = None
+            self.show_entry(pane, pane.current_entry())   # nadpis už patrí preskakovanej položke, obsah ešte nie
+            return
+        if len(self.entries) > 1:
+            self.index = (self.index + delta) % len(self.entries)
+            self.skip = None if self.index == origin else (delta, origin, self.entries[self.index].path, pane)
+            self.show_entry(self.pane, self.entries[self.index])
+            self._count()
+        elif not self._walk(delta):
+            self.skip = None
+            row = next((i for i, e in enumerate(pane.model.rows) if e.path == origin), None)   # zoznam sa mohol pretriediť
+            if row is not None:
+                pane.table.selectRow(row)
+            self.show_entry(pane, pane.current_entry())
+
     def closeEvent(self, event) -> None:  # noqa: N802
-        self.reading_path = None
+        self.reading_path, self.skip = None, None
         self.panel.stop()
         super().closeEvent(event)
 
@@ -25351,6 +25398,7 @@ class PreviewWindow(QDialog):
     def show_entry(self, pane: "Pane", entry: "Entry | None") -> None:
         self.reading_path = None
         if entry is None or entry.is_parent:
+            self.skip = None
             self._reset()
             self.image.clear()
             self.image.show()
@@ -25410,6 +25458,7 @@ class PreviewWindow(QDialog):
                 self.info.setText(text)
 
         def silent() -> None:
+            self.skip = None   # disk neodpovedá: neskoršie kliknutie na tú istú položku nesmie odskočiť inam
             waiting(T("Disk neodpovedá"))
         if sum(1 for key in list(off_window.jobs) if isinstance(key, tuple) and key[0] == "preview" and off_window.busy(key)) >= self.READS:
             silent()
@@ -25460,6 +25509,10 @@ class PreviewWindow(QDialog):
                         shown += "\n…"
                     self.text.setPlainText(shown)
                     self.kind = "text"
+        if self.kind == "info" and self.skip is not None and self.skip[2] == entry.path and pane.plain and not pane.remote:
+            QTimer.singleShot(0, lambda: self._skip_on(entry.path))
+            return
+        self.skip = None
         if self.kind == "info":
             self.pixmap = pane.model._icon(entry).pixmap(128, 128)
         self.text.setVisible(self.kind == "text")
@@ -25493,6 +25546,9 @@ class PreviewWindow(QDialog):
             self.close()
         elif len(self.entries) > 1 and event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Up, Qt.Key.Key_Right, Qt.Key.Key_Down):
             self.step(-1 if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Up) else 1)
+        elif event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down) and event.modifiers() in (
+                Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier):
+            self._walk(-1 if event.key() == Qt.Key.Key_Up else 1)
         elif event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown, Qt.Key.Key_Home,
                              Qt.Key.Key_End):
             QApplication.sendEvent(self.window_.active.table, event)

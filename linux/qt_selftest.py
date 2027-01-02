@@ -1977,6 +1977,68 @@ for _ in range(20):
 window.toggle_preview()
 _big.unlink()
 
+# Listovanie v náhľade preskakuje, čo sa pozrieť nedá
+_skipdir = work / "listovanie"
+_skipdir.mkdir()
+(_skipdir / "a.txt").write_text("prvý")
+(_skipdir / "b.mp3").write_bytes(b"ID3\x04\0\0" + os.urandom(pw.TEXT_LIMIT + 1000))
+(_skipdir / "c.mp3").write_bytes(b"ID3\x04\0\0" + bytes(100))
+(_skipdir / "d.txt").write_text("štvrtý")
+(_skipdir / "e.bin").write_bytes(bytes(100))
+_before = window.left.path
+window.left.navigate(str(_skipdir))
+wait(lambda: any(e.name == "e.bin" for e in window.left.model.rows) and idle(window), 10)
+
+
+def _press(key) -> None:
+    pw.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
+
+
+def _shows(text: str) -> bool:
+    return wait(lambda: pw.skip is None and pw.kind == "text" and pw.text.toPlainText() == text, 10)
+
+
+select(window.left, ["a.txt"])
+window.left.table.setCurrentIndex(window.left.model.index([e.name for e in window.left.model.rows].index("a.txt"), 0))
+window.toggle_preview()
+check(_shows("prvý"), "náhľad: prvý textový súbor")
+_press(Qt.Key.Key_Down)
+check(_shows("štvrtý") and window.left.current_entry().name == "d.txt", "náhľad: šípka dole preskočí súbory bez náhľadu")
+_press(Qt.Key.Key_Down)
+check(wait(lambda: pw.skip is None and window.left.current_entry().name == "d.txt", 10) and _shows("štvrtý"),
+      "náhľad: za posledným s náhľadom ostane na ňom")
+_press(Qt.Key.Key_Up)
+check(_shows("prvý") and window.left.current_entry().name == "a.txt", "náhľad: šípka hore preskočí späť")
+_press(Qt.Key.Key_Down)
+check(_shows("štvrtý"), "náhľad: opäť dole")
+_press(Qt.Key.Key_Down)
+_press(Qt.Key.Key_Down)   # druhé stlačenie skôr, než dobehlo prvé: návrat ide stále na posledné zobrazené
+check(wait(lambda: pw.skip is None and window.left.current_entry().name == "d.txt", 10) and _shows("štvrtý"),
+      "náhľad: dve rýchle stlačenia na konci vrátia posledné zobrazené")
+_press(Qt.Key.Key_Up)
+check(_shows("prvý"), "náhľad: späť na začiatok")
+window.toggle_preview()
+select(window.left, ["a.txt", "b.mp3", "c.mp3", "d.txt"])
+window.toggle_preview()
+check(_shows("prvý"), "náhľad: viac označených, začiatok")
+_press(Qt.Key.Key_Right)
+check(_shows("štvrtý") and pw.index == 3 and "4/4" in pw.windowTitle(), f"náhľad: medzi označenými sa preskakuje ({pw.windowTitle()!r})")
+window.toggle_preview()
+window.left.navigate(_before)
+wait(lambda: window.left.path == _before and idle(window), 10)
+
+# Tab skutočnou klávesou prepne panel a fokus ostane v ňom
+window.activateWindow()
+window.left.table.setFocus()
+wait(lambda: window.left.table.hasFocus(), 5)
+for _key, _pane in ((Qt.Key.Key_Tab, window.right), (Qt.Key.Key_Tab, window.left), (Qt.Key.Key_Backtab, window.right)):
+    # sendEvent ide cez QWidget.event, teda aj cez prepínanie fokusu ako skutočná klávesa.
+    QApplication.sendEvent(QApplication.focusWidget(), QKeyEvent(QEvent.Type.KeyPress, _key, Qt.KeyboardModifier.NoModifier))
+    wait(lambda: _pane.table.hasFocus(), 5)
+    check(_pane.table.hasFocus() and window.active is _pane,
+          f"klávesy: Tab prepne na druhý panel ({type(QApplication.focusWidget()).__name__})")
+window.left.table.setFocus()
+
 # Informácie (Alt+Enter): súbor, priečinok s počítaním, viac položiek, klávesová skratka
 from PySide6.QtCore import Qt, QEvent  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
